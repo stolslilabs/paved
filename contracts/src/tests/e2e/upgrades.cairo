@@ -15,6 +15,15 @@ use openzeppelin_interfaces::votes::{IVotesDispatcher, IVotesDispatcherTrait};
 use openzeppelin_upgrades::UpgradeableComponent;
 use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
 use paved::systems::economy::IEconomyDispatcherTrait;
+use paved::systems::setup::{
+    AccountPacking, AchievementCobblesPacking, DAILY, DAY, ISetupCobblesDispatcher,
+    ISetupCobblesDispatcherTrait, ISetupDispatcher, ISetupDispatcherTrait, ISetupLeagueDispatcher,
+    ISetupLeagueDispatcherTrait, ISetupPacksDispatcher, ISetupPacksDispatcherTrait,
+    ISetupRewardsDispatcher, ISetupRewardsDispatcherTrait, ISetupSkinsDispatcher,
+    ISetupSkinsDispatcherTrait, ISetupSpendDispatcher, ISetupSpendDispatcherTrait, PackPacking,
+    ProgressPacking, PvpProgressPacking, QuestCobblesPacking, WEEKLY, WEEK_START,
+};
+use paved::tests::e2e::cobbles_ledger::{REPORTER, fresh_setup, paid_report};
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
 use paved::tests::setup::setup;
 use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER};
@@ -347,4 +356,99 @@ fn test_upgrade_layout_pins_setup_and_economy_by_name() {
         'Pin: economy players',
     );
     assert(raw_entry(economy, selector!("terms"), array![game]) != 0, 'Pin: economy terms');
+}
+
+/// `Setup`'s members that moved into its components (#1181: `PurseComponent`, `PackComponent`,
+/// `SkinComponent`, `MissionsComponent`, all `#[substorage(v0)]`), read at the raw address of their
+/// names after a write through the entry points: a rename, a retype or a non-flat substorage fails
+/// here. Each packed record is compared with its view, packed.
+#[test]
+fn test_upgrade_layout_pins_setup_components_by_name() {
+    // [Setup] a `Setup` alone with the fresh quests and achievements and their cobbles
+    let setup = fresh_setup();
+    let player: felt252 = PLAYER().into();
+    let time = WEEK_START + DAY;
+    let day = time / DAY;
+    // A paid game over (the day, the week, the account), the PvP and league tallies, cobbles
+    paid_report(setup, PLAYER(), time, 1, 10, 1);
+    start_cheat_caller_address(setup, REPORTER());
+    let league = ISetupLeagueDispatcher { contract_address: setup };
+    league.report_pvp(player, 3);
+    league.report_league(player, 1);
+    ISetupRewardsDispatcher { contract_address: setup }.credit_reward(player, 1, 100);
+    stop_cheat_caller_address(setup);
+    // The owner's settings: a spender, a pack, a skin's price
+    let spend = ISetupSpendDispatcher { contract_address: setup };
+    let packs = ISetupPacksDispatcher { contract_address: setup };
+    let skins = ISetupSkinsDispatcher { contract_address: setup };
+    start_cheat_caller_address(setup, OWNER());
+    spend.set_spender(ANYONE(), true);
+    packs.set_pack(1, 100, 1_000_000, true);
+    skins.set_skin_price(1, 1, 50);
+    stop_cheat_caller_address(setup);
+    // The player's tutorial, skin and active skins, then the skin's tier
+    start_cheat_caller_address(setup, PLAYER());
+    ISetupDispatcher { contract_address: setup }.claim_tutorial();
+    skins.buy_skin(1, 1);
+    skins.set_skins(array![(1, 1)].span());
+    stop_cheat_caller_address(setup);
+    start_cheat_caller_address(setup, OWNER());
+    skins.set_skin_tier(1, 1, 1);
+    stop_cheat_caller_address(setup);
+
+    // [Purse] the account slot, the spenders
+    let cobbles = ISetupCobblesDispatcher { contract_address: setup };
+    let account = AccountPacking::pack(cobbles.account(player));
+    assert(account != 0, 'Pin: account written');
+    assert(raw_entry(setup, selector!("accounts"), array![player]) == account, 'Pin: accounts');
+    assert(
+        raw_entry(setup, selector!("spenders"), array![ANYONE().into()]) == 1, 'Pin: spenders',
+    );
+    // [Pack] the packs
+    assert(
+        raw_entry(setup, selector!("packs"), array![1]) == PackPacking::pack(packs.pack(1)),
+        'Pin: packs',
+    );
+    // [Skin] the prices, the owned skins, the active skins, the tiers
+    assert(raw_entry(setup, selector!("skin_prices"), array![1, 1]) == 50, 'Pin: skin_prices');
+    assert(raw_entry(setup, selector!("skins"), array![player, 1]) == 0x2, 'Pin: skins');
+    assert(raw_entry(setup, selector!("active_skins"), array![player]) == 1, 'Pin: active_skins');
+    assert(raw_entry(setup, selector!("skin_tiers"), array![1, 1]) == 1, 'Pin: skin_tiers');
+    // [Missions] the tutorial, the days and weeks, the cobbles of the quests and achievements,
+    // the PvP days and weeks, the league groups
+    assert(
+        raw_entry(setup, selector!("tutorial_claims"), array![player]) == 1,
+        'Pin: tutorial_claims',
+    );
+    let day_word = ProgressPacking::pack(cobbles.day_progress(player, day));
+    assert(day_word != 0, 'Pin: day written');
+    assert(
+        raw_entry(setup, selector!("days"), array![player, day.into()]) == day_word, 'Pin: days',
+    );
+    let week_word = ProgressPacking::pack(cobbles.week_progress(player, 0));
+    assert(week_word != 0, 'Pin: week written');
+    assert(raw_entry(setup, selector!("weeks"), array![player, 0]) == week_word, 'Pin: weeks');
+    let quest = QuestCobblesPacking::pack(cobbles.quest_cobbles(1));
+    assert(quest != 0, 'Pin: quest cobbles written');
+    assert(raw_entry(setup, selector!("quest_cobbles"), array![1]) == quest, 'Pin: quest_cobbles');
+    assert(
+        raw_entry(setup, selector!("quest_lists"), array![DAILY.into()]) != 0, 'Pin: quest_lists',
+    );
+    let achievement = AchievementCobblesPacking::pack(cobbles.achievement_cobbles(1));
+    assert(achievement != 0, 'Pin: achievement cobbles');
+    assert(
+        raw_entry(setup, selector!("achievement_cobbles"), array![1]) == achievement,
+        'Pin: achievement_cobbles',
+    );
+    let pvp_day = PvpProgressPacking::pack(league.pvp_progress(player, DAILY, day));
+    assert(pvp_day != 0, 'Pin: pvp day written');
+    assert(
+        raw_entry(setup, selector!("pvp_days"), array![player, day.into()]) == pvp_day,
+        'Pin: pvp_days',
+    );
+    let pvp_week = PvpProgressPacking::pack(league.pvp_progress(player, WEEKLY, 0));
+    assert(raw_entry(setup, selector!("pvp_weeks"), array![player, 0]) == pvp_week, 'Pin: pvp_weeks');
+    assert(
+        raw_entry(setup, selector!("league_groups"), array![player]) == 1, 'Pin: league_groups',
+    );
 }

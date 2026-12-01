@@ -2152,6 +2152,36 @@
   },
   {
     "type": "event",
+    "name": "paved::components::purse::PurseComponent::Event",
+    "kind": "enum",
+    "variants": []
+  },
+  {
+    "type": "event",
+    "name": "paved::components::level::LevelComponent::Event",
+    "kind": "enum",
+    "variants": []
+  },
+  {
+    "type": "event",
+    "name": "paved::components::pack::PackComponent::Event",
+    "kind": "enum",
+    "variants": []
+  },
+  {
+    "type": "event",
+    "name": "paved::components::skin::SkinComponent::Event",
+    "kind": "enum",
+    "variants": []
+  },
+  {
+    "type": "event",
+    "name": "paved::components::missions::MissionsComponent::Event",
+    "kind": "enum",
+    "variants": []
+  },
+  {
+    "type": "event",
     "name": "paved::systems::setup::Setup::Event",
     "kind": "enum",
     "variants": [
@@ -2259,6 +2289,31 @@
         "name": "SkinTierSet",
         "type": "paved::systems::setup::Setup::SkinTierSet",
         "kind": "nested"
+      },
+      {
+        "name": "PurseEvent",
+        "type": "paved::components::purse::PurseComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "LevelEvent",
+        "type": "paved::components::level::LevelComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "PackEvent",
+        "type": "paved::components::pack::PackComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "SkinEvent",
+        "type": "paved::components::skin::SkinComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "MissionsEvent",
+        "type": "paved::components::missions::MissionsComponent::Event",
+        "kind": "flat"
       }
     ]
   }
