@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Fails if a contract class is above the Starknet class limits, and prints the table with the margin.
 #
-# Usage: scripts/class-sizes.sh
+# Usage: scripts/class-sizes.sh            (the cap of Starknet, 81,920 felts)
+#        CLASS_CAP=<felts> scripts/class-sizes.sh   (another network's cap, e.g. an L3)
 #
 # Starknet caps a declared class at 81,920 Sierra felts and 81,920 CASM felts (and 4,089,446 bytes of
-# class). The programme keeps a margin: a class above 90 % of a cap is flagged "tight" (not a failure).
+# class). CLASS_CAP below is the one place that cap is set (the Sierra and the CASM cap alike;
+# docs/architecture/contracts-v2.md, open point 3 of #1178); it is read from the environment if set.
+# The programme keeps a margin: a class above 90 % of the cap (73,728 felts at the default) is flagged
+# "tight" (not a failure).
 # Builds the release profile (the one scripts/deploy.sh declares) with `scarb --release build`
 # (RAYON_NUM_THREADS=1); contracts/Scarb.toml sets `casm = true` so the compiled class is written.
 # Every contract listed in target/release/<package>.starknet_artifacts.json is measured; the check fails if
@@ -13,6 +17,12 @@
 # pinned compiler version, so near a cap leave margin.
 # scarb must be on the PATH (the toolchain of .tool-versions); python3 reads the class files.
 set -euo pipefail
+
+CLASS_CAP="${CLASS_CAP:-81920}"
+if ! [[ "$CLASS_CAP" =~ ^[1-9][0-9]*$ ]]; then
+    echo "class-sizes.sh: CLASS_CAP must be a positive whole number of felts, got '$CLASS_CAP'" >&2
+    exit 1
+fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -25,17 +35,16 @@ if ! RAYON_NUM_THREADS=1 scarb --release build >"$log" 2>&1; then
     exit 1
 fi
 
-python3 -I - target/release <<'PY'
+python3 -I - target/release "$CLASS_CAP" <<'PY'
 import json
 import os
 import sys
 
-SIERRA_CAP = 81920
-CASM_CAP = 81920
+directory = sys.argv[1]
+SIERRA_CAP = int(sys.argv[2])
+CASM_CAP = SIERRA_CAP
 BYTES_CAP = 4089446
 TARGET = 0.90
-
-directory = sys.argv[1]
 artifacts = [f for f in os.listdir(directory) if f.endswith(".starknet_artifacts.json")]
 if not artifacts:
     print(f"class-sizes.sh: no *.starknet_artifacts.json in {directory}", file=sys.stderr)
@@ -48,6 +57,7 @@ for artifact in sorted(artifacts):
 if not entries:
     print("class-sizes.sh: the artifacts list has no contract", file=sys.stderr)
     sys.exit(1)
+print(f"cap {CASM_CAP:,} felts (Sierra and CASM), 90 % line {int(CASM_CAP * TARGET):,}")
 print(f"{'class':<10}{'sierra':>9}{'casm':>9}{'bytes':>10}{'worst %':>9}{'margin':>9}  status")
 failed = False
 for name, sierra_file, casm_file in entries:
@@ -73,6 +83,6 @@ for name, sierra_file, casm_file in entries:
         status = "ok"
     print(f"{name:<10}{sierra:>9}{casm:>9}{size:>10}{worst * 100:>8.1f}%{margin:>9}  {status}")
 if failed:
-    print("class-sizes.sh: a class is above the Starknet limits (81,920 Sierra or CASM felts)", file=sys.stderr)
+    print(f"class-sizes.sh: a class is above the limits ({SIERRA_CAP:,} Sierra or CASM felts)", file=sys.stderr)
     sys.exit(1)
 PY
