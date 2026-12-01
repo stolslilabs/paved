@@ -374,6 +374,26 @@ A pull request that changes an entry point quotes its figure in both profiles (`
 - Not settled here: #1178's open points 1, 2, 4, 5 (the owner's), 6 (#1180 (A2); since settled by D-32) and 7 (#1182
   (A4)).
 
+## 9. The calendar: `Schedulable` (A5, #1183)
+
+- **One packed felt per event kind** (`contracts/src/schedule/packing.cairo`, 248 bits): the schedule in force and the
+  next one from period `until`. A schedule is `origin` and `period` in seconds, a window and up to four phase offsets in
+  whole days, `every` and `phase_of_cycle` (a season calendar: the event runs where `period % every == phase_of_cycle`),
+  and `since`, the index of the period at `origin`, so numbering carries over a change. In seconds a schedule takes 224
+  bits, so two would not fit one felt; in days they do, and every calendar of the client and the design proposal is
+  day-based. The next schedule starts at a boundary of the one in force, so its origin and `since` are derived.
+- **Reads**: one storage read and the arithmetic of `schedule/clock.cairo`, no loop and no call, before and after a
+  switch; an unset kind reads the client's test calendar. game-core's `clock.ts` holds the same functions, checked by
+  `clock-parity.json`.
+- **A change** (`set_schedule`, owner only) applies from a period that has not started, at a boundary of the schedule
+  that applies now: a started period never moves, and the answers of the schedule in force stay.
+- **The past beyond the felt** follows the owner's rules of #1178: "one packed felt per key", "no list in storage is
+  walked", and "logs, rankings and histories are events, read by the indexer". A change made once the next schedule has
+  started drops the one before it; a query before the schedule in force reverts. Each change emits `ScheduleSet` with
+  the whole felt, so the indexer holds every past schedule.
+- **Gas** (`contracts/tests/gas.cairo`, s0 to s7, test profile): a read is about 277k to 297k L2 gas through a call
+  (the call and one felt read alone: 129k). The release profile is owed, to be measured on the Mac.
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its

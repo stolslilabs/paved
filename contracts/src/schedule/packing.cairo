@@ -13,6 +13,10 @@
 
 use paved::schedule::clock::Schedule;
 
+pub mod errors {
+    pub const BEFORE_FELT: felt252 = 'Schedule: before its felt';
+}
+
 #[derive(Copy, Drop, Serde, PartialEq, Debug)]
 pub struct Slot {
     pub current: Schedule,
@@ -104,6 +108,8 @@ fn next_of(l: Low, high: u128) -> Schedule {
 pub fn schedule_at(word: felt252, now: u64) -> Schedule {
     let w: u256 = word.into();
     let l = low_of(w.low);
+    // Before the schedule in force: an earlier schedule, no longer in the felt (its events hold it)
+    assert(now >= l.origin, errors::BEFORE_FELT);
     if l.until != 0 {
         let switch = l.origin + Into::<u32, u64>::into(l.until - l.since) * l.period.into();
         if now >= switch {

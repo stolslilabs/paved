@@ -248,16 +248,17 @@ pub const CEILING_MM_CLOSE_SEASON: u128 = 2068336;
 // SCHEDULABLE (#1183): the calendar's reads on a host that embeds the component, by a call (the
 // call's own cost included; `owner`, a call and one felt read, gives that base). Every read is one
 // felt; before the switch it decodes the schedule in force, after it the next one. Measured on the
-// VPS (snforge 0.64.0, test profile, 2026-12-01): s0 128,970, s1 271,680, s2 291,730, s3 271,680,
-// s4 854,940, s5 291,730, s6 135,620, s7 330,390; + 5 %, rounded up.
+// VPS (snforge 0.64.0, test profile, 2026-12-01): s0 128,970, s1 276,660, s2 296,710, s3 276,660,
+// s4 859,920, s5 296,710, s6 135,620, s7 335,370; + 5 %, rounded up. The release profile is owed:
+// its build does not fit the VPS's 15 GB scope, it will be measured on the Mac.
 pub const CEILING_SCHEDULE_BASE: u128 = 135419;
-pub const CEILING_SCHEDULE_PERIOD_AT: u128 = 285264;
-pub const CEILING_SCHEDULE_PHASE_AT: u128 = 306317;
-pub const CEILING_SCHEDULE_PERIOD_AT_SWITCHED: u128 = 285264;
-pub const CEILING_SCHEDULE_PHASE_AT_SWITCHED: u128 = 306317;
+pub const CEILING_SCHEDULE_PERIOD_AT: u128 = 290493;
+pub const CEILING_SCHEDULE_PHASE_AT: u128 = 311546;
+pub const CEILING_SCHEDULE_PERIOD_AT_SWITCHED: u128 = 290493;
+pub const CEILING_SCHEDULE_PHASE_AT_SWITCHED: u128 = 311546;
 pub const CEILING_SCHEDULE_VIEW: u128 = 142401;
-pub const CEILING_SCHEDULE_CLOCK_AT: u128 = 346910;
-pub const CEILING_SCHEDULE_SET: u128 = 897687;
+pub const CEILING_SCHEDULE_CLOCK_AT: u128 = 352139;
+pub const CEILING_SCHEDULE_SET: u128 = 902916;
 /// Monday 1970-01-12 00:00 UTC: the start of week 1 of the cobbles' calendar.
 pub const WEEK_1: u64 = 950400;
 // p, q, r (sponsor, claim, reclaim) left with the prize (D-20).

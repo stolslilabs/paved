@@ -10,9 +10,12 @@
 //! The owner's change applies from a period that has not started, at a boundary of the schedule
 //! that applies now, so it never moves a started period: every answer the schedule in force gave
 //! stays, the past included. A change made once the next schedule has started makes that one the
-//! schedule in force and drops the one before it from the felt: times before its origin then read
-//! as its first period, closed (`clock`), and `starts_at` of an earlier period reverts. Each change
-//! emits the whole felt, so the indexer keeps every past schedule.
+//! schedule in force and drops the one before it from the felt. A query before the schedule in
+//! force then reverts (a time: 'Schedule: before its felt'; a period: 'Schedule: before since').
+//! This follows the owner's rules of #1178: "one packed felt per key", "no list in storage is
+//! walked", and "logs, rankings and histories are events, read by the indexer". So no history is
+//! stored: each change emits `ScheduleSet` with the whole felt, and the indexer holds every past
+//! schedule.
 //!
 //! The features read the internal functions (`period_at`, `is_open`, `phase_at`, `day_in_period`,
 //! `starts_at`, `ends_at`, and `clock::variant`). The ABI is small on purpose, as it is in every

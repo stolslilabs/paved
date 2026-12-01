@@ -563,9 +563,33 @@ fn test_a_change_after_a_started_one() {
     assert!(!host.is_open(KIND_EXPEDITION, now));
     assert!(host.is_open(KIND_EXPEDITION, starts_at(weekly, 2_991)));
     assert_eq!(host.period_at(KIND_EXPEDITION, starts_at(weekly, 2_991)), 2_991);
-    // The weekly schedule before 2_968 has left the felt: its last period reads as 2_968's start
-    assert_eq!(host.period_at(KIND_EXPEDITION, starts_at(weekly, 2_967)), 2_968);
-    assert!(!host.is_open(KIND_EXPEDITION, starts_at(weekly, 2_967)));
+}
+
+/// The weekly schedule before 2_968 left the felt at the second change (in 2_990): a time in its
+/// last period reverts (the indexer holds it, from `ScheduleSet`), and so does that period's end.
+fn dropped_after_a_second_change() -> IScheduleProbeDispatcher {
+    let host = deploy();
+    let weekly = default_of(KIND_EXPEDITION);
+    start_cheat_block_timestamp_global(starts_at(weekly, 2_967));
+    set_as_owner(host, KIND_EXPEDITION, season_from(2_968));
+    start_cheat_block_timestamp_global(starts_at(weekly, 2_990));
+    let back = Schedule { origin: starts_at(weekly, 2_991), since: 2_991, ..weekly };
+    set_as_owner(host, KIND_EXPEDITION, back);
+    host
+}
+
+#[test]
+#[should_panic(expected: 'Schedule: before its felt')]
+fn test_a_time_before_the_felt_reverts() {
+    let host = dropped_after_a_second_change();
+    views(host).clock_at(KIND_EXPEDITION, starts_at(default_of(KIND_EXPEDITION), 2_967));
+}
+
+#[test]
+#[should_panic(expected: 'Schedule: before since')]
+fn test_a_period_before_the_felt_reverts() {
+    let host = dropped_after_a_second_change();
+    host.ends_at(KIND_EXPEDITION, 2_967);
 }
 
 /// The Joust in `Guild` and in `Trial`: set from one source, the views compare equal.
