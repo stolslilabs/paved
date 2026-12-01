@@ -41,11 +41,11 @@ pub mod LevelComponent {
             ref self: ComponentState<TContractState>, player_id: felt252, source: u8, xp: u32,
         ) {
             // [Check] Caller is a reporter, a PvP source, an amount
-            Access::assert_reporter(self.get_contract(), get_caller_address());
+            let mut contract = self.get_contract_mut();
+            Access::assert_reporter(@contract, get_caller_address());
             assert(source == XP_ATTACK || source == XP_DEFENCE, errors::INVALID_XP_SOURCE);
             assert(xp != 0 && xp <= MAX_CREDIT_XP, errors::INVALID_XP);
             // [Effect] The XP
-            let mut contract = self.get_contract_mut();
             let mut account = Ledger::account(@contract, player_id);
             let added = account.add_xp(xp);
             Ledger::set_account(ref contract, player_id, account);

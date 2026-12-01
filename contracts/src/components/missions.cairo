@@ -130,7 +130,8 @@ pub mod MissionsComponent {
             conditions: Span<u32>,
         ) {
             // [Check] Caller is the owner
-            Access::assert_owner(self.get_contract());
+            let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
             // [Check] A recurring quest rolls over at 00:00 UTC, where the day id does
             if schedule.interval != 0 {
                 assert(schedule.start % 86400 == 0, errors::MISALIGNED_QUEST);
@@ -142,14 +143,15 @@ pub mod MissionsComponent {
             }
             assert_tasks(totals.span());
             // [Effect] Define the quest
-            let mut quest = get_dep_component_mut!(ref self, Quest);
+            let mut quest = Quest::get_component_mut(ref contract);
             quest.define(quest_id, schedule, tasks, conditions);
         }
 
         #[inline(always)]
         fn retire_quest(ref self: ComponentState<TContractState>, quest_id: u32) {
-            Access::assert_owner(self.get_contract());
-            let mut quest = get_dep_component_mut!(ref self, Quest);
+            let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
+            let mut quest = Quest::get_component_mut(ref contract);
             quest.retire(quest_id);
             // [Effect] A retired quest has no cobbles (cobbles v1, 3.2)
             if self.quest_cobbles.read(quest_id).cobbles != 0 {
@@ -165,26 +167,27 @@ pub mod MissionsComponent {
             tasks: Span<AchievementTask>,
             points: u16,
         ) {
-            Access::assert_owner(self.get_contract());
+            let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
             // [Check] Every task total is positive and every task id appears once
             let mut totals: Array<(u32, u32)> = array![];
             for task in tasks {
                 totals.append((*task.task_id, *task.total));
             }
             assert_tasks(totals.span());
-            let mut achievement = get_dep_component_mut!(ref self, Achievement);
+            let mut achievement = Achievement::get_component_mut(ref contract);
             achievement.define(achievement_id, window, tasks, points);
         }
 
         #[inline(always)]
         fn retire_achievement(ref self: ComponentState<TContractState>, achievement_id: u32) {
-            Access::assert_owner(self.get_contract());
-            let mut achievement = get_dep_component_mut!(ref self, Achievement);
+            let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
+            let mut achievement = Achievement::get_component_mut(ref contract);
             achievement.retire(achievement_id);
             // [Effect] A retired achievement has no cobbles (cobbles v1, 3.2)
             if self.achievement_cobbles.read(achievement_id).cobbles != 0 {
                 self.achievement_cobbles.write(achievement_id, Default::default());
-                let mut contract = self.get_contract_mut();
                 contract.emit(AchievementCobblesSet { achievement_id, cobbles: 0 });
             }
         }
@@ -195,11 +198,12 @@ pub mod MissionsComponent {
             ref self: ComponentState<TContractState>, reporter: ContractAddress, allowed: bool,
         ) {
             // [Check] Caller is the owner
-            Access::assert_owner(self.get_contract());
+            let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
             // [Effect] The same allowlist in both components
-            let mut quest = get_dep_component_mut!(ref self, Quest);
+            let mut quest = Quest::get_component_mut(ref contract);
             quest.set_reporter(reporter, allowed);
-            let mut achievement = get_dep_component_mut!(ref self, Achievement);
+            let mut achievement = Achievement::get_component_mut(ref contract);
             achievement.set_reporter(reporter, allowed);
         }
 
@@ -287,7 +291,8 @@ pub mod MissionsComponent {
         #[inline(always)]
         fn set_quest_cobbles(ref self: ComponentState<TContractState>, quest_id: u32, cobbles: u8) {
             // [Check] The owner, an id of the claim bitmaps
-            Access::assert_owner(self.get_contract());
+            let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
             assert(quest_id != 0 && quest_id <= MAX_COBBLE_ID, errors::INVALID_ID);
             // [Effect] 0 removes the cobbles
             if cobbles == 0 {
@@ -299,7 +304,7 @@ pub mod MissionsComponent {
                 errors::INVALID_COBBLES,
             );
             // [Check] A defined, live quest of one task the ledger sums, daily or weekly
-            let quest = get_dep_component!(@self, Quest);
+            let quest = Quest::get_component(@contract);
             let (head, tasks, conditions) = quest.definition(quest_id);
             assert(!head.retired, errors::RETIRED);
             assert(tasks.len() == 1, errors::ONE_TASK);
@@ -340,7 +345,6 @@ pub mod MissionsComponent {
                 ids.append(quest_id);
                 self.quest_lists.write(kind, list_word(ids.span()));
             }
-            let mut contract = self.get_contract_mut();
             contract.emit(QuestCobblesSet { quest_id, cobbles, kind });
         }
 
@@ -351,12 +355,12 @@ pub mod MissionsComponent {
             ref self: ComponentState<TContractState>, achievement_id: u32, cobbles: u8,
         ) {
             // [Check] The owner, an id of the claim bitmap
-            Access::assert_owner(self.get_contract());
+            let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
             assert(achievement_id != 0 && achievement_id <= MAX_COBBLE_ID, errors::INVALID_ID);
             // [Effect] 0 removes the cobbles
             if cobbles == 0 {
                 self.achievement_cobbles.write(achievement_id, Default::default());
-                let mut contract = self.get_contract_mut();
                 contract.emit(AchievementCobblesSet { achievement_id, cobbles: 0 });
                 return;
             }
@@ -366,7 +370,7 @@ pub mod MissionsComponent {
             );
             // [Check] A defined, live achievement of one task counted on chain, reachable by a
             // saturated count, with no window (the ledger counts for all time)
-            let achievement = get_dep_component!(@self, Achievement);
+            let achievement = Achievement::get_component(@contract);
             let (head, tasks) = achievement.definition(achievement_id);
             assert(!head.retired, errors::RETIRED);
             assert(tasks.len() == 1, errors::ONE_TASK);
@@ -393,7 +397,6 @@ pub mod MissionsComponent {
                     achievement_id,
                     AchievementCobbles { cobbles, task: task.task_id, total: task.total },
                 );
-            let mut contract = self.get_contract_mut();
             contract.emit(AchievementCobblesSet { achievement_id, cobbles });
         }
 

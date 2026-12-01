@@ -59,9 +59,9 @@ pub mod PurseComponent {
         fn set_spender(
             ref self: ComponentState<TContractState>, spender: ContractAddress, allowed: bool,
         ) {
-            Access::assert_owner(self.get_contract());
-            self.spenders.write(spender, allowed);
             let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
+            self.spenders.write(spender, allowed);
             contract.emit(SpenderSet { spender, allowed });
         }
 

@@ -63,7 +63,8 @@ pub mod SkinComponent {
             ref self: ComponentState<TContractState>, theme: u8, plan: u8, cobbles: u8,
         ) {
             // [Check] The owner, a theme, a plan, a price in bounds or 0
-            Access::assert_owner(self.get_contract());
+            let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
             assert(theme != 0 && plan != 0 && plan <= PLANS, errors::INVALID_SKIN);
             assert(
                 cobbles == 0 || (cobbles >= SKIN_PRICE_MIN && cobbles <= SKIN_PRICE_MAX),
@@ -71,7 +72,6 @@ pub mod SkinComponent {
             );
             // [Effect] The price
             self.skin_prices.write((theme, plan), cobbles);
-            let mut contract = self.get_contract_mut();
             contract.emit(SkinPriced { theme, plan, cobbles });
         }
 
@@ -182,11 +182,11 @@ pub mod SkinComponent {
             ref self: ComponentState<TContractState>, theme: u8, plan: u8, min_tier: u8,
         ) {
             // [Check] The owner, a theme, a plan
-            Access::assert_owner(self.get_contract());
+            let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
             assert(theme != 0 && plan != 0 && plan <= PLANS, errors::INVALID_SKIN);
             // [Effect] The tier
             self.skin_tiers.write((theme, plan), min_tier);
-            let mut contract = self.get_contract_mut();
             contract.emit(SkinTierSet { theme, plan, min_tier });
         }
 

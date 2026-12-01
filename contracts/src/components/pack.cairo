@@ -54,12 +54,12 @@ pub mod PackComponent {
             active: bool,
         ) {
             // [Check] The owner, a pack id, cobbles and a price
-            Access::assert_owner(self.get_contract());
+            let mut contract = self.get_contract_mut();
+            Access::assert_owner(@contract);
             assert(pack_id != 0 && pack_id <= MAX_PACK_ID, errors::INVALID_PACK);
             assert(cobbles != 0 && price != 0, errors::INVALID_PACK);
             // [Effect] The pack
             self.packs.write(pack_id, Pack { cobbles, price, active });
-            let mut contract = self.get_contract_mut();
             contract.emit(PackSet { pack_id, cobbles, price, active });
         }
 
