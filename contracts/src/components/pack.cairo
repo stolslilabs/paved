@@ -45,6 +45,7 @@ pub mod PackComponent {
     > of InternalTrait<TContractState> {
         /// Sets a pack, owner only: `pack_id` 1 to 8, `cobbles` and `price` non-zero. Emits
         /// `PackSet`.
+        #[inline(always)]
         fn set_pack(
             ref self: ComponentState<TContractState>,
             pack_id: u8,
@@ -65,6 +66,7 @@ pub mod PackComponent {
         }
 
         /// The caller buys an active pack for itself. Emits `PackBought`.
+        #[inline(always)]
         fn buy_pack(
             ref self: ComponentState<TContractState>,
             pack_id: u8,
@@ -114,6 +116,7 @@ pub mod PackComponent {
             );
         }
 
+        #[inline(always)]
         fn pack(self: @ComponentState<TContractState>, pack_id: u8) -> Pack {
             self.packs.read(pack_id)
         }

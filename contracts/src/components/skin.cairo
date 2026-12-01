@@ -58,6 +58,7 @@ pub mod SkinComponent {
     > of InternalTrait<TContractState> {
         /// Prices the skin of `plan` (1 to 19) in `theme` (1 to 255), owner only: 50 to 100
         /// cobbles, or 0 to withdraw it from sale. Emits `SkinPriced`.
+        #[inline(always)]
         fn set_skin_price(
             ref self: ComponentState<TContractState>, theme: u8, plan: u8, cobbles: u8,
         ) {
@@ -76,6 +77,7 @@ pub mod SkinComponent {
 
         /// The caller buys the skin of `plan` in `theme` for itself, once, for its price in
         /// cobbles. Emits `SkinBought`.
+        #[inline(always)]
         fn buy_skin(ref self: ComponentState<TContractState>, theme: u8, plan: u8) {
             let player_id: felt252 = get_caller_address().into();
             // [Check] A skin on sale (an id never priced has price 0), not owned, affordable
@@ -113,6 +115,7 @@ pub mod SkinComponent {
 
         /// The caller sets the active theme of each `(plan, theme)` it names: theme 0 always, any
         /// other only if it owns that skin; one write for the batch. Emits `SkinsActivated`.
+        #[inline(always)]
         fn set_skins(ref self: ComponentState<TContractState>, changes: Span<(u8, u8)>) {
             let player_id: felt252 = get_caller_address().into();
             // The active word in halves: plans 1 to 16 in the low `u128`, 17 to 19 in the high one
@@ -161,20 +164,24 @@ pub mod SkinComponent {
             );
         }
 
+        #[inline(always)]
         fn skin_price(self: @ComponentState<TContractState>, theme: u8, plan: u8) -> u8 {
             self.skin_prices.read((theme, plan))
         }
 
+        #[inline(always)]
         fn skins(self: @ComponentState<TContractState>, player_id: felt252, theme: u8) -> u32 {
             self.skins.read((player_id, theme))
         }
 
+        #[inline(always)]
         fn active_skins(self: @ComponentState<TContractState>, player_id: felt252) -> Array<u8> {
             active_themes(self.active_skins.read(player_id))
         }
 
         /// Reserves the skin of `plan` in `theme` to the players whose tier of that plan is at
         /// least `min_tier`, owner only; 0 reserves nothing. Emits `SkinTierSet`.
+        #[inline(always)]
         fn set_skin_tier(
             ref self: ComponentState<TContractState>, theme: u8, plan: u8, min_tier: u8,
         ) {
@@ -187,6 +194,7 @@ pub mod SkinComponent {
             Log::log(ref contract, SetupEvent::SkinTierSet(SkinTierSet { theme, plan, min_tier }));
         }
 
+        #[inline(always)]
         fn skin_tier(self: @ComponentState<TContractState>, theme: u8, plan: u8) -> u8 {
             self.skin_tiers.read((theme, plan))
         }

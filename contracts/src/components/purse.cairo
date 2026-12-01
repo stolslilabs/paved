@@ -41,11 +41,13 @@ pub mod PurseComponent {
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
         /// The account of `player_id` (the `Ledger` port's read).
+        #[inline(always)]
         fn load_account(self: @ComponentState<TContractState>, player_id: felt252) -> Account {
             self.accounts.read(player_id)
         }
 
         /// Writes the account of `player_id` (the `Ledger` port's write).
+        #[inline(always)]
         fn save_account(
             ref self: ComponentState<TContractState>, player_id: felt252, account: Account,
         ) {
@@ -53,6 +55,7 @@ pub mod PurseComponent {
         }
 
         /// Allows or revokes a spender, owner only. Emits `SpenderSet`.
+        #[inline(always)]
         fn set_spender(
             ref self: ComponentState<TContractState>, spender: ContractAddress, allowed: bool,
         ) {
@@ -62,6 +65,7 @@ pub mod PurseComponent {
             Log::log(ref contract, SetupEvent::SpenderSet(SpenderSet { spender, allowed }));
         }
 
+        #[inline(always)]
         fn is_spender(self: @ComponentState<TContractState>, spender: ContractAddress) -> bool {
             self.spenders.read(spender)
         }
@@ -69,6 +73,7 @@ pub mod PurseComponent {
         /// Spends `cobbles` (not 0) of `player_id`'s balance for `reason`, an allowlisted spender
         /// only; reverts if the balance is short. Emits `CobblesSpent`; returns the balance after
         /// it.
+        #[inline(always)]
         fn spend_cobbles(
             ref self: ComponentState<TContractState>,
             player_id: felt252,

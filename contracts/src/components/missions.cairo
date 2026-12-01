@@ -121,6 +121,7 @@ pub mod MissionsComponent {
         // Definitions (`ISetup`)
 
         /// Defines a quest, owner only; a recurring quest rolls over at 00:00 UTC.
+        #[inline(always)]
         fn define_quest(
             ref self: ComponentState<TContractState>,
             quest_id: u32,
@@ -145,6 +146,7 @@ pub mod MissionsComponent {
             quest.define(quest_id, schedule, tasks, conditions);
         }
 
+        #[inline(always)]
         fn retire_quest(ref self: ComponentState<TContractState>, quest_id: u32) {
             Access::assert_owner(self.get_contract());
             let mut quest = get_dep_component_mut!(ref self, Quest);
@@ -155,6 +157,7 @@ pub mod MissionsComponent {
             }
         }
 
+        #[inline(always)]
         fn define_achievement(
             ref self: ComponentState<TContractState>,
             achievement_id: u32,
@@ -173,6 +176,7 @@ pub mod MissionsComponent {
             achievement.define(achievement_id, window, tasks, points);
         }
 
+        #[inline(always)]
         fn retire_achievement(ref self: ComponentState<TContractState>, achievement_id: u32) {
             Access::assert_owner(self.get_contract());
             let mut achievement = get_dep_component_mut!(ref self, Achievement);
@@ -190,6 +194,7 @@ pub mod MissionsComponent {
         }
 
         /// Allows or revokes a reporter, in both of quiver's components: owner only.
+        #[inline(always)]
         fn set_reporter(
             ref self: ComponentState<TContractState>, reporter: ContractAddress, allowed: bool,
         ) {
@@ -203,6 +208,7 @@ pub mod MissionsComponent {
         }
 
         /// The progress of `player_id`, from an allowlisted reporter only.
+        #[inline(always)]
         fn report(
             ref self: ComponentState<TContractState>,
             player_id: felt252,
@@ -252,6 +258,7 @@ pub mod MissionsComponent {
         }
 
         /// The caller's claim of the tutorial achievement (task 10, First Stone), once.
+        #[inline(always)]
         fn claim_tutorial(ref self: ComponentState<TContractState>) {
             let player_id: felt252 = get_caller_address().into();
             // [Check] Once per player: a later claim does nothing
@@ -264,6 +271,7 @@ pub mod MissionsComponent {
             achievement.progress(player_id, constants::TASK_TUTORIAL_FINISHED, 1);
         }
 
+        #[inline(always)]
         fn is_reporter(self: @ComponentState<TContractState>, reporter: ContractAddress) -> bool {
             // quiver's `StoreTrait` by its path: its `set_reporter` and the component's
             // `InternalTrait`'s share a name
@@ -271,6 +279,7 @@ pub mod MissionsComponent {
             quiver_quest::store::StoreTrait::get_reporter(quest, reporter).allowed
         }
 
+        #[inline(always)]
         fn tutorial_claimed(self: @ComponentState<TContractState>, player_id: felt252) -> bool {
             self.tutorial_claims.read(player_id)
         }
@@ -278,6 +287,7 @@ pub mod MissionsComponent {
         // Cobbles v1, part 1 (`ISetupCobbles`)
 
         /// Sets the cobbles of a defined, live quest, owner only: 5 to 15, or 0 to remove them.
+        #[inline(always)]
         fn set_quest_cobbles(ref self: ComponentState<TContractState>, quest_id: u32, cobbles: u8) {
             // [Check] The owner, an id of the claim bitmaps
             Access::assert_owner(self.get_contract());
@@ -338,6 +348,7 @@ pub mod MissionsComponent {
 
         /// Sets the cobbles of a defined, live achievement, owner only: 10 to 90, or 0 to remove
         /// them.
+        #[inline(always)]
         fn set_achievement_cobbles(
             ref self: ComponentState<TContractState>, achievement_id: u32, cobbles: u8,
         ) {
@@ -397,6 +408,7 @@ pub mod MissionsComponent {
         }
 
         /// The caller claims the cobbles of a quest for `period`, once.
+        #[inline(always)]
         fn claim_quest(ref self: ComponentState<TContractState>, quest_id: u32, period: u64) {
             let player_id: felt252 = get_caller_address().into();
             // [Check] The quest has cobbles, and is live in that period
@@ -428,6 +440,7 @@ pub mod MissionsComponent {
         }
 
         /// The caller claims the cobbles of an achievement, once.
+        #[inline(always)]
         fn claim_achievement(ref self: ComponentState<TContractState>, achievement_id: u32) {
             let player_id: felt252 = get_caller_address().into();
             // [Check] The achievement has cobbles
@@ -514,6 +527,7 @@ pub mod MissionsComponent {
 
         /// Spends one credit of `player_id` for the free game `game_id`: an allowlisted reporter
         /// only.
+        #[inline(always)]
         fn spend_credit(
             ref self: ComponentState<TContractState>, player_id: felt252, game_id: u32,
         ) {
@@ -534,22 +548,26 @@ pub mod MissionsComponent {
             );
         }
 
+        #[inline(always)]
         fn day_progress(
             self: @ComponentState<TContractState>, player_id: felt252, day: u64,
         ) -> Progress {
             self.days.read((player_id, day))
         }
 
+        #[inline(always)]
         fn week_progress(
             self: @ComponentState<TContractState>, player_id: felt252, week: u64,
         ) -> Progress {
             self.weeks.read((player_id, week))
         }
 
+        #[inline(always)]
         fn quest_cobbles(self: @ComponentState<TContractState>, quest_id: u32) -> QuestCobbles {
             self.quest_cobbles.read(quest_id)
         }
 
+        #[inline(always)]
         fn achievement_cobbles(
             self: @ComponentState<TContractState>, achievement_id: u32,
         ) -> AchievementCobbles {
@@ -560,6 +578,7 @@ pub mod MissionsComponent {
 
         /// Credits `player_id` the cobbles of the stars `paid + 1` to `stars` of a Story level,
         /// and their XP, in one write: an allowlisted reporter only. Returns the cobbles.
+        #[inline(always)]
         fn credit_story(
             ref self: ComponentState<TContractState>,
             player_id: felt252,
@@ -611,6 +630,7 @@ pub mod MissionsComponent {
 
         /// Credits `player_id` `cobbles` (not 0) for `league` in `season`, a season's reward: an
         /// allowlisted reporter only. Returns the balance after it.
+        #[inline(always)]
         fn credit_league(
             ref self: ComponentState<TContractState>,
             player_id: felt252,
@@ -647,6 +667,7 @@ pub mod MissionsComponent {
 
         /// The PvP missions' progress of `player_id`'s attack settled with `stars` (0 to 3), from
         /// an allowlisted reporter only.
+        #[inline(always)]
         fn report_pvp(ref self: ComponentState<TContractState>, player_id: felt252, stars: u8) {
             // [Check] Caller is a reporter (`Matchmaker`), at most three stars
             Access::assert_reporter(self.get_contract(), get_caller_address());
@@ -685,6 +706,7 @@ pub mod MissionsComponent {
             }
         }
 
+        #[inline(always)]
         fn pvp_progress(
             self: @ComponentState<TContractState>, player_id: felt252, kind: u8, period: u64,
         ) -> PvpProgress {
@@ -696,6 +718,7 @@ pub mod MissionsComponent {
         }
 
         /// `player_id` reached `league` in a settlement (#917), from an allowlisted reporter only.
+        #[inline(always)]
         fn report_league(ref self: ComponentState<TContractState>, player_id: felt252, league: u8) {
             // [Check] Caller is a reporter (`Matchmaker`); `groups_of` refuses a league past Legend
             Access::assert_reporter(self.get_contract(), get_caller_address());
@@ -710,6 +733,7 @@ pub mod MissionsComponent {
             achievement.progress(player_id, constants::TASK_LEAGUE_REACHED, (groups - had).into());
         }
 
+        #[inline(always)]
         fn league_groups(self: @ComponentState<TContractState>, player_id: felt252) -> u8 {
             self.league_groups.read(player_id)
         }
@@ -718,6 +742,7 @@ pub mod MissionsComponent {
 
         /// Credits `player_id` `cobbles` (not 0) for its reward `index` taken as Cobbles: an
         /// allowlisted reporter only. Returns the balance after it.
+        #[inline(always)]
         fn credit_reward(
             ref self: ComponentState<TContractState>, player_id: felt252, index: u32, cobbles: u8,
         ) -> u64 {
@@ -756,12 +781,14 @@ pub mod MissionsComponent {
         +Drop<TContractState>,
     > of PrivateTrait<TContractState> {
         /// Emits one of `Setup`'s events.
+        #[inline(always)]
         fn log(ref self: ComponentState<TContractState>, event: SetupEvent) {
             let mut contract = self.get_contract_mut();
             Log::log(ref contract, event);
         }
 
         /// The cobbles of a quest claimed: credited to the account, with `CobblesClaimed`.
+        #[inline(always)]
         fn credit_quest(
             ref self: ComponentState<TContractState>,
             player_id: felt252,

@@ -1040,10 +1040,12 @@ pub mod Setup {
 
     /// The account slot, owned by `PurseComponent`.
     impl LedgerLocal of LedgerPort<ContractState> {
+        #[inline(always)]
         fn account(self: @ContractState, player_id: felt252) -> Account {
             self.purse.load_account(player_id)
         }
 
+        #[inline(always)]
         fn set_account(ref self: ContractState, player_id: felt252, account: Account) {
             self.purse.save_account(player_id, account);
         }
@@ -1052,30 +1054,36 @@ pub mod Setup {
     /// The owner, and quiver's reporters: `set_reporter` writes both of quiver's allowlists
     /// together, so the quests' one stands for both (one read).
     impl AccessLocal of AccessPort<ContractState> {
+        #[inline(always)]
         fn owner(self: @ContractState) -> ContractAddress {
             self.ownable.owner.read()
         }
 
+        #[inline(always)]
         fn assert_owner(self: @ContractState) {
             self.ownable.assert_only_owner();
         }
 
+        #[inline(always)]
         fn assert_reporter(self: @ContractState, caller: ContractAddress) {
             self.quest.assert_reporter(caller);
         }
     }
 
     impl WiringLocal of WiringPort<ContractState> {
+        #[inline(always)]
         fn economy(self: @ContractState) -> ContractAddress {
             self.economy.read()
         }
 
+        #[inline(always)]
         fn rewards(self: @ContractState) -> ContractAddress {
             self.rewards.read()
         }
     }
 
     impl SetupLogLocal of SetupLogPort<ContractState> {
+        #[inline(always)]
         fn log(ref self: ContractState, event: Event) {
             self.emit(event);
         }

@@ -36,6 +36,7 @@ pub mod LevelComponent {
     > of InternalTrait<TContractState> {
         /// Credits `player_id` `xp` XP (1 to `MAX_CREDIT_XP`) for `source`, `XP_ATTACK` or
         /// `XP_DEFENCE`: an allowlisted reporter only. Emits `XpGained`.
+        #[inline(always)]
         fn credit_xp(
             ref self: ComponentState<TContractState>, player_id: felt252, source: u8, xp: u32,
         ) {
@@ -52,6 +53,7 @@ pub mod LevelComponent {
         }
 
         /// The XP and level of a player; level 1 at 0 XP.
+        #[inline(always)]
         fn player_level(self: @ComponentState<TContractState>, player_id: felt252) -> PlayerLevel {
             let xp = Ledger::account(self.get_contract(), player_id).xp;
             let level = level_of(xp);
