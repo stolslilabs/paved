@@ -20,12 +20,18 @@ puzzle-mode,social}.md`.
   in the test profile). Of it: the call itself 93,830, the address read 20,280, the callee's allow-list read 41,050,
   the arguments the rest.
 - **A call to another contract, measured**: 115,410 L2 gas in release for a call carrying one felt, address read
-  included (141,120 in the test profile). Five arguments instead of one felt: +8,920 in release, +43,580 in the test
+  included (141,220 in the test profile). Five arguments instead of one felt: +8,920 in release, +43,580 in the test
   profile; packed into one felt and decoded by the callee, five values cost the same as five arguments in release
   (-100) and 32,200 less in the test profile.
-- **Open point 1 of #1179 is settled as its default**: remote ports are contract calls. The library call (138,440 per
-  call in release, `class-headroom.md`) is not cheaper and shares storage; it stays the fallback for a class that
-  outgrows its cap.
+- **A library call with the same payload costs 2,400 L2 gas less** than the contract call, in both profiles (113,010
+  in release with one felt, class hash read included). The gas does not choose between them.
+- **Open point 1 of #1179 is settled as its default**: remote ports are contract calls, because a library call runs the
+  callee's code on the caller's storage. A port's owner holds the state the port changes (the Cobbles of every player,
+  the quests' progress), and a library call cannot reach it. The library call stays the fallback of
+  `class-headroom.md` for moving code (not state) out of a class that outgrows its cap, as the `Engine` of #1180 (A2).
+- **The system-file rule has its check**: `scripts/check-system-files.sh` fails on a function of a system file that is
+  not an entry point, the constructor or a port; today's 11 files that break the rule are listed and may only leave
+  the list.
 - **Open point 3 of #1178 is settled as its default**: `scripts/class-sizes.sh` takes its cap from one variable,
   `CLASS_CAP` (default 81,920, the Sierra and the CASM cap alike), with the 90 % line derived from it.
 - **The contract map fits** under the 73,728 line with the move compiled in each playing class (the fallback of #1180
@@ -130,24 +136,36 @@ call from the test into the host.
 
 ## 2. The cost of one call to another contract
 
-A `Caller` contract with the callee's address in storage, and a `Callee` whose entry points are empty, except where said.
-Each figure is the L2 gas of one call from the test into `Caller`; the rows are read as deltas.
+A `Caller` contract with the callee's address and its class hash in storage, and a `Callee` whose entry points are
+empty, except where said. Each figure is the L2 gas of one call from the test into `Caller`; the rows are read as
+deltas. The `lib_` rows make the same calls as library calls (`ICalleeLibraryDispatcher`, the class hash read from
+storage), so both kinds carry the same payload into the same entry points.
 
 | `Caller` entry point | Test profile | Release | Read as |
 |---|---:|---:|---|
 | `noop` (nothing) | 87,330 | 82,930 | the call into `Caller` itself |
-| `read_address` (the callee's address read) | 128,830 | 103,210 | **one address read: +41,500 / +20,280** |
-| `call_empty` (read, then an empty call) | 223,850 | 197,040 | **the call: +95,020 / +93,830** |
-| `call_packed` (one felt) | 228,450 | 198,340 | one felt more: +4,600 / +1,300 |
-| `call_five` (`felt252`, `u64`, `u32`, `ContractAddress`, `u128`) | 272,030 | 207,260 | five arguments: +48,180 / +10,220 |
-| `call_guarded` (the callee reads its allow-list for the caller) | 284,620 | 238,090 | **the access check: +60,770 / +41,050** |
-| `call_empty_twice` (two calls to the same contract) | 325,780 | 292,370 | a second call: +101,930 / +95,330 |
-| `call_five_used` (five `u64`/`u32` arguments, used by the callee) | 302,930 | 210,220 | |
-| `call_five_packed_used` (the same five packed in one felt, decoded by the callee) | 270,730 | 210,120 | packed: -32,200 / -100 |
+| `read_address` (the callee's address read) | 128,930 | 103,210 | **one address read: +41,600 / +20,280** |
+| `call_empty` (read, then an empty call) | 223,950 | 197,040 | **the call: +95,020 / +93,830** |
+| `call_packed` (one felt) | 228,550 | 198,340 | one felt more: +4,600 / +1,300 |
+| `call_five` (`felt252`, `u64`, `u32`, `ContractAddress`, `u128`) | 272,130 | 207,260 | five arguments: +48,180 / +10,220 |
+| `call_guarded` (the callee reads its allow-list for the caller) | 284,720 | 238,090 | **the access check: +60,770 / +41,050** |
+| `call_empty_twice` (two calls to the same contract) | 325,880 | 292,370 | a second call: +101,930 / +95,330 |
+| `call_five_used` (five `u64`/`u32` arguments, used by the callee) | 303,030 | 210,220 | |
+| `call_five_packed_used` (the same five packed in one felt, decoded by the callee) | 270,830 | 210,120 | packed: -32,200 / -100 |
+| `read_class` (the callee's class hash read) | 128,930 | 103,210 | one class hash read: +41,600 / +20,280 |
+| `lib_empty` (read, then an empty library call) | 221,550 | 194,640 | **the library call: +92,620 / +91,430** (-2,400 against `call_empty`) |
+| `lib_packed` (one felt) | 226,150 | 195,940 | -2,400 against `call_packed` |
+| `lib_five` (the five arguments of `call_five`) | 269,730 | 204,860 | -2,400 against `call_five` |
+| `lib_five_used` (the five arguments of `call_five_used`) | 300,630 | 207,820 | -2,400 against `call_five_used` |
 
-- **A call carrying one felt, address read included: 141,120 in the test profile, 115,410 in release.** With the
-  callee's access check: 201,890 and 156,460.
-- A second call to the same contract costs as much as the first: the rule "one call per contract reached" (section 6,
+- **A call carrying one felt, address read included: 141,220 in the test profile, 115,410 in release.** With the
+  callee's access check: 201,990 and 156,460.
+- **A library call carrying the same felt: 138,820 and 113,010**, 2,400 less in both profiles, whatever the payload. A
+  library call needs no access check of its own (its code runs as the caller), but it reaches only the caller's
+  storage, so it cannot serve a port whose owner holds the state. `class-headroom.md`'s 138,440 per move in release is
+  a library call carrying a move's six arguments into the real `build` wrapper, not this empty entry point: the two
+  figures are not compared.
+- A second call to the same contract costs as much as the first: the rule "one call per contract reached" (section 7,
   rule 7) is worth about 95,000 L2 gas in release per call saved.
 - Packing pays in the test profile (the committed ceilings) and is neutral in release. `class-headroom.md` measured the
   opposite on a move (six arguments packed in a `u128`: 255,040 against 213,740), where the arguments were bytes and
@@ -289,13 +307,15 @@ reports of the leagues are a loop of calls; in v2 the league stays in `Matchmake
   `<Feature>Event`; a port is a noun (`Purse`), its trait `PursePort`, its interface `IPurse`, its implementations
   `PurseLocal` and `PurseRemote`.
 
-**The check** can be written simply: a scan of the system files that fails on any `fn` with a body outside an
-`#[abi(embed_v0)]` impl, an impl `of <Port>Port<ContractState>`, `#[external(v0)]`, `#[constructor]` or
-`#[l1_handler]` (declarations of traits ignored). A prototype of about 50 lines passes the prototype's hosts and finds
-**175 such functions in 11 of today's 13 system files** (`Setup` 51, `Economy` 22, `Story` 17, `Vault` 16, `Arena` 15,
-`Matchmaker` 14, `Village` 13, `Challenge` 10, `Collection` 8, `Rewards` 8, `Avatar` 1). It is therefore not added
-now: it lands with #1181 (A3), which thins the first system file, run on a list of the system files that pass it, a
-list each later issue extends. It cannot see a rule written inside an entry point's body; the review does.
+**The check**, `scripts/check-system-files.sh` (static, no build; run by the CI's `build` job with its tests,
+`scripts/check-system-files.test.sh`), fails on any `fn` with a body in a system file outside an `#[abi(embed_v0)]`
+impl, an impl `of <Name>Port<ContractState>`, `#[external(v0)]`, `#[constructor]` or `#[l1_handler]` (comments and
+strings removed first; declarations of traits ignored). Today it finds **175 such functions in 11 of the 13 system
+files** (`Setup` 51, `Economy` 22, `Story` 17, `Vault` 16, `Arena` 15, `Matchmaker` 14, `Village` 13, `Challenge` 10,
+`Collection` 8, `Rewards` 8, `Avatar` 1). Those 11 are listed in the script's `LEGACY`, each with the issue that thins
+it where one is planned. Every other system file, and every new one, is checked. The check also fails when a listed
+file passes or no longer exists, so the list only shrinks: the pull request that thins a file removes its line. It
+cannot see a rule written inside an entry point's body; the review does.
 
 ## 7. The gas rules
 
@@ -310,8 +330,8 @@ committed ceilings use.
 | 4 | Flags are bitmaps; small tables are constants | `Bitmap::set_bit_at` about 0.25M against a `bit(index)` product; table lookups with a computed shift 30k to 190k (`structure-state.md`) |
 | 5 | No `u256` outside the ERC20 interfaces; no division in a loop | not measured on its own |
 | 6 | One VRF draw per transaction, extended by Poseidon | a VRF draw about 1.0M on the devnet mock (`gas.cairo`, CHALLENGE-VRF); a Poseidon of 3 inputs 10,324 (test) |
-| 7 | No call on a move; at most the call budget; one call per contract reached | a library call 138,440 (release; `class-headroom.md`); a contract call 93,830 (release), 95,020 (test), and as much again for a second call to the same contract (section 2) |
-| 8 | An address used by a call is read once per transaction | 20,280 (release), 41,500 (test) per read (section 2) |
+| 7 | No call on a move; at most the call budget; one call per contract reached | a contract call 93,830 (release), 95,020 (test), a library call 2,400 less, and as much again for a second call to the same contract (section 2); a library call carrying a move 138,440 (release; `class-headroom.md`) |
+| 8 | An address used by a call is read once per transaction | 20,280 (release), 41,600 (test) per read (section 2) |
 | 9 | Events carry what the indexer needs, packed, few keys | an event 32,800 to 37,000 (test; `g7-gas-plan.md` 1.4) |
 | 10 | Measured, not estimated: a gas test with a ceiling per new or changed entry point; each touched class against 73,728 in its pull request | the template below |
 
@@ -341,9 +361,11 @@ A pull request that changes an entry point quotes its figure in both profiles (`
 
 ## 8. Open points of the plan settled here
 
-- **#1179, open point 1 (remote ports by contract call or by library call)**: contract calls, the default. A remote
-  port by contract call costs 115,410 L2 gas in release with one felt, a library call 138,440 with its move; the
-  contract call keeps each contract's storage its own. The library call stays the fallback of `class-headroom.md`.
+- **#1179, open point 1 (remote ports by contract call or by library call)**: contract calls, the default. Measured
+  with the same payload, a library call costs 2,400 L2 gas less (113,010 against 115,410 in release with one felt,
+  section 2), so the gas does not decide; the state does. A port changes state its owner holds, and a library call
+  runs on the caller's storage, so it cannot reach that state. The library call stays the fallback of
+  `class-headroom.md` for code without state of its own.
 - **#1178, open point 3 (the size cap on an L3)**: the default, Starknet's 81,920 with the 90 % line, as one variable of
   `scripts/class-sizes.sh`: `CLASS_CAP` (environment, default 81,920), the Sierra and the CASM cap alike; a run on an L3
   with a larger cap is `CLASS_CAP=<felts> scripts/class-sizes.sh`. A larger cap only merges contracts.
@@ -358,7 +380,9 @@ A pull request that changes an entry point quotes its figure in both profiles (`
   profile's `inlining-strategy = "avoid"` copied from `contracts/Scarb.toml`), deleted after the measure; no Cairo of it
   is merged. Sizes from `scarb --release build` (`casm = true`), counted as `scripts/class-sizes.sh` counts them. Gas
   from `snforge test` (test profile) and `snforge test --release`, each figure the delta of `get_available_gas` around
-  one call; both runs give the same figures on a rerun.
+  one call; both runs give the same figures on a rerun. The `lib_` rows of section 2 were added to `Caller` after the
+  first run; in the run that measured them the test-profile figures of the other rows moved by 100 (the class grew)
+  and the release figures did not move. Section 2 gives that run's figures.
 - **Today's sizes**: `scripts/class-sizes.sh` on `7aac64b5a`, and the per-module split from the same build's class
   files.
 - **Code paths** (section 5, calls): read from `contracts/src/systems/` on `7aac64b5a`.

@@ -55,6 +55,8 @@ jobs:
               - 'scripts/abis.sh'
               - 'scripts/class-sizes.sh'
               - 'scripts/check-artifact-names.sh'
+              - 'scripts/check-system-files.sh'
+              - 'scripts/check-system-files.test.sh'
               - 'scripts/deploy.sh'
               - 'scripts/measure.sh'
               - 'scripts/node/run-sample.sh'
@@ -184,6 +186,10 @@ jobs:
       # in seconds and not after the build. This job runs on contracts/**, deploy.sh and signer/** (the `contracts` filter).
       - name: Artifact names the scripts load exist in the build
         run: scripts/check-artifact-names.sh
+        shell: bash
+      # Static too (contracts-v2.md, section 6): a system file holds entry points, constructors and ports only.
+      - name: System files hold the assembly only
+        run: scripts/check-system-files.test.sh && scripts/check-system-files.sh
         shell: bash
       - name: Build
         working-directory: ${{ env.WORKING_DIRECTORY }}
