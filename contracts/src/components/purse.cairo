@@ -6,15 +6,15 @@
 //!
 //! Storage, flat: `accounts` and `spenders`, the names `Setup` stored them under, so their
 //! addresses do not move (`docs/architecture/upgrades.md`). Its events are `Setup`'s
-//! (`SetupLog` port): its own `Event` is empty until #1182 (A4).
+//! (emitted on the contract): its own `Event` is empty until #1182 (A4).
 
 #[starknet::component]
 pub mod PurseComponent {
     use paved::ports::access::AccessPort;
-    use paved::ports::setup_log::SetupLogPort;
     use paved::purse::packing::AccountPacking;
     use paved::systems::setup::Account;
     use paved::systems::setup::Setup::{CobblesSpent, Event as SetupEvent, SpenderSet, errors};
+    use starknet::event::EventEmitter;
     use starknet::storage::{Map, StorageMapReadAccess, StorageMapWriteAccess};
     use starknet::{ContractAddress, get_caller_address};
 
@@ -37,7 +37,7 @@ pub mod PurseComponent {
         TContractState,
         +HasComponent<TContractState>,
         impl Access: AccessPort<TContractState>,
-        impl Log: SetupLogPort<TContractState>,
+        +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
         /// The account of `player_id` (the `Ledger` port's read).
@@ -62,7 +62,7 @@ pub mod PurseComponent {
             Access::assert_owner(self.get_contract());
             self.spenders.write(spender, allowed);
             let mut contract = self.get_contract_mut();
-            Log::log(ref contract, SetupEvent::SpenderSet(SpenderSet { spender, allowed }));
+            contract.emit(SpenderSet { spender, allowed });
         }
 
         #[inline(always)]
@@ -90,12 +90,10 @@ pub mod PurseComponent {
             account.cobbles -= cobbles.into();
             self.accounts.write(player_id, account);
             let mut contract = self.get_contract_mut();
-            Log::log(
-                ref contract,
-                SetupEvent::CobblesSpent(
+            contract
+                .emit(
                     CobblesSpent { player_id, spender, reason, cobbles, balance: account.cobbles },
-                ),
-            );
+                );
             account.cobbles
         }
     }

@@ -6,15 +6,14 @@
 //! write.
 //!
 //! Storage, flat: `skin_prices`, `skins`, `active_skins` and `skin_tiers`, the names `Setup`
-//! stored them under. Its events are `Setup`'s (`SetupLog` port): its own `Event` is empty until
-//! #1182 (A4).
+//! stored them under. Its events are `Setup`'s (emitted on the contract): its own `Event` is empty
+//! until #1182 (A4).
 
 #[starknet::component]
 pub mod SkinComponent {
     use core::num::traits::Zero;
     use paved::ports::access::AccessPort;
     use paved::ports::ledger::LedgerPort;
-    use paved::ports::setup_log::SetupLogPort;
     use paved::ports::wiring::WiringPort;
     use paved::skins::packing::{
         PLANS, SKIN_PRICE_MAX, SKIN_PRICE_MIN, active_themes, byte_unit, skin_bit,
@@ -23,6 +22,7 @@ pub mod SkinComponent {
     use paved::systems::setup::Setup::{
         Event as SetupEvent, SkinBought, SkinPriced, SkinTierSet, SkinsActivated, errors,
     };
+    use starknet::event::EventEmitter;
     use starknet::get_caller_address;
     use starknet::storage::{Map, StorageMapReadAccess, StorageMapWriteAccess};
 
@@ -53,7 +53,7 @@ pub mod SkinComponent {
         impl Access: AccessPort<TContractState>,
         impl Ledger: LedgerPort<TContractState>,
         impl Wiring: WiringPort<TContractState>,
-        impl Log: SetupLogPort<TContractState>,
+        +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
         /// Prices the skin of `plan` (1 to 19) in `theme` (1 to 255), owner only: 50 to 100
@@ -72,7 +72,7 @@ pub mod SkinComponent {
             // [Effect] The price
             self.skin_prices.write((theme, plan), cobbles);
             let mut contract = self.get_contract_mut();
-            Log::log(ref contract, SetupEvent::SkinPriced(SkinPriced { theme, plan, cobbles }));
+            contract.emit(SkinPriced { theme, plan, cobbles });
         }
 
         /// The caller buys the skin of `plan` in `theme` for itself, once, for its price in
@@ -105,12 +105,10 @@ pub mod SkinComponent {
             account.cobbles -= price.into();
             Ledger::set_account(ref contract, player_id, account);
             self.skins.write((player_id, theme), owned | flag);
-            Log::log(
-                ref contract,
-                SetupEvent::SkinBought(
+            contract
+                .emit(
                     SkinBought { player_id, theme, plan, cobbles: price, balance: account.cobbles },
-                ),
-            );
+                );
         }
 
         /// The caller sets the active theme of each `(plan, theme)` it names: theme 0 always, any
@@ -159,9 +157,7 @@ pub mod SkinComponent {
             let active: felt252 = u256 { low, high }.try_into().unwrap();
             self.active_skins.write(player_id, active);
             let mut contract = self.get_contract_mut();
-            Log::log(
-                ref contract, SetupEvent::SkinsActivated(SkinsActivated { player_id, active }),
-            );
+            contract.emit(SkinsActivated { player_id, active });
         }
 
         #[inline(always)]
@@ -191,7 +187,7 @@ pub mod SkinComponent {
             // [Effect] The tier
             self.skin_tiers.write((theme, plan), min_tier);
             let mut contract = self.get_contract_mut();
-            Log::log(ref contract, SetupEvent::SkinTierSet(SkinTierSet { theme, plan, min_tier }));
+            contract.emit(SkinTierSet { theme, plan, min_tier });
         }
 
         #[inline(always)]

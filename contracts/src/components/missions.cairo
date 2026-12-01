@@ -15,7 +15,7 @@
 //!   XP is written in the same write of the account slot as the claim's other fields.
 //!
 //! Storage, flat: the names `Setup` stored them under, so their addresses do not move. Its events
-//! are `Setup`'s (`SetupLog` port): its own `Event` is empty until #1182 (A4).
+//! are `Setup`'s (emitted on the contract): its own `Event` is empty until #1182 (A4).
 
 #[starknet::component]
 pub mod MissionsComponent {
@@ -36,7 +36,6 @@ pub mod MissionsComponent {
     };
     use paved::ports::access::AccessPort;
     use paved::ports::ledger::LedgerPort;
-    use paved::ports::setup_log::SetupLogPort;
     use paved::ports::wiring::WiringPort;
     use paved::purse::packing::AccountTrait;
     use paved::systems::rewards::{
@@ -61,6 +60,7 @@ pub mod MissionsComponent {
     use quiver_quest::types::mode::Mode as QuestMode;
     use quiver_quest::types::schedule::QuestSchedule;
     use quiver_quest::types::task::QuestTask;
+    use starknet::event::EventEmitter;
     use starknet::storage::{Map, StorageMapReadAccess, StorageMapWriteAccess};
     use starknet::{ContractAddress, get_block_timestamp, get_caller_address};
 
@@ -115,7 +115,7 @@ pub mod MissionsComponent {
         impl Access: AccessPort<TContractState>,
         impl Ledger: LedgerPort<TContractState>,
         impl Wiring: WiringPort<TContractState>,
-        impl Log: SetupLogPort<TContractState>,
+        +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
         // Definitions (`ISetup`)
@@ -184,12 +184,8 @@ pub mod MissionsComponent {
             // [Effect] A retired achievement has no cobbles (cobbles v1, 3.2)
             if self.achievement_cobbles.read(achievement_id).cobbles != 0 {
                 self.achievement_cobbles.write(achievement_id, Default::default());
-                self
-                    .log(
-                        SetupEvent::AchievementCobblesSet(
-                            AchievementCobblesSet { achievement_id, cobbles: 0 },
-                        ),
-                    );
+                let mut contract = self.get_contract_mut();
+                contract.emit(AchievementCobblesSet { achievement_id, cobbles: 0 });
             }
         }
 
@@ -248,7 +244,7 @@ pub mod MissionsComponent {
                 let xp = report_xp(achievements);
                 if xp != 0 {
                     let xp = account.add_xp(xp);
-                    Log::log(ref contract, xp_gained(player_id, XP_CHALLENGE, xp, account.xp));
+                    contract.emit(xp_gained(player_id, XP_CHALLENGE, xp, account.xp));
                 }
                 Ledger::set_account(ref contract, player_id, account);
             }
@@ -344,7 +340,8 @@ pub mod MissionsComponent {
                 ids.append(quest_id);
                 self.quest_lists.write(kind, list_word(ids.span()));
             }
-            self.log(SetupEvent::QuestCobblesSet(QuestCobblesSet { quest_id, cobbles, kind }));
+            let mut contract = self.get_contract_mut();
+            contract.emit(QuestCobblesSet { quest_id, cobbles, kind });
         }
 
         /// Sets the cobbles of a defined, live achievement, owner only: 10 to 90, or 0 to remove
@@ -359,12 +356,8 @@ pub mod MissionsComponent {
             // [Effect] 0 removes the cobbles
             if cobbles == 0 {
                 self.achievement_cobbles.write(achievement_id, Default::default());
-                self
-                    .log(
-                        SetupEvent::AchievementCobblesSet(
-                            AchievementCobblesSet { achievement_id, cobbles: 0 },
-                        ),
-                    );
+                let mut contract = self.get_contract_mut();
+                contract.emit(AchievementCobblesSet { achievement_id, cobbles: 0 });
                 return;
             }
             assert(
@@ -400,12 +393,8 @@ pub mod MissionsComponent {
                     achievement_id,
                     AchievementCobbles { cobbles, task: task.task_id, total: task.total },
                 );
-            self
-                .log(
-                    SetupEvent::AchievementCobblesSet(
-                        AchievementCobblesSet { achievement_id, cobbles },
-                    ),
-                );
+            let mut contract = self.get_contract_mut();
+            contract.emit(AchievementCobblesSet { achievement_id, cobbles });
         }
 
         /// The caller claims the cobbles of a quest for `period`, once.
@@ -468,9 +457,8 @@ pub mod MissionsComponent {
             account.achievements_claimed = account.achievements_claimed | flag;
             account.cobbles += entry.cobbles.into();
             Ledger::set_account(ref contract, player_id, account);
-            Log::log(
-                ref contract,
-                SetupEvent::CobblesClaimed(
+            contract
+                .emit(
                     CobblesClaimed {
                         player_id,
                         kind: CLAIM_ACHIEVEMENT,
@@ -479,8 +467,7 @@ pub mod MissionsComponent {
                         cobbles: entry.cobbles,
                         balance: account.cobbles,
                     },
-                ),
-            );
+                );
         }
 
         /// The caller's credit of a day (`DAILY`) or a week (`WEEKLY`): every quest of that kind's
@@ -518,12 +505,7 @@ pub mod MissionsComponent {
             let mut account = Ledger::account(@contract, player_id);
             account.credits += 1;
             Ledger::set_account(ref contract, player_id, account);
-            Log::log(
-                ref contract,
-                SetupEvent::CreditClaimed(
-                    CreditClaimed { player_id, kind, period, credits: account.credits },
-                ),
-            );
+            contract.emit(CreditClaimed { player_id, kind, period, credits: account.credits });
         }
 
         /// Spends one credit of `player_id` for the free game `game_id`: an allowlisted reporter
@@ -541,12 +523,7 @@ pub mod MissionsComponent {
             // [Effect] One credit less
             account.credits -= 1;
             Ledger::set_account(ref contract, player_id, account);
-            Log::log(
-                ref contract,
-                SetupEvent::CreditSpent(
-                    CreditSpent { player_id, game_id, credits: account.credits },
-                ),
-            );
+            contract.emit(CreditSpent { player_id, game_id, credits: account.credits });
         }
 
         #[inline(always)]
@@ -601,9 +578,8 @@ pub mod MissionsComponent {
                 let cobbles = star * STAR_COBBLES;
                 account.cobbles += cobbles.into();
                 total += cobbles.into();
-                Log::log(
-                    ref contract,
-                    SetupEvent::CobblesClaimed(
+                contract
+                    .emit(
                         CobblesClaimed {
                             player_id,
                             kind: CLAIM_STORY,
@@ -612,13 +588,12 @@ pub mod MissionsComponent {
                             cobbles,
                             balance: account.cobbles,
                         },
-                    ),
-                );
+                    );
                 star += 1;
             }
             // [Effect] The XP of the stars (#641), in the same write
             let xp = account.add_xp((stars - paid).into() * STAR_XP);
-            Log::log(ref contract, xp_gained(player_id, XP_STORY, xp, account.xp));
+            contract.emit(xp_gained(player_id, XP_STORY, xp, account.xp));
             Ledger::set_account(ref contract, player_id, account);
             // [Interaction] The village reward of a run that gained a star (#642)
             if GRANTS_STORY {
@@ -650,9 +625,8 @@ pub mod MissionsComponent {
             let mut account = Ledger::account(@contract, player_id);
             account.cobbles += cobbles.into();
             Ledger::set_account(ref contract, player_id, account);
-            Log::log(
-                ref contract,
-                SetupEvent::CobblesClaimed(
+            contract
+                .emit(
                     CobblesClaimed {
                         player_id,
                         kind,
@@ -661,8 +635,7 @@ pub mod MissionsComponent {
                         cobbles,
                         balance: account.cobbles,
                     },
-                ),
-            );
+                );
             account.cobbles
         }
 
@@ -757,9 +730,8 @@ pub mod MissionsComponent {
             let mut account = Ledger::account(@contract, player_id);
             account.cobbles += cobbles.into();
             Ledger::set_account(ref contract, player_id, account);
-            Log::log(
-                ref contract,
-                SetupEvent::CobblesClaimed(
+            contract
+                .emit(
                     CobblesClaimed {
                         player_id,
                         kind: CLAIM_REWARD,
@@ -768,8 +740,7 @@ pub mod MissionsComponent {
                         cobbles,
                         balance: account.cobbles,
                     },
-                ),
-            );
+                );
             account.cobbles
         }
     }
@@ -780,16 +751,9 @@ pub mod MissionsComponent {
         +HasComponent<TContractState>,
         impl Ledger: LedgerPort<TContractState>,
         impl Wiring: WiringPort<TContractState>,
-        impl Log: SetupLogPort<TContractState>,
+        +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of PrivateTrait<TContractState> {
-        /// Emits one of `Setup`'s events.
-        #[inline(always)]
-        fn log(ref self: ComponentState<TContractState>, event: SetupEvent) {
-            let mut contract = self.get_contract_mut();
-            Log::log(ref contract, event);
-        }
-
         /// The cobbles of a quest claimed: credited to the account, with `CobblesClaimed`.
         #[inline(always)]
         fn credit_quest(
@@ -803,9 +767,8 @@ pub mod MissionsComponent {
             let mut account = Ledger::account(@contract, player_id);
             account.cobbles += cobbles.into();
             Ledger::set_account(ref contract, player_id, account);
-            Log::log(
-                ref contract,
-                SetupEvent::CobblesClaimed(
+            contract
+                .emit(
                     CobblesClaimed {
                         player_id,
                         kind: CLAIM_QUEST,
@@ -814,8 +777,7 @@ pub mod MissionsComponent {
                         cobbles,
                         balance: account.cobbles,
                     },
-                ),
-            );
+                );
         }
 
         /// The claim of a PvP mission (#644), from the PvP ledger: as `claim_quest`.
@@ -858,12 +820,8 @@ pub mod MissionsComponent {
                 self.quest_lists.write(entry.kind, list_word(kept.span()));
                 self.quest_cobbles.write(quest_id, Default::default());
             }
-            self
-                .log(
-                    SetupEvent::QuestCobblesSet(
-                        QuestCobblesSet { quest_id, cobbles: 0, kind: entry.kind },
-                    ),
-                );
+            let mut contract = self.get_contract_mut();
+            contract.emit(QuestCobblesSet { quest_id, cobbles: 0, kind: entry.kind });
         }
     }
     /// Grants `player_id` a village reward on `rewards`, if one is set (#642); at its daily cap

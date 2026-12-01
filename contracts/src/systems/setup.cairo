@@ -17,8 +17,9 @@
 //!   the cobbles the reporters credit, and the PvP and league tallies.
 //!
 //! Their ports, all local here: `Ledger` (the account slot, owned by `PurseComponent`), `Access`
-//! (the owner, the reporters), `Wiring` (the `Economy` and `Rewards` addresses) and `SetupLog`
-//! (the events below, which keep their names and fields).
+//! (the owner, the reporters) and `Wiring` (the `Economy` and `Rewards` addresses). The events
+//! below keep their names, fields and paths: the components emit them on the contract (their own
+//! `Event` enums are empty until #1182 (A4) moves each event into its component).
 //!
 //! The mode contracts report to it: an allowlisted reporter (today `Challenge`) sends one `report`
 //! per game over, with the entries its own tally gives (`paved::quests`); `Setup` knows tasks, not
@@ -399,7 +400,6 @@ pub mod Setup {
     use paved::components::skin::SkinComponent;
     use paved::ports::access::AccessPort;
     use paved::ports::ledger::LedgerPort;
-    use paved::ports::setup_log::SetupLogPort;
     use paved::ports::wiring::WiringPort;
     use quiver_achievement::component::AchievementComponent;
     use quiver_quest::component::QuestComponent;
@@ -1079,13 +1079,6 @@ pub mod Setup {
         #[inline(always)]
         fn rewards(self: @ContractState) -> ContractAddress {
             self.rewards.read()
-        }
-    }
-
-    impl SetupLogLocal of SetupLogPort<ContractState> {
-        #[inline(always)]
-        fn log(ref self: ContractState, event: Event) {
-            self.emit(event);
         }
     }
 }

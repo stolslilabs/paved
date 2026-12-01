@@ -5,7 +5,7 @@
 //! credited to the account slot (`Ledger` port) in the same call.
 //!
 //! Storage, flat: `packs`, the name `Setup` stored them under. Its events are `Setup`'s
-//! (`SetupLog` port): its own `Event` is empty until #1182 (A4).
+//! (emitted on the contract): its own `Event` is empty until #1182 (A4).
 
 #[starknet::component]
 pub mod PackComponent {
@@ -14,11 +14,11 @@ pub mod PackComponent {
     use paved::packs::packing::{MAX_PACK_ID, PackPacking};
     use paved::ports::access::AccessPort;
     use paved::ports::ledger::LedgerPort;
-    use paved::ports::setup_log::SetupLogPort;
     use paved::ports::wiring::WiringPort;
     use paved::systems::economy::{IEconomyDispatcher, IEconomyDispatcherTrait};
     use paved::systems::setup::Pack;
     use paved::systems::setup::Setup::{Event as SetupEvent, PackBought, PackSet, errors};
+    use starknet::event::EventEmitter;
     use starknet::storage::{Map, StorageMapReadAccess, StorageMapWriteAccess};
     use starknet::{ContractAddress, get_caller_address, get_contract_address};
 
@@ -40,7 +40,7 @@ pub mod PackComponent {
         impl Access: AccessPort<TContractState>,
         impl Ledger: LedgerPort<TContractState>,
         impl Wiring: WiringPort<TContractState>,
-        impl Log: SetupLogPort<TContractState>,
+        +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
         /// Sets a pack, owner only: `pack_id` 1 to 8, `cobbles` and `price` non-zero. Emits
@@ -60,9 +60,7 @@ pub mod PackComponent {
             // [Effect] The pack
             self.packs.write(pack_id, Pack { cobbles, price, active });
             let mut contract = self.get_contract_mut();
-            Log::log(
-                ref contract, SetupEvent::PackSet(PackSet { pack_id, cobbles, price, active }),
-            );
+            contract.emit(PackSet { pack_id, cobbles, price, active });
         }
 
         /// The caller buys an active pack for itself. Emits `PackBought`.
@@ -101,9 +99,8 @@ pub mod PackComponent {
                 referrer
             };
             let referrer = economy.sell(player, price, referrer, min_out);
-            Log::log(
-                ref contract,
-                SetupEvent::PackBought(
+            contract
+                .emit(
                     PackBought {
                         player_id,
                         pack_id,
@@ -112,8 +109,7 @@ pub mod PackComponent {
                         referrer,
                         balance: account.cobbles,
                     },
-                ),
-            );
+                );
         }
 
         #[inline(always)]

@@ -109,7 +109,6 @@ pub mod skins {
 pub mod ports {
     pub mod access;
     pub mod ledger;
-    pub mod setup_log;
     pub mod wiring;
 }
 

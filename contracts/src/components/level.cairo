@@ -4,18 +4,18 @@
 //! Challenge game over and a Story star credit their XP in the same write as their other effects
 //! (`MissionsComponent`); PvP credits it here (`credit_xp`, #643).
 //!
-//! No storage. Its events are `Setup`'s (`SetupLog` port): its own `Event` is empty until #1182
-//! (A4).
+//! No storage. Its events are `Setup`'s (emitted on the contract): its own `Event` is empty until
+//! #1182 (A4).
 
 #[starknet::component]
 pub mod LevelComponent {
     use paved::level::curve::{MAX_CREDIT_XP, XP_ATTACK, XP_DEFENCE, level_floor, level_of};
     use paved::ports::access::AccessPort;
     use paved::ports::ledger::LedgerPort;
-    use paved::ports::setup_log::SetupLogPort;
     use paved::purse::packing::AccountTrait;
     use paved::systems::setup::PlayerLevel;
     use paved::systems::setup::Setup::{Event as SetupEvent, XpGained, errors};
+    use starknet::event::EventEmitter;
     use starknet::get_caller_address;
 
     #[storage]
@@ -31,7 +31,7 @@ pub mod LevelComponent {
         +HasComponent<TContractState>,
         impl Access: AccessPort<TContractState>,
         impl Ledger: LedgerPort<TContractState>,
-        impl Log: SetupLogPort<TContractState>,
+        +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
         /// Credits `player_id` `xp` XP (1 to `MAX_CREDIT_XP`) for `source`, `XP_ATTACK` or
@@ -49,7 +49,7 @@ pub mod LevelComponent {
             let mut account = Ledger::account(@contract, player_id);
             let added = account.add_xp(xp);
             Ledger::set_account(ref contract, player_id, account);
-            Log::log(ref contract, xp_gained(player_id, source, added, account.xp));
+            contract.emit(xp_gained(player_id, source, added, account.xp));
         }
 
         /// The XP and level of a player; level 1 at 0 XP.
@@ -67,7 +67,7 @@ pub mod LevelComponent {
     }
 
     /// The `XpGained` of a credit: `xp` added, `total` the player's XP after it.
-    pub fn xp_gained(player_id: felt252, source: u8, xp: u32, total: u32) -> SetupEvent {
-        SetupEvent::XpGained(XpGained { player_id, source, xp, total, level: level_of(total) })
+    pub fn xp_gained(player_id: felt252, source: u8, xp: u32, total: u32) -> XpGained {
+        XpGained { player_id, source, xp, total, level: level_of(total) }
     }
 }
