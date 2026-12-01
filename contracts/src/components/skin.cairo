@@ -1,7 +1,7 @@
 //! Skin component (#1181, A3): the skins of the tile plans (cobbles v1, part 3,
 //! `docs/architecture/cobbles-v1.md`, 5), moved from `systems/setup.cairo` with no change of
 //! behaviour. The owner prices the skin of a plan in a theme, and may reserve it to a tier of
-//! that plan (`Rewards.tier`, #642; `Wiring` port); the player buys it for itself with cobbles
+//! that plan (`Rewards.tier`, #642; `Rewards` port); the player buys it for itself with cobbles
 //! (`Ledger` port), once, and sets which owned skin is active for each of the 19 plans in one
 //! write.
 //!
@@ -11,14 +11,12 @@
 
 #[starknet::component]
 pub mod SkinComponent {
-    use core::num::traits::Zero;
     use paved::ports::access::AccessPort;
     use paved::ports::ledger::LedgerPort;
-    use paved::ports::wiring::WiringPort;
+    use paved::ports::rewards::RewardsPort;
     use paved::skins::packing::{
         PLANS, SKIN_PRICE_MAX, SKIN_PRICE_MIN, active_themes, byte_unit, skin_bit,
     };
-    use paved::systems::rewards::{IRewardsDispatcher, IRewardsDispatcherTrait};
     use paved::systems::setup::Setup::{
         Event as SetupEvent, SkinBought, SkinPriced, SkinTierSet, SkinsActivated, errors,
     };
@@ -52,7 +50,7 @@ pub mod SkinComponent {
         +HasComponent<TContractState>,
         impl Access: AccessPort<TContractState>,
         impl Ledger: LedgerPort<TContractState>,
-        impl Wiring: WiringPort<TContractState>,
+        impl Rewards: RewardsPort<TContractState>,
         +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
@@ -90,12 +88,7 @@ pub mod SkinComponent {
             // [Check] The tier of the plan, for a skin reserved to one (#642)
             let min_tier = self.skin_tiers.read((theme, plan));
             if min_tier != 0 {
-                let rewards = Wiring::rewards(@contract);
-                let tier = if rewards.is_zero() {
-                    0
-                } else {
-                    IRewardsDispatcher { contract_address: rewards }.tier(player_id, plan)
-                };
+                let tier = Rewards::tier(@contract, player_id, plan);
                 assert(tier >= min_tier, errors::TIER_TOO_LOW);
             }
             let mut account = Ledger::account(@contract, player_id);
@@ -193,6 +186,45 @@ pub mod SkinComponent {
         #[inline(always)]
         fn skin_tier(self: @ComponentState<TContractState>, theme: u8, plan: u8) -> u8 {
             self.skin_tiers.read((theme, plan))
+        }
+    }
+}
+
+/// The hosting of `SkinComponent` without `component!` (#1181, A3; `paved::ports::host`): its
+/// `HasComponent` from the `Host` port, so its empty `Event` stays out of the host's event enum and
+/// ABI. A host embeds it with `impl SkinHosted = host::Hosted<ContractState>;`.
+pub mod host {
+    use paved::ports::host::HostPort;
+    use super::SkinComponent::{ComponentState, Event, HasComponent, unsafe_new_component_state};
+
+    pub impl Hosted<
+        TContractState, impl Host: HostPort<TContractState>, +Drop<TContractState>,
+    > of HasComponent<TContractState> {
+        #[inline(always)]
+        fn get_component(self: @TContractState) -> @ComponentState<TContractState> {
+            @unsafe_new_component_state::<TContractState>()
+        }
+
+        #[inline(always)]
+        fn get_component_mut(ref self: TContractState) -> ComponentState<TContractState> {
+            unsafe_new_component_state::<TContractState>()
+        }
+
+        #[inline(always)]
+        fn get_contract(self: @ComponentState<TContractState>) -> @TContractState {
+            @Host::contract()
+        }
+
+        #[inline(always)]
+        fn get_contract_mut(ref self: ComponentState<TContractState>) -> TContractState {
+            Host::contract()
+        }
+
+        /// The component emits nothing of its own: its events are the host's.
+        fn emit<S, impl IntoImp: Into<S, Event>>(
+            ref self: ComponentState<TContractState>, event: S,
+        ) {
+            let _event: Event = IntoImp::into(event);
         }
     }
 }

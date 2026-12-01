@@ -108,8 +108,10 @@ pub mod skins {
 
 pub mod ports {
     pub mod access;
+    pub mod economy;
+    pub mod host;
     pub mod ledger;
-    pub mod wiring;
+    pub mod rewards;
 }
 
 pub mod components {

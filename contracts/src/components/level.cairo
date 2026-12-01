@@ -71,3 +71,42 @@ pub mod LevelComponent {
         XpGained { player_id, source, xp, total, level: level_of(total) }
     }
 }
+
+/// The hosting of `LevelComponent` without `component!` (#1181, A3; `paved::ports::host`): its
+/// `HasComponent` from the `Host` port, so its empty `Event` stays out of the host's event enum and
+/// ABI. A host embeds it with `impl LevelHosted = host::Hosted<ContractState>;`.
+pub mod host {
+    use paved::ports::host::HostPort;
+    use super::LevelComponent::{ComponentState, Event, HasComponent, unsafe_new_component_state};
+
+    pub impl Hosted<
+        TContractState, impl Host: HostPort<TContractState>, +Drop<TContractState>,
+    > of HasComponent<TContractState> {
+        #[inline(always)]
+        fn get_component(self: @TContractState) -> @ComponentState<TContractState> {
+            @unsafe_new_component_state::<TContractState>()
+        }
+
+        #[inline(always)]
+        fn get_component_mut(ref self: TContractState) -> ComponentState<TContractState> {
+            unsafe_new_component_state::<TContractState>()
+        }
+
+        #[inline(always)]
+        fn get_contract(self: @ComponentState<TContractState>) -> @TContractState {
+            @Host::contract()
+        }
+
+        #[inline(always)]
+        fn get_contract_mut(ref self: ComponentState<TContractState>) -> TContractState {
+            Host::contract()
+        }
+
+        /// The component emits nothing of its own: its events are the host's.
+        fn emit<S, impl IntoImp: Into<S, Event>>(
+            ref self: ComponentState<TContractState>, event: S,
+        ) {
+            let _event: Event = IntoImp::into(event);
+        }
+    }
+}

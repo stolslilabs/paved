@@ -19,7 +19,6 @@
 
 #[starknet::component]
 pub mod MissionsComponent {
-    use core::num::traits::Zero;
     use paved::components::level::LevelComponent::xp_gained;
     use paved::constants;
     use paved::level::curve::{STAR_XP, XP_CHALLENGE, XP_STORY, report_xp};
@@ -36,11 +35,10 @@ pub mod MissionsComponent {
     };
     use paved::ports::access::AccessPort;
     use paved::ports::ledger::LedgerPort;
-    use paved::ports::wiring::WiringPort;
+    use paved::ports::rewards::RewardsPort;
     use paved::purse::packing::AccountTrait;
     use paved::systems::rewards::{
-        GRANTS_CHALLENGE, GRANTS_PVP, GRANTS_STORY, IRewardsDispatcher, IRewardsDispatcherTrait,
-        SOURCE_CHALLENGE, SOURCE_PVP, SOURCE_STORY,
+        GRANTS_CHALLENGE, GRANTS_PVP, GRANTS_STORY, SOURCE_CHALLENGE, SOURCE_PVP, SOURCE_STORY,
     };
     use paved::systems::setup::Setup::{
         AchievementCobblesSet, CobblesClaimed, CreditClaimed, CreditSpent, Event as SetupEvent,
@@ -114,7 +112,7 @@ pub mod MissionsComponent {
         +AchievementTracking<TContractState>,
         impl Access: AccessPort<TContractState>,
         impl Ledger: LedgerPort<TContractState>,
-        impl Wiring: WiringPort<TContractState>,
+        impl Rewards: RewardsPort<TContractState>,
         +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
@@ -254,7 +252,7 @@ pub mod MissionsComponent {
             }
             // [Interaction] The village reward of the game over (#642)
             if GRANTS_CHALLENGE {
-                grant_reward(Wiring::rewards(@contract), player_id, SOURCE_CHALLENGE);
+                Rewards::grant(ref contract, player_id, SOURCE_CHALLENGE);
             }
         }
 
@@ -600,7 +598,7 @@ pub mod MissionsComponent {
             Ledger::set_account(ref contract, player_id, account);
             // [Interaction] The village reward of a run that gained a star (#642)
             if GRANTS_STORY {
-                grant_reward(Wiring::rewards(@contract), player_id, SOURCE_STORY);
+                Rewards::grant(ref contract, player_id, SOURCE_STORY);
             }
             total
         }
@@ -680,7 +678,7 @@ pub mod MissionsComponent {
             }
             // [Interaction] The village reward of the attack (#642)
             if GRANTS_PVP {
-                grant_reward(Wiring::rewards(@contract), player_id, SOURCE_PVP);
+                Rewards::grant(ref contract, player_id, SOURCE_PVP);
             }
         }
 
@@ -753,7 +751,7 @@ pub mod MissionsComponent {
         TContractState,
         +HasComponent<TContractState>,
         impl Ledger: LedgerPort<TContractState>,
-        impl Wiring: WiringPort<TContractState>,
+        impl Rewards: RewardsPort<TContractState>,
         +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of PrivateTrait<TContractState> {
@@ -827,13 +825,6 @@ pub mod MissionsComponent {
             contract.emit(QuestCobblesSet { quest_id, cobbles: 0, kind: entry.kind });
         }
     }
-    /// Grants `player_id` a village reward on `rewards`, if one is set (#642); at its daily cap
-    /// `Rewards` does nothing.
-    fn grant_reward(rewards: ContractAddress, player_id: felt252, source: u8) {
-        if rewards.is_non_zero() {
-            IRewardsDispatcher { contract_address: rewards }.grant(player_id, source);
-        }
-    }
 }
 
 /// quiver's hooks of a host of `MissionsComponent` (#1181): apart from the component, whose own
@@ -891,6 +882,45 @@ pub mod hooks {
             self: @AchievementComponent::ComponentState<TContractState>, caller: ContractAddress,
         ) -> bool {
             caller == Access::owner(self.get_contract())
+        }
+    }
+}
+
+/// The hosting of `MissionsComponent` without `component!` (#1181, A3; `paved::ports::host`): its
+/// `HasComponent` from the `Host` port, so its empty `Event` stays out of the host's event enum and
+/// ABI. A host embeds it with `impl MissionsHosted = host::Hosted<ContractState>;`.
+pub mod host {
+    use paved::ports::host::HostPort;
+    use super::MissionsComponent::{ComponentState, Event, HasComponent, unsafe_new_component_state};
+
+    pub impl Hosted<
+        TContractState, impl Host: HostPort<TContractState>, +Drop<TContractState>,
+    > of HasComponent<TContractState> {
+        #[inline(always)]
+        fn get_component(self: @TContractState) -> @ComponentState<TContractState> {
+            @unsafe_new_component_state::<TContractState>()
+        }
+
+        #[inline(always)]
+        fn get_component_mut(ref self: TContractState) -> ComponentState<TContractState> {
+            unsafe_new_component_state::<TContractState>()
+        }
+
+        #[inline(always)]
+        fn get_contract(self: @ComponentState<TContractState>) -> @TContractState {
+            @Host::contract()
+        }
+
+        #[inline(always)]
+        fn get_contract_mut(ref self: ComponentState<TContractState>) -> TContractState {
+            Host::contract()
+        }
+
+        /// The component emits nothing of its own: its events are the host's.
+        fn emit<S, impl IntoImp: Into<S, Event>>(
+            ref self: ComponentState<TContractState>, event: S,
+        ) {
+            let _event: Event = IntoImp::into(event);
         }
     }
 }

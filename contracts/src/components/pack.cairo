@@ -1,7 +1,7 @@
 //! Pack component (#1181, A3): the cobble packs (cobbles v1, part 2,
 //! `docs/architecture/cobbles-v1.md`, 2), moved from `systems/setup.cairo` with no change of
 //! behaviour. The owner sets a pack; the player buys it for itself: its price moves from the
-//! player to `Economy` (`Wiring` port), whose `sell` runs the game's split, and its cobbles are
+//! player to `Economy` (`Economy` port), whose `sell` runs the game's split, and its cobbles are
 //! credited to the account slot (`Ledger` port) in the same call.
 //!
 //! Storage, flat: `packs`, the name `Setup` stored them under. Its events are `Setup`'s
@@ -10,17 +10,15 @@
 #[starknet::component]
 pub mod PackComponent {
     use core::num::traits::Zero;
-    use paved::components::payable::{IERC20Dispatcher, IERC20DispatcherTrait};
     use paved::packs::packing::{MAX_PACK_ID, PackPacking};
     use paved::ports::access::AccessPort;
+    use paved::ports::economy::EconomyPort;
     use paved::ports::ledger::LedgerPort;
-    use paved::ports::wiring::WiringPort;
-    use paved::systems::economy::{IEconomyDispatcher, IEconomyDispatcherTrait};
     use paved::systems::setup::Pack;
     use paved::systems::setup::Setup::{Event as SetupEvent, PackBought, PackSet, errors};
     use starknet::event::EventEmitter;
     use starknet::storage::{Map, StorageMapReadAccess, StorageMapWriteAccess};
-    use starknet::{ContractAddress, get_caller_address, get_contract_address};
+    use starknet::{ContractAddress, get_caller_address};
 
     #[storage]
     pub struct Storage {
@@ -39,7 +37,7 @@ pub mod PackComponent {
         +HasComponent<TContractState>,
         impl Access: AccessPort<TContractState>,
         impl Ledger: LedgerPort<TContractState>,
-        impl Wiring: WiringPort<TContractState>,
+        impl Economy: EconomyPort<TContractState>,
         +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
@@ -77,7 +75,7 @@ pub mod PackComponent {
             let pack = self.packs.read(pack_id);
             assert(pack.active, errors::NOT_ON_SALE);
             let mut contract = self.get_contract_mut();
-            let economy = Wiring::economy(@contract);
+            let economy = Economy::economy(@contract);
             assert(economy.is_non_zero(), errors::NO_ECONOMY);
 
             // [Effect] The cobbles
@@ -86,19 +84,9 @@ pub mod PackComponent {
             Ledger::set_account(ref contract, player_id, account);
 
             // [Interaction] The price, from the player straight to Economy (Setup holds no USDC),
-            // in the token Economy swaps; then the game's split. No referral to Economy or Setup
-            // itself, as `Challenge` filters Economy and itself; Economy ignores the rest.
-            let economy = IEconomyDispatcher { contract_address: economy };
-            let token = IERC20Dispatcher { contract_address: economy.addresses().usdc };
+            // then the game's split (`Economy` port)
             let price: u256 = pack.price.into();
-            assert(token.transferFrom(player, economy.contract_address, price), errors::PAY_FAILED);
-            let referrer = if referrer == economy.contract_address
-                || referrer == get_contract_address() {
-                Zero::zero()
-            } else {
-                referrer
-            };
-            let referrer = economy.sell(player, price, referrer, min_out);
+            let referrer = Economy::sell(ref contract, economy, player, price, referrer, min_out);
             contract
                 .emit(
                     PackBought {
@@ -115,6 +103,45 @@ pub mod PackComponent {
         #[inline(always)]
         fn pack(self: @ComponentState<TContractState>, pack_id: u8) -> Pack {
             self.packs.read(pack_id)
+        }
+    }
+}
+
+/// The hosting of `PackComponent` without `component!` (#1181, A3; `paved::ports::host`): its
+/// `HasComponent` from the `Host` port, so its empty `Event` stays out of the host's event enum and
+/// ABI. A host embeds it with `impl PackHosted = host::Hosted<ContractState>;`.
+pub mod host {
+    use paved::ports::host::HostPort;
+    use super::PackComponent::{ComponentState, Event, HasComponent, unsafe_new_component_state};
+
+    pub impl Hosted<
+        TContractState, impl Host: HostPort<TContractState>, +Drop<TContractState>,
+    > of HasComponent<TContractState> {
+        #[inline(always)]
+        fn get_component(self: @TContractState) -> @ComponentState<TContractState> {
+            @unsafe_new_component_state::<TContractState>()
+        }
+
+        #[inline(always)]
+        fn get_component_mut(ref self: TContractState) -> ComponentState<TContractState> {
+            unsafe_new_component_state::<TContractState>()
+        }
+
+        #[inline(always)]
+        fn get_contract(self: @ComponentState<TContractState>) -> @TContractState {
+            @Host::contract()
+        }
+
+        #[inline(always)]
+        fn get_contract_mut(ref self: ComponentState<TContractState>) -> TContractState {
+            Host::contract()
+        }
+
+        /// The component emits nothing of its own: its events are the host's.
+        fn emit<S, impl IntoImp: Into<S, Event>>(
+            ref self: ComponentState<TContractState>, event: S,
+        ) {
+            let _event: Event = IntoImp::into(event);
         }
     }
 }

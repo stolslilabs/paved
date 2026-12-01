@@ -16,10 +16,12 @@
 //!   quest and achievement components), the ledger of days and weeks, the claims, the credits,
 //!   the cobbles the reporters credit, and the PvP and league tallies.
 //!
-//! Their ports, all local here: `Ledger` (the account slot, owned by `PurseComponent`), `Access`
-//! (the owner, the reporters) and `Wiring` (the `Economy` and `Rewards` addresses). The events
-//! below keep their names, fields and paths: the components emit them on the contract (their own
-//! `Event` enums are empty until #1182 (A4) moves each event into its component).
+//! Their ports: `Ledger` (the account slot, owned by `PurseComponent`), `Access` (the owner, the
+//! reporters) and `Host` (the contract), local; `Economy` (a pack's sale) and `Rewards` (the v1
+//! village rewards), remote. No component names another contract. The components are hosted
+//! without `component!` (`paved::ports::host`), so the events below keep their names, fields and
+//! paths and the ABI is unchanged: the components emit them on the contract, their own `Event`
+//! enums empty until #1182 (A4) moves each event into its component.
 //!
 //! The mode contracts report to it: an allowlisted reporter (today `Challenge`) sends one `report`
 //! per game over, with the entries its own tally gives (`paved::quests`); `Setup` knows tasks, not
@@ -396,15 +398,20 @@ pub mod Setup {
     use paved::components::missions::MissionsComponent;
     use paved::components::ownable::OwnableComponent;
     use paved::components::pack::PackComponent;
+    use paved::components::payable::{IERC20Dispatcher, IERC20DispatcherTrait};
     use paved::components::purse::PurseComponent;
     use paved::components::skin::SkinComponent;
     use paved::ports::access::AccessPort;
+    use paved::ports::economy::EconomyPort;
+    use paved::ports::host::HostPort;
     use paved::ports::ledger::LedgerPort;
-    use paved::ports::wiring::WiringPort;
+    use paved::ports::rewards::RewardsPort;
+    use paved::systems::economy::{IEconomyDispatcher, IEconomyDispatcherTrait};
+    use paved::systems::rewards::{IRewardsDispatcher, IRewardsDispatcherTrait};
     use quiver_achievement::component::AchievementComponent;
     use quiver_quest::component::QuestComponent;
     use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
-    use starknet::{ClassHash, ContractAddress};
+    use starknet::{ClassHash, ContractAddress, get_contract_address};
 
     // Local imports
 
@@ -477,16 +484,17 @@ pub mod Setup {
     impl AchievementInternalImpl = AchievementComponent::InternalImpl<ContractState>;
     impl AchievementTracking = quiver_achievement::store::tracking::TrackAll<ContractState>;
     impl AchievementHooks = paved::components::missions::hooks::AchievementHooks<ContractState>;
-    // [Info] Setup's features (#1181): their storage is flat, under the names it always had
-    component!(path: PurseComponent, storage: purse, event: PurseEvent);
+    // [Info] Setup's features (#1181): their storage is flat, under the names it always had. Hosted
+    // without `component!` (`paved::ports::host`), so the event enum and the ABI are unchanged
+    impl PurseHosted = paved::components::purse::host::Hosted<ContractState>;
     impl PurseInternalImpl = PurseComponent::InternalImpl<ContractState>;
-    component!(path: LevelComponent, storage: level, event: LevelEvent);
+    impl LevelHosted = paved::components::level::host::Hosted<ContractState>;
     impl LevelInternalImpl = LevelComponent::InternalImpl<ContractState>;
-    component!(path: PackComponent, storage: pack, event: PackEvent);
+    impl PackHosted = paved::components::pack::host::Hosted<ContractState>;
     impl PackInternalImpl = PackComponent::InternalImpl<ContractState>;
-    component!(path: SkinComponent, storage: skin, event: SkinEvent);
+    impl SkinHosted = paved::components::skin::host::Hosted<ContractState>;
     impl SkinInternalImpl = SkinComponent::InternalImpl<ContractState>;
-    component!(path: MissionsComponent, storage: missions, event: MissionsEvent);
+    impl MissionsHosted = paved::components::missions::host::Hosted<ContractState>;
     impl MissionsInternalImpl = MissionsComponent::InternalImpl<ContractState>;
 
     // Storage
@@ -555,16 +563,6 @@ pub mod Setup {
         CobblesSpent: CobblesSpent,
         RewardsSet: RewardsSet,
         SkinTierSet: SkinTierSet,
-        #[flat]
-        PurseEvent: PurseComponent::Event,
-        #[flat]
-        LevelEvent: LevelComponent::Event,
-        #[flat]
-        PackEvent: PackComponent::Event,
-        #[flat]
-        SkinEvent: SkinComponent::Event,
-        #[flat]
-        MissionsEvent: MissionsComponent::Event,
     }
 
     /// The `Rewards` a game's end grants on (#642); zero: none.
@@ -1070,15 +1068,61 @@ pub mod Setup {
         }
     }
 
-    impl WiringLocal of WiringPort<ContractState> {
+    /// The contract hosting the features (`HasComponent` without `component!`).
+    impl HostLocal of HostPort<ContractState> {
+        #[inline(always)]
+        fn contract() -> ContractState {
+            unsafe_new_contract_state()
+        }
+    }
+
+    /// The `Economy` the owner wired (`set_economy`).
+    impl EconomyRemote of EconomyPort<ContractState> {
         #[inline(always)]
         fn economy(self: @ContractState) -> ContractAddress {
             self.economy.read()
         }
 
-        #[inline(always)]
-        fn rewards(self: @ContractState) -> ContractAddress {
-            self.rewards.read()
+        fn sell(
+            ref self: ContractState,
+            economy: ContractAddress,
+            player: ContractAddress,
+            price: u256,
+            referrer: ContractAddress,
+            min_out: u256,
+        ) -> ContractAddress {
+            // The price, from the player straight to Economy (Setup holds no USDC), in the token
+            // Economy swaps; then the game's split. No referral to Economy or Setup itself, as
+            // `Challenge` filters Economy and itself; Economy ignores the rest.
+            let economy = IEconomyDispatcher { contract_address: economy };
+            let token = IERC20Dispatcher { contract_address: economy.addresses().usdc };
+            assert(token.transferFrom(player, economy.contract_address, price), errors::PAY_FAILED);
+            let referrer = if referrer == economy.contract_address
+                || referrer == get_contract_address() {
+                Zero::zero()
+            } else {
+                referrer
+            };
+            economy.sell(player, price, referrer, min_out)
+        }
+    }
+
+    /// The `Rewards` the owner set (`set_rewards`); zero: none.
+    impl RewardsRemote of RewardsPort<ContractState> {
+        fn grant(ref self: ContractState, player_id: felt252, source: u8) {
+            let rewards = self.rewards.read();
+            if rewards.is_non_zero() {
+                IRewardsDispatcher { contract_address: rewards }.grant(player_id, source);
+            }
+        }
+
+        fn tier(self: @ContractState, player_id: felt252, plan: u8) -> u8 {
+            let rewards = self.rewards.read();
+            if rewards.is_zero() {
+                0
+            } else {
+                IRewardsDispatcher { contract_address: rewards }.tier(player_id, plan)
+            }
         }
     }
 }
