@@ -309,8 +309,9 @@ reports of the leagues are a loop of calls; in v2 the league stays in `Matchmake
 
 **The check**, `scripts/check-system-files.sh` (static, no build; run by the CI's `build` job with its tests,
 `scripts/check-system-files.test.sh`), fails on any `fn` with a body in a system file outside an `#[abi(embed_v0)]`
-impl, an impl `of <Name>Port<ContractState>`, `#[external(v0)]`, `#[constructor]` or `#[l1_handler]` (comments and
-strings removed first; declarations of traits ignored). Today it finds **175 such functions in 11 of the 13 system
+impl, an impl `of <Name>Port<ContractState>`, `#[external(v0)]`, `#[constructor]` or `#[l1_handler]`, whatever its
+visibility (`pub`, `pub(crate)`, ...) or qualifier (`const`, `extern`) (comments and strings removed first;
+declarations of traits ignored). Today it finds **175 such functions in 11 of the 13 system
 files** (`Setup` 51, `Economy` 22, `Story` 17, `Vault` 16, `Arena` 15, `Matchmaker` 14, `Village` 13, `Challenge` 10,
 `Collection` 8, `Rewards` 8, `Avatar` 1). Those 11 are listed in the script's `LEGACY`, each with the issue that thins
 it where one is planned. Every other system file, and every new one, is checked. The check also fails when a listed

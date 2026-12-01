@@ -103,6 +103,42 @@ CAIRO
 expect fail "an internal impl's function fails" "$root" "case.cairo:12: \`fn pay\`"
 expect fail "a free function fails" "$root" "case.cairo:16: \`fn reward_of\`"
 
+root="$(fixture visibility <<'CAIRO'
+#[starknet::contract]
+pub mod Fat {
+    pub(crate) fn reward_of(day: u32) -> u64 {
+        25
+    }
+    pub fn price_of(day: u32) -> u64 {
+        25
+    }
+    pub(super) fn cap_of(day: u32) -> u64 {
+        25
+    }
+    pub(crate) const fn limit_of(day: u32) -> u64 {
+        25
+    }
+    #[generate_trait]
+    pub(crate) impl InternalImpl of InternalTrait {
+        fn pay(ref self: ContractState, day: u32) {}
+    }
+    #[abi(embed_v0)]
+    pub(crate) impl FatImpl of super::IFat<ContractState> {
+        fn claim(ref self: ContractState, day: u32) {}
+    }
+}
+CAIRO
+)"
+for case in "3: \`fn reward_of\`" "6: \`fn price_of\`" "9: \`fn cap_of\`" "12: \`fn limit_of\`" "17: \`fn pay\`"; do
+    expect fail "a helper of any visibility or qualifier fails (case.cairo:$case)" "$root" "case.cairo:$case"
+done
+out="$("$check" "$root" 2>&1 || true)"
+if grep -qF "fn claim" <<<"$out"; then
+    echo "FAIL: a pub(crate) embedded impl's entry point is reported"; echo "$out"; failures=$((failures + 1))
+else
+    echo "ok: a pub(crate) embedded impl's entry point passes"
+fi
+
 root="$(fixture notport <<'CAIRO'
 #[starknet::contract]
 pub mod Fat {

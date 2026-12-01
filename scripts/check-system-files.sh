@@ -38,6 +38,10 @@ LEGACY = {
     "village.cairo": "the village v2, #1189 (B5)",
 }
 ENTRY_ATTRIBUTES = ("#[external(v0)]", "#[constructor]", "#[l1_handler]")
+# Any visibility (`pub`, `pub(crate)`, `pub(super)`, ...) and the qualifiers Cairo puts before `fn`.
+VISIBILITY = r"(?:pub\s*(?:\([^)]*\))?\s+)?"
+IMPL = re.compile(VISIBILITY + r"impl\s")
+FN = re.compile(VISIBILITY + r"(?:(?:const|extern|unsafe)\s+)*fn\s")
 PORT_IMPL = re.compile(r"\bimpl\s+\w+\s+of\s+(?:\w+::)*\w+Port\s*<\s*ContractState\s*>")
 
 
@@ -78,14 +82,14 @@ def offenders(text):
         code = line.strip()
         if code.startswith("#["):
             attributes.append(code)
-        elif re.match(r"(pub\s+)?impl\s", code) and "{" in code:
+        elif IMPL.match(code) and "{" in code:
             allowed = any("abi(embed_v0)" in a for a in attributes) or bool(PORT_IMPL.search(code))
             impls.append((depth, allowed))
-        elif re.match(r"(pub\s+)?fn\s", code) and has_body(lines, number - 1):
+        elif FN.match(code) and has_body(lines, number - 1):
             in_allowed_impl = bool(impls) and impls[-1][1]
             entry = any(a.replace(" ", "") in ENTRY_ATTRIBUTES for a in attributes)
             if not (in_allowed_impl or entry):
-                bad.append((number, code.split("(")[0]))
+                bad.append((number, "fn " + re.search(r"\bfn\s+(\w+)", code).group(1)))
         if code and not code.startswith("#["):
             attributes = []
         depth += line.count("{") - line.count("}")
