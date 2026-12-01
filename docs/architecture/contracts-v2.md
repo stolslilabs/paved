@@ -1,0 +1,364 @@
+# Contracts v2: ports, the contract map and the budgets (A1, design)
+
+Issue #1179, first issue of the Contracts v2 plan (#1178). Every other issue of the set follows the rulings of this note.
+It states the port pattern and proves it on a prototype, lists the ports, sets one rule for the access between contracts,
+draws the contract map with its two budgets (size and calls), sets the file rules and the gas rules, and measures what a
+call to another contract costs.
+
+Sources read: #1178 and #1179; `contracts/src/` (systems, components, `quests.cairo`, `matchmaker/`, `avatar/`),
+`contracts/tests/gas.cairo`, `scripts/class-sizes.sh`, `docs/architecture/{class-headroom,g7-gas-plan,structure-state,
+puzzle-mode,social}.md`.
+
+## Summary
+
+- **The port pattern costs nothing.** A component asks its host for a trait (`impl Purse: PursePort<TContractState>`);
+  the host implements it locally (a sibling component) or remotely (a dispatcher). Measured on a prototype: the remote
+  port and the same call written by hand in the system cost the same, **-100 L2 gas in release (0.0 %)** and +3,500 in
+  the test profile (+0.6 %, a function the `avoid` inlining keeps), and the same class size to the felt (738 against 739
+  CASM felts).
+- **A remote port costs one call.** Local against remote on the same claim: **+158,430 L2 gas in release** (+208,010
+  in the test profile). Of it: the call itself 93,830, the address read 20,280, the callee's allow-list read 41,050,
+  the arguments the rest.
+- **A call to another contract, measured**: 115,410 L2 gas in release for a call carrying one felt, address read
+  included (141,120 in the test profile). Five arguments instead of one felt: +8,920 in release, +43,580 in the test
+  profile; packed into one felt and decoded by the callee, five values cost the same as five arguments in release
+  (-100) and 32,200 less in the test profile.
+- **Open point 1 of #1179 is settled as its default**: remote ports are contract calls. The library call (138,440 per
+  call in release, `class-headroom.md`) is not cheaper and shares storage; it stays the fallback for a class that
+  outgrows its cap.
+- **Open point 3 of #1178 is settled as its default**: `scripts/class-sizes.sh` takes its cap from one variable,
+  `CLASS_CAP` (default 81,920, the Sierra and the CASM cap alike), with the 90 % line derived from it.
+- **The contract map fits** under the 73,728 line with the move compiled in each playing class (the fallback of #1180
+  (A2)), with three tight classes: `Trial` (about 70,000, an estimate), `Challenge` (about 69,000) and `Arena` (about
+  65,000). The classes that do not play keep more than 40 % of the cap. With the `Engine` class of A2, every playing
+  class drops 43,000 to 55,000 felts.
+- **The call budget holds on the code paths**, and cuts three paths of today that break the rules: an attack's move
+  calls `Village` (a call on a move), an attack's end makes 3 + 2n calls, `Village.buy_parcel` calls `Setup` twice.
+  Three transactions the plan's table missed are added (the Challenge's game over and free spawn, a purchase in
+  `Avatar` or `Matchmaker`).
+
+## 1. The port pattern
+
+### The pattern
+
+A **port** is what a component needs from another feature. It is a trait generic over the contract's state, declared in
+`contracts/src/ports/<port>.cairo` next to the remote entry point that serves it:
+
+```cairo
+/// What a feature needs from the Cobbles ledger.
+pub trait PursePort<TContractState> {
+    fn credit(ref self: TContractState, player: ContractAddress, amount: u64);
+}
+
+/// The remote side: the entry point the ledger's contract exposes.
+#[starknet::interface]
+pub trait IPurse<T> {
+    fn credit(ref self: T, player: ContractAddress, amount: u64);
+}
+```
+
+The component takes the port as a generic impl of its implementation, as OpenZeppelin's hooks do, and calls it on its
+contract's state:
+
+```cairo
+#[generate_trait]
+pub impl InternalImpl<
+    TContractState, +HasComponent<TContractState>, impl Purse: PursePort<TContractState>, +Drop<TContractState>,
+> of InternalTrait<TContractState> {
+    fn claim(ref self: ComponentState<TContractState>, player: ContractAddress, day: u32) {
+        assert(self.claimed.read(player) < day, 'claimed');
+        self.claimed.write(player, day);
+        let mut contract = self.get_contract_mut();
+        Purse::credit(ref contract, player, REWARD);
+    }
+}
+```
+
+The contract decides the wiring with one small implementation per port. **Local**, when the feature that owns the port is
+a sibling component of the same contract (no syscall):
+
+```cairo
+impl PurseLocal of PursePort<ContractState> {
+    fn credit(ref self: ContractState, player: ContractAddress, amount: u64) {
+        self.ledger.credit(player, amount);
+    }
+}
+```
+
+**Remote**, when it lives in another contract (one call, at an address of the contract's wiring):
+
+```cairo
+impl PurseRemote of PursePort<ContractState> {
+    fn credit(ref self: ContractState, player: ContractAddress, amount: u64) {
+        IPurseDispatcher { contract_address: self.purse.read() }.credit(player, amount);
+    }
+}
+```
+
+Moving a feature to another contract is then: move its `component!` line, and swap each port it touches between
+`<Port>Local` and `<Port>Remote`. A component is built and tested in a test host that implements its ports locally.
+
+### The prototype (measured, not merged)
+
+One component, `Rewardable` (a daily claim of 25 Cobbles), with one port, `Purse`, in three hosts:
+
+- `LocalHost`: `Rewardable` and a `Ledger` component; `PurseLocal` calls the ledger.
+- `RemoteHost`: `Rewardable` alone; `PurseRemote` calls `LedgerHost` (the `Ledger` component behind `IPurse`, its caller
+  checked by one allow-list read).
+- `HandHost`: today's way, the same rule and the same dispatcher call written in the system's entry point, no component
+  and no port.
+
+Each test claims day 1, then measures the L2 gas of the claim of day 2 (`get_available_gas` right before and right after
+the call, as `contracts/tests/gas.cairo` does), so every host pays the same writes and the measured call includes the
+call from the test into the host.
+
+| Host | Sierra felts | CASM felts (release) | L2 gas, test profile | L2 gas, release |
+|---|---:|---:|---:|---:|
+| `LocalHost` (ledger included) | 405 | 858 | 338,370 | 255,950 |
+| `RemoteHost` | 374 | 738 | 546,380 | 414,380 |
+| `HandHost` | 388 | 739 | 542,880 | 414,480 |
+| `LedgerHost` (the remote side) | 506 | 1,127 | | |
+
+- **Remote port against the hand-written call**: -100 L2 gas in release (0.0 %), -1 CASM felt. In the test profile
+  +3,500 (+0.6 %): its `inlining-strategy = "avoid"` keeps the port's implementation as a function of its own. The
+  committed ceilings use the test profile, so a port moved from hand-written code to the pattern may raise a ceiling by
+  that much; the declared code does not change. **The pattern costs nothing.**
+- **Local against remote**: the same feature pays 158,430 L2 gas less in release when its port is local (208,010 in
+  the test profile). That is the gain of putting two features that call each other in one class.
+- **Size**: a remote port costs its dispatcher's serialisation, about 300 to 600 CASM felts per interface used (the
+  dispatchers of `Arena` today: `Village` 622, `Story` 494, `Matchmaker` 334).
+
+## 2. The cost of one call to another contract
+
+A `Caller` contract with the callee's address in storage, and a `Callee` whose entry points are empty, except where said.
+Each figure is the L2 gas of one call from the test into `Caller`; the rows are read as deltas.
+
+| `Caller` entry point | Test profile | Release | Read as |
+|---|---:|---:|---|
+| `noop` (nothing) | 87,330 | 82,930 | the call into `Caller` itself |
+| `read_address` (the callee's address read) | 128,830 | 103,210 | **one address read: +41,500 / +20,280** |
+| `call_empty` (read, then an empty call) | 223,850 | 197,040 | **the call: +95,020 / +93,830** |
+| `call_packed` (one felt) | 228,450 | 198,340 | one felt more: +4,600 / +1,300 |
+| `call_five` (`felt252`, `u64`, `u32`, `ContractAddress`, `u128`) | 272,030 | 207,260 | five arguments: +48,180 / +10,220 |
+| `call_guarded` (the callee reads its allow-list for the caller) | 284,620 | 238,090 | **the access check: +60,770 / +41,050** |
+| `call_empty_twice` (two calls to the same contract) | 325,780 | 292,370 | a second call: +101,930 / +95,330 |
+| `call_five_used` (five `u64`/`u32` arguments, used by the callee) | 302,930 | 210,220 | |
+| `call_five_packed_used` (the same five packed in one felt, decoded by the callee) | 270,730 | 210,120 | packed: -32,200 / -100 |
+
+- **A call carrying one felt, address read included: 141,120 in the test profile, 115,410 in release.** With the
+  callee's access check: 201,890 and 156,460.
+- A second call to the same contract costs as much as the first: the rule "one call per contract reached" (section 6,
+  rule 7) is worth about 95,000 L2 gas in release per call saved.
+- Packing pays in the test profile (the committed ceilings) and is neutral in release. `class-headroom.md` measured the
+  opposite on a move (six arguments packed in a `u128`: 255,040 against 213,740), where the arguments were bytes and
+  orientation enums decoded one by one. The rule: **pass a felt as it is stored** (a packed record goes through as is),
+  and pass separate arguments where the callee would only unpack them.
+
+## 3. The ports
+
+Each port has one implementation that owns it (local in its own contract, remote everywhere else). Arguments are packed
+into one felt, low bits first; the felt of a port is the one its callee stores or decodes in one step. **One call carries
+every effect meant for one contract**: a transaction that would make two calls to the same contract sends one, with the
+fields of both.
+
+| Port | Functions | Packed argument (low to high) | Owner (implements it) | Remote callers (the plan's map) |
+|---|---|---|---|---|
+| `Purse` | `spend(player, order) -> u32` (balance after), `credit(player, order) -> u32`, `level(player) -> u8` | `order`: cobbles `u32`, reason `u8`, minimum player level `u8` (0: none) | `Account` | `Avatar` (items, skins, rename), `Matchmaker` (`next`), `Missions` (claims), `Trial` (the Puzzle's day prize), `Voyage`, `Colossus`, `Guild`, `Tournament` (event claims) |
+| `Stock` | `add(player, tiles)`, `take(player, tiles)`, `count(player, plan) -> u16` | `tiles`: up to 15 plan ids of 16 bits, 0 ends the list | `Account` | none: the chests and the shop that add tiles live in `Account` |
+| `Estate` | `estate(player) -> (felt252, Span<felt252>)` | head: Town Hall level `u8`, layout slots owned (bitmap `u8`), active slot `u8`; then the inventory, 15 counts of 16 bits per felt, by plan id | `Account` | `Village` (save, activate a layout: one read of everything it checks) |
+| `Spoils` | `grant(player, spoils)` | XP `u32`, chest kind `u8` (0 none, 1 basic, 2 rare, 3 epic), source `u8`, league `u8` (the caller's knowledge, for the chest's Cobble chance), cobbles `u32` | `Account` | `Story`, `Arena`, `Voyage` |
+| `Herald` | `report(player, outcome)` | mode `u8`, the tally of `quests::encode` `u128`, stars `u8`, flags `u8` (won, three stars, new star, surrendered, free game) | `Missions` | `Challenge`, `Trial`, `Story`, `Arena`, `Voyage`, `Colossus` |
+| `Organiser` | `enter(player, entry) -> felt252` (the game's seed), `record(player, result)` | `entry`: event kind `u8`, period `u32`, round `u8`; `result`: the same, game id `u32`, score `u32` | `Tournament`, `Guild` (the Joust) | `Trial` (the event kind picks the address) |
+| `Roster` | `member(player) -> felt252` | guild id `u32`, rank `u8`, week joined `u32` | `Guild` | none: the Joust lives in `Guild` |
+| `Standing` | `standing(player) -> felt252` | league `u8`, crowns `u32`, season `u16` | `Matchmaker` | `Tournament` (register) |
+
+- A free game's credit (`Missions`) is a port of its own only if `Challenge` keeps a call at `spawn_free`: it is
+  `Herald`'s owner, so the credit rides on a second function of `IHerald`, `spend_credit(player, game_id)`.
+- The bit layouts above are the ports' contract; the issue that builds a port may widen a field (it says so in its pull
+  request), never split one felt into two calls.
+
+## 4. Access between contracts
+
+Today four allow-lists say who may call whom: `Setup`'s reporters (quiver's map) and spenders, `Matchmaker`'s operators,
+`Village`'s placers. Each is a `Map<ContractAddress, bool>` with its own setter. One rule replaces them:
+
+- **Who may call a remote port.** Every contract that owns a remote port embeds one component, `Callers`: one map
+  `callers: Map<ContractAddress, u8>`, a bitmap of the ports each caller may call (`PORT_PURSE = 1`, `PORT_STOCK = 2`,
+  `PORT_ESTATE = 4`, `PORT_SPOILS = 8`, `PORT_HERALD = 16`, `PORT_ORGANISER = 32`, `PORT_ROSTER = 64`,
+  `PORT_STANDING = 128`). A remote port's entry point starts with
+  `assert(self.callers.read(get_caller_address()) & PORT_X != 0, 'not a caller')`.
+- **Read at one storage read**: measured +41,050 L2 gas in release (+60,770 in the test profile), the read and
+  `get_caller_address` (section 2). Views are not checked.
+- **Set at deployment**: by the owner, after every contract is deployed, one `set_callers(Span<(ContractAddress, u8)>)`
+  per contract, in the deployment script's one batch. Constructors cannot take them: `Account` and `Missions` call each
+  other, and an address depends on its constructor's arguments. Each change emits `CallersSet { caller, ports }`.
+- **The caller's side**: the addresses a contract calls are its wiring, written by the owner's `set_wiring` and read
+  once per transaction (section 6, rule 8).
+- quiver's own reporter map stays as long as `Missions` embeds quiver; its setter is called by the same deployment step,
+  and #1181 (A3) or #1182 (A4) decides whether `Callers` replaces its check.
+
+## 5. The contract map and its two budgets
+
+### Sizes
+
+Today's sizes (`scripts/class-sizes.sh`, release, main at `7aac64b5a`), split by module with the method of
+`class-headroom.md` ("Where the bytes go": `bytecode_segment_lengths` against the Sierra function names; inlined code
+counts in its caller):
+
+| Class | CASM | Its own feature code | The rest |
+|---|---:|---|---|
+| `Challenge` | 69,494 | system 8,656, `Playable` 3,671, `Hostable` 1,080, `Drawable` 510 | engine and its models, store, types, views: about 54,600 |
+| `Arena` | 65,383 | system 13,636, `Deckable` 2,586, `Recordable` 1,527, `Drawable` 510; dispatchers 1,450 | engine: about 44,700 |
+| `Story` | 58,837 | system 14,523 | engine: about 43,300 |
+| `Village` | 58,019 | system 13,431 | engine: about 43,600 |
+| `Setup` | 51,026 | quests, achievements, credits, tutorial 26,527; skins 5,689; PvP and league ledger 4,540; packs 1,938; XP 1,481; account 1,479; story credit 1,361; spend 1,266; rewards grant 1,247 | wiring and owner 2,545, shared 2,824 |
+| `Matchmaker` | 35,059 | system 14,613, `Bucketable` 6,877, `Shieldable` 2,974, `Crownable` 2,028, `Leagueable` 1,978, `Seasonable` 838 | |
+| `Avatar` | 18,854 | system 7,863, name 3,097, catalogue 2,864 | |
+| `Rewards` | 10,771 | system 9,067 | |
+| `Vault`, `Economy`, `Collection`, `PavedToken`, `Faucet` | 31,069, 29,975, 14,880, 8,055, 7,453 | unchanged by the plan | |
+
+The engine of a playing class is 43,300 to 54,600 felts of non-feature code here; `class-headroom.md` measured the move
+alone as a class of about 62,000. A feature component of the scope of `Matchmaker`'s is 840 to 6,900 felts.
+
+**The map, with the move compiled into each playing class** (the fallback of #1180 (A2); estimates where the code does
+not exist, with their basis). The line is 73,728 (90 % of 81,920):
+
+| Contract | Components | Estimated CASM | Basis | Below the line |
+|---|---|---:|---|---:|
+| `Challenge` | Hostable, Payable, Playable, Drawable | 69,000 | today's 69,494, less `Setup.wiring`'s read and the report's entries, plus `HeraldRemote` | 4,700 |
+| `Trial` | Playable, Drawable, Seeded games, the Puzzle's day | 70,000 | `Challenge` less `Hostable` (1,080), the purchase (443), the guardian (417) and the mint, plus the day's deck, the ranking and two remote ports (about 4,000) | 3,700 |
+| `Story` | Campaigns, the replay | 59,500 | today's 58,837, plus `SpoilsRemote` | 14,200 |
+| `Village` | Layouts | 54,000 | the engine (43,600) and a layout's save, check and score (about 10,000; v1's parcels and demolition go) | 19,700 |
+| `Arena` | Attacks, Deckable, Recordable, Drawable | 65,000 | today's 65,383; the snapshot of a layout replaces the parcels' reads, `Spoils` and `Herald` replace nothing of size | 8,700 |
+| `Voyage` | Rations, the Expedition, the Masterpiece | 62,000 | the engine (44,700) and three components of 4,000 to 7,000; two classes if C6 measures more | 11,700 |
+| `Colossus` | the shared site | 58,000 | the engine and its own placing rules (walls), about 10,000 | 15,700 |
+| `Account` | ledger, packs, XP and level, inventory, Town Hall, layout slots, chests, tile shop, `Callers` | 30,000 | from `Setup` 11,300 (account, spend, packs, XP, story credit, rewards grant, wiring and owner); chests about 10,000 (`Rewards`' 9,067); inventory, Town Hall, slots and shop about 8,000 | 43,700 |
+| `Missions` | quests, achievements, milestones, the tutorial, free-game credits, `Callers` | 40,000 | from `Setup` 33,900 (quests to credits, the PvP ledger, the shared code); milestones and the tutorial about 4,000; owner and wiring about 2,000 | 33,700 |
+| `Matchmaker` | Crownable, Bucketable, Shieldable, Seasonable, Leagueable, `Callers` | 35,000 | today's 35,059; the per-group reports leave, `Standing` comes | 38,700 |
+| `Guild` | the guilds, the Joust, `Callers` | 25,000 | guilds about 10,000 (members, ranks, joining), the Joust about 12,000 (pairing, rating, claim) | 48,700 |
+| `Tournament` | registration, the lazy bracket, the claim, `Callers` | 15,000 | | 58,700 |
+| `Avatar` | catalogue, look, name, skins | 24,500 | today's 18,854, plus `Setup`'s skins 5,689 | 49,200 |
+
+With the `Engine` class of #1180 (A2), each playing class drops its engine (43,000 to 55,000 felts) and keeps its
+feature code and a library dispatcher: a few thousand to 15,000 felts each, and the merges of A4 and #1189 (B5) become
+possible. Each issue measures its class against 73,728 in its pull request; an estimate above is replaced by the
+measure.
+
+### Calls
+
+The call budget of each transaction, calls between the game's contracts (the VRF and the tokens apart), checked against
+today's code paths:
+
+| Transaction | Today (main) | Plan | How |
+|---|---:|---:|---|
+| a move that does not end a game (`Challenge`, `Trial`, `Voyage`, `Colossus`) | 0 | 0 | (one library call to `Engine` if A2 is accepted) |
+| a move of an attack, off the 9 start cells | 1 (`Village.parcel_of`) | 0 | the snapshot copies what the move checks at the start |
+| open or claim a chest, buy a tile, upgrade the Town Hall, buy a layout slot | 1 (`Rewards` to `Setup` or `Village`) | 0 | all in `Account` |
+| buy a parcel (v1), save or activate a layout (v2) | 2 (`Setup.player_level`, `Setup.spend_cobbles`) | 1 | `Estate` (v2) or `Purse.spend` with its minimum level |
+| `Challenge`'s game over (missing from the plan's table) | 3 (`Setup.wiring`, `Setup.report`, `Economy.record`) | 2 | `Herald`, `Economy.record`; `Economy`'s address kept locally (G7 C8) |
+| `Challenge.spawn_free` (missing from the plan's table) | 1 (`Setup.spend_credit`) | 1 | `Missions` |
+| a purchase in `Avatar`, `Matchmaker.next` (missing from the plan's table) | 1 | 1 | `Purse.spend` |
+| start a Puzzle game; end one | none yet | 0; 1 | the end reports to `Missions` (`Herald`); the plan's 0 holds if the Puzzle reports nothing |
+| start a Joust or Tournament game; end one | none yet | 1; 2 | `Organiser.enter`; `Organiser.record` and `Herald` |
+| a move of the Expedition or the Masterpiece; a claim | none yet | 0; 1 | `Purse.credit` |
+| start an attack | 2 (`Matchmaker.current_match`, `start_attack`) and the snapshot's reads (`Village.village`, `tiles`, or `Story.level`) | 2 | one `Matchmaker.start_attack` returns the opponent or cancels; one read of the defender's layout |
+| end of an attack | 3 + 2n: `Matchmaker.settle`, which calls `Setup.report_league` and `Setup.credit_league` per group, and `Setup.report_pvp`, which calls `Rewards.grant` | 3 | `Matchmaker.settle` (returns the league); `Spoils` to `Account` (XP, chest, league); `Herald` to `Missions` |
+| `Story.submit_run` | 2 (`Setup.credit_story`, which calls `Rewards.grant`) | 1 | `Spoils`: the stars' Cobbles, XP and chest in one felt |
+| claim a quest, a milestone, an event's Cobbles | 0 (quests in `Setup`) | 1 | `Purse.credit` |
+
+The plan's "end of an attack: `Matchmaker.settle`, then one call to `Account` and one to `Missions`" holds; the caller of
+the three is `Arena`, which knows the stars and the score and receives the league from `settle`. Today's per-group
+reports of the leagues are a loop of calls; in v2 the league stays in `Matchmaker` (`Standing`) and leaves by events.
+
+## 6. The file rules
+
+- **A system file** (`contracts/src/systems/<contract>.cairo`) holds only the assembly: the `component!` lines, the
+  storage and event enums, the embedded ABIs (`#[abi(embed_v0)] impl X = Component::Impl<ContractState>;`), the
+  constructor, the owner's setters of the wiring and the callers, and one `<Port>Local` or `<Port>Remote` per port. An
+  entry point written in the system file only composes components (each line a call), and holds no rule.
+- **A feature** is a component in `contracts/src/components/<feature>.cairo`: its storage, its events, its internal
+  functions, its embeddable entry points (`#[embeddable_as(...)]`), generic over its ports.
+- **Its pure rules** (no storage) are plain modules in `contracts/src/<feature>/` (as `matchmaker/` and `avatar/` today),
+  tested against game-core by the parity fixture. **Packing** (`StorePacking` of its records) lives in the same folder,
+  in `packing.cairo`.
+- **A port** is `contracts/src/ports/<port>.cairo`: the `<Port>Port` trait, the `I<Port>` interface of its remote side,
+  the layout of its felt (pack and unpack), its `PORT_<PORT>` bit.
+- **Tests**: a component's unit tests in `contracts/src/tests/<feature>/`, on a test host in `contracts/src/mocks/` that
+  implements its ports locally; the gas tests in `contracts/tests/gas.cairo`.
+- **Names**: a component is `<Feature>Component` (the `-able` names of today stay), embedded as `<feature>` with its event
+  `<Feature>Event`; a port is a noun (`Purse`), its trait `PursePort`, its interface `IPurse`, its implementations
+  `PurseLocal` and `PurseRemote`.
+
+**The check** can be written simply: a scan of the system files that fails on any `fn` with a body outside an
+`#[abi(embed_v0)]` impl, an impl `of <Port>Port<ContractState>`, `#[external(v0)]`, `#[constructor]` or
+`#[l1_handler]` (declarations of traits ignored). A prototype of about 50 lines passes the prototype's hosts and finds
+**175 such functions in 11 of today's 13 system files** (`Setup` 51, `Economy` 22, `Story` 17, `Vault` 16, `Arena` 15,
+`Matchmaker` 14, `Village` 13, `Challenge` 10, `Collection` 8, `Rewards` 8, `Avatar` 1). It is therefore not added
+now: it lands with #1181 (A3), which thins the first system file, run on a list of the system files that pass it, a
+list each later issue extends. It cannot see a rule written inside an entry point's body; the review does.
+
+## 7. The gas rules
+
+The rules of #1178 (section 4), each with its measure where one exists. "Test" is the test profile, the one the
+committed ceilings use.
+
+| # | Rule | Measure |
+|---|---|---|
+| 1 | One packed felt per key; read once, write once | a storage read 76,840, a write 118,210 (test; `g7-gas-plan.md` 1.4); a new slot costs about 0.45M L2 gas in a receipt against about 0.03M for a rewritten one (`structure-state.md`, from Sepolia receipts) |
+| 2 | No list in storage is walked; a loop states its bound | an empty loop turn 9,388, plus a read per item 76,840 (test) |
+| 3 | A slot that resets by period carries its period | no reset transaction, no new key a day: the new slot's 0.45M avoided each period |
+| 4 | Flags are bitmaps; small tables are constants | `Bitmap::set_bit_at` about 0.25M against a `bit(index)` product; table lookups with a computed shift 30k to 190k (`structure-state.md`) |
+| 5 | No `u256` outside the ERC20 interfaces; no division in a loop | not measured on its own |
+| 6 | One VRF draw per transaction, extended by Poseidon | a VRF draw about 1.0M on the devnet mock (`gas.cairo`, CHALLENGE-VRF); a Poseidon of 3 inputs 10,324 (test) |
+| 7 | No call on a move; at most the call budget; one call per contract reached | a library call 138,440 (release; `class-headroom.md`); a contract call 93,830 (release), 95,020 (test), and as much again for a second call to the same contract (section 2) |
+| 8 | An address used by a call is read once per transaction | 20,280 (release), 41,500 (test) per read (section 2) |
+| 9 | Events carry what the indexer needs, packed, few keys | an event 32,800 to 37,000 (test; `g7-gas-plan.md` 1.4) |
+| 10 | Measured, not estimated: a gas test with a ceiling per new or changed entry point; each touched class against 73,728 in its pull request | the template below |
+
+**The template of a gas test** (`contracts/tests/gas.cairo`): the setup and the preparatory calls outside the window;
+the window holds the one call measured; the ceiling is the measure + 5 %, rounded up, and the measure is printed so a
+pull request can quote it.
+
+```cairo
+// <ENTRY POINT>: <what the scenario does>. Measured <figure> (<date>, test profile).
+pub const CEILING_<SCENARIO>: u128 = <measured + 5 %>;
+
+#[test]
+fn test_gas_<scenario>() {
+    let systems = setup::deploy();          // every contract, wired as deployed
+    // The state the scenario needs, outside the window (earlier calls, cheats).
+    <preparation>;
+    let before = get_available_gas();
+    <the one call measured>;
+    let used = before - get_available_gas();
+    println!("gas <scenario>: {}", used);
+    assert(used <= CEILING_<SCENARIO>, '<scenario>: gas ceiling');
+}
+```
+
+A pull request that changes an entry point quotes its figure in both profiles (`snforge test test_gas_<scenario>` and
+`snforge test --release test_gas_<scenario>`); where two algorithms compete, both figures.
+
+## 8. Open points of the plan settled here
+
+- **#1179, open point 1 (remote ports by contract call or by library call)**: contract calls, the default. A remote
+  port by contract call costs 115,410 L2 gas in release with one felt, a library call 138,440 with its move; the
+  contract call keeps each contract's storage its own. The library call stays the fallback of `class-headroom.md`.
+- **#1178, open point 3 (the size cap on an L3)**: the default, Starknet's 81,920 with the 90 % line, as one variable of
+  `scripts/class-sizes.sh`: `CLASS_CAP` (environment, default 81,920), the Sierra and the CASM cap alike; a run on an L3
+  with a larger cap is `CLASS_CAP=<felts> scripts/class-sizes.sh`. A larger cap only merges contracts.
+- Not settled here: #1178's open points 1, 2, 4, 5 (the owner's), 6 (#1180 (A2)) and 7 (#1182 (A4)).
+
+## How it was measured
+
+- **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its
+  `scarb` wrapper (one heavy Cairo run at a time, an 8 GB memory scope). Peak RSS (`/usr/bin/time -v`): the prototype's
+  release build 737,216 kB, its gas runs 654,656 to 851,236 kB; the release build of `contracts/` 5,347,644 kB.
+- **The prototype**: a scratch Scarb package outside the repository (`starknet` 2.20.1, `snforge_std` 0.64.0, the dev
+  profile's `inlining-strategy = "avoid"` copied from `contracts/Scarb.toml`), deleted after the measure; no Cairo of it
+  is merged. Sizes from `scarb --release build` (`casm = true`), counted as `scripts/class-sizes.sh` counts them. Gas
+  from `snforge test` (test profile) and `snforge test --release`, each figure the delta of `get_available_gas` around
+  one call; both runs give the same figures on a rerun.
+- **Today's sizes**: `scripts/class-sizes.sh` on `7aac64b5a`, and the per-module split from the same build's class
+  files.
+- **Code paths** (section 5, calls): read from `contracts/src/systems/` on `7aac64b5a`.
