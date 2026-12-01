@@ -216,12 +216,14 @@ pub mod MissionsComponent {
             achievements: Span<AchievementProgress>,
         ) {
             // [Check] Caller is a reporter. `set_reporter` is the only writer of both components'
-            // allowlists and writes them together, so the quests' one stands for both (one read)
-            Access::assert_reporter(self.get_contract(), get_caller_address());
+            // allowlists and writes them together, so the quests' one stands for both (one read).
+            // The contract's state is built once, and quiver's components taken from it
+            let mut contract = self.get_contract_mut();
+            Access::assert_reporter(@contract, get_caller_address());
             // [Effect] The progress, for the player the reporter names
-            let mut quest = get_dep_component_mut!(ref self, Quest);
+            let mut quest = Quest::get_component_mut(ref contract);
             quest.progress_many(player_id, quests, QuestMode::Event);
-            let mut achievement = get_dep_component_mut!(ref self, Achievement);
+            let mut achievement = Achievement::get_component_mut(ref contract);
             achievement.progress_many(player_id, achievements);
             // [Effect] The ledger (cobbles v1, 1.2): the quest entries, which a free game does not
             // report, to the day and the week the report is made in; the achievement entries to
@@ -240,7 +242,6 @@ pub mod MissionsComponent {
                 }
             }
             if achievements.len() != 0 {
-                let mut contract = self.get_contract_mut();
                 let mut account = Ledger::account(@contract, player_id);
                 account.add(achievements);
                 // [Effect] The XP of the game over (#641), in the same write
@@ -253,7 +254,7 @@ pub mod MissionsComponent {
             }
             // [Interaction] The village reward of the game over (#642)
             if GRANTS_CHALLENGE {
-                self.grant_reward(player_id, SOURCE_CHALLENGE);
+                grant_reward(Wiring::rewards(@contract), player_id, SOURCE_CHALLENGE);
             }
         }
 
@@ -621,7 +622,7 @@ pub mod MissionsComponent {
             Ledger::set_account(ref contract, player_id, account);
             // [Interaction] The village reward of a run that gained a star (#642)
             if GRANTS_STORY {
-                self.grant_reward(player_id, SOURCE_STORY);
+                grant_reward(Wiring::rewards(@contract), player_id, SOURCE_STORY);
             }
             total
         }
@@ -670,7 +671,8 @@ pub mod MissionsComponent {
         #[inline(always)]
         fn report_pvp(ref self: ComponentState<TContractState>, player_id: felt252, stars: u8) {
             // [Check] Caller is a reporter (`Matchmaker`), at most three stars
-            Access::assert_reporter(self.get_contract(), get_caller_address());
+            let mut contract = self.get_contract_mut();
+            Access::assert_reporter(@contract, get_caller_address());
             assert(stars <= 3, errors::INVALID_STARS);
             // [Effect] quiver's progress, for the player the reporter names
             let mut quests: Array<QuestProgress> = array![
@@ -686,7 +688,7 @@ pub mod MissionsComponent {
             if stars == 3 {
                 quests.append(QuestProgress { task_id: constants::TASK_PVP_THREE_STARS, count: 1 });
             }
-            let mut quest = get_dep_component_mut!(ref self, Quest);
+            let mut quest = Quest::get_component_mut(ref contract);
             quest.progress_many(player_id, quests.span(), QuestMode::Event);
             // [Effect] The PvP ledger of the day and of the week (from week 0)
             let time = get_block_timestamp();
@@ -702,7 +704,7 @@ pub mod MissionsComponent {
             }
             // [Interaction] The village reward of the attack (#642)
             if GRANTS_PVP {
-                self.grant_reward(player_id, SOURCE_PVP);
+                grant_reward(Wiring::rewards(@contract), player_id, SOURCE_PVP);
             }
         }
 
@@ -721,7 +723,8 @@ pub mod MissionsComponent {
         #[inline(always)]
         fn report_league(ref self: ComponentState<TContractState>, player_id: felt252, league: u8) {
             // [Check] Caller is a reporter (`Matchmaker`); `groups_of` refuses a league past Legend
-            Access::assert_reporter(self.get_contract(), get_caller_address());
+            let mut contract = self.get_contract_mut();
+            Access::assert_reporter(@contract, get_caller_address());
             let groups = groups_of(league);
             // [Effect] A group never reached before: the lifetime count, then quiver's progress
             let had = self.league_groups.read(player_id);
@@ -729,7 +732,7 @@ pub mod MissionsComponent {
                 return;
             }
             self.league_groups.write(player_id, groups);
-            let mut achievement = get_dep_component_mut!(ref self, Achievement);
+            let mut achievement = Achievement::get_component_mut(ref contract);
             achievement.progress(player_id, constants::TASK_LEAGUE_REACHED, (groups - had).into());
         }
 
@@ -842,15 +845,6 @@ pub mod MissionsComponent {
             self.credit_quest(player_id, quest_id, period, entry.cobbles);
         }
 
-        /// Grants `player_id` a village reward on the `Rewards` set, if one is (#642); at its daily
-        /// cap `Rewards` does nothing.
-        fn grant_reward(ref self: ComponentState<TContractState>, player_id: felt252, source: u8) {
-            let rewards = Wiring::rewards(self.get_contract());
-            if rewards.is_non_zero() {
-                IRewardsDispatcher { contract_address: rewards }.grant(player_id, source);
-            }
-        }
-
         /// Removes the cobbles of a quest: its copy, and its id from its kind's list.
         fn clear_quest_cobbles(ref self: ComponentState<TContractState>, quest_id: u32) {
             let entry = self.quest_cobbles.read(quest_id);
@@ -870,6 +864,13 @@ pub mod MissionsComponent {
                         QuestCobblesSet { quest_id, cobbles: 0, kind: entry.kind },
                     ),
                 );
+        }
+    }
+    /// Grants `player_id` a village reward on `rewards`, if one is set (#642); at its daily cap
+    /// `Rewards` does nothing.
+    fn grant_reward(rewards: ContractAddress, player_id: felt252, source: u8) {
+        if rewards.is_non_zero() {
+            IRewardsDispatcher { contract_address: rewards }.grant(player_id, source);
         }
     }
 }
