@@ -841,3 +841,194 @@ Measured with `scripts/class-sizes.sh` (scarb 2.20.1, release, the Mac, 2026-11-
   name's check (`avatar::name`: strict UTF-8, the allowed characters, the case folding, the key's hash) and two events: 54,874
   CASM felts under the P-44 cap (73,728). The name went in
   `Avatar` rather than in `Setup`, which is past P-64's 50 % review point; `Avatar` pays through `Setup.spend_cobbles` as before.
+
+## The engine as one class (A2, #1180)
+
+The owner's ask of 2026-12-01 (#1180, part of #1178): the core of the game in one declared class, `Engine`, reached by
+library call from every contract that plays, one call per whole operation and never one inside a loop. It reopens P-25
+and P-44 above, taken when two classes held the engine and a simple move was to cost at most +3 %. This section holds
+the gate of #1180 (proposal 5): the figures, measured before any host moves.
+
+### What was built
+
+- **`Engine`** (`contracts/src/systems/engine.cairo`), declared, never deployed. Its entry points
+  (`paved::engine::IEngine`) are whole operations:
+  - `start(mode, random, free)`: a played game, its seed and first tiles from the host's VRF word (`HostableComponent`);
+  - `build(game, orientation, x, y, random)` and `discard(game, random)`: one move (`PlayableComponent`);
+  - `finish(game)`: a game ended by its player (`PlayableComponent::surrender`);
+  - `replay(board, moves)`: a whole list of moves, the loop inside the engine (`paved::engine::replay`): a Story run, an
+    attack's check, a village's tiles. The board is data: a new game or one of the host's, its starter and placed
+    tiles, its tile limit, whether a move is checked and fitted, whether the game is kept;
+  - `version()`: `ENGINE_VERSION`, read once when an owner sets the class.
+- **`EngineHostComponent`** (`contracts/src/components/engine_host.cairo`): a host's `engine_class` slot, its setter (the
+  host gates it behind its owner) and the dispatcher (`engine()`, one read of the slot per transaction).
+- **`MoveRandom`**: a move's random is `Given` by the host (drawn before the move, as `Challenge` does today) or
+  `Drawn` by the engine, after its one read of the game, from the host's VRF provider (the provider and the
+  one-draw-per-transaction guard are the host's flat storage, `DrawableComponent`). `PlayableComponent` takes either
+  as a generic source (`RandomSource`), so a host that gives its word compiles no draw: every class of main is
+  byte-identical after this change (`Challenge` 69,494, `Story` 58,837, `Village` 58,019, `Arena` 65,383, `Setup`
+  50,998, compared bytecode to bytecode).
+- No host moves in this pull request (#1180, proposal 6: one pull request per host). The figures below come from
+  prototypes of the hosts on `Engine`, built for the measure and not merged.
+
+### The gate's figures
+
+**1. The size of `Engine`, every entry point in: 64,168 CASM felts (78.3 % of 81,920), 29,005 Sierra.** 9,560 under the
+73,728 line, so no diagnosis or split is due (the owner's rule for a class that does not fit). Where its bytes go
+(release, the class's segment lengths, as in section 1):
+
+| Module | CASM | | Module | CASM |
+|---|---:|---|---|---:|
+| `structure::placement` | 10,261 | | `structure::owners` | 2,317 |
+| `models::game` | 8,556 | | `structure::walk` | 2,307 |
+| `structure::forest` | 6,181 | | `engine` (`replay` and its board, Serde of the arguments) | 3,854 |
+| `store` | 5,909 | | `systems::engine` (the ABI wrappers) | 1,424 |
+| `structure::oriented` | 4,980 | | `helpers::random_deck` | 1,202 |
+| `structure::state` | 4,202 | | `components::hostable` (`start`) | 1,080 |
+| `components::playable` (`build`, `discard`, `finish`) | 3,904 | | `structure::assessment` | 901 |
+| `types::deck` | 2,434 | | the rest (tables, `core`, events, quests, drawable, multiplier, record) | 4,556 |
+
+The replay adds 3,854 felts to what the move needs; the spawn 1,080. The 9,560 felts left are the room for #1184 (A6,
+tile properties) and the modes' data.
+
+**2. Each host without the engine** (prototypes on `Engine`, release):
+
+| Class | Today | On `Engine` | Change | What it keeps |
+|---|---:|---:|---:|---|
+| `Challenge` | 69,494 | 15,506 | -53,988 | the purchase, the wiring, the guardian, the VRF, the views |
+| `Story` | 58,837 | 15,005 | -43,832 | the campaigns and levels, the stars; its replay is one `replay` call |
+| `Village` | 58,019 | 15,124 | -42,895 | parcels and demolitions; `found`, `place` and `demolish` are one `replay` call each |
+| `Arena` | 65,383 | 27,439 | -37,944 | the attack; it keeps the per-move fit check on the attack's board (`placement::assert_fits`), which #1190 (B6) may move into the engine |
+
+A host weighs 15,000 to 27,500 felts: the contract map of `contracts-v2.md` is no longer drawn by the engine's size.
+
+**3. The gas of every scenario of `contracts/tests/gas.cairo`**, before (main) and with `Challenge` on `Engine`, two
+variants of the move's draw: (H) the host draws before the call, as today, and passes the word; (E) the engine draws
+after its one read of the game (`MoveRandom::Drawn`). L2 gas; every scenario not listed is unchanged to the unit in
+both profiles.
+
+| Scenario | Release, before | (H) host draws | (E) engine draws | Test profile, before | (H) | (E) |
+|---|---:|---:|---:|---:|---:|---:|
+| a0 open simple move | 3,053,233 | +129,280 (+4.2 %) | -36,723 (-1.2 %) | 5,802,627 | +193,010 (+3.3 %) | -60,783 (-1.0 %) |
+| a simple move | 3,358,377 | +129,280 (+3.8 %) | -36,723 (-1.1 %) | 6,277,804 | +193,010 (+3.1 %) | -60,783 (-1.0 %) |
+| c close a large city | 3,303,537 | +129,470 (+3.9 %) | -36,533 (-1.1 %) | 6,224,634 | +193,010 (+3.1 %) | -60,783 (-1.0 %) |
+| d worst case | 3,606,972 | +129,660 (+3.6 %) | -36,343 (-1.0 %) | 6,935,426 | +193,010 (+2.8 %) | -60,783 (-0.9 %) |
+| e close a forest | 4,873,586 | +129,470 (+2.7 %) | -36,533 (-0.7 %) | 9,558,693 | +193,010 (+2.0 %) | -60,783 (-0.6 %) |
+| f worst forest scan | 9,344,292 | +129,660 (+1.4 %) | -36,343 (-0.4 %) | 19,571,226 | +193,010 (+1.0 %) | -60,783 (-0.3 %) |
+| l game over on a build | 4,000,285 | +128,900 (+3.2 %) | -36,623 (-0.9 %) | 7,753,795 | +193,010 (+2.5 %) | -60,863 (-0.8 %) |
+| s game over on a discard | 2,450,261 | +124,640 (+5.1 %) | -41,493 (-1.7 %) | 4,568,121 | +170,590 (+3.7 %) | -83,583 (-1.8 %) |
+| z24 move without a draw | 2,386,760 | +128,900 (+5.4 %) | -36,623 (-1.5 %) | 4,694,160 | +193,010 (+4.1 %) | -60,863 (-1.3 %) |
+| z25 move that fills the queue | 3,171,309 | +129,280 (+4.1 %) | -36,723 (-1.2 %) | 6,270,729 | +193,010 (+3.1 %) | -60,783 (-1.0 %) |
+| g closing move (surrender) in its day | 2,168,250 | +120,920 (+5.6 %) | +120,920 (+5.6 %) | 4,026,300 | +160,390 (+4.0 %) | +160,590 (+4.0 %) |
+| i closing move after its day | 1,892,480 | +120,920 (+6.4 %) | +120,920 (+6.4 %) | 3,568,400 | +160,390 (+4.5 %) | +160,590 (+4.5 %) |
+| k closing move, full report | 2,361,460 | +120,920 (+5.1 %) | +120,920 (+5.1 %) | 4,562,910 | +160,390 (+3.5 %) | +160,590 (+3.5 %) |
+| x closing move in a week | 2,321,772 | +120,920 (+5.2 %) | +120,920 (+5.2 %) | 4,320,682 | +160,390 (+3.7 %) | +160,590 (+3.7 %) |
+| y closing move, full report in a week | 2,520,062 | +120,920 (+4.8 %) | +120,920 (+4.8 %) | 4,873,882 | +160,390 (+3.3 %) | +160,590 (+3.3 %) |
+| z6 free game over | 1,054,800 | +120,920 (+11.5 %) | +120,920 (+11.5 %) | 1,962,540 | +160,390 (+8.2 %) | +160,590 (+8.2 %) |
+| m spawn | 11,075,365 | +126,230 (+1.1 %) | +126,230 (+1.1 %) | 19,168,149 | +198,500 (+1.0 %) | +198,700 (+1.0 %) |
+| n spawn with a referrer | 11,699,635 | +126,230 (+1.1 %) | +126,230 (+1.1 %) | 20,063,019 | +198,500 (+1.0 %) | +198,700 (+1.0 %) |
+| z5 free spawn | 4,008,733 | +126,330 (+3.2 %) | +126,330 (+3.2 %) | 8,511,247 | +198,700 (+2.3 %) | +198,900 (+2.3 %) |
+| z26 set the VRF provider | 199,230 | 0 | 0 | 272,150 | +400 (+0.1 %) | +400 (+0.1 %) |
+
+What the figures say:
+
+- **The cost of the one call on a move is +129,280 L2 gas in release** (H, scenario a, +3.8 %; the class hash's read,
+  the call, the six arguments and the engine's wrapper), +193,010 in the test profile. The 2026-10-07 figure was
+  +138,440 (section 2): the same order.
+- **The host's own read of the game, made only to know whether the move draws, costs about as much as the call**:
+  removing it from (H) on z24 measured 193,896 in release and 321,686 in the test profile (`Challenge.move_random`
+  reads the game, then the move reads it again). With the draw in the engine (E), the move reads the game once, and a
+  move through `Engine` costs **less than today's move in its own class: -36,723 in release (-1.1 %), -60,783 in the
+  test profile**. (E) is the variant to build: the hosts pass `MoveRandom::Drawn(kind)`.
+- A closing by surrender pays the call alone (+120,920 in release, +5.1 to +6.4 %, +11.5 % on z6, the free game's
+  small game over): `finish` is short and its game read is the only one. The `Challenge` pull request may keep the
+  surrender in the host if its size allows: a measure of that pull request.
+- A spawn pays the call (+126,230, +1.1 %): the spawn's draw stays the host's (its salt counts the player's spawns, in
+  the host's storage), so there is no read to save.
+
+**Open point 1 of #1180 (the cost accepted on a move)**: the default holds, "the owner's ask stands if a simple move
+costs at most +6 % in release". With (E), no simple move costs more than today (a -1.1 %, the worst simple move z24
+-1.5 %); with (H) the worst is z24 at +5.4 %. Recorded as D-32 in `docs/programme/DECISIONS.md`: the ask stands, the
+hosts move one by one, `Challenge` last (open point 2's default).
+
+**The committed ceilings** of `gas.cairo` are unchanged here: no host moved. When `Challenge` moves, its moves fall
+under their ceilings and its closings and spawns rise by the call measured above; at today's ceilings y (5,034,472
+against 4,874,485) and z6 (2,123,130 against 1,983,591) would fail in the test profile, so that pull request raises
+those two ceilings by the measured cost of the call (+160,590, test profile), stated there.
+
+### The VRF (#1180, proposal 3)
+
+Measured, not chosen by argument: the engine draws a move's random (E). Against (H) it saves the host's read of the
+game (193,896 in release on z24) and costs nothing in the class (the draw's code is 399 felts in `Engine`, none in a
+host). The draw is the same one: `DrawableComponent::draw_random` with the host's kind, the game's id and the index
+`GameImpl::move_draw` gives, on the host's provider and the host's one-draw-per-transaction slot
+(`test_engine_drawn_is_given`). A move that draws nothing consumes no draw (`test_engine_drawn_only_when_the_move_draws`).
+The spawn's draw stays the host's.
+
+### The class hash (#1180, proposal 4)
+
+- One storage read per transaction, `EngineHostComponent::engine_class`, included in the figures above.
+- Set by the host's owner (`set_engine_class`, `paved::engine::IEngineHost`) and by the constructor: an engine fix or a
+  new tile property is one declaration and one call per host.
+- **A constant is still ruled out.** The test build and the release build of `Engine` are not the same program (the
+  dev profile compiles with `inlining-strategy = "avoid"`: `Engine`'s Sierra program is 30,093 felts in the test build and 29,005 in release, measured on this branch), so their class
+  hashes differ, and a constant would tie every host to one build; and a constant would make every engine fix a new
+  class for each host, which is what the owner's ask removes.
+
+### Security: the hosts run foreign code on their own storage
+
+A library call runs the class's code as the host: its storage (the games, the owner, the wiring, the VRF slots), its
+caller, its events, and its syscalls, `replace_class_syscall` included. A wrong class hash can do anything the host's
+own code can: rewrite any slot, emit any event, call any contract as the host (a token transfer of what the host
+holds), replace the host's class. So:
+
+- **Who sets it**: the host's owner only (`set_engine_class`, `Ownable: caller is not owner` for anyone else), and the
+  constructor. No other path writes `engine_class`. It is an owner power of the same weight as `upgrade`, and goes
+  under the same keys (`docs/architecture/upgrade-owner.md`).
+- **What it refuses**: zero (`Engine: class is zero`); a class that does not answer `version` (another declared class:
+  the library call reverts; a hash of no declared class: the whole transaction fails, a failure the caller cannot
+  catch, so it is not a test of the suite); a class whose `version` is not `ENGINE_VERSION`
+  (`Engine: wrong class`). This catches a wrong hash pasted by mistake, not a malicious class that answers the
+  version: that is the owner's trust, as for `upgrade`.
+- **A slot that is zero** (an in-place upgrade before the owner's call): every entry point that plays reverts
+  (`Engine: class not set`); nothing is written.
+- **`Engine` itself** has no owner, no storage of its own that anything reads, and no access check: its code only ever
+  runs as its caller. A deployed instance would play on its own storage, harmlessly.
+- **Not a call to another contract**: no allow-list, no address, no caller check; the engine cannot be reached by
+  anyone but the host's own entry points.
+
+Tested in `contracts/src/tests/engine.cairo` (`test_engine_class_*`), on the host of the tests
+(`contracts/src/mocks/engine_host.cairo`).
+
+### No library call inside a loop
+
+`scripts/check-system-files.sh` refuses, in every system and component file, a library call (`.engine()`, a library
+dispatcher or a variable holding one, `library_call_syscall`) inside a `for`, `while` or `loop` body; its cases are in
+`scripts/check-system-files.test.sh`. The loops of a Story run, an attack's check and a village's rebuild are inside
+`replay`.
+
+### Goldens and differential tests
+
+- `replay` against `Story.submit_run` on the five levels of the Story tests (321, 788, 900, 5,629 and 16,546 points,
+  the client engine's scores) and its checks (`test_engine_replay_*`).
+- `start`, `build`, `discard`, `finish` against `Challenge`, move by move on the same placements
+  (`test_engine_plays_as_challenge`).
+- The prototype of `Challenge` on `Engine` (E) ran the whole suite (`snforge test`, 1,385 tests): 1,320 passed and every
+  golden, differential and e2e assertion on a game held. The 27 failures are of the test harness, none of the engine:
+  19 tests deploy `Challenge` by hand with its old constructor (no class hash), 6 exceed their whole-test gas budget
+  (`#[available_gas]`: the extra declaration of `Engine` and one call per spawn and closing), and 2 are the ceilings
+  y and z6 named above. The `Challenge` pull request updates those tests and states the budgets it raises.
+
+### How it was measured
+
+- Main at `c7af2293c` and this branch, 2026-12-01, scarb 2.20.1 and snforge 0.64.0, on the Linux build machine,
+  through its `scarb` wrapper (one heavy Cairo run at a time, its memory scope raised to 15 GB). Sizes from
+  `scripts/class-sizes.sh` (release); the split by module from the class's segment lengths, as in section 1.
+- Gas: `snforge test test_gas_` and `snforge test --release test_gas_`, `--max-threads 2`. The release test build of the
+  whole package passes 15 GB of RSS, so both profiles' gas runs were made in a copy of `contracts/` without the unit
+  tests (`src/tests` and the `#[cfg(test)]` modules removed; the integration target `tests/gas.cairo` kept): its
+  test-profile figures are identical to the whole package's, every scenario to the unit. Peak RSS of those runs 5.1 to
+  5.5 GB; of the release builds 4.0 to 5.3 GB.
+- The prototypes (`Challenge`, `Story`, `Village`, `Arena` on `Engine`, and the variants H and E) were copies of
+  `contracts/` outside the repository, deleted after the measure: the constructor of each takes the class hash, and
+  the test setups declare `Engine` and pass it.

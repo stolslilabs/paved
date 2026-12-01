@@ -158,6 +158,38 @@ root="$(fixture gone </dev/null)"
 rm "$root/contracts/src/systems/rewards.cairo"
 expect fail "a legacy file that no longer exists must leave LEGACY" "$root" "rewards.cairo is in LEGACY but not in"
 
+root="$(fixture looped <<'CAIRO'
+#[starknet::contract]
+pub mod Looped {
+    #[abi(embed_v0)]
+    impl LoopedImpl of super::ILooped<ContractState> {
+        fn replay(ref self: ContractState, moves: Span<Move>) {
+            let engine = self.engine_host.engine();
+            engine.replay(board, moves);
+            for move in moves {
+                engine.build(*move);
+                self.engine_host.engine().build(*move);
+            }
+            let mut i = 0;
+            while i < 3 {
+                IEngineLibraryDispatcher { class_hash }.discard(i);
+                i += 1;
+            }
+        }
+    }
+}
+CAIRO
+)"
+expect fail "a library call inside a for loop fails" "$root" "case.cairo:10: a library call inside a loop"
+expect fail "a library call through a kept dispatcher inside a loop fails" "$root" "case.cairo:9: a library call inside a loop"
+expect fail "a library call inside a while loop fails" "$root" "case.cairo:14: a library call inside a loop"
+out="$("$check" "$root" 2>&1 || true)"
+if grep -qE "case.cairo:(6|7):" <<<"$out"; then
+    echo "FAIL: a call outside a loop is reported"; echo "$out"; failures=$((failures + 1))
+else
+    echo "ok: a library call outside a loop passes"
+fi
+
 if [[ $failures -ne 0 ]]; then
     echo "$failures failure(s)"
     exit 1
