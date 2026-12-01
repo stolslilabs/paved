@@ -39,7 +39,9 @@ use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
 use paved::components::schedulable::{ISchedulableAdminDispatcher, ISchedulableAdminDispatcherTrait};
 use paved::components::seasonable::{ISeasonableDispatcher, ISeasonableDispatcherTrait};
 use paved::constants::{self, CENTER};
+use paved::engine::{Board, BoardTile, MoveRandom, ReplayMove};
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
+use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
 use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
 use paved::schedule::clock::{
@@ -254,6 +256,16 @@ pub const CEILING_SCHEDULE_SET: u128 = 1202124;
 /// Monday 1970-01-12 00:00 UTC: the start of week 1 of the cobbles' calendar.
 pub const WEEK_1: u64 = 950400;
 // p, q, r (sponsor, claim, reclaim) left with the prize (D-20).
+// A2 (#1180): the engine as one class, through the host of the tests (`EngineHostMock`), one
+// library call per entry point; the move draws in the engine (`MoveRandom::Drawn`). Measured on the
+// test profile + 5 %, rounded up; the release figures are in `docs/architecture/class-headroom.md`.
+pub const CEILING_ENGINE_START: u128 = 6976370;
+pub const CEILING_ENGINE_SIMPLE_MOVE: u128 = 6414933;
+pub const CEILING_ENGINE_DISCARD: u128 = 2559458;
+pub const CEILING_ENGINE_FINISH: u128 = 1158757;
+pub const CEILING_ENGINE_REPLAY_38: u128 = 168026127;
+pub const CEILING_ENGINE_REPLAY_ONE_MOVE: u128 = 5663296;
+
 // The scores of the forest scenarios after their last move, checked against the oracle's walks by
 // `src/tests/differential.cairo` (D-18b).
 pub const SCORE_E: u32 = 767;
@@ -1639,4 +1651,165 @@ fn test_gas_s4_schedule_set() {
     admin.set_schedule(KIND_EXPEDITION, packed);
     let after = get_available_gas();
     report("s4_schedule_set", before - after, CEILING_SCHEDULE_SET);
+}
+
+// A2 (#1180): the engine as one class
+
+const ENGINE_KIND: felt252 = 'ENGINE_GAS';
+
+/// The host of the tests on `Engine`, its VRF the devnet mock, a game started by `PLAYER`.
+fn engine_host() -> (IEngineHostMockDispatcher, TestStore) {
+    let engine = *declare("Engine").unwrap().contract_class().class_hash;
+    let class = declare("EngineHostMock").unwrap().contract_class();
+    let (address, _) = class.deploy(@array![OWNER().into(), engine.into()]).unwrap();
+    let host = IEngineHostMockDispatcher { contract_address: address };
+    let provider = declare("MockVrfProvider").unwrap().contract_class();
+    let (provider, _) = provider.deploy(@array![]).unwrap();
+    start_cheat_caller_address(address, OWNER());
+    host.set_vrf_provider(provider);
+    start_cheat_caller_address(address, PLAYER());
+    (host, TestStoreTrait::new(address))
+}
+
+/// The tile in hand of the engine host's game made `plan`.
+fn engine_force(store: TestStore, game_id: u32, plan: Plan) {
+    let game = store.game(game_id);
+    let builder = store.builder(game, PLAYER().into());
+    let mut tile = store.tile(game, builder.tile_id);
+    tile.plan = plan.into();
+    store.set_tile(tile);
+}
+
+fn engine_game() -> (IEngineHostMockDispatcher, TestStore, u32) {
+    let (host, store) = engine_host();
+    next_tx();
+    let game_id = host.start('RANDOM', false);
+    (host, store, game_id)
+}
+
+/// e1. A game started through `Engine.start` (the host gives the spawn's word).
+#[test]
+fn test_gas_e1_engine_start() {
+    let (host, _) = engine_host();
+    next_tx();
+    let before = get_available_gas();
+    host.start('RANDOM', false);
+    let after = get_available_gas();
+    report("e1_engine_start", before - after, CEILING_ENGINE_START);
+}
+
+/// e2. Scenario a through `Engine.build`: a 2-tile city closed, the next tile drawn by the engine.
+#[test]
+fn test_gas_e2_engine_simple_move() {
+    let (host, store, game_id) = engine_game();
+    engine_force(store, game_id, Plan::FFCFFFCFF);
+    next_tx();
+    let before = get_available_gas();
+    host.build(game_id, Orientation::North, CENTER, CENTER + 1, MoveRandom::Drawn(ENGINE_KIND));
+    let after = get_available_gas();
+    assert(store.game(game_id).score > 0, 'Gas: city not scored');
+    report("e2_engine_simple_move", before - after, CEILING_ENGINE_SIMPLE_MOVE);
+}
+
+/// e3. A discard through `Engine.discard`, the next tile drawn by the engine.
+#[test]
+fn test_gas_e3_engine_discard() {
+    let (host, _, game_id) = engine_game();
+    next_tx();
+    let before = get_available_gas();
+    host.discard(game_id, MoveRandom::Drawn(ENGINE_KIND));
+    let after = get_available_gas();
+    report("e3_engine_discard", before - after, CEILING_ENGINE_DISCARD);
+}
+
+/// e4. A game ended by its player through `Engine.finish`.
+#[test]
+fn test_gas_e4_engine_finish() {
+    let (host, _, game_id) = engine_game();
+    next_tx();
+    let before = get_available_gas();
+    let tally = host.finish(game_id);
+    let after = get_available_gas();
+    assert(tally != 0, 'Gas: no tally');
+    report("e4_engine_finish", before - after, CEILING_ENGINE_FINISH);
+}
+
+fn engine_at(d: i32) -> u32 {
+    if d >= 0 {
+        CENTER + d.try_into().unwrap()
+    } else {
+        CENTER - (-d).try_into().unwrap()
+    }
+}
+
+/// e5. A whole run of 37 moves in one `Engine.replay`: Story's 38-tile level
+/// (`src/tests/story.cairo`, deck_38, 5629 points), a new board, every move checked.
+#[test]
+fn test_gas_e5_engine_replay_38() {
+    let (host, _) = engine_host();
+    let plans: Array<u8> = array![
+        14, 9, 8, 1, 13, 7, 10, 13, 15, 13, 18, 16, 7, 2, 13, 7, 12, 12, 10, 12, 10, 15, 10, 16, 13,
+        3, 16, 4, 10, 2, 17, 5, 13, 11, 4, 9, 5,
+    ];
+    let line: Array<(u8, i32, i32)> = array![
+        (1, 0, 1), (1, 1, 0), (3, 1, -1), (0, 0, 0), (4, 0, -1), (2, -1, 1), (2, 0, 2), (1, 1, 1),
+        (3, -1, 0), (1, 2, 0), (1, 2, -1), (2, 2, 1), (1, 1, -2), (1, -2, 1), (1, 0, -2),
+        (3, -1, 2), (2, -1, -1), (4, -2, -1), (2, 0, 3), (3, 1, 2), (1, -2, 0), (1, -3, 0),
+        (2, 3, 0), (3, -1, -2), (2, 3, -1), (1, -3, 1), (3, 2, 2), (1, 2, -2), (1, 0, -3),
+        (3, 3, -2), (1, 0, 4), (1, 1, 3), (4, 3, 1), (4, 1, -3), (1, 2, -3), (3, -3, -1),
+        (1, -1, 3),
+    ];
+    let mut moves: Array<ReplayMove> = array![];
+    let mut plans = plans.span();
+    for (o, x, y) in line {
+        let plan = *plans.pop_front().unwrap();
+        if o == 0 {
+            moves.append(ReplayMove { plan, discard: true, orientation: 0, x: 0, y: 0 });
+        } else {
+            moves
+                .append(
+                    ReplayMove {
+                        plan, discard: false, orientation: o, x: engine_at(x), y: engine_at(y),
+                    },
+                );
+        }
+    }
+    let board = Board {
+        game_id: 0,
+        player_id: PLAYER().into(),
+        tile_limit: 38,
+        starter: BoardTile { plan: 9, orientation: 3, x: CENTER, y: CENTER },
+        placed: array![].span(),
+        checked: true,
+        fits: true,
+        kept: false,
+    };
+    let before = get_available_gas();
+    let out = host.replay(board, moves.span());
+    let after = get_available_gas();
+    assert(out.score == 5629, 'Gas: 5629');
+    report("e5_engine_replay_38", before - after, CEILING_ENGINE_REPLAY_38);
+}
+
+/// e6. One tile placed on a kept board by `Engine.replay` (a village's place): the game read, the
+/// move, the state written.
+#[test]
+fn test_gas_e6_engine_replay_one_move() {
+    let (host, _) = engine_host();
+    let mut board = Board {
+        game_id: 0,
+        player_id: PLAYER().into(),
+        tile_limit: 100,
+        starter: BoardTile { plan: 9, orientation: 3, x: CENTER, y: CENTER },
+        placed: array![].span(),
+        checked: false,
+        fits: true,
+        kept: true,
+    };
+    board.game_id = host.replay(board, array![].span()).game_id;
+    let road = ReplayMove { plan: 17, discard: false, orientation: 1, x: CENTER + 1, y: CENTER };
+    let before = get_available_gas();
+    host.replay(board, array![road].span());
+    let after = get_available_gas();
+    report("e6_engine_replay_one_move", before - after, CEILING_ENGINE_REPLAY_ONE_MOVE);
 }

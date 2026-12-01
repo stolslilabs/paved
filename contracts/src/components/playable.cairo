@@ -4,7 +4,10 @@
 pub mod PlayableComponent {
     // Internal imports
 
+    use paved::components::drawable::DrawableComponent;
+    use paved::components::drawable::DrawableComponent::InternalTrait as DrawableInternalTrait;
     use paved::day::day_id;
+    use paved::engine::MoveRandom;
     use paved::events::{Built, Discarded, Event as PavedEvent, emit_queued, game_over};
     use paved::models::builder::{Builder, BuilderAssert, BuilderImpl, ZeroableBuilderImpl};
     use paved::models::game::{Game, GameAssert, GameImpl};
@@ -42,13 +45,67 @@ pub mod PlayableComponent {
         }
     }
 
+    /// Where a move's random comes from (#645, #1180): `Option<felt252>`, the word a host drew
+    /// before the move (`Challenge`), or `MoveRandom` (`Engine`), which may draw it here, after
+    /// the move's one read of the game. Each source is its own instance of the move: a host that
+    /// gives its word compiles no draw.
+    pub trait RandomSource<TContractState, R> {
+        fn random_of(
+            self: @ComponentState<TContractState>, source: R, game: Game, player_id: felt252,
+        ) -> Option<felt252>;
+    }
+
+    pub impl GivenRandom<TContractState> of RandomSource<TContractState, Option<felt252>> {
+        #[inline(always)]
+        fn random_of(
+            self: @ComponentState<TContractState>,
+            source: Option<felt252>,
+            game: Game,
+            player_id: felt252,
+        ) -> Option<felt252> {
+            source
+        }
+    }
+
+    /// `MoveRandom::Drawn(kind)`: the draw `GameImpl::move_draw` asks for, consumed from the
+    /// host's provider (`DrawableComponent::draw_random`, salted with `kind`, the game and the draw
+    /// index): the same draw as a host's before the move, whose salt depends on the game only.
+    pub impl DrawnRandom<
+        TContractState,
+        +HasComponent<TContractState>,
+        +DrawableComponent::HasComponent<TContractState>,
+    > of RandomSource<TContractState, MoveRandom> {
+        fn random_of(
+            self: @ComponentState<TContractState>,
+            source: MoveRandom,
+            game: Game,
+            player_id: felt252,
+        ) -> Option<felt252> {
+            match source {
+                MoveRandom::Given(random) => random,
+                MoveRandom::Drawn(kind) => match game.move_draw(player_id, get_block_timestamp()) {
+                    Option::Some(index) => {
+                        // [Info] The host's flat `vrf_provider` and `vrf_last_draw_tx`, written
+                        // through the component's own state (the draw emits no event)
+                        let mut drawable = DrawableComponent::unsafe_new_component_state::<
+                            TContractState,
+                        >();
+                        Option::Some(drawable.draw_random(kind, game.id.into(), index))
+                    },
+                    Option::None => Option::None,
+                },
+            }
+        }
+    }
+
     #[generate_trait]
     pub impl InternalImpl<
         TContractState, +HasComponent<TContractState>,
     > of InternalTrait<TContractState> {
-        /// `random`: the move's VRF draw, when `GameImpl::move_draw` asks for one (#645).
-        fn discard(
-            self: @ComponentState<TContractState>, game_id: u32, random: Option<felt252>,
+        /// `random`: the move's VRF draw, when `GameImpl::move_draw` asks for one (#645), or where
+        /// it comes from (`RandomSource`).
+        fn discard<R, +Drop<R>, impl Source: RandomSource<TContractState, R>>(
+            self: @ComponentState<TContractState>, game_id: u32, random: R,
         ) -> u128 {
             // [Setup] Datastore
             let store: Store = StoreImpl::new();
@@ -71,6 +128,9 @@ pub mod PlayableComponent {
             let player_id: felt252 = get_caller_address().into();
             let mut builder = game.builder_of(player_id);
             builder.assert_exists();
+
+            // [Interaction] The move's random, drawn here if the host left the draw to the engine
+            let random = Source::random_of(self, random, game, player_id);
 
             // [Check] Tile exists
             let tile = store.tile(game, builder.tile_id);
@@ -171,13 +231,13 @@ pub mod PlayableComponent {
             }
         }
 
-        fn build(
+        fn build<R, +Drop<R>, impl Source: RandomSource<TContractState, R>>(
             self: @ComponentState<TContractState>,
             game_id: u32,
             orientation: Orientation,
             x: u32,
             y: u32,
-            random: Option<felt252>,
+            random: R,
         ) -> u128 {
             // [Setup] Datastore
             let mut store: Store = StoreImpl::new();
@@ -200,6 +260,9 @@ pub mod PlayableComponent {
             let player_id: felt252 = get_caller_address().into();
             let mut builder = game.builder_of(player_id);
             builder.assert_exists();
+
+            // [Interaction] The move's random, drawn here if the host left the draw to the engine
+            let random = Source::random_of(self, random, game, player_id);
 
             // [Check] Tile exists
             let mut tile = store.tile(game, builder.tile_id);

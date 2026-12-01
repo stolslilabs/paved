@@ -37,7 +37,7 @@ puzzle-mode,social}.md`.
 - **The contract map fits** under the 73,728 line with the move compiled in each playing class (the fallback of #1180
   (A2)), with three tight classes: `Trial` (about 70,000, an estimate), `Challenge` (about 69,000) and `Arena` (about
   65,000). The classes that do not play keep more than 40 % of the cap. With the `Engine` class of A2, every playing
-  class drops 43,000 to 55,000 felts.
+  class drops 43,000 to 55,000 felts (measured by A2: the hosts weigh 15,005 to 27,439 on `Engine`, D-32).
 - **The call budget holds on the code paths**, and cuts three paths of today that break the rules: an attack's move
   calls `Village` (a call on a move), an attack's end makes 3 + 2n calls, `Village.buy_parcel` calls `Setup` twice.
   Three transactions the plan's table missed are added (the Challenge's game over and free spawn, a purchase in
@@ -258,8 +258,9 @@ not exist, with their basis). The line is 73,728 (90 % of 81,920):
 | `Avatar` | catalogue, look, name, skins | 24,500 | today's 18,854, plus `Setup`'s skins 5,689 | 49,200 |
 
 With the `Engine` class of #1180 (A2), each playing class drops its engine (43,000 to 55,000 felts) and keeps its
-feature code and a library dispatcher: a few thousand to 15,000 felts each, and the merges of A4 and #1189 (B5) become
-possible. Each issue measures its class against 73,728 in its pull request; an estimate above is replaced by the
+feature code and a library dispatcher, and the merges of A4 and #1189 (B5) become possible. Measured by A2 (D-32,
+`class-headroom.md`, "The engine as one class (A2)"): `Engine` 64,168 with every entry point; on it `Challenge` 15,506,
+`Story` 15,005, `Village` 15,124 and `Arena` 27,439 (today's attack, which keeps its fit check per move). Each issue measures its class against 73,728 in its pull request; an estimate above is replaced by the
 measure.
 
 ### Calls
@@ -269,7 +270,7 @@ today's code paths:
 
 | Transaction | Today (main) | Plan | How |
 |---|---:|---:|---|
-| a move that does not end a game (`Challenge`, `Trial`, `Voyage`, `Colossus`) | 0 | 0 | (one library call to `Engine` if A2 is accepted) |
+| a move that does not end a game (`Challenge`, `Trial`, `Voyage`, `Colossus`) | 0 | 0 | one library call to `Engine` (A2, D-32): -1.1 % in release on a simple move, the engine drawing after its one read of the game |
 | a move of an attack, off the 9 start cells | 1 (`Village.parcel_of`) | 0 | the snapshot copies what the move checks at the start |
 | open or claim a chest, buy a tile, upgrade the Town Hall, buy a layout slot | 1 (`Rewards` to `Setup` or `Village`) | 0 | all in `Account` |
 | buy a parcel (v1), save or activate a layout (v2) | 2 (`Setup.player_level`, `Setup.spend_cobbles`) | 1 | `Estate` (v2) or `Purse.spend` with its minimum level |
@@ -311,9 +312,9 @@ reports of the leagues are a loop of calls; in v2 the league stays in `Matchmake
 `scripts/check-system-files.test.sh`), fails on any `fn` with a body in a system file outside an `#[abi(embed_v0)]`
 impl, an impl `of <Name>Port<ContractState>`, `#[external(v0)]`, `#[constructor]` or `#[l1_handler]`, whatever its
 visibility (`pub`, `pub(crate)`, ...) or qualifier (`const`, `extern`) (comments and strings removed first;
-declarations of traits ignored). Today it finds **175 such functions in 11 of the 13 system
-files** (`Setup` 51, `Economy` 22, `Story` 17, `Vault` 16, `Arena` 15, `Matchmaker` 14, `Village` 13, `Challenge` 10,
-`Collection` 8, `Rewards` 8, `Avatar` 1). Those 11 are listed in the script's `LEGACY`, each with the issue that thins
+declarations of traits ignored). It found **175 such functions in 11 of the 13 system
+files** at A1 (`Setup` 51, `Economy` 22, `Story` 17, `Vault` 16, `Arena` 15, `Matchmaker` 14, `Village` 13, `Challenge` 10,
+`Collection` 8, `Rewards` 8, `Avatar` 1); `Setup` passes since #1181 (A3), which leaves 124 in 10. Those 10 are listed in the script's `LEGACY`, each with the issue that thins
 it where one is planned. Every other system file, and every new one, is checked. The check also fails when a listed
 file passes or no longer exists, so the list only shrinks: the pull request that thins a file removes its line. It
 cannot see a rule written inside an entry point's body; the review does.
@@ -331,7 +332,7 @@ committed ceilings use.
 | 4 | Flags are bitmaps; small tables are constants | `Bitmap::set_bit_at` about 0.25M against a `bit(index)` product; table lookups with a computed shift 30k to 190k (`structure-state.md`) |
 | 5 | No `u256` outside the ERC20 interfaces; no division in a loop | not measured on its own |
 | 6 | One VRF draw per transaction, extended by Poseidon | a VRF draw about 1.0M on the devnet mock (`gas.cairo`, CHALLENGE-VRF); a Poseidon of 3 inputs 10,324 (test) |
-| 7 | No call on a move; at most the call budget; one call per contract reached | a contract call 93,830 (release), 95,020 (test), a library call 2,400 less, and as much again for a second call to the same contract (section 2); a library call carrying a move 138,440 (release; `class-headroom.md`) |
+| 7 | No call on a move; at most the call budget; one call per contract reached | a contract call 93,830 (release), 95,020 (test), a library call 2,400 less, and as much again for a second call to the same contract (section 2); a library call carrying a move 138,440 (release; `class-headroom.md`); on today's code 129,280, and -36,723 with the move's draw in the engine (A2) |
 | 8 | An address used by a call is read once per transaction | 20,280 (release), 41,600 (test) per read (section 2) |
 | 9 | Events carry what the indexer needs, packed, few keys | an event 32,800 to 37,000 (test; `g7-gas-plan.md` 1.4) |
 | 10 | Measured, not estimated: a gas test with a ceiling per new or changed entry point; each touched class against 73,728 in its pull request | the template below |
@@ -370,7 +371,8 @@ A pull request that changes an entry point quotes its figure in both profiles (`
 - **#1178, open point 3 (the size cap on an L3)**: the default, Starknet's 81,920 with the 90 % line, as one variable of
   `scripts/class-sizes.sh`: `CLASS_CAP` (environment, default 81,920), the Sierra and the CASM cap alike; a run on an L3
   with a larger cap is `CLASS_CAP=<felts> scripts/class-sizes.sh`. A larger cap only merges contracts.
-- Not settled here: #1178's open points 1, 2, 4, 5 (the owner's), 6 (#1180 (A2)) and 7 (#1182 (A4)).
+- Not settled here: #1178's open points 1, 2, 4, 5 (the owner's), 6 (#1180 (A2); since settled by D-32) and 7 (#1182
+  (A4)).
 
 ## How it was measured
 
