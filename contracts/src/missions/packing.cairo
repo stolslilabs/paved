@@ -1,0 +1,241 @@
+//! The packing of the missions' records (moved from `systems/setup.cairo`, #1181): a player's day
+//! and week (`Progress`, `PvpProgress`), the cobbles of a quest and of an achievement, and the
+//! quest lists, with the sums the reports make in them. The records themselves stay in
+//! `paved::systems::setup`, whose ABI names them.
+
+use paved::constants;
+use paved::helpers::packing::{
+    MASK_16, MASK_32, MASK_8, TWO_POW_16, TWO_POW_32, TWO_POW_40, TWO_POW_48, TWO_POW_8, TWO_POW_80,
+    add_u16, add_u32, field, halves, word,
+};
+use paved::missions::rules::{DAY, MAX_LISTED, WEEK, WEEKLY, WEEK_START};
+use paved::systems::setup::{AchievementCobbles, Progress, PvpProgress, QuestCobbles};
+use quiver_quest::types::batch::TaskProgress as QuestProgress;
+
+pub impl ProgressPacking of starknet::storage_access::StorePacking<Progress, felt252> {
+    fn pack(value: Progress) -> felt252 {
+        let credit: u128 = if value.credit {
+            TWO_POW_80
+        } else {
+            0
+        };
+        let low: u128 = value.games.into()
+            + value.structures.into() * TWO_POW_16
+            + value.forests.into() * TWO_POW_32
+            + value.points.into() * TWO_POW_48
+            + credit;
+        word(low, value.claimed.into())
+    }
+
+    fn unpack(value: felt252) -> Progress {
+        let (low, high) = halves(value);
+        Progress {
+            games: (low & MASK_16).try_into().unwrap(),
+            structures: field(low, TWO_POW_16, MASK_16).try_into().unwrap(),
+            forests: field(low, TWO_POW_32, MASK_16).try_into().unwrap(),
+            points: field(low, TWO_POW_48, MASK_32).try_into().unwrap(),
+            claimed: high.try_into().unwrap(),
+            credit: low / TWO_POW_80 != 0,
+        }
+    }
+}
+
+pub impl PvpProgressPacking of starknet::storage_access::StorePacking<PvpProgress, felt252> {
+    fn pack(value: PvpProgress) -> felt252 {
+        let low: u128 = value.attacks.into()
+            + value.stars.into() * TWO_POW_16
+            + value.wins.into() * TWO_POW_32
+            + value.three_stars.into() * TWO_POW_48;
+        word(low, value.claimed.into())
+    }
+
+    fn unpack(value: felt252) -> PvpProgress {
+        let (low, high) = halves(value);
+        PvpProgress {
+            attacks: (low & MASK_16).try_into().unwrap(),
+            stars: field(low, TWO_POW_16, MASK_16).try_into().unwrap(),
+            wins: field(low, TWO_POW_32, MASK_16).try_into().unwrap(),
+            three_stars: field(low, TWO_POW_48, MASK_16).try_into().unwrap(),
+            claimed: high.try_into().unwrap(),
+        }
+    }
+}
+
+pub impl QuestCobblesPacking of starknet::storage_access::StorePacking<QuestCobbles, felt252> {
+    fn pack(value: QuestCobbles) -> felt252 {
+        let low: u128 = value.cobbles.into()
+            + value.kind.into() * TWO_POW_8
+            + value.task.into() * TWO_POW_16
+            + value.total.into() * TWO_POW_48
+            + value.interval.into() * TWO_POW_80;
+        word(low, value.start.into())
+    }
+
+    fn unpack(value: felt252) -> QuestCobbles {
+        let (low, high) = halves(value);
+        QuestCobbles {
+            cobbles: (low & MASK_8).try_into().unwrap(),
+            kind: field(low, TWO_POW_8, MASK_8).try_into().unwrap(),
+            task: field(low, TWO_POW_16, MASK_32).try_into().unwrap(),
+            total: field(low, TWO_POW_48, MASK_32).try_into().unwrap(),
+            start: high.try_into().unwrap(),
+            interval: field(low, TWO_POW_80, MASK_32).try_into().unwrap(),
+        }
+    }
+}
+
+pub impl AchievementCobblesPacking of starknet::storage_access::StorePacking<
+    AchievementCobbles, felt252,
+> {
+    fn pack(value: AchievementCobbles) -> felt252 {
+        let low: u128 = value.cobbles.into()
+            + value.task.into() * TWO_POW_8
+            + value.total.into() * TWO_POW_40;
+        low.into()
+    }
+
+    fn unpack(value: felt252) -> AchievementCobbles {
+        let (low, _) = halves(value);
+        AchievementCobbles {
+            cobbles: (low & MASK_8).try_into().unwrap(),
+            task: field(low, TWO_POW_8, MASK_32).try_into().unwrap(),
+            total: field(low, TWO_POW_40, MASK_32).try_into().unwrap(),
+        }
+    }
+}
+
+/// The ids of a quest list (`quest_lists`, one slot per kind): up to `MAX_LISTED` non-zero ids,
+/// `u16` each, from bit 0 of the low half (8) then of the high half (7); 0 is an empty place.
+pub fn list_ids(value: felt252) -> Array<u32> {
+    let (mut low, mut high) = halves(value);
+    let mut ids: Array<u32> = array![];
+    let mut i: u32 = 0;
+    while i < MAX_LISTED {
+        let id: u32 = if i < 8 {
+            let id = low & MASK_16;
+            low = low / TWO_POW_16;
+            id.try_into().unwrap()
+        } else {
+            let id = high & MASK_16;
+            high = high / TWO_POW_16;
+            id.try_into().unwrap()
+        };
+        if id != 0 {
+            ids.append(id);
+        }
+        i += 1;
+    }
+    ids
+}
+
+/// A quest list from its ids (at most `MAX_LISTED`, each at most `MAX_COBBLE_ID`).
+pub fn list_word(ids: Span<u32>) -> felt252 {
+    assert(ids.len() <= MAX_LISTED, 'Setup: list full');
+    let mut low: u128 = 0;
+    let mut high: u128 = 0;
+    let mut unit_low: u128 = 1;
+    let mut unit_high: u128 = 1;
+    let mut i: u32 = 0;
+    for id in ids {
+        let id: u128 = (*id).into();
+        if i < 8 {
+            low += id * unit_low;
+            if i < 7 {
+                unit_low *= TWO_POW_16;
+            }
+        } else {
+            high += id * unit_high;
+            unit_high *= TWO_POW_16;
+        }
+        i += 1;
+    }
+    word(low, high)
+}
+
+#[generate_trait]
+pub impl ProgressImpl of ProgressTrait {
+    /// Adds the quest entries of a paid game over (tasks 1 to 4; any other is not summed).
+    fn add(ref self: Progress, entries: Span<QuestProgress>) {
+        for entry in entries {
+            let count = *entry.count;
+            match *entry.task_id {
+                0 => {},
+                1 => { self.games = add_u16(self.games, count); },
+                2 => { self.structures = add_u16(self.structures, count); },
+                3 => { self.points = add_u32(self.points, count); },
+                4 => { self.forests = add_u16(self.forests, count); },
+                _ => {},
+            }
+        }
+    }
+
+    /// The sum of a quest task (1 to 4) in this period; 0 for any other.
+    fn count(self: @Progress, task: u32) -> u32 {
+        match task {
+            0 => 0,
+            1 => (*self.games).into(),
+            2 => (*self.structures).into(),
+            3 => *self.points,
+            4 => (*self.forests).into(),
+            _ => 0,
+        }
+    }
+}
+
+#[generate_trait]
+pub impl PvpProgressImpl of PvpProgressTrait {
+    /// Adds a settlement of `stars` (0 to 3): an attack, its stars, a win, three stars.
+    fn add(ref self: PvpProgress, stars: u8) {
+        self.attacks = add_u16(self.attacks, 1);
+        if stars != 0 {
+            self.stars = add_u16(self.stars, stars.into());
+            self.wins = add_u16(self.wins, 1);
+        }
+        if stars == 3 {
+            self.three_stars = add_u16(self.three_stars, 1);
+        }
+    }
+
+    /// The sum of a PvP task (19 to 22) in this period; 0 for any other.
+    fn count(self: @PvpProgress, task: u32) -> u32 {
+        if task == constants::TASK_PVP_ATTACK {
+            (*self.attacks).into()
+        } else if task == constants::TASK_PVP_STARS {
+            (*self.stars).into()
+        } else if task == constants::TASK_PVP_WIN {
+            (*self.wins).into()
+        } else if task == constants::TASK_PVP_THREE_STARS {
+            (*self.three_stars).into()
+        } else {
+            0
+        }
+    }
+}
+
+#[generate_trait]
+pub impl QuestCobblesImpl of QuestCobblesTrait {
+    /// The first second of `period` for a quest of this kind: the day `period` (daily) or the week
+    /// `period` (weekly).
+    fn period_start(self: @QuestCobbles, period: u64) -> u64 {
+        if *self.kind == WEEKLY {
+            WEEK_START + period * WEEK
+        } else {
+            period * DAY
+        }
+    }
+
+    /// Whether the copied schedule is active at `time`: quiver's `ScheduleTrait::is_active` with
+    /// the kind's duration and no end.
+    fn is_active(self: @QuestCobbles, time: u64) -> bool {
+        let start = *self.start;
+        if time < start || *self.interval == 0 {
+            return false;
+        }
+        let duration = if *self.kind == WEEKLY {
+            WEEK
+        } else {
+            DAY
+        };
+        (time - start) % (*self.interval).into() < duration
+    }
+}

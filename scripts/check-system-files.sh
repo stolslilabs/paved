@@ -32,7 +32,6 @@ LEGACY = {
     "economy.cairo": "unchanged by #1178",
     "matchmaker.cairo": "not yet planned",
     "rewards.cairo": "goes with the v1 rewards (#1178)",
-    "setup.cairo": "Setup's logic into components, #1181 (A3)",
     "story.cairo": "not yet planned",
     "vault.cairo": "unchanged by #1178",
     "village.cairo": "the village v2, #1189 (B5)",
