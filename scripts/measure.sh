@@ -73,6 +73,7 @@ COVERAGE_GROUPS=(
   "tests-draw-mask-2|paved::tests::draw_mask|--partition 2/3"
   "tests-draw-mask-3|paved::tests::draw_mask|--partition 3/3"
   "tests-economy|paved::tests::economy::|"
+  "tests-engine|paved::tests::engine|"
   "tests-leagues|paved::tests::leagues|"
   "tests-matchmaker|paved::tests::matchmaker|"
   "tests-owners|paved::tests::owners|"

@@ -12,6 +12,11 @@
 # A function declared without a body (a trait's declaration) is not counted. A rule written inside an entry point's
 # body is not seen: the review sees it.
 #
+# Second rule (#1180, A2: the engine as one class): no library call inside a loop, in any system or component file
+# (legacy files included). A line inside a `for`, `while` or `loop` body that reaches the engine (`.engine()` of
+# `EngineHostComponent`), a library dispatcher (or a variable that holds one, or an alias of it) or `library_call_syscall` fails: the loop belongs inside the engine,
+# whose entry points are whole operations (`replay` takes a whole list of moves).
+#
 # LEGACY lists the system files written before the rule, with the issue of #1178 that thins each. A listed file is
 # not checked, and the check fails if a listed file passes, so the list only shrinks: remove its line in the pull
 # request that thins it.
@@ -97,6 +102,46 @@ def offenders(text):
     return bad
 
 
+LOOP = re.compile(r"(?:^|[=(\s])(?:for\s.+\sin\s|while\s|loop\s*\{)")
+LIBRARY_CALL = re.compile(r"\.engine\(\)|LibraryDispatcher|library_call_syscall")
+KEPT = re.compile(r"\blet\s+(?:mut\s+)?(\w+)\b[^=]*=(.*)")
+
+
+def loop_calls(text):
+    """The lines of a library call inside a loop's body."""
+    lines = strip(text).split("\n")
+    bad = []
+    depth = 0
+    loops = []  # depth before each open loop's brace
+    kept = set()  # the variables that hold a library dispatcher, or an alias of one
+
+    def calls(code):
+        return bool(LIBRARY_CALL.search(code)) or any(
+            re.search(r"\b" + name + r"\s*\.", code) for name in kept
+        )
+
+    for number, line in enumerate(lines, 1):
+        code = line.strip()
+        held = KEPT.search(code)
+        if held and (
+            LIBRARY_CALL.search(held.group(2))
+            or any(re.search(r"\b" + name + r"\b", held.group(2)) for name in kept)
+        ):
+            kept.add(held.group(1))
+        opens = LOOP.search(code)
+        if loops and calls(code):
+            bad.append(number)
+        elif opens and "{" in code[opens.start():] and calls(code[code.index("{", opens.start()) + 1:]):
+            # A loop opened and called in on one line
+            bad.append(number)
+        if opens and "{" in code:
+            loops.append(depth)
+        depth += line.count("{") - line.count("}")
+        while loops and depth <= loops[-1]:
+            loops.pop()
+    return bad
+
+
 def has_body(lines, start):
     """A `fn` has a body when a `{` comes before a `;` (its signature may span lines)."""
     for line in lines[start:start + 20]:
@@ -131,11 +176,27 @@ for name in sorted(os.listdir(directory)):
             file=sys.stderr,
         )
         failed = True
+for folder in ("systems", "components"):
+    path = os.path.join(root, "contracts", "src", folder)
+    if not os.path.isdir(path):
+        continue
+    for name in sorted(os.listdir(path)):
+        if not name.endswith(".cairo"):
+            continue
+        with open(os.path.join(path, name)) as f:
+            for number in loop_calls(f.read()):
+                print(
+                    f"contracts/src/{folder}/{name}:{number}: a library call inside a loop; the loop belongs inside"
+                    " the engine (one call per whole operation)",
+                    file=sys.stderr,
+                )
+                failed = True
 for name in sorted(LEGACY):
     if not os.path.isfile(os.path.join(directory, name)):
         print(f"check-system-files.sh: {name} is in LEGACY but not in contracts/src/systems; remove it", file=sys.stderr)
         failed = True
 if failed:
     sys.exit(1)
-print("check-system-files.sh: every system file holds entry points, constructors and ports only (legacy files apart)")
+print("check-system-files.sh: every system file holds entry points, constructors and ports only (legacy files apart),"
+      " and no system or component makes a library call inside a loop")
 PY

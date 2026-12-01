@@ -1,5 +1,6 @@
 pub mod constants;
 pub mod day;
+pub mod engine;
 pub mod events;
 pub mod quests;
 pub mod seed;
@@ -119,6 +120,7 @@ pub mod components {
     pub mod crownable;
     pub mod deckable;
     pub mod drawable;
+    pub mod engine_host;
     pub mod hostable;
     pub mod leagueable;
     pub mod level;
@@ -140,6 +142,7 @@ pub mod systems {
     pub mod challenge;
     pub mod collection;
     pub mod economy;
+    pub mod engine;
     pub mod faucet;
     pub mod matchmaker;
     pub mod rewards;
@@ -165,6 +168,7 @@ pub mod structure {
 pub mod mocks {
     pub mod account;
     pub mod drawer;
+    pub mod engine_host;
     pub mod reentrant_token;
     pub mod router;
     pub mod token;
@@ -187,6 +191,7 @@ pub mod tests {
     pub mod draw_mask;
     pub mod e2e;
     pub mod economy;
+    pub mod engine;
     pub mod golden;
     pub mod leagues;
     pub mod legacy;
