@@ -1,7 +1,8 @@
 //! Schedulable (#1183): the packed felt, the pure clock, the parity with game-core's `clock.ts`
 //! (`parity_cases` are the cases of `packages/game-core/__tests__/fixtures/clock-parity.json`,
 //! which `clock.test.ts` checks against this file), and the component on a test host: the defaults,
-//! the owner's change at the boundary second, the switch to the next schedule and its settling.
+//! the owner's change at the boundary second, the switch to the next schedule in the same felt, and
+//! the past answers kept across a change.
 
 use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
 use paved::components::schedulable::SchedulableComponent::{Event as ScheduleEvent, ScheduleSet};
@@ -17,10 +18,11 @@ use paved::schedule::clock::{
     WEEK_S, day_in_period, default_of, ends_at, is_open, is_valid, period_at, phase_at, starts_at,
     variant,
 };
-use paved::schedule::packing::{SchedulePacking, Slot, SlotPacking};
+use paved::schedule::packing::{Slot, SlotPacking, schedule_at, schedule_of_period};
 use snforge_std::{
-    ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, spy_events,
-    start_cheat_block_timestamp_global, start_cheat_caller_address, stop_cheat_caller_address,
+    ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, load,
+    map_entry_address, spy_events, start_cheat_block_timestamp_global, start_cheat_caller_address,
+    stop_cheat_caller_address,
 };
 use starknet::ContractAddress;
 
@@ -32,19 +34,19 @@ fn OTHER() -> ContractAddress {
     'OTHER'.try_into().unwrap()
 }
 
-/// An event every 13 weeks, in week 3 of 13 (index 2), open 5 days, a phase from Friday.
+/// An event every 13 weeks, in week 3 of 13 (index 2), open 5 days, a phase from Friday (day 4).
 fn season_calendar() -> Schedule {
     Schedule {
         origin: 345600,
+        since: 0,
         period: 604800,
-        window: 432000,
-        phase_1: 345600,
-        phase_2: 0,
-        phase_3: 0,
-        phase_4: 0,
+        window_days: 5,
+        phase_day_1: 4,
+        phase_day_2: 0,
+        phase_day_3: 0,
+        phase_day_4: 0,
         every: 13,
         phase_of_cycle: 2,
-        since: 0,
     }
 }
 // End of season_calendar
@@ -74,7 +76,6 @@ fn case(
     Case { calendar, now, period, phase, day, open, variant }
 }
 
-/// The cases of `clock-parity.json`, in order: `case(calendar, now, period, phase, day, open,
 /// period % 4)`; calendars 1 to 5 are the kinds' defaults, 6 is `season_calendar`.
 fn parity_cases() -> Array<Case> {
     array![
@@ -165,34 +166,61 @@ fn test_clock_parity_through_the_component() {
     }
 }
 
+/// The season calendar stored as the next schedule from its period 0: the felt reads it there.
+#[test]
+fn test_clock_parity_of_the_season_through_the_felt() {
+    // Period 0 from the epoch, 4 days long: period 1 starts on Monday 1970-01-05
+    let before = Schedule { origin: 0, period: 345600, phase_day_1: 0, ..default_of(KIND_JOUST) };
+    let word = SlotPacking::pack(Slot { current: before, until: 1, next: season_from_origin() });
+    for c in parity_cases() {
+        if c.calendar == 6 && c.now >= FIRST_MONDAY_S {
+            let s = schedule_at(word, c.now);
+            assert_eq!(s, season_from_origin());
+            assert_eq!(period_at(s, c.now), c.period + 1);
+            assert_eq!(is_open(s, c.now), c.open);
+        }
+    }
+}
+
+/// `season_calendar` numbered from 1, to sit behind a weekly schedule numbered from 0.
+fn season_from_origin() -> Schedule {
+    Schedule { since: 1, phase_of_cycle: 3, ..season_calendar() }
+}
+
 // Packing
 
-fn full() -> Slot {
-    Slot {
-        schedule: Schedule {
-            origin: 0xffffffffff,
-            period: 0xffffff,
-            window: 0xfffffe,
-            phase_1: 0xfffff1,
-            phase_2: 0xfffff2,
-            phase_3: 0xfffff3,
-            phase_4: 0xfffff4,
-            every: 0xff,
-            phase_of_cycle: 0xfe,
-            since: 0xfffffd,
-        },
-        until: 0xffffff,
+fn full_schedule(origin: u64, since: u32, base: u8) -> Schedule {
+    Schedule {
+        origin,
+        since,
+        period: 0xffffff - base.into(),
+        window_days: 0xff - base,
+        phase_day_1: 0xf1 - base,
+        phase_day_2: 0xf2 - base,
+        phase_day_3: 0xf3 - base,
+        phase_day_4: 0xf4 - base,
+        every: 0xff - base,
+        phase_of_cycle: 0xfe - base,
     }
+}
+
+fn full() -> Slot {
+    let current = full_schedule(0xffffffffff, 0xfffff0, 0);
+    let until = 0xfffff2;
+    let next = full_schedule(starts_at(current, until), until, 3);
+    Slot { current, until, next }
 }
 
 #[test]
 fn test_packing_round_trips() {
     let slot = full();
     assert_eq!(SlotPacking::unpack(SlotPacking::pack(slot)), slot);
-    let small = Slot { schedule: season_calendar(), until: 7 };
+    let current = default_of(KIND_JOUST);
+    let next = Schedule { origin: starts_at(current, 7), since: 7, ..season_calendar() };
+    let small = Slot { current, until: 7, next };
     assert_eq!(SlotPacking::unpack(SlotPacking::pack(small)), small);
-    let s = default_of(KIND_JOUST);
-    assert_eq!(SchedulePacking::unpack(SchedulePacking::pack(s)), s);
+    let alone = Slot { current, until: 0, next: current };
+    assert_eq!(SlotPacking::unpack(SlotPacking::pack(alone)), alone);
 }
 
 #[test]
@@ -200,30 +228,47 @@ fn test_packing_fields_do_not_overlap() {
     // Each field alone at its maximum reads back alone
     let zero = Schedule {
         origin: 0,
+        since: 0,
         period: 0,
-        window: 0,
-        phase_1: 0,
-        phase_2: 0,
-        phase_3: 0,
-        phase_4: 0,
+        window_days: 0,
+        phase_day_1: 0,
+        phase_day_2: 0,
+        phase_day_3: 0,
+        phase_day_4: 0,
         every: 0,
         phase_of_cycle: 0,
-        since: 0,
     };
-    let f = full().schedule;
+    let f = full_schedule(0xffffffffff, 0xffffff, 0);
     let singles = array![
-        Schedule { origin: f.origin, ..zero }, Schedule { period: f.period, ..zero },
-        Schedule { window: f.window, ..zero }, Schedule { phase_1: f.phase_1, ..zero },
-        Schedule { phase_2: f.phase_2, ..zero }, Schedule { phase_3: f.phase_3, ..zero },
-        Schedule { phase_4: f.phase_4, ..zero }, Schedule { every: f.every, ..zero },
-        Schedule { phase_of_cycle: f.phase_of_cycle, ..zero }, Schedule { since: f.since, ..zero },
+        Schedule { origin: f.origin, ..zero }, Schedule { since: f.since, ..zero },
+        Schedule { period: f.period, ..zero }, Schedule { window_days: f.window_days, ..zero },
+        Schedule { phase_day_1: f.phase_day_1, ..zero },
+        Schedule { phase_day_2: f.phase_day_2, ..zero },
+        Schedule { phase_day_3: f.phase_day_3, ..zero },
+        Schedule { phase_day_4: f.phase_day_4, ..zero }, Schedule { every: f.every, ..zero },
+        Schedule { phase_of_cycle: f.phase_of_cycle, ..zero },
     ];
     for s in singles {
-        assert_eq!(SchedulePacking::unpack(SchedulePacking::pack(s)), s);
+        let current = Slot { current: s, until: 0, next: s };
+        assert_eq!(SlotPacking::unpack(SlotPacking::pack(current)), current);
+        // As the next schedule, behind a current one of period 1 from 0 (its origin is `until`)
+        let base = Schedule { period: 1, ..zero };
+        let next = Schedule { origin: 0xffffff, since: 0xffffff, ..s };
+        let behind = Slot { current: base, until: 0xffffff, next };
+        assert_eq!(SlotPacking::unpack(SlotPacking::pack(behind)), behind);
     }
-    let until = Slot { schedule: zero, until: 0xffffff };
-    assert_eq!(SlotPacking::unpack(SlotPacking::pack(until)), until);
-    assert_eq!(SlotPacking::unpack(0).schedule.period, 0);
+    assert_eq!(SlotPacking::unpack(0).current.period, 0);
+}
+
+#[test]
+fn test_packing_reads_pick_the_schedule_in_force() {
+    let slot = full();
+    let word = SlotPacking::pack(slot);
+    let switch = slot.next.origin;
+    assert_eq!(schedule_at(word, switch - 1), slot.current);
+    assert_eq!(schedule_at(word, switch), slot.next);
+    assert_eq!(schedule_of_period(word, slot.until - 1), slot.current);
+    assert_eq!(schedule_of_period(word, slot.until), slot.next);
 }
 
 // The pure clock
@@ -236,7 +281,7 @@ fn test_defaults_are_valid_weekly_calendars() {
         assert!(is_valid(s));
         assert_eq!(s.origin, FIRST_MONDAY_S);
         assert_eq!(s.period, WEEK_S);
-        assert_eq!(s.window, WEEK_S);
+        assert_eq!(s.window_days, 0);
         kind += 1;
     }
     assert!(is_valid(season_calendar()));
@@ -252,29 +297,32 @@ fn test_default_of_unknown_kind() {
 fn test_validity() {
     let s = season_calendar();
     assert!(!is_valid(Schedule { period: 0, ..s }));
-    assert!(!is_valid(Schedule { period: 0x1000000, window: 1, phase_1: 0, ..s }));
-    assert!(!is_valid(Schedule { window: 0, ..s }));
-    assert!(!is_valid(Schedule { window: s.period + 1, ..s }));
+    assert!(!is_valid(Schedule { period: 0x1000000, ..s }));
+    assert!(!is_valid(Schedule { window_days: 8, ..s }));
+    assert!(is_valid(Schedule { window_days: 7, ..s }));
+    assert!(is_valid(Schedule { window_days: 0, ..s }));
     assert!(!is_valid(Schedule { every: 0, phase_of_cycle: 0, ..s }));
     assert!(!is_valid(Schedule { phase_of_cycle: 13, ..s }));
     assert!(!is_valid(Schedule { origin: 0x10000000000, ..s }));
     assert!(!is_valid(Schedule { since: 0x1000000, ..s }));
     // Phases: increasing, inside the period, no gap
-    assert!(!is_valid(Schedule { phase_1: s.period, ..s }));
-    assert!(!is_valid(Schedule { phase_2: 100, ..s }));
-    assert!(!is_valid(Schedule { phase_1: 0, phase_2: 100, ..s }));
-    assert!(!is_valid(Schedule { phase_2: 400000, phase_3: 0, phase_4: 500000, ..s }));
-    assert!(is_valid(Schedule { phase_1: 1, phase_2: 2, phase_3: 3, phase_4: s.period - 1, ..s }));
+    assert!(!is_valid(Schedule { phase_day_1: 7, ..s }));
+    assert!(!is_valid(Schedule { phase_day_2: 3, ..s }));
+    assert!(!is_valid(Schedule { phase_day_1: 0, phase_day_2: 3, ..s }));
+    assert!(!is_valid(Schedule { phase_day_2: 5, phase_day_3: 0, phase_day_4: 6, ..s }));
+    assert!(
+        is_valid(Schedule { phase_day_1: 1, phase_day_2: 2, phase_day_3: 3, phase_day_4: 6, ..s }),
+    );
+    // A period shorter than a day: open all of it, no phase
+    let hourly = Schedule { period: 3600, window_days: 0, phase_day_1: 0, ..s };
+    assert!(is_valid(hourly));
+    assert!(!is_valid(Schedule { window_days: 1, ..hourly }));
 }
 
 #[test]
 fn test_four_phases() {
     let s = Schedule {
-        phase_1: DAY_S.try_into().unwrap(),
-        phase_2: 2 * 86400,
-        phase_3: 3 * 86400,
-        phase_4: 6 * 86400,
-        ..season_calendar(),
+        phase_day_1: 1, phase_day_2: 2, phase_day_3: 3, phase_day_4: 6, ..season_calendar(),
     };
     let start = starts_at(s, 10);
     assert_eq!(phase_at(s, start), 0);
@@ -332,7 +380,7 @@ fn admin(host: IScheduleProbeDispatcher) -> ISchedulableAdminDispatcher {
 
 fn set_as_owner(host: IScheduleProbeDispatcher, kind: u8, schedule: Schedule) {
     start_cheat_caller_address(host.contract_address, OWNER());
-    admin(host).set_schedule(kind, SchedulePacking::pack(schedule));
+    admin(host).set_schedule(kind, schedule);
     stop_cheat_caller_address(host.contract_address);
 }
 
@@ -341,10 +389,16 @@ fn season_from(since: u32) -> Schedule {
     Schedule { origin: starts_at(default_of(KIND_EXPEDITION), since), since, ..season_calendar() }
 }
 
+/// Every answer of `kind` at `t`, and the bounds of its period.
+fn answers(host: IScheduleProbeDispatcher, kind: u8, t: u64) -> (u32, u8, u32, bool, u64, u64) {
+    let (period, phase, day, open) = views(host).clock_at(kind, t);
+    (period, phase, day, open, host.starts_at(kind, period), host.ends_at(kind, period))
+}
+
 #[test]
 fn test_unset_kinds_read_the_defaults() {
     let host = deploy();
-    assert_eq!(views(host).schedule(KIND_JOUST), (0, 0));
+    assert_eq!(views(host).schedule(KIND_JOUST), 0);
     assert_eq!(host.schedule_at(KIND_JOUST, 1_800_000_000), default_of(KIND_JOUST));
     assert_eq!(host.starts_at(KIND_TOURNAMENT, 2_900), FIRST_MONDAY_S + 2_900 * WEEK_S.into());
     assert_eq!(host.ends_at(KIND_TOURNAMENT, 2_900), FIRST_MONDAY_S + 2_901 * WEEK_S.into());
@@ -357,7 +411,7 @@ fn test_set_schedule_owner_only() {
     let host = deploy();
     start_cheat_block_timestamp_global(1_800_000_000);
     start_cheat_caller_address(host.contract_address, OTHER());
-    admin(host).set_schedule(KIND_EXPEDITION, SchedulePacking::pack(season_from(3_000)));
+    admin(host).set_schedule(KIND_EXPEDITION, season_from(3_000));
 }
 
 #[test]
@@ -371,16 +425,7 @@ fn test_set_schedule_unknown_kind() {
 #[should_panic(expected: 'Schedule: invalid')]
 fn test_set_schedule_invalid() {
     let host = deploy();
-    set_as_owner(host, KIND_EXPEDITION, Schedule { window: 0, ..season_from(3_000) });
-}
-
-#[test]
-#[should_panic(expected: 'Schedule: invalid')]
-fn test_set_schedule_refuses_a_felt_with_until() {
-    let host = deploy();
-    let felt = SlotPacking::pack(Slot { schedule: season_from(3_000), until: 3_001 });
-    start_cheat_caller_address(host.contract_address, OWNER());
-    admin(host).set_schedule(KIND_EXPEDITION, felt);
+    set_as_owner(host, KIND_EXPEDITION, Schedule { window_days: 8, ..season_from(3_000) });
 }
 
 #[test]
@@ -390,6 +435,23 @@ fn test_set_schedule_off_a_boundary() {
     start_cheat_block_timestamp_global(1_800_000_000);
     let s = season_from(3_000);
     set_as_owner(host, KIND_EXPEDITION, Schedule { origin: s.origin + 1, ..s });
+}
+
+/// One felt per kind: the storage of a kind is one slot, and nothing else is written.
+#[test]
+fn test_one_felt_per_kind() {
+    let host = deploy();
+    start_cheat_block_timestamp_global(1_800_000_000);
+    set_as_owner(host, KIND_EXPEDITION, season_from(2_980));
+    let felt = views(host).schedule(KIND_EXPEDITION);
+    let stored = load(
+        host.contract_address, map_entry_address(selector!("schedules"), array![3].span()), 1,
+    );
+    assert_eq!(*stored.at(0), felt);
+    let unpacked: Slot = SlotPacking::unpack(felt);
+    assert_eq!(unpacked.current, default_of(KIND_EXPEDITION));
+    assert_eq!(unpacked.until, 2_980);
+    assert_eq!(unpacked.next, season_from(2_980));
 }
 
 /// The boundary second: one second before period `p + 1` starts, a change from `p + 1` passes,
@@ -403,18 +465,14 @@ fn test_change_at_the_boundary_second() {
     start_cheat_block_timestamp_global(boundary - 1);
     let mut spy = spy_events();
     set_as_owner(host, KIND_EXPEDITION, season_from(p + 1));
+    let slot = SlotPacking::pack(Slot { current: weekly, until: p + 1, next: season_from(p + 1) });
     spy
         .assert_emitted(
             @array![
                 (
                     host.contract_address,
                     ScheduleHost::Event::SchedulableEvent(
-                        ScheduleEvent::ScheduleSet(
-                            ScheduleSet {
-                                kind: KIND_EXPEDITION,
-                                schedule: SchedulePacking::pack(season_from(p + 1)),
-                            },
-                        ),
+                        ScheduleEvent::ScheduleSet(ScheduleSet { kind: KIND_EXPEDITION, slot }),
                     ),
                 ),
             ],
@@ -443,6 +501,30 @@ fn test_change_refused_once_the_period_started() {
     set_as_owner(host, KIND_EXPEDITION, season_from(p + 1));
 }
 
+/// The review's regressions: after the switch (its first second and later), the past keeps the
+/// answers it had, and the last period of the schedule before stays readable.
+#[test]
+fn test_the_past_keeps_its_answers_across_the_switch() {
+    let host = deploy();
+    let weekly = default_of(KIND_EXPEDITION);
+    let boundary = starts_at(weekly, 2_968);
+    start_cheat_block_timestamp_global(starts_at(weekly, 2_967));
+    let before = (
+        answers(host, KIND_EXPEDITION, boundary - 1),
+        answers(host, KIND_EXPEDITION, starts_at(weekly, 2_967)),
+    );
+    set_as_owner(host, KIND_EXPEDITION, season_from(2_968));
+    assert_eq!(before.0, (2_967, 0, 6, true, starts_at(weekly, 2_967), boundary));
+    let mut t = boundary;
+    for _ in 0..3_u8 {
+        start_cheat_block_timestamp_global(t);
+        assert_eq!(answers(host, KIND_EXPEDITION, boundary - 1), before.0);
+        assert_eq!(answers(host, KIND_EXPEDITION, starts_at(weekly, 2_967)), before.1);
+        assert_eq!(host.ends_at(KIND_EXPEDITION, 2_967), boundary);
+        t += 40 * DAY_S;
+    }
+}
+
 #[test]
 fn test_a_later_period_and_a_replaced_change() {
     let host = deploy();
@@ -454,62 +536,36 @@ fn test_a_later_period_and_a_replaced_change() {
     assert_eq!(host.period_at(KIND_COLOSSUS, starts_at(weekly, 2_970) - 1), 2_969);
     assert!(host.is_open(KIND_COLOSSUS, starts_at(weekly, 2_970) - 1));
     assert_eq!(host.schedule_at(KIND_COLOSSUS, starts_at(weekly, 2_970)), season_from(2_970));
-    // 2_970 % 13 == 6: closed; 2_978 % 13 == 1; 2_979 % 13 == 2: open
+    // 2_970 % 13 == 6: closed; 2_979 % 13 == 2: open, its phase 1 from day 4
     assert!(!host.is_open(KIND_COLOSSUS, starts_at(weekly, 2_970)));
     assert!(host.is_open(KIND_COLOSSUS, starts_at(weekly, 2_979)));
     assert_eq!(host.phase_at(KIND_COLOSSUS, starts_at(weekly, 2_979) + 4 * DAY_S), 1);
 }
 
+/// A change made once the next schedule has started: that one becomes the schedule in force, its
+/// periods keep their answers, and the new one follows at its boundary.
 #[test]
-fn test_settle_moves_a_started_change_and_changes_no_answer() {
-    let host = deploy();
-    let weekly = default_of(KIND_EXPEDITION);
-    start_cheat_block_timestamp_global(starts_at(weekly, 2_967));
-    set_as_owner(host, KIND_EXPEDITION, season_from(2_968));
-    // Settling before the switch changes nothing
-    admin(host).settle_schedule(KIND_EXPEDITION);
-    let (slot, next) = views(host).schedule(KIND_EXPEDITION);
-    assert_eq!(SlotPacking::unpack(slot), Slot { schedule: weekly, until: 2_968 });
-    assert_eq!(next, SchedulePacking::pack(season_from(2_968)));
-    // After the switch: anyone settles; every read answers the same
-    let later = starts_at(weekly, 2_979) + 4 * DAY_S;
-    start_cheat_block_timestamp_global(later);
-    let before = (
-        host.period_at(KIND_EXPEDITION, later),
-        host.phase_at(KIND_EXPEDITION, later),
-        host.is_open(KIND_EXPEDITION, later),
-        host.starts_at(KIND_EXPEDITION, 2_979),
-    );
-    start_cheat_caller_address(host.contract_address, OTHER());
-    admin(host).settle_schedule(KIND_EXPEDITION);
-    stop_cheat_caller_address(host.contract_address);
-    let (slot, _) = views(host).schedule(KIND_EXPEDITION);
-    assert_eq!(SlotPacking::unpack(slot), Slot { schedule: season_from(2_968), until: 0 });
-    let after = (
-        host.period_at(KIND_EXPEDITION, later),
-        host.phase_at(KIND_EXPEDITION, later),
-        host.is_open(KIND_EXPEDITION, later),
-        host.starts_at(KIND_EXPEDITION, 2_979),
-    );
-    assert_eq!(before, after);
-    assert_eq!(after, (2_979, 1, true, starts_at(weekly, 2_979)));
-}
-
-#[test]
-fn test_a_change_after_a_started_one_settles_it_first() {
+fn test_a_change_after_a_started_one() {
     let host = deploy();
     let weekly = default_of(KIND_EXPEDITION);
     start_cheat_block_timestamp_global(starts_at(weekly, 2_967));
     set_as_owner(host, KIND_EXPEDITION, season_from(2_968));
     // In 2_990, back to the weekly calendar from 2_991, at the season calendar's boundary
-    start_cheat_block_timestamp_global(starts_at(weekly, 2_990));
+    let now = starts_at(weekly, 2_990);
+    start_cheat_block_timestamp_global(now);
+    let kept = answers(host, KIND_EXPEDITION, starts_at(weekly, 2_979));
     let back = Schedule { origin: starts_at(weekly, 2_991), since: 2_991, ..weekly };
     set_as_owner(host, KIND_EXPEDITION, back);
-    let (slot, _) = views(host).schedule(KIND_EXPEDITION);
-    assert_eq!(SlotPacking::unpack(slot), Slot { schedule: season_from(2_968), until: 2_991 });
-    assert!(!host.is_open(KIND_EXPEDITION, starts_at(weekly, 2_990)));
+    let slot: Slot = SlotPacking::unpack(views(host).schedule(KIND_EXPEDITION));
+    assert_eq!(slot, Slot { current: season_from(2_968), until: 2_991, next: back });
+    assert_eq!(answers(host, KIND_EXPEDITION, starts_at(weekly, 2_979)), kept);
+    assert_eq!(kept, (2_979, 0, 0, true, starts_at(weekly, 2_979), starts_at(weekly, 2_980)));
+    assert!(!host.is_open(KIND_EXPEDITION, now));
     assert!(host.is_open(KIND_EXPEDITION, starts_at(weekly, 2_991)));
     assert_eq!(host.period_at(KIND_EXPEDITION, starts_at(weekly, 2_991)), 2_991);
+    // The weekly schedule before 2_968 has left the felt: its last period reads as 2_968's start
+    assert_eq!(host.period_at(KIND_EXPEDITION, starts_at(weekly, 2_967)), 2_968);
+    assert!(!host.is_open(KIND_EXPEDITION, starts_at(weekly, 2_967)));
 }
 
 /// The Joust in `Guild` and in `Trial`: set from one source, the views compare equal.

@@ -85,8 +85,10 @@ describe("clock parity", () => {
     const body = source.slice(source.indexOf("fn season_calendar"), source.indexOf("// End of season_calendar"));
     const field = (name: string) => Number(new RegExp(`\\b${name}: (\\d+)`).exec(body)?.[1]);
     const s = fixture.season;
-    expect([s.origin, s.period, s.window, ...s.phases, s.every, s.phaseOfCycle, s.since]).toEqual(
-      ["origin", "period", "window", "phase_1", "phase_2", "phase_3", "phase_4", "every", "phase_of_cycle", "since"].map(field),
+    expect([s.origin, s.since, s.period, s.windowDays, ...s.phaseDays, s.every, s.phaseOfCycle]).toEqual(
+      ["origin", "since", "period", "window_days", "phase_day_1", "phase_day_2", "phase_day_3", "phase_day_4", "every", "phase_of_cycle"].map(
+        field,
+      ),
     );
   });
 

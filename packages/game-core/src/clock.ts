@@ -2,9 +2,11 @@
 // (`contracts/src/schedule/clock.cairo`), checked by the parity fixture `__tests__/fixtures/clock-parity.json`.
 //
 // A schedule cuts time into periods of `period` seconds from `origin`, the first second of period `since`. Inside a
-// period the event is open during its first `window` seconds, in the periods where `period % every === phaseOfCycle`.
-// Up to four phase offsets split a period: the phase is the number of offsets reached; an offset of 0 is unused and ends
-// the list. Before `origin`, a time reads as period `since`, closed. Times are whole seconds since the epoch.
+// period the event is open during its first `windowDays` days (0: the whole period), in the periods where
+// `period % every === phaseOfCycle`. Up to four phase offsets, in days, split a period: the phase is the number of offsets
+// reached; an offset of 0 is unused and ends the list. Before `origin`, a time reads as period `since`, closed. Times are
+// whole seconds since the epoch. The window and the phases are whole days so that the contracts hold the schedule in force
+// and the next one in one felt.
 
 /** A day: `dayInPeriod` counts them from a period's start. */
 export const CLOCK_DAY_S = 86_400;
@@ -19,30 +21,31 @@ export type EventKind = keyof typeof EVENT_KINDS;
 
 export interface Schedule {
   origin: number;
+  since: number;
   period: number;
-  window: number;
-  /** Up to four increasing offsets from a period's start; 0 unused. */
-  phases: readonly [number, number, number, number];
+  /** Days open from a period's start; 0: the whole period. */
+  windowDays: number;
+  /** Up to four increasing offsets from a period's start, in days; 0 unused. */
+  phaseDays: readonly [number, number, number, number];
   every: number;
   phaseOfCycle: number;
-  since: number;
 }
 
-const weekly = (phase: number): Schedule => ({
+const weekly = (phaseDay: number): Schedule => ({
   origin: CLOCK_FIRST_MONDAY_S,
+  since: 0,
   period: CLOCK_WEEK_S,
-  window: CLOCK_WEEK_S,
-  phases: [phase, 0, 0, 0],
+  windowDays: 0,
+  phaseDays: [phaseDay, 0, 0, 0],
   every: 1,
   phaseOfCycle: 0,
-  since: 0,
 });
 
 /** The client's test calendar, the contracts' defaults: every event every week. The Joust plays from Friday (phase 1), the
  * Tournament from Tuesday (phase 1, its round is `dayInPeriod`); the others have no phase. */
 export const DEFAULT_SCHEDULES: Readonly<Record<EventKind, Schedule>> = {
-  joust: weekly(4 * CLOCK_DAY_S),
-  tournament: weekly(CLOCK_DAY_S),
+  joust: weekly(4),
+  tournament: weekly(1),
   expedition: weekly(0),
   masterpiece: weekly(0),
   colossus: weekly(0),
@@ -62,15 +65,15 @@ export const runsIn = (s: Schedule, period: number): boolean => period % s.every
 
 export const isOpen = (s: Schedule, now: number): boolean => {
   const { period, offset } = clockPosition(s, now);
-  return now >= s.origin && runsIn(s, period) && offset < s.window;
+  return now >= s.origin && runsIn(s, period) && (s.windowDays === 0 || offset < s.windowDays * CLOCK_DAY_S);
 };
 
 /** The phase of `now`: the number of phase offsets its period has reached, 0 to 4. */
 export const phaseAt = (s: Schedule, now: number): number => {
-  const { offset } = clockPosition(s, now);
+  const day = Math.floor(clockPosition(s, now).offset / CLOCK_DAY_S);
   let phase = 0;
-  for (const at of s.phases) {
-    if (at === 0 || offset < at) break;
+  for (const at of s.phaseDays) {
+    if (at === 0 || day < at) break;
     phase += 1;
   }
   return phase;

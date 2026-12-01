@@ -1,5 +1,5 @@
 {
-  "season": {"origin": 345600, "period": 604800, "window": 432000, "phases": [345600, 0, 0, 0], "every": 13, "phaseOfCycle": 2, "since": 0},
+  "season": {"origin": 345600, "since": 0, "period": 604800, "windowDays": 5, "phaseDays": [4, 0, 0, 0], "every": 13, "phaseOfCycle": 2},
   "cases": [
     {"calendar": "joust", "now": 0, "period": 0, "phase": 0, "day": 0, "open": false, "variant": 0},
     {"calendar": "joust", "now": 345599, "period": 0, "phase": 0, "day": 0, "open": false, "variant": 0},
