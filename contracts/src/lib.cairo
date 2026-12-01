@@ -77,6 +77,11 @@ pub mod matchmaker {
     pub mod stars;
 }
 
+pub mod schedule {
+    pub mod clock;
+    pub mod packing;
+}
+
 pub mod models {
     pub mod builder;
     pub mod game;
@@ -95,6 +100,7 @@ pub mod components {
     pub mod payable;
     pub mod playable;
     pub mod recordable;
+    pub mod schedulable;
     pub mod seasonable;
     pub mod shieldable;
 }
@@ -132,6 +138,7 @@ pub mod mocks {
     pub mod drawer;
     pub mod reentrant_token;
     pub mod router;
+    pub mod schedule_host;
     pub mod token;
     pub mod vrf;
     pub mod erc20 {
@@ -164,6 +171,7 @@ pub mod tests {
     pub mod oracle;
     pub mod owners;
     pub mod rewards;
+    pub mod schedulable;
     pub mod seed;
     pub mod setup;
     pub mod story;

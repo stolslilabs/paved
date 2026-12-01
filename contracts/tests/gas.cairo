@@ -35,10 +35,17 @@ use paved::components::bucketable::{IBucketableDispatcher, IBucketableDispatcher
 use paved::components::leagueable::{
     ILeagueableDispatcher, ILeagueableDispatcherTrait, LeagueRecord, LeagueRecordPacking,
 };
+use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
+use paved::components::schedulable::{ISchedulableAdminDispatcher, ISchedulableAdminDispatcherTrait};
 use paved::components::seasonable::{ISeasonableDispatcher, ISeasonableDispatcherTrait};
 use paved::constants::{self, CENTER};
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
+use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
+use paved::schedule::clock::{
+    KIND_EXPEDITION, Schedule, default_of, starts_at as schedule_starts_at,
+};
+use paved::schedule::packing::SchedulePacking;
 use paved::seed::SeedSource;
 use paved::systems::avatar::{
     IAvatarDispatcher, IAvatarDispatcherTrait, IAvatarNameDispatcher, IAvatarNameDispatcherTrait,
@@ -234,6 +241,16 @@ pub const CEILING_MM_CLOSE_SEASON: u128 = 2068336;
 // `buy_skin` reads the skin's minimum tier (+66,430 on z11). Measured on the VPS against main the
 // same way (snforge 0.64.0, test profile); those five ceilings are reset to measured + 5 %. The
 // calls of `Rewards` are measured in `src/tests/rewards.cairo` (`test_rewards_gas_*`).
+// SCHEDULABLE (#1183): the calendar's reads on a host that embeds the component, by a call (the
+// call's own cost included; `owner`, a call and one felt read, gives that base). Steady: a stored
+// schedule, settled, one felt read; after a switch not settled, two. Measured on the VPS
+// (snforge 0.64.0, test profile, 2026-12-01): s0 128,970, s1 222,860, s2 239,280, s3 325,250,
+// s4 1,144,880; + 5 %, rounded up.
+pub const CEILING_SCHEDULE_BASE: u128 = 135419;
+pub const CEILING_SCHEDULE_PERIOD_AT: u128 = 234003;
+pub const CEILING_SCHEDULE_PHASE_AT: u128 = 251244;
+pub const CEILING_SCHEDULE_PERIOD_AT_UNSETTLED: u128 = 341513;
+pub const CEILING_SCHEDULE_SET: u128 = 1202124;
 /// Monday 1970-01-12 00:00 UTC: the start of week 1 of the cobbles' calendar.
 pub const WEEK_1: u64 = 950400;
 // p, q, r (sponsor, claim, reclaim) left with the prize (D-20).
@@ -1533,4 +1550,93 @@ fn test_gas_z43_matchmaker_season_start() {
     let after = get_available_gas();
     assert(start == SUMMER_2027, 'not summer 2027');
     report("z43_matchmaker_season_start", before - after, CEILING_MM_SEASON_START);
+}
+
+/// The host of `SchedulableComponent`, its Expedition set to the season calendar from week 2_968
+/// at week 2_967's start; with `settled`, moved into the slot in week 2_979.
+fn schedule_host(settled: bool) -> (IScheduleProbeDispatcher, u64) {
+    let class = declare("ScheduleHost").unwrap().contract_class();
+    let (address, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let weekly = default_of(KIND_EXPEDITION);
+    start_cheat_block_timestamp_global(schedule_starts_at(weekly, 2_967));
+    let season = Schedule {
+        origin: schedule_starts_at(weekly, 2_968),
+        window: 432000,
+        phase_1: 345600,
+        every: 13,
+        phase_of_cycle: 2,
+        since: 2_968,
+        ..weekly,
+    };
+    start_cheat_caller_address(address, OWNER());
+    ISchedulableAdminDispatcher { contract_address: address }
+        .set_schedule(KIND_EXPEDITION, SchedulePacking::pack(season));
+    stop_cheat_caller_address(address);
+    let now = schedule_starts_at(weekly, 2_979) + 345600;
+    start_cheat_block_timestamp_global(now);
+    if settled {
+        ISchedulableAdminDispatcher { contract_address: address }.settle_schedule(KIND_EXPEDITION);
+    }
+    (IScheduleProbeDispatcher { contract_address: address }, now)
+}
+
+/// s0. `owner`: one storage read of a felt, nothing else; the call and a read, as a base.
+#[test]
+fn test_gas_s0_schedule_base() {
+    let (host, _) = schedule_host(true);
+    let owner = IOwnableDispatcher { contract_address: host.contract_address };
+    let before = get_available_gas();
+    let v = owner.owner();
+    let after = get_available_gas();
+    assert(v == OWNER(), 'owner');
+    report("s0_schedule_base", before - after, CEILING_SCHEDULE_BASE);
+}
+
+/// s1. `period_at` of a stored schedule: one felt read, one division.
+#[test]
+fn test_gas_s1_schedule_period_at() {
+    let (host, now) = schedule_host(true);
+    let before = get_available_gas();
+    let period = host.period_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(period == 2_979, 'period');
+    report("s1_schedule_period_at", before - after, CEILING_SCHEDULE_PERIOD_AT);
+}
+
+/// s2. `phase_at` of a stored schedule: one felt read, one division, the offsets compared.
+#[test]
+fn test_gas_s2_schedule_phase_at() {
+    let (host, now) = schedule_host(true);
+    let before = get_available_gas();
+    let phase = host.phase_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(phase == 1, 'phase');
+    report("s2_schedule_phase_at", before - after, CEILING_SCHEDULE_PHASE_AT);
+}
+
+/// s3. `period_at` after a switch not settled: the slot, then the next schedule.
+#[test]
+fn test_gas_s3_schedule_period_at_unsettled() {
+    let (host, now) = schedule_host(false);
+    let before = get_available_gas();
+    let period = host.period_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(period == 2_979, 'period');
+    report("s3_schedule_period_at_unsettled", before - after, CEILING_SCHEDULE_PERIOD_AT_UNSETTLED);
+}
+
+/// s4. `set_schedule` over a stored schedule: the owner, the slot read, both felts written, an
+/// event.
+#[test]
+fn test_gas_s4_schedule_set() {
+    let (host, _) = schedule_host(true);
+    let weekly = default_of(KIND_EXPEDITION);
+    let back = Schedule { origin: schedule_starts_at(weekly, 2_991), since: 2_991, ..weekly };
+    let admin = ISchedulableAdminDispatcher { contract_address: host.contract_address };
+    let packed = SchedulePacking::pack(back);
+    start_cheat_caller_address(host.contract_address, OWNER());
+    let before = get_available_gas();
+    admin.set_schedule(KIND_EXPEDITION, packed);
+    let after = get_available_gas();
+    report("s4_schedule_set", before - after, CEILING_SCHEDULE_SET);
 }
