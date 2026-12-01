@@ -14,7 +14,7 @@
 #
 # Second rule (#1180, A2: the engine as one class): no library call inside a loop, in any system or component file
 # (legacy files included). A line inside a `for`, `while` or `loop` body that reaches the engine (`.engine()` of
-# `EngineHostComponent`), a library dispatcher (or a variable that holds one) or `library_call_syscall` fails: the loop belongs inside the engine,
+# `EngineHostComponent`), a library dispatcher (or a variable that holds one, or an alias of it) or `library_call_syscall` fails: the loop belongs inside the engine,
 # whose entry points are whole operations (`replay` takes a whole list of moves).
 #
 # LEGACY lists the system files written before the rule, with the issue of #1178 that thins each. A listed file is
@@ -113,17 +113,28 @@ def loop_calls(text):
     bad = []
     depth = 0
     loops = []  # depth before each open loop's brace
-    kept = set()  # the variables that hold a library dispatcher
+    kept = set()  # the variables that hold a library dispatcher, or an alias of one
+
+    def calls(code):
+        return bool(LIBRARY_CALL.search(code)) or any(
+            re.search(r"\b" + name + r"\s*\.", code) for name in kept
+        )
+
     for number, line in enumerate(lines, 1):
         code = line.strip()
         held = KEPT.search(code)
-        if held and LIBRARY_CALL.search(held.group(2)):
-            kept.add(held.group(1))
-        if loops and (
-            LIBRARY_CALL.search(code) or any(re.search(r"\b" + name + r"\s*\.", code) for name in kept)
+        if held and (
+            LIBRARY_CALL.search(held.group(2))
+            or any(re.search(r"\b" + name + r"\b", held.group(2)) for name in kept)
         ):
+            kept.add(held.group(1))
+        opens = LOOP.search(code)
+        if loops and calls(code):
             bad.append(number)
-        if LOOP.search(code) and "{" in code:
+        elif opens and "{" in code[opens.start():] and calls(code[code.index("{", opens.start()) + 1:]):
+            # A loop opened and called in on one line
+            bad.append(number)
+        if opens and "{" in code:
             loops.append(depth)
         depth += line.count("{") - line.count("}")
         while loops and depth <= loops[-1]:

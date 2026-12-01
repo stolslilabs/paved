@@ -190,6 +190,26 @@ else
     echo "ok: a library call outside a loop passes"
 fi
 
+root="$(fixture aliased <<'CAIRO'
+#[starknet::contract]
+pub mod Aliased {
+    #[abi(embed_v0)]
+    impl AliasedImpl of super::IAliased<ContractState> {
+        fn replay(ref self: ContractState, moves: Span<Move>) {
+            let engine = self.engine_host.engine();
+            let dispatcher = engine;
+            for move in moves {
+                dispatcher.build(*move);
+            }
+            for move in moves { engine.build(*move); }
+        }
+    }
+}
+CAIRO
+)"
+expect fail "a library call through an alias of a dispatcher inside a loop fails" "$root" "case.cairo:9: a library call inside a loop"
+expect fail "a library call on the opening line of a one-line loop fails" "$root" "case.cairo:11: a library call inside a loop"
+
 if [[ $failures -ne 0 ]]; then
     echo "$failures failure(s)"
     exit 1

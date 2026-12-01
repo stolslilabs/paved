@@ -951,10 +951,28 @@ costs at most +6 % in release". With (E), no simple move costs more than today (
 -1.5 %); with (H) the worst is z24 at +5.4 %. Recorded as D-32 in `docs/programme/DECISIONS.md`: the ask stands, the
 hosts move one by one, `Challenge` last (open point 2's default).
 
-**The committed ceilings** of `gas.cairo` are unchanged here: no host moved. When `Challenge` moves, its moves fall
+**The committed ceilings** of `gas.cairo`'s existing scenarios are unchanged here: no host moved. When `Challenge` moves, its moves fall
 under their ceilings and its closings and spawns rise by the call measured above; at today's ceilings y (5,034,472
 against 4,874,485) and z6 (2,123,130 against 1,983,591) would fail in the test profile, so that pull request raises
 those two ceilings by the measured cost of the call (+160,590, test profile), stated there.
+
+**The `Engine` path's own ceilings** (rule 10 of #1178): `contracts/tests/gas.cairo` gains e1 to e6, each entry point of
+`Engine` through the host of the tests (`EngineHostMock`, one library call, the move's draw in the engine), with a
+committed ceiling at the test-profile figure + 5 %, rounded up:
+
+| Scenario | Release | Test profile | Ceiling |
+|---|---:|---:|---:|
+| e1 `start` (the host gives the spawn's word) | 2,553,229 | 6,644,161 | 6,976,370 |
+| e2 `build`, scenario a (a 2-tile city closed, the next tile drawn) | 3,317,574 | 6,109,460 | 6,414,933 |
+| e3 `discard`, the next tile drawn | 1,462,716 | 2,437,579 | 2,559,458 |
+| e4 `finish` | 679,008 | 1,103,578 | 1,158,757 |
+| e5 `replay`, Story's 38-tile level (37 moves, 5,629 points) in one call | 78,640,169 | 160,024,882 | 168,026,127 |
+| e6 `replay`, one tile on a kept board (a village's place) | 2,673,395 | 5,393,615 | 5,663,296 |
+
+e2 against `Challenge`'s a (3,358,377 in release, 6,277,804 in the test profile) is the variant E above without the
+purchase's host code; e5 against `Story.submit_run` of the same level (160,534,980, test profile, `CEILING_SUBMIT_38`)
+is the replay without the level's reads and the stars. Measured with the other gas runs (the release figures in the
+copy without the unit tests).
 
 ### The VRF (#1180, proposal 3)
 
