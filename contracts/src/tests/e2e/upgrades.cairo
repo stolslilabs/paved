@@ -23,8 +23,8 @@ use paved::systems::setup::{
     ISetupSkinsDispatcherTrait, ISetupSpendDispatcher, ISetupSpendDispatcherTrait, PackPacking,
     ProgressPacking, PvpProgressPacking, QuestCobblesPacking, WEEKLY, WEEK_START,
 };
-use paved::tests::e2e::cobbles_ledger::{REPORTER, fresh_setup, paid_report};
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
+use paved::tests::e2e::cobbles_ledger::{REPORTER, fresh_setup, paid_report};
 use paved::tests::setup::setup;
 use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER};
 use paved::types::mode::Mode;
@@ -401,9 +401,7 @@ fn test_upgrade_layout_pins_setup_components_by_name() {
     let account = AccountPacking::pack(cobbles.account(player));
     assert(account != 0, 'Pin: account written');
     assert(raw_entry(setup, selector!("accounts"), array![player]) == account, 'Pin: accounts');
-    assert(
-        raw_entry(setup, selector!("spenders"), array![ANYONE().into()]) == 1, 'Pin: spenders',
-    );
+    assert(raw_entry(setup, selector!("spenders"), array![ANYONE().into()]) == 1, 'Pin: spenders');
     // [Pack] the packs
     assert(
         raw_entry(setup, selector!("packs"), array![1]) == PackPacking::pack(packs.pack(1)),
@@ -417,8 +415,7 @@ fn test_upgrade_layout_pins_setup_components_by_name() {
     // [Missions] the tutorial, the days and weeks, the cobbles of the quests and achievements,
     // the PvP days and weeks, the league groups
     assert(
-        raw_entry(setup, selector!("tutorial_claims"), array![player]) == 1,
-        'Pin: tutorial_claims',
+        raw_entry(setup, selector!("tutorial_claims"), array![player]) == 1, 'Pin: tutorial_claims',
     );
     let day_word = ProgressPacking::pack(cobbles.day_progress(player, day));
     assert(day_word != 0, 'Pin: day written');
@@ -447,8 +444,8 @@ fn test_upgrade_layout_pins_setup_components_by_name() {
         'Pin: pvp_days',
     );
     let pvp_week = PvpProgressPacking::pack(league.pvp_progress(player, WEEKLY, 0));
-    assert(raw_entry(setup, selector!("pvp_weeks"), array![player, 0]) == pvp_week, 'Pin: pvp_weeks');
     assert(
-        raw_entry(setup, selector!("league_groups"), array![player]) == 1, 'Pin: league_groups',
+        raw_entry(setup, selector!("pvp_weeks"), array![player, 0]) == pvp_week, 'Pin: pvp_weeks',
     );
+    assert(raw_entry(setup, selector!("league_groups"), array![player]) == 1, 'Pin: league_groups');
 }
