@@ -100,6 +100,13 @@ pub mod level {
     pub mod curve;
 }
 
+pub mod estate {
+    pub mod errors;
+    pub mod inventory;
+    pub mod rules;
+    pub mod starters;
+}
+
 pub mod missions {
     pub mod packing;
     pub mod rules;
@@ -116,10 +123,12 @@ pub mod skins {
 pub mod ports {
     pub mod access;
     pub mod economy;
+    pub mod estate;
     pub mod ledger;
     pub mod purse;
     pub mod rewards;
     pub mod spoils;
+    pub mod stock;
 }
 
 pub mod components {
@@ -129,6 +138,7 @@ pub mod components {
     pub mod deckable;
     pub mod drawable;
     pub mod engine_host;
+    pub mod hall;
     pub mod hostable;
     pub mod leagueable;
     pub mod level;
@@ -143,6 +153,7 @@ pub mod components {
     pub mod seasonable;
     pub mod shieldable;
     pub mod skin;
+    pub mod stock;
 }
 
 pub mod systems {
@@ -182,6 +193,7 @@ pub mod mocks {
     pub mod reentrant_token;
     pub mod router;
     pub mod schedule_host;
+    pub mod stock_host;
     pub mod token;
     pub mod vrf;
     pub mod erc20 {
@@ -203,6 +215,7 @@ pub mod tests {
     pub mod e2e;
     pub mod economy;
     pub mod engine;
+    pub mod estate;
     pub mod golden;
     pub mod leagues;
     pub mod ledger;

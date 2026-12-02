@@ -76,6 +76,28 @@ describe("private messages, sealed end to end (#997)", () => {
     expect(stored().messages[id]!.map((m) => m.sealed!.header.counter)).toEqual([1, 1]);
   });
 
+  it("bind a reply to the message it answers in its header: both read it, and a changed target makes the reply unreadable", async () => {
+    const { chat, store, clock, stored, restore } = world();
+    known(store, ME, OTHER);
+    const id = privateConversation(ME, OTHER);
+    const asked = await chat.send(ME, id, "raid at eight?");
+    clock.now += 3;
+    const reply = await chat.send(OTHER, id, "yes", asked.id);
+    expect(reply.replyTo).toMatchObject({ id: asked.id, state: "shown", text: "raid at eight?", mine: false });
+    expect((await messagesOf(chat, ME, id))[1]!.replyTo).toMatchObject({ id: asked.id, state: "shown", mine: true });
+    // The target is in the reply's header, with no text; a message that answers none has no such field.
+    const [first, second] = stored().messages[id]!;
+    expect(second!.sealed!.header.replyTo).toBe(asked.id);
+    expect(first!.sealed!.header).not.toHaveProperty("replyTo");
+    // "yes" moved under another question: the header no longer matches its seal.
+    clock.now += 3;
+    const later = await chat.send(ME, id, "or shall we skip it?");
+    restore((c) => {
+      c.messages[id]![1]!.sealed!.header.replyTo = later.id;
+    });
+    expect((await messagesOf(chat, ME, id))[1]).toMatchObject({ id: reply.id, unreadable: true, text: "", replyTo: null });
+  });
+
   it("are answered by the community, whose answers and requests are stored sealed too", async () => {
     const { chat, social, clock, stored } = world();
     await social.follows!.follow(ME, backer);

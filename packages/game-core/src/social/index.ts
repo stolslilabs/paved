@@ -140,6 +140,7 @@ export {
   privateStanding,
   rateRefusal,
   reachesDirectly,
+  replyRefusal,
   reportRefusal,
   sendRefusal,
   sortConversations,

@@ -36,7 +36,7 @@ What was read to check each choice (2026-11-01):
 - **Encrypted**: the private conversations and the guilds' conversations. A message is sealed on its sender's device and
   opened on its readers' devices; the social service stores and relays envelopes it cannot read.
 - **Not encrypted**: the World, the guild's description and announcements, and the metadata (who writes to whom, when, in
-  which guild). A message's length is hidden by padding.
+  which guild, and which message a reply answers). A message's length is hidden by padding.
 - **A messaging key per player**: X25519, with a version, apart from the account's Stark key. The account's key signs it
   into a **binding** that each client checks against the chain, so the service cannot slip in a key of its own.
 - **A private conversation** is sealed under a key both players derive (X25519, then HKDF-SHA-256), with
@@ -291,6 +291,11 @@ on the key service's TEE, as the account itself does (`accounts.md`, section 8).
   bytes, so 834 bytes fit. The ciphertext is 1,040 bytes with its tag.
 - **The associated data** is the envelope's header: the conversation, the sender, both versions, the time and the sender's
   counter. So a message cannot be moved to another conversation, given another sender or replayed under another counter.
+- **A reply** names the message it answers in its header (`replyTo`, that message's ID, in clear), as the last field of the
+  associated data, present only for a reply: the bytes of a message that answers none are unchanged. So "yes" cannot be moved
+  under another question, nor made a reply or a plain message after the fact; a reply whose target was changed does not open
+  (it reads as unreadable). The answered message's text is never copied into the reply: each reader shows it from their own
+  copy, opened with their own keys, and a target they cannot read, deleted or hidden from them is said as such.
 - **The envelope** holds the header, the nonce, the ciphertext and the commitment (section 8), and the sender's account
   signature over `Message` (section 3.2).
 - **A stranger's request** is sealed in the same way: the recipient's key is in the directory from their first connect. A
@@ -356,7 +361,7 @@ checks that its unwrapped key matches it. A mismatch refuses the epoch, and the 
 ### 6.5 Messages
 
 Sealed with the epoch's key, as the private ones (padding, nonce, franking). The associated data is the guild, the epoch,
-the sender, the time and the counter. They are signed as the private ones are. **The signature is what tells members
+the sender, the time and the counter, then a reply's target as in private (section 5). They are signed as the private ones are. **The signature is what tells members
 apart**: every member holds the epoch key, so the AEAD alone cannot say which member sealed a message. An old signature
 counts only as section 3.4 says.
 
@@ -438,7 +443,7 @@ member (open point 5).
 | A device is stolen | Its ring reads the history. "Sign out everywhere" stops it from reading what comes next, private (new version) and guild (new epoch) |
 | A reader leaks a conversation | Not preventable; a leak with the franking keys is provable, as a report is |
 | A key taken later reads the past | No forward secrecy with fixed keys (open point 5) |
-| Who talks to whom, and when | Visible to the service; lengths hidden by the padding |
+| Who talks to whom, and when, and which message a reply answers | Visible to the service; lengths hidden by the padding |
 
 ## 10. The phases
 

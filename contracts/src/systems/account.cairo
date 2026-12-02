@@ -14,8 +14,12 @@
 //! - `LevelComponent` (`components/level.cairo`): the XP, in the purse's slot with the cobbles,
 //!   the level computed from it, and the spoils a reporter grants (`ISpoils`, #1185).
 //! - `PackComponent` (`components/pack.cairo`): the cobble packs, sold through `Economy`.
+//! - `StockComponent` (`components/stock.cairo`): the inventory, the tiles a player holds (#1186).
+//! - `HallComponent` (`components/hall.cairo`): the founding, the Town Hall and the layout slots
+//!   bought, in the purse's slot (#1186); the `Estate` port's owner (`paved::ports::estate`).
 //!
-//! Ports: `Ledger`, `Purse`, `Access` local; `Economy` (a pack's sale) remote. Its callers:
+//! Ports: `Ledger`, `Purse`, `Access`, `Stock` local; `Economy` (a pack's sale) remote. Its
+//! callers:
 //! `Missions` credits (claims, a Story star, a season's reward), `Avatar`, `Matchmaker` and
 //! `Village` spend (`IPurse`).
 
@@ -31,14 +35,19 @@ pub use paved::ports::purse::{
 pub use paved::purse::packing::PursePacking;
 use starknet::ContractAddress;
 
-/// A player's purse (one slot, key `player_id`): its cobbles and its XP (#1185, stopped at
-/// `XP_CAP`). Layout: `cobbles` [0, 64) · `xp` [64, 96). The lifetime counts, the free-game
-/// credits and the claimed achievements are `Missions`' (`paved::systems::missions::Record`): a
-/// game over writes that one slot.
+/// A player's purse (one slot, key `player_id`): its cobbles, its XP (#1185, stopped at
+/// `XP_CAP`), its Town Hall's level and the layout slots it bought (#1186): an upgrade or a slot's
+/// purchase reads and writes this one slot. Layout: `cobbles` [0, 64) · `xp` [64, 96) · `estate`
+/// [128, 136), one byte as stored: the Town Hall's level in its low 4 bits (0: no village
+/// founded), the layout slots bought above them (`paved::estate::rules::hall_level`,
+/// `hall_bought`). The lifetime counts, the free-game credits and the claimed
+/// achievements are `Missions`' (`paved::systems::missions::Record`): a game over writes that one
+/// slot.
 #[derive(Copy, Drop, Debug, PartialEq, Serde, Default)]
 pub struct Purse {
     pub cobbles: u64,
     pub xp: u32,
+    pub estate: u8,
 }
 
 /// A player's XP and level (#641, `IAccountLevel::player_level`): its level starts at `floor` XP
@@ -96,6 +105,26 @@ pub trait IAccountPacks<TContractState> {
     fn pack(self: @TContractState, pack_id: u8) -> Pack;
 }
 
+/// The village's estate (#1186, B2, `docs/architecture/village-v2.md`): the founding, the Town
+/// Hall and the layout slots, for the caller. Each makes no call to another contract.
+#[starknet::interface]
+pub trait IAccountEstate<TContractState> {
+    /// Founds the caller's village, once: the Town Hall at level 1 and the 8 tiles of the starter
+    /// layout its address picks in the inventory. `Village.found` saves the layout (the client
+    /// sends both in one multicall). Emits `Founded`.
+    fn found(ref self: TContractState);
+    /// Raises the caller's Town Hall one level at `confirmed_price`, the price the page showed
+    /// (`'Estate: not founded'`, `'Estate: max level'`, `'Estate: level too low'`, `'Estate: price
+    /// changed'`, `'Setup: not enough cobbles'`, in that order). Emits `CobblesSpent`
+    /// (`'TOWN_HALL'`) and `TownHallUpgraded`.
+    fn upgrade_town_hall(ref self: TContractState, confirmed_price: u32);
+    /// Buys the caller's layout slot `slot` (1 or 2) at `confirmed_price` (`'Estate: not
+    /// founded'`, `'Estate: not a slot'`, `'Estate: slot open'`, `'Estate: price changed'`,
+    /// `'Setup: not enough cobbles'`, in that order). Emits `CobblesSpent` (`'LAYOUT_SLOT'`) and
+    /// `LayoutSlotBought`.
+    fn buy_layout_slot(ref self: TContractState, slot: u8, confirmed_price: u32);
+}
+
 /// The player's XP and level (#641, #1185, `docs/architecture/xp-level.md`): credited by the
 /// allowlisted reporters only (a Story star through `Missions`, a game over by
 /// `paved::ports::spoils::ISpoils::grant`), stopped at `XP_CAP`; the level is computed from the
@@ -113,16 +142,20 @@ pub mod Account {
     use core::num::traits::Zero;
     use openzeppelin_interfaces::upgrades::IUpgradeable;
     use openzeppelin_upgrades::UpgradeableComponent;
+    use paved::components::hall::HallComponent;
     use paved::components::level::LevelComponent;
     use paved::components::ownable::OwnableComponent;
     use paved::components::pack::PackComponent;
     use paved::components::payable::{IERC20Dispatcher, IERC20DispatcherTrait};
     use paved::components::purse::PurseComponent;
+    use paved::components::stock::StockComponent;
     use paved::ports::access::AccessPort;
     use paved::ports::economy::EconomyPort;
+    use paved::ports::estate::{Estate, IEstate};
     use paved::ports::ledger::LedgerPort;
     use paved::ports::purse::{IPurse, PursePort};
     use paved::ports::spoils::{ISpoils, SpoilsTrait};
+    use paved::ports::stock::StockPort;
     pub use paved::purse::errors;
     use paved::systems::economy::{IEconomyDispatcher, IEconomyDispatcherTrait};
     use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
@@ -130,7 +163,7 @@ pub mod Account {
 
     // Local imports
 
-    use super::{IAccount, IAccountLevel, IAccountPacks, Pack, PlayerLevel, Purse};
+    use super::{IAccount, IAccountEstate, IAccountLevel, IAccountPacks, Pack, PlayerLevel, Purse};
 
     // Components
 
@@ -146,6 +179,10 @@ pub mod Account {
     impl LevelInternalImpl = LevelComponent::InternalImpl<ContractState>;
     component!(path: PackComponent, storage: pack, event: PackEvent);
     impl PackInternalImpl = PackComponent::InternalImpl<ContractState>;
+    component!(path: StockComponent, storage: stock, event: StockEvent);
+    impl StockInternalImpl = StockComponent::InternalImpl<ContractState>;
+    component!(path: HallComponent, storage: hall, event: HallEvent);
+    impl HallInternalImpl = HallComponent::InternalImpl<ContractState>;
 
     // Storage
 
@@ -164,6 +201,12 @@ pub mod Account {
         /// `packs`.
         #[substorage(v0)]
         pack: PackComponent::Storage,
+        /// `stock`.
+        #[substorage(v0)]
+        stock: StockComponent::Storage,
+        /// No storage: the purse's slot.
+        #[substorage(v0)]
+        hall: HallComponent::Storage,
         /// The `Economy` of the packs' sales; written once by the owner.
         economy: ContractAddress,
     }
@@ -183,6 +226,10 @@ pub mod Account {
         LevelEvent: LevelComponent::Event,
         #[flat]
         PackEvent: PackComponent::Event,
+        #[flat]
+        StockEvent: StockComponent::Event,
+        #[flat]
+        HallEvent: HallComponent::Event,
         EconomySet: EconomySet,
     }
 
@@ -286,6 +333,29 @@ pub mod Account {
     }
 
     #[abi(embed_v0)]
+    impl AccountEstateImpl of IAccountEstate<ContractState> {
+        fn found(ref self: ContractState) {
+            self.hall.found();
+        }
+
+        fn upgrade_town_hall(ref self: ContractState, confirmed_price: u32) {
+            self.hall.upgrade_town_hall(confirmed_price);
+        }
+
+        fn buy_layout_slot(ref self: ContractState, slot: u8, confirmed_price: u32) {
+            self.hall.buy_layout_slot(slot, confirmed_price);
+        }
+    }
+
+    /// The `Estate` port's remote side (#1186): `Village`'s one read.
+    #[abi(embed_v0)]
+    impl EstateImpl of IEstate<ContractState> {
+        fn estate(self: @ContractState, player_id: felt252) -> Estate {
+            self.hall.estate(player_id)
+        }
+    }
+
+    #[abi(embed_v0)]
     impl UpgradeableImpl of IUpgradeable<ContractState> {
         /// Replaces the class, keeping the storage (OpenZeppelin's `Upgraded`). The owner only.
         fn upgrade(ref self: ContractState, new_class_hash: ClassHash) {
@@ -306,6 +376,40 @@ pub mod Account {
         #[inline(always)]
         fn set_account(ref self: ContractState, player_id: felt252, account: Purse) {
             self.purse.save_account(player_id, account);
+        }
+
+        #[inline(always)]
+        fn debit(
+            ref self: ContractState,
+            player_id: felt252,
+            ref account: Purse,
+            cobbles: u32,
+            reason: felt252,
+        ) {
+            self.purse.debit(player_id, ref account, cobbles, reason);
+        }
+    }
+
+    /// The inventory, a sibling component (#1186).
+    impl StockLocal of StockPort<ContractState> {
+        #[inline(always)]
+        fn add(ref self: ContractState, player_id: felt252, plan: u8, n: u16) -> u16 {
+            self.stock.add(player_id, plan, n)
+        }
+
+        #[inline(always)]
+        fn add_plans(ref self: ContractState, player_id: felt252, plans: u64, count: u8) {
+            self.stock.add_plans(player_id, plans, count);
+        }
+
+        #[inline(always)]
+        fn has_all(self: @ContractState, player_id: felt252, counts: Span<felt252>) -> bool {
+            self.stock.has_all(player_id, counts)
+        }
+
+        #[inline(always)]
+        fn inventory(self: @ContractState, player_id: felt252) -> Span<felt252> {
+            self.stock.inventory(player_id)
         }
     }
 

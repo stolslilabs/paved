@@ -13,4 +13,14 @@ pub trait LedgerPort<TContractState> {
     fn account(self: @TContractState, player_id: felt252) -> Purse;
     /// Writes the account of `player_id`.
     fn set_account(ref self: TContractState, player_id: felt252, account: Purse);
+    /// Spends `cobbles` (not 0) of `account`, read through `account`, for `reason`, in memory: the
+    /// caller writes the slot once with the rest of its change (#1186). Reverts if the balance is
+    /// short; emits `CobblesSpent`, its spender the ledger's contract.
+    fn debit(
+        ref self: TContractState,
+        player_id: felt252,
+        ref account: Purse,
+        cobbles: u32,
+        reason: felt252,
+    );
 }

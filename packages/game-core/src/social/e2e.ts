@@ -120,6 +120,8 @@ export interface PrivateHeader {
   at: number;
   /** The sender's count of their messages in the conversation, from 1: a replayed message repeats a counter. */
   counter: number;
+  /** A reply: the ID of the message it answers, in the same conversation; left out otherwise. */
+  replyTo?: string;
 }
 
 /** A guild message's header: the guild's conversation, the epoch it is sealed in, the sender, the time and the counter. */
@@ -129,6 +131,8 @@ export interface GuildHeader {
   epoch: number;
   at: number;
   counter: number;
+  /** A reply: the ID of the message it answers, as a private header's. */
+  replyTo?: string;
 }
 
 export type EnvelopeHeader = PrivateHeader | GuildHeader;
@@ -152,10 +156,15 @@ export interface OpenedMessage {
 
 export const isGuildHeader = (h: EnvelopeHeader): h is GuildHeader => "epoch" in h;
 
-/** The associated data of a header: so that a message cannot be moved to another conversation or epoch, nor replayed. */
+/**
+ * The associated data of a header: so that a message cannot be moved to another conversation or epoch, nor replayed, nor made
+ * the reply to another message (or to none). A reply's target comes last, and only for a reply: the bytes of a message that
+ * answers none are those of before the replies.
+ */
 export function headerBytes(h: EnvelopeHeader): Uint8Array {
   const scope = isGuildHeader(h) ? ["guild", h.epoch] : ["dm", h.versions[0], h.versions[1]];
-  return text(JSON.stringify(["paved/e2e/v1", h.conversation, playerKey(h.sender), scope, h.at, h.counter]));
+  const fields = ["paved/e2e/v1", h.conversation, playerKey(h.sender), scope, h.at, h.counter];
+  return text(JSON.stringify(h.replyTo === undefined ? fields : [...fields, h.replyTo]));
 }
 
 /** The text and franking key, padded to `E2E_PADDED_BYTES`: the text's length on 2 bytes, the text, the key, then zeros. */

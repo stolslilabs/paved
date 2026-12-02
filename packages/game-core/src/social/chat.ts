@@ -337,6 +337,16 @@ export function reportRefusal(reporter: string, message: ChatMessageRef, reason:
   return null;
 }
 
+/**
+ * Replying to a message (the reply shows it above its own text): one of the same conversation that the sender sees (`target`;
+ * null: none of that ID there, an event of the guild's log, or one hidden from them), not deleted. A reply stays once its
+ * target is deleted later: it then says so in the place of the target's text.
+ */
+export function replyRefusal(target: ChatMessageRef | null): ChatRefusal | null {
+  if (target === null) return "not-found";
+  return target.deleted ? "deleted" : null;
+}
+
 // --- Mutes and what is shown -----------------------------------------------------------------------------------------
 
 /** One player's mute of another, since `at` (seconds). Private to the muter, and undone at will. */

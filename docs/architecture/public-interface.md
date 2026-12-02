@@ -1414,3 +1414,34 @@ and data are unchanged), emitted by the contract that hosts it:
 - A deployment file written before #1182 names `Setup` and neither `Account` nor `Missions`: the client then treats them as not
   configured (it sends them nothing), and only a fresh deployment serves the entry points above.
 - A skin purchase emits `SkinBought` (`Avatar`) and `CobblesSpent` (`Account`); `SkinTierSet` no longer exists.
+
+## The estate (#1186, Contracts v2 B2): the inventory, the Town Hall and the layout slots (`Account`)
+
+Built from `docs/architecture/village-v2.md`. Not deployed yet. Every entry point acts for its caller (`player_id` the caller's
+address) and calls no other contract.
+
+### `Account` (`paved::systems::account::IAccountEstate`, impl `AccountEstateImpl`; `paved::ports::estate::IEstate`, impl `EstateImpl`)
+
+| Entry point | Who | What | Errors |
+|---|---|---|---|
+| `found()` | any account, once | the Town Hall at level 1; the 8 plans of the starter layout `Poseidon('STARTER', address) % 64` added to the inventory | `'Estate: founded'` |
+| `upgrade_town_hall(confirmed_price: u32)` | any account | the Town Hall one level up at the price the page showed (40 to 1,200 Cobbles), the player level asked by the next level reached | `'Estate: not founded'`, `'Estate: max level'`, `'Estate: level too low'`, `'Estate: price changed'`, `'Setup: not enough cobbles'`, in that order |
+| `buy_layout_slot(slot: u8, confirmed_price: u32)` | any account | layout slot 1 (100 Cobbles) or 2 (250), in any order | `'Estate: not founded'`, `'Estate: not a slot'`, `'Estate: slot open'`, `'Estate: price changed'`, `'Setup: not enough cobbles'`, in that order |
+| `estate(player_id: felt252) -> Estate` (view) | anyone | `{ level: u8 (0: not founded), slots: u8 (the tiles a layout may hold, the Town Hall counted as one), bought: u8 (bit i: slot i open), inventory: Span<felt252> }` | |
+
+The inventory's pages: plan `p` is the counter of 12 bits at field `f = (p - 1) % 20` of the page `(p - 1) / 20`, at bit
+`12 x (f % 10) + 128 x (f / 10)` of the felt (fields 0 to 9 in the low `u128` half, 10 to 19 in the high one); 19 plans are one
+page. **`purse(player_id) -> Purse` changes shape**: `Purse { cobbles: u64, xp: u32, estate: u8 }`, `estate` the
+Town Hall's byte (its level in the low 4 bits, the slots bought above them); a client that decodes `Purse` by its ABI must take
+the new ABI (`@paved/chain` does).
+
+Events of `Account` (`HallComponent`, flat variants: the selector is the name), beside the purse's `CobblesSpent` (reasons
+`'TOWN_HALL'` and `'LAYOUT_SLOT'`, spender `Account`):
+
+| Event | Keys | Data |
+|---|---|---|
+| `Founded` | `player_id: felt252` | `starter: u8` (the starter layout, 0 to 63) |
+| `TownHallUpgraded` | `player_id: felt252` | `level: u8`, `slots: u8` (the village's slots at it) |
+| `LayoutSlotBought` | `player_id: felt252` | `slot: u8` |
+
+The indexer knows the three by name and skips them (`IGNORED`); it applies the `CobblesSpent` emitted with them.
