@@ -145,6 +145,25 @@ export type { StructureAreas, StructureTileInput } from "./engine/structures";
 // Game sessions (P2): Training, Challenge's predicted session, the page session's shape
 export * from "./sessions";
 
+// The events' calendar as configuration (#1183): the clock `SchedulableComponent` reads on chain
+export {
+  CLOCK_DAY_S,
+  CLOCK_FIRST_MONDAY_S,
+  CLOCK_WEEK_S,
+  DEFAULT_SCHEDULES,
+  EVENT_KINDS,
+  clockPosition,
+  dayInPeriod,
+  endsAt,
+  isOpen,
+  periodAt,
+  phaseAt,
+  runsIn,
+  startsAt,
+  variantOf,
+} from "./clock";
+export type { EventKind, Schedule } from "./clock";
+
 // The Puzzle (Play's Limited mode): the day, its deck, its prize and its ranking
 export { PUZZLE_DAY_S, PUZZLE_PRIZE_COBBLES, PUZZLE_TILES, comparePuzzle, puzzleDayEnd, puzzleDayOf, puzzleDeck, puzzlePlaceAmong, rankPuzzle } from "./puzzle";
 export type { PuzzleResult } from "./puzzle";

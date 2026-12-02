@@ -71,7 +71,7 @@ fn world() -> World {
 }
 
 /// A coordinate relative to the starter, as the client plan writes them, in the game's.
-fn at(d: i32) -> u32 {
+pub fn at(d: i32) -> u32 {
     if d >= 0 {
         CENTER + d.try_into().unwrap()
     } else {
@@ -93,7 +93,7 @@ fn moves(line: Array<(u8, i32, i32)>) -> Span<StoryMove> {
     moves.span()
 }
 
-fn starter() -> StoryTile {
+pub fn starter() -> StoryTile {
     // `RFFFRFCFR` facing South at the centre
     StoryTile { plan: 9, orientation: 3, x: CENTER, y: CENTER }
 }
@@ -107,17 +107,17 @@ fn tile(plan: u8, o: u8, x: i32, y: i32) -> StoryTile {
 // 3 South, 4 West.
 
 /// Tutorial level 1, "First stone": a road of 3 closed by two crossroads, 321.
-fn first_stone() -> (Array<u8>, Array<(u8, i32, i32)>) {
+pub fn first_stone() -> (Array<u8>, Array<(u8, i32, i32)>) {
     (array![17, 17], array![(1, 1, 0), (1, -1, 0)])
 }
 
 /// Tutorial level 4, "The price of a discard": two cities of 2, one discard, 788.
-fn price_of_a_discard() -> (Array<u8>, Array<(u8, i32, i32)>) {
+pub fn price_of_a_discard() -> (Array<u8>, Array<(u8, i32, i32)>) {
     (array![5, 1, 14, 17], array![(1, 0, 1), (0, 0, 0), (1, 0, 2), (1, 1, 0)])
 }
 
 /// Tutorial level 10, "The monastery": the wonder and four neighbours placed; 900.
-fn monastery() -> (Array<u8>, Array<StoryTile>, Array<(u8, i32, i32)>) {
+pub fn monastery() -> (Array<u8>, Array<StoryTile>, Array<(u8, i32, i32)>) {
     (
         array![5, 13, 3],
         array![
