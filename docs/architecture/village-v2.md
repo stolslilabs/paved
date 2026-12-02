@@ -121,7 +121,9 @@ the level and the slots as two fields in the low half (+21k a read and a write i
 - **The chests and the shop** add through `StockPort::add(player, plan, n)` or `add_plans(player, plans, count)` (a byte per
   plan), and emit what the tiles are for.
 - **`Village`** reads `IEstate::estate` once per save or activation and checks a layout's tiles against the inventory with the
-  same page layout: it packs the layout's counts as pages and compares each with `estate::inventory::has_all`. Its count
+  same page layout: it packs the layout's counts as pages and compares each with `estate::inventory::has_all`. It builds
+  those pages from units (`estate::inventory::locate`, `copies`), never from a felt a caller sends: `has_all` reads the 20
+  fields only, and ignores bits 240 and above. Its count
   against `slots` and its slot against `bought`.
 - **A plan beyond the 20th** opens a second page: no code changes, `PAGES` follows `PLAN_COUNT`. A starter layout keeps plans
   of the first page (every one is a common or uncommon plan of the 19).
