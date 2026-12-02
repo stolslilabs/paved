@@ -79,7 +79,7 @@ fn xp_gained(player: ContractAddress, source: u8, xp: u32, total: u32) -> LevelE
 /// Writes `player`'s slots as they are stored: the purse and the XP on `Account`, the record on
 /// `Missions`.
 fn store_account(setup: ContractAddress, player: ContractAddress, account: Account) {
-    let purse = Purse { cobbles: account.cobbles, xp: account.xp };
+    let purse = Purse { cobbles: account.cobbles, xp: account.xp, ..Default::default() };
     let slot = map_entry_address(selector!("accounts"), array![player.into()].span());
     store(purse_of(setup), slot, array![PursePacking::pack(purse)].span());
     let record = Record {

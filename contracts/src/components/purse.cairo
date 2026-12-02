@@ -14,7 +14,7 @@ pub mod PurseComponent {
     use paved::purse::packing::PursePacking;
     use paved::systems::account::Purse;
     use starknet::storage::{Map, StorageMapReadAccess, StorageMapWriteAccess};
-    use starknet::{ContractAddress, get_caller_address};
+    use starknet::{ContractAddress, get_caller_address, get_contract_address};
 
     #[storage]
     pub struct Storage {
@@ -156,6 +156,27 @@ pub mod PurseComponent {
                     CobblesSpent { player_id, spender, reason, cobbles, balance: account.cobbles },
                 );
             account.cobbles
+        }
+
+        /// Spends `cobbles` (not 0) of `account`, the slot of `player_id` its caller read, in
+        /// memory, for `reason` (the `Ledger` port's debit, #1186): the caller writes the slot
+        /// once. Reverts if the balance is short; emits `CobblesSpent`, its spender this contract.
+        #[inline(always)]
+        fn debit(
+            ref self: ComponentState<TContractState>,
+            player_id: felt252,
+            ref account: Purse,
+            cobbles: u32,
+            reason: felt252,
+        ) {
+            assert(cobbles != 0, errors::INVALID_COBBLES);
+            assert(account.cobbles >= cobbles.into(), errors::NOT_ENOUGH_COBBLES);
+            account.cobbles -= cobbles.into();
+            let spender = get_contract_address();
+            self
+                .emit(
+                    CobblesSpent { player_id, spender, reason, cobbles, balance: account.cobbles },
+                );
         }
 
         /// `spend` from an allowlisted spender only (`IPurse::spend_cobbles`).
