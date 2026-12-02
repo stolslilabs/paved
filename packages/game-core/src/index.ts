@@ -163,6 +163,8 @@ export {
   variantOf,
 } from "./clock";
 export type { EventKind, Schedule } from "./clock";
+export { scheduleAt, scheduleOfPeriod, unpackSchedule } from "./schedule-felt";
+export type { ScheduleFelt, ScheduleSlot } from "./schedule-felt";
 
 // The Puzzle (Play's Limited mode): the day, its deck, its prize and its ranking
 export { PUZZLE_DAY_S, PUZZLE_PRIZE_COBBLES, PUZZLE_TILES, comparePuzzle, puzzleDayEnd, puzzleDayOf, puzzleDeck, puzzlePlaceAmong, rankPuzzle } from "./puzzle";

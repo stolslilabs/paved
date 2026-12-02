@@ -1,4 +1,5 @@
 import type { ScoreBoost } from "./engine/game";
+import { CLOCK_DAY_S, CLOCK_WEEK_S, DEFAULT_SCHEDULES, type Schedule, endsAt, periodAt, phaseAt, startsAt, variantOf } from "./clock";
 import { PUZZLE_TILES } from "./puzzle";
 
 // The Joust (the weekly allegiance event, the design proposal of 2026-11-09): an allegiance against an allegiance over a weekend.
@@ -10,11 +11,9 @@ import { PUZZLE_TILES } from "./puzzle";
 // starts when one ends), in place of the proposal's two a season.
 
 /** A joust's week: Monday 00:00 UTC to the next. */
-export const JOUST_WEEK_S = 7 * 86_400;
-/** The registration's length from the week's start: Monday to Thursday, four days. */
-export const JOUST_REGISTRATION_S = 4 * 86_400;
-/** The first Monday of the epoch (1970-01-05): the weeks count from it. */
-const FIRST_MONDAY_S = 4 * 86_400;
+export const JOUST_WEEK_S = CLOCK_WEEK_S;
+/** The registration's length from the week's start: Monday to Thursday, four days (the default schedule's first phase). */
+export const JOUST_REGISTRATION_S = DEFAULT_SCHEDULES.joust.phaseDays[0] * CLOCK_DAY_S;
 
 /** The games a member may play in a joust; only their best counts. */
 export const JOUST_GAMES = 3;
@@ -32,21 +31,24 @@ export const JOUST_BAND = 100;
 export const JOUST_WIN_COBBLES = 50;
 export const JOUST_LOSS_COBBLES = 15;
 
-/** The joust week of a time, in seconds since the epoch. */
-export const joustWeekOf = (seconds: number): number => Math.floor((seconds - FIRST_MONDAY_S) / JOUST_WEEK_S);
+/** The joust week of a time, in seconds since the epoch, on `schedule` (the client's weekly calendar by default, or the one
+ * `scheduleAt` reads from the contracts' felt). Before week 0's Monday it reads week 0, as the contracts do. */
+export const joustWeekOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.joust): number => periodAt(schedule, seconds);
 /** When a week starts (Monday 00:00 UTC): its registration opens. */
-export const joustWeekStart = (week: number): number => FIRST_MONDAY_S + week * JOUST_WEEK_S;
-/** When a week's joust opens (Friday 00:00 UTC): the registration closes, the opponents are drawn, the games start. */
-export const joustOpensAt = (week: number): number => joustWeekStart(week) + JOUST_REGISTRATION_S;
+export const joustWeekStart = (week: number, schedule: Schedule = DEFAULT_SCHEDULES.joust): number => startsAt(schedule, week);
+/** When a week's joust opens (Friday 00:00 UTC, the schedule's phase 1): the registration closes, the opponents are drawn, the
+ * games start. */
+export const joustOpensAt = (week: number, schedule: Schedule = DEFAULT_SCHEDULES.joust): number => startsAt(schedule, week) + schedule.phaseDays[0] * CLOCK_DAY_S;
 /** When a week's joust ends (Sunday 24:00 UTC, the next week's start): a game counts only when it ends before. */
-export const joustEndsAt = (week: number): number => joustWeekStart(week + 1);
+export const joustEndsAt = (week: number, schedule: Schedule = DEFAULT_SCHEDULES.joust): number => endsAt(schedule, week);
 
 /** A week's phase: the registration (Monday to Thursday), then the joust (Friday to Sunday). Its result is read the week after. */
 export type JoustPhase = "registration" | "live";
-export const joustPhaseOf = (seconds: number): JoustPhase => (seconds < joustOpensAt(joustWeekOf(seconds)) ? "registration" : "live");
+export const joustPhaseOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.joust): JoustPhase =>
+  phaseAt(schedule, seconds) === 0 ? "registration" : "live";
 
 /** The structure a week's joust doubles: roads and cities in turn. */
-export const joustBoostOf = (week: number): ScoreBoost => (Math.abs(week) % 2 === 0 ? "roads" : "cities");
+export const joustBoostOf = (week: number): ScoreBoost => (variantOf(week, 2) === 0 ? "roads" : "cities");
 
 /** The band of a rating: its floor, a multiple of `JOUST_BAND` (1,184 is in the band 1,100 to 1,199). */
 export const joustBandOf = (rating: number): number => Math.floor(rating / JOUST_BAND) * JOUST_BAND;
