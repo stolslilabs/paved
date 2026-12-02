@@ -249,8 +249,12 @@ pub const CEILING_MM_CLOSE_SEASON: u128 = 2068336;
 // call's own cost included; `owner`, a call and one felt read, gives that base). Every read is one
 // felt; before the switch it decodes the schedule in force, after it the next one. Measured on the
 // VPS (snforge 0.64.0, test profile, 2026-12-01): s0 128,970, s1 276,660, s2 296,710, s3 276,660,
-// s4 859,920, s5 296,710, s6 135,620, s7 335,370; + 5 %, rounded up. The release profile is owed:
-// its build does not fit the VPS's 15 GB scope, it will be measured on the Mac.
+// s4 859,920, s5 296,710, s6 135,620, s7 335,370; + 5 %, rounded up. Release profile (2026-12-02,
+// `snforge test --release`): s0 103,110, s1 159,280, s2 164,390, s3 159,280, s4 373,250, s5
+// 164,390, s6 109,500, s7 168,740. The release build of the whole package does not fit the VPS's 15
+// GB scope, so these were measured on a package of the same sources alone (`schedule/`, `Ownable`,
+// `Schedulable`, `ScheduleHost`, these tests); its test-profile figures are this file's less 5,800
+// on every read, the same cost over the base (s1 - s0: 147,690 in both).
 pub const CEILING_SCHEDULE_BASE: u128 = 135419;
 pub const CEILING_SCHEDULE_PERIOD_AT: u128 = 290493;
 pub const CEILING_SCHEDULE_PHASE_AT: u128 = 311546;

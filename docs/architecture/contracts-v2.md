@@ -391,8 +391,21 @@ A pull request that changes an entry point quotes its figure in both profiles (`
   walked", and "logs, rankings and histories are events, read by the indexer". A change made once the next schedule has
   started drops the one before it; a query before the schedule in force reverts. Each change emits `ScheduleSet` with
   the whole felt, so the indexer holds every past schedule.
-- **Gas** (`contracts/tests/gas.cairo`, s0 to s7, test profile): a read is about 277k to 297k L2 gas through a call
-  (the call and one felt read alone: 129k). The release profile is owed, to be measured on the Mac.
+- **Gas** (`contracts/tests/gas.cairo`, s0 to s7, through a call to a host):
+
+  | Test | Entry point | Test profile | Release |
+  |---|---|---:|---:|
+  | s0 | `owner()`, the call and one felt read (the base) | 128,970 | 103,110 |
+  | s1 / s3 | `period_at`, before / after a switch | 276,660 | 159,280 |
+  | s2 / s5 | `phase_at`, before / after a switch | 296,710 | 164,390 |
+  | s6 | `schedule` | 135,620 | 109,500 |
+  | s7 | `clock_at` | 335,370 | 168,740 |
+  | s4 | `set_schedule` | 859,920 | 373,250 |
+
+  The release build of the whole package does not fit the VPS's 15 GB scope: the release column is measured on a
+  package of the same sources alone (the schedule modules, `Ownable`, `Schedulable`, the test host and these tests),
+  whose test-profile figures are the whole package's less 5,800 on every read, the same cost over the base. In release
+  a read costs 56k over the call and its felt read.
 
 ## How it was measured
 
