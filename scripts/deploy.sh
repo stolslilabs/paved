@@ -1905,7 +1905,7 @@ d18_smoke() {
 
 # --upgrade-challenge (G6, D-17): the contracts whose class must not change, with Challenge's address, class and the
 # smoke game of F read from the deployment file.
-UC_OTHERS=(Setup Collection Economy PavedToken Vault Faucet MockRouter)
+UC_OTHERS=(Collection Economy PavedToken Vault Faucet MockRouter)
 
 # uc_guardian_label <felt>: what Challenge.guardian() answers, as printed: `none`, `the deployer`, or `another address`.
 # The address itself is never printed (compared on stdin, `hex_int`).
@@ -1933,6 +1933,10 @@ uc_old_game() {
 # landed already. Read-only: nothing is estimated, signed or sent here.
 uc_state() {
   echo "== upgrade-challenge: state (read-only)"
+  # Retired by #1182 (Contracts v2 A4): Challenge keeps its own wiring since then (`missions`, `economy`, `collection`), where
+  # the live one read `setup`, and `Setup` itself is split into Account and Missions. An in-place upgrade would leave the
+  # new class with no Missions and no wiring: every spawn and game over would revert. A fresh deployment replaces it.
+  die "--upgrade-challenge is retired since #1182: the split of Setup changed Challenge's storage, so a live Challenge cannot be upgraded in place; deploy fresh (sepolia, the fresh path); nothing was read or sent"
   [[ -f "$REPOINT_FILE" ]] || die "no deployment file $REPOINT_FILE"
   local fields others i name addr file_class built class raw pairs
   fields="$(python3 -I - "$REPOINT_FILE" "${UC_OTHERS[@]}" <<'PY'
