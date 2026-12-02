@@ -22,7 +22,8 @@ use paved::engine::{
 };
 use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
 use paved::models::game::Game;
-use paved::systems::setup::{ISetupDispatcher, ISetupDispatcherTrait};
+use paved::systems::missions::{IMissionsDispatcher, IMissionsDispatcherTrait};
+use paved::tests::ledger::deploy_ledger;
 use paved::systems::story::{IStoryDispatcher, IStoryDispatcherTrait, StoryMove, StoryTile};
 use paved::tests::setup::setup::{
     IChallengeDispatcherTrait, OWNER, PLAYER, TestStore, TestStoreTrait, next_tx, spawn_game,
@@ -105,13 +106,12 @@ fn replay_score(plans: Array<u8>, placed: Array<StoryTile>, line: Array<(u8, i32
 
 /// The score `Story` gives a run of one level of its own campaign (open to all, no unlock).
 fn story_score(plans: Array<u8>, placed: Array<StoryTile>, line: Array<(u8, i32, i32)>) -> u32 {
-    let class = declare("Setup").unwrap().contract_class();
-    let (setup, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let (setup, _) = deploy_ledger();
     let class = declare("Story").unwrap().contract_class();
     let (address, _) = class.deploy(@array![OWNER().into(), setup.into()]).unwrap();
     let story = IStoryDispatcher { contract_address: address };
     start_cheat_caller_address(setup, OWNER());
-    ISetupDispatcher { contract_address: setup }.set_reporter(address, true);
+    IMissionsDispatcher { contract_address: setup }.set_reporter(address, true);
     stop_cheat_caller_address(setup);
     start_cheat_caller_address(address, OWNER());
     story.set_campaign(1, 1, 0);
