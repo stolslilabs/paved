@@ -396,16 +396,37 @@ A pull request that changes an entry point quotes its figure in both profiles (`
   | Test | Entry point | Test profile | Release |
   |---|---|---:|---:|
   | s0 | `owner()`, the call and one felt read (the base) | 128,970 | 103,110 |
-  | s1 / s3 | `period_at`, before / after a switch | 276,660 | 159,280 |
-  | s2 / s5 | `phase_at`, before / after a switch | 296,710 | 164,390 |
+  | s1 / s3 | `period_at`, before / after a switch | 255,270 | 150,310 |
+  | s2 / s5 | `phase_at`, before / after a switch | 275,320 | 155,420 |
   | s6 | `schedule` | 135,620 | 109,500 |
-  | s7 | `clock_at` | 335,370 | 168,740 |
-  | s4 | `set_schedule` | 859,920 | 373,250 |
+  | s7 | `clock_at` | 313,980 | 159,770 |
+  | s4 | `set_schedule` | 838,530 | 364,280 |
 
   The release build of the whole package does not fit the VPS's 15 GB scope: the release column is measured on a
   package of the same sources alone (the schedule modules, `Ownable`, `Schedulable`, the test host and these tests),
-  whose test-profile figures are the whole package's less 5,800 on every read, the same cost over the base. In release
-  a read costs 56k over the call and its felt read.
+  whose test-profile figures are the whole package's less 5,800 on every read. In release a read costs 47k over the
+  call and its felt read.
+- **The two strategies of the issue's proposal 3, measured** (2026-12-02, on that package, same host, same scenario:
+  the season calendar from week 2,968 read in week 2,979; L2 gas through a call). The alternative is a prototype, not
+  merged: one schedule a felt (144 bits: the low half's six fields, the four phases), a change refused while the
+  period is open (`is_open(now)`), the felt replaced at once.
+
+  | Entry point | Two schedules a felt (chosen), test / release | One schedule, refused while open, test / release |
+  |---|---:|---:|
+  | the base (call and felt read) | 123,170 / 103,110 | 123,170 / 103,110 |
+  | `period_at` | 249,470 / 150,310 | 194,090 / 137,260 |
+  | `phase_at` | 269,520 / 155,420 | 214,140 / 142,370 |
+  | `schedule` | 129,820 / 109,500 | 129,820 / 109,500 |
+  | `clock_at` | 308,180 / 159,770 | 252,800 / 146,720 |
+  | `set_schedule` | 814,530 / 364,280 | 678,330 / 318,970 |
+
+  The alternative reads 13,050 cheaper in release (55,380 in the test profile): it decodes eight fields where the
+  chosen felt decodes ten and tests the switch. It is not taken, for what it cannot do: the default calendar (every
+  event every week, open the whole week) is open at every second, so its change would be refused for ever; and once a
+  change is written, the rest of the period it was made in reads with the new schedule, so that period's index becomes
+  the new `since`. The chosen felt keeps the schedule in force until the boundary, so a change is accepted at any time
+  and no started period moves. Decoding the chosen felt in one function (no helper calls) saved 8,970 a read in
+  release and 21,390 in the test profile against the first version.
 
 ## How it was measured
 

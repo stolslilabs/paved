@@ -40,93 +40,103 @@ fn take(ref word: u128, pow: NonZero<u128>) -> u128 {
     value
 }
 
-/// The low half: `origin`, `since`, `until`, and the current period, window and every.
-#[derive(Copy, Drop)]
-struct Low {
+/// The schedule of `w`, the current one or (`next`) the next one: the low half's fields are
+/// decoded by the caller, the chosen part of the high half here.
+#[inline(always)]
+fn decode(
+    mut high: u128,
     origin: u64,
     since: u32,
     until: u32,
     period: u32,
     window_days: u8,
     every: u8,
-}
-
-fn low_of(mut low: u128) -> Low {
-    let origin = take(ref low, P40_NZ).try_into().unwrap();
-    let since = take(ref low, P24_NZ).try_into().unwrap();
-    let until = take(ref low, P24_NZ).try_into().unwrap();
-    let period = take(ref low, P24_NZ).try_into().unwrap();
-    let window_days = take(ref low, P8_NZ).try_into().unwrap();
-    Low { origin, since, until, period, window_days, every: low.try_into().unwrap() }
-}
-
-/// A schedule from its fields, the phases and `phase_of_cycle` read from `part` (phases low).
-fn schedule_of(
-    origin: u64, since: u32, period: u32, window_days: u8, every: u8, mut part: u128,
+    next: bool,
 ) -> Schedule {
-    let phase_day_1 = take(ref part, P8_NZ).try_into().unwrap();
-    let phase_day_2 = take(ref part, P8_NZ).try_into().unwrap();
-    let phase_day_3 = take(ref part, P8_NZ).try_into().unwrap();
-    let phase_day_4 = take(ref part, P8_NZ).try_into().unwrap();
+    if !next {
+        let phase_day_1 = take(ref high, P8_NZ).try_into().unwrap();
+        let phase_day_2 = take(ref high, P8_NZ).try_into().unwrap();
+        let phase_day_3 = take(ref high, P8_NZ).try_into().unwrap();
+        let phase_day_4 = take(ref high, P8_NZ).try_into().unwrap();
+        let phase_of_cycle = take(ref high, P8_NZ).try_into().unwrap();
+        return Schedule {
+            origin,
+            since,
+            period,
+            window_days,
+            phase_day_1,
+            phase_day_2,
+            phase_day_3,
+            phase_day_4,
+            every,
+            phase_of_cycle,
+        };
+    }
+    let mut rest = high / P40;
+    let next_period = take(ref rest, P24_NZ).try_into().unwrap();
+    let next_window = take(ref rest, P8_NZ).try_into().unwrap();
+    let phase_day_1 = take(ref rest, P8_NZ).try_into().unwrap();
+    let phase_day_2 = take(ref rest, P8_NZ).try_into().unwrap();
+    let phase_day_3 = take(ref rest, P8_NZ).try_into().unwrap();
+    let phase_day_4 = take(ref rest, P8_NZ).try_into().unwrap();
+    let next_every = take(ref rest, P8_NZ).try_into().unwrap();
     Schedule {
-        origin,
-        since,
-        period,
-        window_days,
+        origin: origin + Into::<u32, u64>::into(until - since) * period.into(),
+        since: until,
+        period: next_period,
+        window_days: next_window,
         phase_day_1,
         phase_day_2,
         phase_day_3,
         phase_day_4,
-        every,
-        phase_of_cycle: part.try_into().unwrap(),
+        every: next_every,
+        phase_of_cycle: rest.try_into().unwrap(),
     }
-}
-
-fn current_of(l: Low, high: u128) -> Schedule {
-    let (_, part) = DivRem::div_rem(high, P40_NZ);
-    schedule_of(l.origin, l.since, l.period, l.window_days, l.every, part)
-}
-
-fn next_of(l: Low, high: u128) -> Schedule {
-    let mut rest = high / P40;
-    let period = take(ref rest, P24_NZ).try_into().unwrap();
-    let window_days = take(ref rest, P8_NZ).try_into().unwrap();
-    let (cycle, phases_every) = DivRem::div_rem(rest, 0x10000000000_u128.try_into().unwrap());
-    let (every, phases) = DivRem::div_rem(phases_every, 0x100000000_u128.try_into().unwrap());
-    let origin = l.origin + Into::<u32, u64>::into(l.until - l.since) * l.period.into();
-    schedule_of(
-        origin,
-        l.until,
-        period,
-        window_days,
-        every.try_into().unwrap(),
-        phases + cycle * 0x100000000,
-    )
 }
 
 /// The schedule of `word` (not 0) that applies at `now`: the next one from its first second.
 pub fn schedule_at(word: felt252, now: u64) -> Schedule {
     let w: u256 = word.into();
-    let l = low_of(w.low);
+    let mut low = w.low;
+    let origin: u64 = take(ref low, P40_NZ).try_into().unwrap();
     // Before the schedule in force: an earlier schedule, no longer in the felt (its events hold it)
-    assert(now >= l.origin, errors::BEFORE_FELT);
-    if l.until != 0 {
-        let switch = l.origin + Into::<u32, u64>::into(l.until - l.since) * l.period.into();
-        if now >= switch {
-            return next_of(l, w.high);
-        }
-    }
-    current_of(l, w.high)
+    assert(now >= origin, errors::BEFORE_FELT);
+    let since: u32 = take(ref low, P24_NZ).try_into().unwrap();
+    let until: u32 = take(ref low, P24_NZ).try_into().unwrap();
+    let period: u32 = take(ref low, P24_NZ).try_into().unwrap();
+    let (every, window_days) = DivRem::div_rem(low, P8_NZ);
+    let next = until != 0 && now >= origin + Into::<u32, u64>::into(until - since) * period.into();
+    decode(
+        w.high,
+        origin,
+        since,
+        until,
+        period,
+        window_days.try_into().unwrap(),
+        every.try_into().unwrap(),
+        next,
+    )
 }
 
-/// The schedule of `word` (not 0) that numbers period `period`.
-pub fn schedule_of_period(word: felt252, period: u32) -> Schedule {
+/// The schedule of `word` (not 0) that numbers period `index`.
+pub fn schedule_of_period(word: felt252, index: u32) -> Schedule {
     let w: u256 = word.into();
-    let l = low_of(w.low);
-    if l.until != 0 && period >= l.until {
-        return next_of(l, w.high);
-    }
-    current_of(l, w.high)
+    let mut low = w.low;
+    let origin: u64 = take(ref low, P40_NZ).try_into().unwrap();
+    let since: u32 = take(ref low, P24_NZ).try_into().unwrap();
+    let until: u32 = take(ref low, P24_NZ).try_into().unwrap();
+    let period: u32 = take(ref low, P24_NZ).try_into().unwrap();
+    let (every, window_days) = DivRem::div_rem(low, P8_NZ);
+    decode(
+        w.high,
+        origin,
+        since,
+        until,
+        period,
+        window_days.try_into().unwrap(),
+        every.try_into().unwrap(),
+        until != 0 && index >= until,
+    )
 }
 
 /// The four phases of `s`, 32 bits, the first lowest.
@@ -161,11 +171,18 @@ pub impl SlotPacking of starknet::storage_access::StorePacking<Slot, felt252> {
 
     fn unpack(value: felt252) -> Slot {
         let w: u256 = value.into();
-        let l = low_of(w.low);
-        let current = current_of(l, w.high);
-        if l.until == 0 {
+        let mut low = w.low;
+        let origin: u64 = take(ref low, P40_NZ).try_into().unwrap();
+        let since: u32 = take(ref low, P24_NZ).try_into().unwrap();
+        let until: u32 = take(ref low, P24_NZ).try_into().unwrap();
+        let period: u32 = take(ref low, P24_NZ).try_into().unwrap();
+        let (every, window_days) = DivRem::div_rem(low, P8_NZ);
+        let (window_days, every) = (window_days.try_into().unwrap(), every.try_into().unwrap());
+        let current = decode(w.high, origin, since, until, period, window_days, every, false);
+        if until == 0 {
             return Slot { current, until: 0, next: current };
         }
-        Slot { current, until: l.until, next: next_of(l, w.high) }
+        let next = decode(w.high, origin, since, until, period, window_days, every, true);
+        Slot { current, until, next }
     }
 }

@@ -248,21 +248,22 @@ pub const CEILING_MM_CLOSE_SEASON: u128 = 2068336;
 // SCHEDULABLE (#1183): the calendar's reads on a host that embeds the component, by a call (the
 // call's own cost included; `owner`, a call and one felt read, gives that base). Every read is one
 // felt; before the switch it decodes the schedule in force, after it the next one. Measured on the
-// VPS (snforge 0.64.0, test profile, 2026-12-01): s0 128,970, s1 276,660, s2 296,710, s3 276,660,
-// s4 859,920, s5 296,710, s6 135,620, s7 335,370; + 5 %, rounded up. Release profile (2026-12-02,
-// `snforge test --release`): s0 103,110, s1 159,280, s2 164,390, s3 159,280, s4 373,250, s5
-// 164,390, s6 109,500, s7 168,740. The release build of the whole package does not fit the VPS's 15
-// GB scope, so these were measured on a package of the same sources alone (`schedule/`, `Ownable`,
-// `Schedulable`, `ScheduleHost`, these tests); its test-profile figures are this file's less 5,800
-// on every read, the same cost over the base (s1 - s0: 147,690 in both).
+// VPS (snforge 0.64.0, test profile, 2026-12-02): s0 128,970, s1 255,270, s2 275,320, s3 255,270,
+// s4 838,530, s5 275,320, s6 135,620, s7 313,980; + 5 %, rounded up. Release profile: s0 103,110,
+// s1 150,310, s2 155,420, s3 150,310, s4 364,280, s5 155,420, s6 109,500, s7 159,770. The release
+// build of the whole package does not fit the VPS's 15 GB scope, so the release figures were
+// measured on a package of the same sources alone (`schedule/`, `Ownable`, `Schedulable`,
+// `ScheduleHost`, these tests); its test-profile figures are this file's less 5,800 on every read.
+// The alternative of the issue (one schedule a felt, a change refused while a period is open) is
+// compared in `docs/architecture/contracts-v2.md`, section 9.
 pub const CEILING_SCHEDULE_BASE: u128 = 135419;
-pub const CEILING_SCHEDULE_PERIOD_AT: u128 = 290493;
-pub const CEILING_SCHEDULE_PHASE_AT: u128 = 311546;
-pub const CEILING_SCHEDULE_PERIOD_AT_SWITCHED: u128 = 290493;
-pub const CEILING_SCHEDULE_PHASE_AT_SWITCHED: u128 = 311546;
+pub const CEILING_SCHEDULE_PERIOD_AT: u128 = 268034;
+pub const CEILING_SCHEDULE_PHASE_AT: u128 = 289086;
+pub const CEILING_SCHEDULE_PERIOD_AT_SWITCHED: u128 = 268034;
+pub const CEILING_SCHEDULE_PHASE_AT_SWITCHED: u128 = 289086;
 pub const CEILING_SCHEDULE_VIEW: u128 = 142401;
-pub const CEILING_SCHEDULE_CLOCK_AT: u128 = 352139;
-pub const CEILING_SCHEDULE_SET: u128 = 902916;
+pub const CEILING_SCHEDULE_CLOCK_AT: u128 = 329679;
+pub const CEILING_SCHEDULE_SET: u128 = 880457;
 /// Monday 1970-01-12 00:00 UTC: the start of week 1 of the cobbles' calendar.
 pub const WEEK_1: u64 = 950400;
 // p, q, r (sponsor, claim, reclaim) left with the prize (D-20).
