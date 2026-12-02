@@ -150,33 +150,44 @@ PvP amounts (`ATTACK_XP` 10, `ATTACK_STAR_XP` 5, `DEFENCE_XP` 5) are #643's to s
 Part of the Contracts v2 plan (#1178). Supersedes #734, whose owner decisions (2026-10-24) hold: the curve stays, the cap is
 20 and can only be raised, the XP stops at the cap. Sections 2 and 7's amounts and `credit_xp` are replaced by the following.
 
+- **Where the XP is: with the purse, in `Account`.** `Purse { cobbles: u64, xp: u32 }`, one slot: `cobbles` [0, 64), `xp`
+  [64, 96). A grant reads and writes that one slot, and a purchase that asks a level reads the level and the balance
+  together. #1182 (A4) had put the XP in `Missions`' record with an `Experience` port between the two contracts; B1 moves it
+  here as #1185 asks, so the port, `Account.set_missions` and `Missions`' reporter entry for `Account` are gone, and
+  `Missions.record` holds no XP (its bits [192, 219) are free). A fresh deployment (#1178, open point 4): no migration.
 - **The amounts** (game-core's `rules/xp.ts`): an attack gives `attack_xp(stars)`, 0 / 5 / 10 / 20 for 0 to 3 stars; Story
   `STAR_XP` 5 per star won the first time; the Challenge and a defence give none. `report` no longer credits XP (a game over
-  of the Challenge emits no `XpGained`), `credit_story` pays 5 per star. Who calls the attack's grant is #1190 (B6); Story moves
-  to the grant in #1192 (B8).
+  of the Challenge emits no `XpGained`). Who calls the attack's grant is #1190 (B6).
 - **The cap.** `LEVEL_CAP` 20 and `XP_CAP` 19,000 (its floor) are constants of `paved::level::curve`, raised only by an upgrade.
-  A credit adds what fits under `XP_CAP` and `XpGained.xp` is what was kept (0 at the cap). The level is not clamped: the
-  XP never passes the cap once credited, so the level never passes it. **A lowered cap is refused by the storage**: an XP
-  stored under a higher cap is left as it is by every credit, and its level reads as before
+  A credit adds what fits under `XP_CAP` and `XpGained.xp` is what was kept (0 at the cap, nothing written). The level is not
+  clamped: the XP never passes the cap once credited, so the level never passes it. **A lowered cap is refused by the
+  storage**: an XP stored under a higher cap is left as it is by every credit, and its level reads as before
   (`test_xp_cap_is_never_lowered`, with a stored XP of level 25). `player_level` returns `next` = `floor` at the cap, as
   `levelStatus`.
-- **`level_of` in closed form**: one integer square root and no loop, kept from #641; it also reads an XP above the cap,
-  which a table of 20 entries could not. Measured against a binary search over the 20 floors: see "As built (B1)".
+- **`level_of` in closed form, measured** (#1178 gas rule 10). Both forms of proposal 2 run in the same loop over the 40 XP
+  values of the level boundaries (each floor and one under it), the empty loop's gas taken off
+  (`test_xp_level_of_square_root_against_a_table`, test profile, snforge 0.64.0): **one integer square root 1,247,600 L2
+  gas** (about 31,200 a call), **a binary search of a 20-entry constant table 5,122,880** (about 128,100). The square root
+  is kept: a quarter of the table's cost, no loop, and it reads an XP above the cap, which the table cannot. The test
+  checks that both agree on every boundary.
 - **The `Spoils` port** (`contracts/src/ports/spoils.cairo`, `contracts-v2.md` section 3): one packed felt per game over, XP
   `u32` [0, 32), chest kind `u8` [32, 40), source `u8` [40, 48), league `u8` [48, 56), cobbles `u32` [56, 88). Its remote side is
-  `ISpoils::grant(player_id, spoils)` on `Account` (`LevelComponent`), behind `Account`'s reporters. B1 reads the XP and the source (2 Story, 3 an attack), at most `MAX_GRANT_XP` 100 a grant; a grant with a
-  chest or cobbles is refused until #1187 (B3) and #1192 (B8) read them. A grant of 0 XP (a 0-star attack) calls nothing,
-  writes nothing and emits nothing; a grant at the cap emits its `XpGained` of 0 and writes nothing.
-- **Where the XP is: a difference from #1185's proposal 1.** The issue asked for the XP in the player's packed account felt,
-  read with the purse. #1182 (A4), merged first, put it in `Missions`' record (bits [192, 219)), with the lifetime counts a
-  game over writes, and `Account`'s level reads it through the `Experience` port. B1 keeps A4's layout: the cap is applied
-  where the XP is written (`Record::add_xp`, through `paved::level::curve::add_xp`), and `grant` forwards the XP with one
-  call (`Account` -> `Missions`, `IExperience::add_xp`). So an attack's end costs that extra call for its XP, and a purchase
-  that asks a level reads the XP with a view on `Missions`. Moving the XP into `Account`'s purse slot would remove both;
-  it is the owner's choice (it undoes part of A4), reported here, not settled in B1.
-- **Who may grant**: `Account`'s reporters, which may also credit cobbles without bound (A4). A game's contract that grants
-  XP is trusted as much as `Missions`; `Callers` (`contracts-v2.md`, section 4) is the fix, not B1's.
+  `ISpoils::grant(player_id, spoils) -> u64` on `Account` (`LevelComponent`), behind `Account`'s reporters, and returns the
+  cobbles after it. It takes the source (2 Story, 3 an attack), the XP (at most `MAX_GRANT_XP` 100) and the cobbles, all in
+  one write of the purse's slot; the chest is refused until #1187 (B3). A grant of nothing writes and emits nothing.
+- **Story uses it now**: `Missions.credit_story` sends its stars' cobbles and XP in one `grant` (it made one `IPurse::credit`
+  call before, so the call count is unchanged), and emits its `CobblesClaimed` per star with the balance `grant` returns.
+- **`XpGained`** is `LevelComponent`'s, emitted by `Account` (flat: selector, keys and data unchanged). The indexer takes it from
+  `account` (and from `missions` and `setup` for the earlier deployments).
 - **Parity**: `contracts/fixtures/xp.json` holds the curve's 20 floors, the cap and the amounts. Both sides read it:
   `paved::tests::xp_level` (snforge's `read_json`) and game-core's `__tests__/xp-parity.test.ts`.
-- **Not in B1** (the client's mirrors of the ABI): `@paved/chain`'s `level.ts` (`playerLevelOf`, `MAX_XP`, `XP_SOURCE`) and
-  the indexer's `MAX_XP` still describe v1's ceiling; only the chain test of the ABI follows `grant`.
+- **Gas** (`contracts/tests/gas.cairo`, test profile): z22, a grant of 20 XP with no level gained, **467,658**; z22b, the
+  same grant taking the player to level 2, **467,658** (the level is computed only for the event, the same work either way);
+  z23, `player_level`, **234,056** (427,408 under A4, with its call to `Missions`). Ceilings at + 5 %. A4's XP of PvP through
+  `Missions` cost 772,338.
+- **Sizes** (`scripts/class-sizes.sh`, release, CASM felts, against A4's figures): `Account` 9,291 -> 9,223, `Missions`
+  39,412 -> 37,849, both far under 73,728.
+- **Who may grant**: `Account`'s reporters, which may also credit cobbles without bound (A4). A game's contract that grants
+  is trusted as much as `Missions`; `Callers` (`contracts-v2.md`, section 4) is the fix, not B1's.
+- **Not in B1**: `@paved/chain`'s `level.ts` (`playerLevelOf`, `MAX_XP`, `XP_SOURCE`) and the indexer's `MAX_XP` still
+  describe v1's ceiling; the chain's codecs and the indexer's emitters follow the moved XP.

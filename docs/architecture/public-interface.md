@@ -1338,8 +1338,8 @@ Events of `Setup` (flat variants: the selector is the name):
 
 ## XP-LEVEL: the player's XP and level (`Setup`)
 
-Built from `docs/architecture/xp-level.md` (#641; v2, #1185). The XP is a count per account (since #1182 in `Missions`' record,
-bits `[192, 219)`; read below with the table of "Breaking change #1182"), stopped at `XP_CAP` (19,000, the floor of `LEVEL_CAP` 20); the level is computed from it (`level_of`), never
+Built from `docs/architecture/xp-level.md` (#641; v2, #1185). The XP is a count per account, in `Account`'s purse with the
+cobbles since #1185 (`Purse { cobbles, xp }`, `xp` at bits `[64, 96)`; in `Missions`' record under #1182), stopped at `XP_CAP` (19,000, the floor of `LEVEL_CAP` 20); the level is computed from it (`level_of`), never
 stored. Only allowlisted reporters credit XP: `credit_story` (`Story`, `STAR_XP` 5 per star paid) and `grant` (the `Spoils` port
 of a game over: an attack, `attack_xp(stars)` 0, 5, 10, 20). A Challenge game over and a defence give none.
 
@@ -1347,15 +1347,15 @@ of a game over: an attack, `attack_xp(stars)` 0, 5, 10, 20). A Challenge game ov
 
 | Entry point | Who | What | Errors |
 |---|---|---|---|
-| `grant(player_id: felt252, spoils: felt252)` | a reporter of `Account` | the spoils of one game over, packed low to high: `xp` [0, 32), `chest` [32, 40), `source` [40, 48), `league` [48, 56), `cobbles` [56, 88). Adds `xp` (0 to `MAX_GRANT_XP`, 100) to the player's XP, stopped at `XP_CAP` (one call to `Missions`' `IExperience::add_xp`, which emits `XpGained`); 0 XP changes nothing, calls nothing and emits nothing. `source` 2 Story or 3 an attack. The chest and the cobbles are refused until #1187 and #1192 | `'Quest: not reporter'`, `'Setup: invalid xp source'` (not 2 or 3), `'Setup: invalid xp'` (above 100), `'Setup: spoils unsupported'` (a chest or cobbles), `'Spoils: invalid'` (bits at 88 or above) |
+| `grant(player_id: felt252, spoils: felt252) -> u64` | a reporter of `Account` | the spoils of one game over, packed low to high: `xp` [0, 32), `chest` [32, 40), `source` [40, 48), `league` [48, 56), `cobbles` [56, 88). Adds `xp` (0 to `MAX_GRANT_XP`, 100), stopped at `XP_CAP`, and `cobbles` to the player's purse in one write, emits `XpGained` when `xp` is not 0, and returns the cobbles after it; a grant of nothing writes and emits nothing. `source` 2 Story (`Missions.credit_story`) or 3 an attack. The chest is refused until #1187 | `'Quest: not reporter'`, `'Setup: invalid xp source'` (not 2 or 3), `'Setup: invalid xp'` (above 100), `'Setup: spoils unsupported'` (a chest), `'Spoils: invalid'` (bits at 88 or above) |
 | `player_level(player_id: felt252) -> PlayerLevel` (view) | anyone | `{ xp: u32, level: u16, floor: u32, next: u32 }`: the XP, its level (1 at 0 XP), the XP at which the level starts and the next one starts (the floor itself at `LEVEL_CAP`) | |
 
-`account(player_id) -> Account` returns `xp: u32` as its last field. The curve: level `L` starts at `LEVEL_STEP x L (L - 1) / 2`
+`purse(player_id) -> Purse` returns `xp: u32` after `cobbles`; `Missions.record` has no `xp` any more (#1185). The curve: level `L` starts at `LEVEL_STEP x L (L - 1) / 2`
 XP, `LEVEL_STEP` 100 (`level_floor`); the pure functions `level_of(xp: u32) -> u16`, `level_floor(level: u16) -> u64` and
 `attack_xp(stars: u8) -> u32` are public in `paved::systems::account` for any system that holds an XP value. `credit_xp` (v1, PvP)
 is gone: `grant` replaces it.
 
-Events of `Setup` (flat variant: the selector is the name):
+Events of `Account` (`LevelComponent`, flat variant: the selector is the name):
 
 | Event | Keys | Data |
 |---|---|---|
@@ -1363,7 +1363,8 @@ Events of `Setup` (flat variant: the selector is the name):
 
 **For the indexer and the client.**
 
-- One `XpGained` per credit: one per `credit_story` call (all its stars together), one per `grant` of some XP. A game over
+- One `XpGained` per credit, emitted by `Account`: one per `credit_story` call (all its stars together, through `grant`), one
+  per `grant` of some XP. A game over
   reported by `report` gives no XP and emits none.
 - `total` is the running XP: each event's `total` is the previous one's plus its `xp`. The last event of a player is its XP and level.
 - `Account` read from storage written before XP-LEVEL reads `xp` 0: no migration.
@@ -1381,11 +1382,11 @@ in the deployment file instead of `contracts.Setup` (`scripts/deploy.sh`). Error
 | `ISetup` (definitions, `set_reporter`, `report`, `claim_tutorial`, `is_reporter`, `tutorial_claimed`) | `Missions`, `IMissions` | `set_economy`, `set_collection` and `wiring` left: see `Challenge` below. New: `set_purse(purse)` (once, the owner, never zero; `PurseSet`) and `purse()` |
 | `ISetupCobbles` | `Missions`, `IMissionsCobbles` | `account(player_id) -> Account` is replaced by `record(player_id) -> Record { credits, games, forests, wonders, big, high, achievements_claimed, xp }`; the cobbles are `Account.purse` |
 | `ISetupStory`, `ISetupLeague`, `ISetupRewards` | `Missions`, `IMissionsStory`, `IMissionsLeague`, `IMissionsRewards` | same entry points |
-| `ISetupLevel` | `Account`, `IAccountLevel` | same entry points (`credit_xp` replaced by `ISpoils::grant` in #1185); the XP is read from `Missions` (`IExperience { xp, add_xp }`, `add_xp` a reporter's) |
+| `ISetupLevel` | `Account`, `IAccountLevel` | same entry points (`credit_xp` replaced by `ISpoils::grant` in #1185); the XP was read from `Missions` (`IExperience`) until #1185 moved it into `Account`'s purse |
 | `ISetupPacks` | `Account`, `IAccountPacks` | the player approves `Account` on USDC before `buy_pack`; `Economy.seller()` is `Account` |
 | `ISetupSpend` (`set_spender`, `is_spender`, `spend_cobbles`) | `Account`: `IAccount` (`set_spender`, `is_spender`), `IPurse` (`spend_cobbles`) | |
 | `account(player_id)` (cobbles, xp) | `Account`, `IAccount::purse(player_id) -> Purse { cobbles: u64 }`; the XP is `Missions.record(player_id).xp` | |
-| (new) | `Account`, `IAccount` (`set_reporter`, `is_reporter`, `set_economy`, `economy`, `set_missions`, `missions`; `MissionsSet`) and `IPurse::credit(player_id, cobbles: u32) -> u64` | the purse's reporters may credit (`Missions`); a spender may only spend |
+| (new) | `Account`, `IAccount` (`set_reporter`, `is_reporter`, `set_economy`, `economy`; `set_missions`, `missions` and `MissionsSet` until #1185) and `IPurse::credit(player_id, cobbles: u32) -> u64` | the purse's reporters may credit (`Missions`); a spender may only spend |
 | `ISetupSkins` | `Avatar`, `IAvatarSkins` | `set_skin_tier` and `skin_tier` are removed (the plan removes the tiers with `Rewards`). A skin's price is spent on `Account` (`Avatar` a spender there) |
 | `Challenge`: `IChallengeSetup` (`set_setup`, `setup`, `SetupSet`) | `Challenge`: `IChallengeWiring` (`set_missions`, `missions`, `set_economy`, `set_collection`, `wiring() -> Wiring`; `MissionsSet`, `EconomySet`, `CollectionSet`) | the wiring `Setup.wiring()` returned is `Challenge`'s own, read in its storage; `'Challenge: setup is zero'` is `'Challenge: missions is zero'` |
 | `Story.set_setup`, `setup` | `Story.set_missions`, `missions` (`MissionsSet`) | |

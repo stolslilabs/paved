@@ -368,9 +368,10 @@ fn level_of_by_table(xp: u32) -> u16 {
     (lo + 1).try_into().unwrap()
 }
 
-/// The two closed forms of #1185's proposal 2 agree on every level boundary up to the cap; the
-/// gas of each over the same 40 XP values is printed (`XP level_of`), the figures of the choice
-/// in `xp-level.md`.
+/// The two closed forms of #1185's proposal 2 agree on every level boundary up to the cap, and
+/// their gas is printed (`XP level_of`): each runs in the same loop over the same 40 XP values,
+/// the empty loop's gas taken off (`get_available_gas` only sees the gas a loop withdraws).
+/// Measured in the test profile (#1185): square root 1,247,600, table 5,122,880.
 #[test]
 fn test_xp_level_of_square_root_against_a_table() {
     let fixture = fixture();
@@ -383,17 +384,25 @@ fn test_xp_level_of_square_root_against_a_table() {
             *floor - 1
         });
     }
-    let mut root_gas: u128 = 0;
-    let mut table_gas: u128 = 0;
-    for xp in xps.span() {
-        let before = core::testing::get_available_gas();
-        let by_root = level_of(*xp);
-        let middle = core::testing::get_available_gas();
-        let by_table = level_of_by_table(*xp);
-        let after = core::testing::get_available_gas();
-        assert_eq!(by_root, by_table);
-        root_gas += before - middle;
-        table_gas += middle - after;
+    let xps = xps.span();
+    let a = core::testing::get_available_gas();
+    let mut sum: u32 = 0;
+    for xp in xps {
+        sum += *xp;
     }
-    println!("XP level_of: square root {}, table {} (40 values)", root_gas, table_gas);
+    let b = core::testing::get_available_gas();
+    let mut by_root: u32 = 0;
+    for xp in xps {
+        by_root += level_of(*xp).into();
+    }
+    let c = core::testing::get_available_gas();
+    let mut by_table: u32 = 0;
+    for xp in xps {
+        by_table += level_of_by_table(*xp).into();
+    }
+    let d = core::testing::get_available_gas();
+    assert_eq!(by_root, by_table);
+    assert!(sum != 0, "the values are read");
+    let base = a - b;
+    println!("XP level_of: square root {}, table {} (40 values)", (b - c) - base, (c - d) - base);
 }

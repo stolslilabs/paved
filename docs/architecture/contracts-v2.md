@@ -434,8 +434,8 @@ A pull request that changes an entry point quotes its figure in both profiles (`
 
 | Contract | Components | Ports |
 |---|---|---|
-| `Account` | `PurseComponent` (the purse: a player's cobbles, one slot; the reporters who credit, the spenders who spend), `LevelComponent`, `PackComponent` | `Ledger`, `Purse`, `Access` local; `Economy` and `Experience` remote |
-| `Missions` | quiver's quests and achievements, `MissionsComponent` (definitions, reports, tallies, claims, free-game credits, league groups, and a player's `Record`: credits, lifetime counts, claimed achievements and the XP) | `Access` local; `Purse` (one call to `Account`) and `Rewards` remote; owner of `Experience` |
+| `Account` | `PurseComponent` (the purse: a player's cobbles, one slot; the reporters who credit, the spenders who spend), `LevelComponent`, `PackComponent` | `Ledger`, `Purse`, `Access` local; `Economy` remote (`Experience` until #1185) |
+| `Missions` | quiver's quests and achievements, `MissionsComponent` (definitions, reports, tallies, claims, free-game credits, league groups, and a player's `Record`: credits, lifetime counts, claimed achievements; the XP until #1185) | `Access` local; `Purse` and `Spoils` (one call to `Account`) and `Rewards` remote |
 | `Avatar` | the catalogue, the look, the name, and `SkinComponent` | `Access` local; `Purse` remote (a skin is spent like an item) |
 
 - **The account slot is split by who writes it**:
@@ -452,7 +452,8 @@ A pull request that changes an entry point quotes its figure in both profiles (`
   These are two allow-lists, so a contract that may only spend can never raise a balance.
 - **The `Experience` port** (`ports/experience.cairo`, `IExperience` on `Missions`) serves `Account`'s level. The level
   reads the XP with a view; the XP of PvP (`credit_xp`, no caller yet) goes through one call, with `Account` a reporter of
-  `Missions`. Neither is on a game's path.
+  `Missions`. Neither is on a game's path. **Replaced by #1185 (B1)**: the XP is in `Account`'s purse slot with the
+  cobbles, the port and `Account.set_missions` are gone (`xp-level.md`, section 8).
 - **Events** are their components' own now (`component!`, `#[flat]`):
   - the selectors, keys and data are unchanged;
   - the emitter is the contract that hosts the feature: `XpGained` is `Missions`' (`public-interface.md`, "Breaking change
@@ -465,8 +466,8 @@ A pull request that changes an entry point quotes its figure in both profiles (`
   - `Account.reporters` may credit cobbles without bound, and the XP of PvP. As deployed, only `Missions` is on it.
   - `Account.spenders` may lower any balance: `Avatar`, `Matchmaker`, `Village`.
   - `Missions`' quiver reporters may report, spend a credit, and make the bounded credits of Story, a season and a v1
-    reward: `Challenge`, `Story`, `Matchmaker`, `Rewards`. `Account` is on this list too, for the XP of PvP.
-  - `Missions.set_purse` and `Account.set_missions` can each be set once, and never to zero, so the purse a claim credits
+    reward: `Challenge`, `Story`, `Matchmaker`, `Rewards`. (`Account` was on this list for the XP of PvP until #1185.)
+  - `Missions.set_purse` and `Account.set_missions` (until #1185) can each be set once, and never to zero, so the purse a claim credits
     and the XP a level reads cannot be re-pointed.
 
 ### Sizes (`scripts/class-sizes.sh`, release, CASM felts; base `70bea6d8a`)

@@ -207,14 +207,12 @@ pub const CEILING_MM_RELEASE: u128 = 2091957;
 // XP v2 (#1185): a Challenge game over gives no XP (g, i, l, s, x, z6, k and y lose their
 // `XpGained`; their ceilings hold). z22 and z22b, `ISpoils::grant` of an attack's XP without and
 // with a level gained: the XP in `Account`'s purse slot, one read and one write, no call (A4's
-// call to `Missions` for the XP is gone). The test build does not fit the machine's memory cap,
-// so these and z23 (now one local read) are measured by CI's `Test game` (+ 5 %); until then
-// they keep `credit_xp`'s ceiling of A4 (772,338 + 5 %), which the grant without its call cannot
-// pass.
-pub const CEILING_GRANT: u128 = 810955;
-pub const CEILING_GRANT_LEVEL_UP: u128 = 810955;
-// #1182 (A4): measured 427408: the claim's call to the purse, or the level's to `Missions`.
-pub const CEILING_PLAYER_LEVEL: u128 = 448779;
+// call to `Missions` for the XP is gone). Measured 467,658 each (test profile, snforge 0.64.0,
+// the grant alone on a deployed `Account`, the slot empty or holding cobbles alike) + 5 %. z23,
+// the view, now one local read: measured 234,056 + 5 % (it was 427,408 with A4's call).
+pub const CEILING_GRANT: u128 = 491041;
+pub const CEILING_GRANT_LEVEL_UP: u128 = 491041;
+pub const CEILING_PLAYER_LEVEL: u128 = 245759;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4928868;
