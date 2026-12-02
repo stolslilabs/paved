@@ -23,8 +23,8 @@ use paved::engine::{
 use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
 use paved::models::game::Game;
 use paved::systems::missions::{IMissionsDispatcher, IMissionsDispatcherTrait};
-use paved::tests::ledger::deploy_ledger;
 use paved::systems::story::{IStoryDispatcher, IStoryDispatcherTrait, StoryMove, StoryTile};
+use paved::tests::ledger::deploy_ledger;
 use paved::tests::setup::setup::{
     IChallengeDispatcherTrait, OWNER, PLAYER, TestStore, TestStoreTrait, next_tx, spawn_game,
 };
