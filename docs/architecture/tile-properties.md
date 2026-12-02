@@ -50,7 +50,10 @@ forest, road, city, stop, wonder) and 6 and 7 were free.
   `Category::None`: a river area is skipped as a stop is. A river area may have moves: it then forms a structure in the
   union-find like a road (so a later rule could read it), which no assessment reads. A forest does not count a river
   as a road (the river areas are not in the forests' road adjacency).
-- **Code 7 stays free** for one more kind of land.
+- **Code 7 stays free** in the area rows, but the edge word is full: its 2-bit fields hold forest 1, road 2, city 3
+  and river 0. A fifth kind of land on an edge needs a wider edge word (3 bits a side, 12 bits a word: every edge
+  word of `oriented::edges` and the masks of `placement::assert_fits` change) or another rule in the fit check; a
+  kind of land that never reaches an edge (an area inside the tile) needs neither.
 
 ### A mark on one area: the shield
 
@@ -131,13 +134,17 @@ the felt.
 
 Carried with no new change (a new row and, for a score, a line of `structure_points`):
 
-- one more kind of land (code 7), with the rule "fits only itself" and no score;
+- one more kind of land inside a tile (code 7, on no edge), with no score;
 - up to 7 kinds of area mark, each read with its area's category (a shield on a city, an inn on a road, a
   cathedral as kind 2 on a city);
 - a score that reads the number of marked areas of a closed road or city, with the category and the size;
 - up to 15 kinds of tile mark in the plan row.
 
 Not carried without a new change:
+
+- **a fifth kind of land on an edge** (code 7 matching only itself): the edge word's 2-bit fields are all taken
+  (river 0, forest 1, road 2, city 3); it needs a wider edge word (12 bits, every `oriented::edges` row and the masks
+  of `placement::assert_fits` change) or a new rule in the fit check;
 
 - **two mark kinds counted apart in one structure** (a city with shields and a cathedral scored by different rules):
   the counter counts marked areas of any kind. A second counter fits in the record's low dead byte after a fresh
