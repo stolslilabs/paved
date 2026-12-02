@@ -6,7 +6,6 @@
 use openzeppelin_interfaces::upgrades::{IUpgradeableDispatcher, IUpgradeableDispatcherTrait};
 use paved::components::missions::MissionsComponent;
 use paved::constants;
-use paved::systems::account::{GAME_XP, XP_CHALLENGE};
 use paved::systems::missions::{IMissionsDispatcher, IMissionsDispatcherTrait, Missions};
 use paved::tests::ledger::deploy_ledger;
 use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER, SOMEONE};
@@ -139,8 +138,8 @@ fn test_setup_report_owner_is_not_a_reporter() {
 }
 
 /// A reporter reports for the player it names: one `QuestProgressed` per quest entry and one
-/// `AchievementProgressed` per achievement entry, and the `XpGained` of its game over (#641),
-/// nothing else.
+/// `AchievementProgressed` per achievement entry, nothing else: a Challenge game over gives no XP
+/// (v2, #1185).
 #[test]
 #[available_gas(l2_gas: 13177167)]
 fn test_setup_reporter_reports_every_entry() {
@@ -171,25 +170,8 @@ fn test_setup_reporter_reports_every_entry() {
                 (address, achievement_progressed('PLAYER', 7, 1)),
             ],
         );
-    // [Info] The XP of the game over, in the record (#1182)
-    spy
-        .assert_emitted(
-            @array![
-                (
-                    address,
-                    MissionsComponent::Event::XpGained(
-                        MissionsComponent::XpGained {
-                            player_id: 'PLAYER',
-                            source: XP_CHALLENGE,
-                            xp: GAME_XP,
-                            total: GAME_XP,
-                            level: 1,
-                        },
-                    ),
-                ),
-            ],
-        );
-    assert(spy.get_events().events.len() == 6, 'Setup: other events');
+    // [Info] A Challenge game over gives no XP (v2, #1185)
+    assert(spy.get_events().events.len() == 5, 'Setup: other events');
 }
 
 // The tutorial claim

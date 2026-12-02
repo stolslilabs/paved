@@ -36,11 +36,12 @@ describe("the curve mirrors Account's level_of and level_floor", () => {
 });
 
 describe("Account.player_level", () => {
-  test("PlayerLevel has the ABI's fields, in order; Account has player_level and credit_xp", () => {
+  test("PlayerLevel has the ABI's fields, in order; Account has player_level and the Spoils grant (#1185)", () => {
     const codecs = createCodecs();
     expect(codecs.Account.structFields("paved::systems::account::PlayerLevel")).toEqual(PLAYER_LEVEL_FIELDS);
     expect(codecs.Account.hasFunction("player_level")).toBe(true);
-    expect(codecs.Account.hasFunction("credit_xp")).toBe(true);
+    expect(codecs.Account.hasFunction("grant")).toBe(true);
+    expect(codecs.Account.hasFunction("credit_xp")).toBe(false);
   });
 
   test("the RPC view decodes the XP, the level and its floors", async () => {

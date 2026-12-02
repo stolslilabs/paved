@@ -11,6 +11,10 @@
       {
         "name": "cobbles",
         "type": "core::integer::u64"
+      },
+      {
+        "name": "xp",
+        "type": "core::integer::u32"
       }
     ]
   },
@@ -134,29 +138,6 @@
           }
         ],
         "state_mutability": "view"
-      },
-      {
-        "type": "function",
-        "name": "set_missions",
-        "inputs": [
-          {
-            "name": "missions",
-            "type": "core::starknet::contract_address::ContractAddress"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "missions",
-        "inputs": [],
-        "outputs": [
-          {
-            "type": "core::starknet::contract_address::ContractAddress"
-          }
-        ],
-        "state_mutability": "view"
       }
     ]
   },
@@ -248,26 +229,6 @@
     "items": [
       {
         "type": "function",
-        "name": "credit_xp",
-        "inputs": [
-          {
-            "name": "player_id",
-            "type": "core::felt252"
-          },
-          {
-            "name": "source",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "xp",
-            "type": "core::integer::u32"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
         "name": "player_level",
         "inputs": [
           {
@@ -281,6 +242,37 @@
           }
         ],
         "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "AccountSpoilsImpl",
+    "interface_name": "paved::ports::spoils::ISpoils"
+  },
+  {
+    "type": "interface",
+    "name": "paved::ports::spoils::ISpoils",
+    "items": [
+      {
+        "type": "function",
+        "name": "grant",
+        "inputs": [
+          {
+            "name": "player_id",
+            "type": "core::felt252"
+          },
+          {
+            "name": "spoils",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u64"
+          }
+        ],
+        "state_mutability": "external"
       }
     ]
   },
@@ -637,9 +629,47 @@
   },
   {
     "type": "event",
+    "name": "paved::components::level::LevelComponent::XpGained",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "source",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "xp",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "total",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "level",
+        "type": "core::integer::u16",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::components::level::LevelComponent::Event",
     "kind": "enum",
-    "variants": []
+    "variants": [
+      {
+        "name": "XpGained",
+        "type": "paved::components::level::LevelComponent::XpGained",
+        "kind": "nested"
+      }
+    ]
   },
   {
     "type": "event",
@@ -736,18 +766,6 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::account::Account::MissionsSet",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "missions",
-        "type": "core::starknet::contract_address::ContractAddress",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
     "name": "paved::systems::account::Account::Event",
     "kind": "enum",
     "variants": [
@@ -779,11 +797,6 @@
       {
         "name": "EconomySet",
         "type": "paved::systems::account::Account::EconomySet",
-        "kind": "nested"
-      },
-      {
-        "name": "MissionsSet",
-        "type": "paved::systems::account::Account::MissionsSet",
         "kind": "nested"
       }
     ]

@@ -10,9 +10,7 @@ use core::dict::{Felt252Dict, Felt252DictTrait};
 use core::num::traits::Bounded;
 use paved::components::missions::MissionsComponent;
 use paved::constants::TASK_LEAGUE_REACHED;
-use paved::systems::account::{
-    GAME_XP, IAccountDispatcher, IAccountDispatcherTrait, MAX_XP, Purse, PursePacking,
-};
+use paved::systems::account::{IAccountDispatcher, IAccountDispatcherTrait, Purse, PursePacking};
 use paved::systems::missions::{
     AchievementCobbles, AchievementCobblesPacking, CLAIM_LEAGUE, CLAIM_SEASON, DAILY, DAY,
     IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait, IMissionsCobblesSafeDispatcher,
@@ -74,8 +72,8 @@ pub fn setup_alone() -> ContractAddress {
     start_cheat_caller_address(address, OWNER());
     IMissionsDispatcher { contract_address: address }.set_reporter(REPORTER(), true);
     stop_cheat_caller_address(address);
-    // [Setup] `REPORTER` credits the XP of PvP on `Account` too (`credit_xp`, as `Setup`'s
-    // reporter)
+    // [Setup] `REPORTER` grants the XP of a game over on `Account` too (`ISpoils::grant`,
+    // #1185)
     start_cheat_caller_address(account, OWNER());
     IAccountDispatcher { contract_address: account }.set_reporter(REPORTER(), true);
     stop_cheat_caller_address(account);
@@ -199,8 +197,11 @@ fn day_of_rotation(rotation: u64) -> u64 {
 // Packing (7.1)
 
 /// The account split in two slots since #1182: the purse (`Account`) and the record (`Missions`).
+/// The largest XP the purse's 32 bits hold (#1185).
+const XP_FIELD_MAX: u32 = 0xffffffff;
+
 fn round_trip_account(value: Account) {
-    let purse = Purse { cobbles: value.cobbles };
+    let purse = Purse { cobbles: value.cobbles, xp: value.xp };
     assert_eq!(PursePacking::unpack(PursePacking::pack(purse)), purse);
     let record = Record {
         credits: value.credits,
@@ -210,7 +211,6 @@ fn round_trip_account(value: Account) {
         big: value.big,
         high: value.high,
         achievements_claimed: value.achievements_claimed,
-        xp: value.xp,
     };
     assert_eq!(RecordPacking::unpack(RecordPacking::pack(record)), record);
 }
@@ -257,14 +257,14 @@ fn test_cobbles_packing_round_trips_at_zero_one_and_maximum() {
             big: m16,
             high: m16,
             achievements_claimed: m64,
-            xp: MAX_XP,
+            xp: XP_FIELD_MAX,
         },
     );
     // [Info] Each field alone at its maximum: no field spills into a neighbour
     round_trip_account(Account { wonders: m16, ..Default::default() });
     round_trip_account(Account { big: m16, ..Default::default() });
     round_trip_account(Account { achievements_claimed: m64, ..Default::default() });
-    round_trip_account(Account { xp: MAX_XP, ..Default::default() });
+    round_trip_account(Account { xp: XP_FIELD_MAX, ..Default::default() });
     round_trip_progress(Default::default());
     round_trip_progress(
         Progress { games: 1, structures: 1, forests: 1, points: 1, claimed: 1, credit: true },
@@ -341,8 +341,8 @@ fn test_cobbles_counters_saturate() {
     assert_eq!(account.high, 65535);
     assert_eq!(account.cobbles, 0);
     assert_eq!(account.credits, 0);
-    // [Info] The XP of 2^32 games saturates too (#641)
-    assert_eq!(account.xp, MAX_XP);
+    // [Info] A Challenge game over gives no XP (v2, #1185)
+    assert_eq!(account.xp, 0);
 }
 
 // Calendar (7.1)
@@ -1199,7 +1199,7 @@ fn test_cobbles_report_writes_the_ledger() {
             big: 2,
             high: 1,
             achievements_claimed: 0,
-            xp: 2 * GAME_XP,
+            xp: 0,
         },
     );
     // [Info] Day 1, before week 0: the day only

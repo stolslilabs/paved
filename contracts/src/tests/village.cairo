@@ -103,17 +103,15 @@ fn founded(level: u16, cobbles: u64) -> World {
     world
 }
 
-/// The unit of the XP in `Missions`' record (#1182): its bits [192, 219).
-const XP_UNIT: felt252 = 0x1000000000000000000000000000000000000000000000000;
+/// The unit of the XP in `Account`'s purse (#1185): its bits [64, 96).
+const XP_UNIT: felt252 = 0x10000000000000000;
 
-/// Writes the whole account of `who`: `cobbles` on `Account` and the XP at the floor of `level`
-/// (`level_floor`, #641) in `Missions`' record, nothing else.
+/// Writes the whole purse of `who` on `Account`: `cobbles` and the XP at the floor of `level`
+/// (`level_floor`, #641), nothing else.
 fn fund(world: World, who: ContractAddress, cobbles: u64, level: u16) {
     let slot = map_entry_address(selector!("accounts"), array![who.into()].span());
-    store(world.setup.contract_address, slot, array![cobbles.into()].span());
-    let slot = map_entry_address(selector!("records"), array![who.into()].span());
     let xp: felt252 = level_floor(level).into();
-    store(world.missions, slot, array![xp * XP_UNIT].span());
+    store(world.setup.contract_address, slot, array![cobbles.into() + xp * XP_UNIT].span());
 }
 
 fn cobbles_of(world: World, who: ContractAddress) -> u64 {
@@ -331,9 +329,10 @@ fn test_village_level_one_stops_at_two() {
 fn test_village_level_from_setup_xp() {
     let world = founded(1, 100);
     buy_cell(world, 2, 0);
-    let slot = map_entry_address(selector!("records"), array![PLAYER().into()].span());
+    let slot = map_entry_address(selector!("accounts"), array![PLAYER().into()].span());
     let xp: felt252 = (level_floor(2) - 1).into();
-    store(world.missions, slot, array![xp * XP_UNIT].span());
+    let cobbles: felt252 = cobbles_of(world, PLAYER()).into();
+    store(world.setup.contract_address, slot, array![cobbles + xp * XP_UNIT].span());
     start_cheat_caller_address(world.village.contract_address, PLAYER());
     let result = IVillageSafeDispatcher { contract_address: world.village.contract_address }
         .buy_parcel(at(3), at(0));

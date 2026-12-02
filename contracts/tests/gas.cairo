@@ -47,6 +47,7 @@ use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
 use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
 use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
+use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsTrait};
 use paved::schedule::clock::{
     KIND_EXPEDITION, Schedule, default_of, starts_at as schedule_starts_at,
 };
@@ -198,13 +199,20 @@ pub const CEILING_MM_RELEASE: u128 = 2091957;
 // account unpacks the XP too (+17,660 on z1, z3, z4, z7, z8, z10, z11). The ceilings that still
 // hold are kept; z6 is reset to measured + 5 %, and z5 too: a spawn's seed follows `Challenge`'s
 // address, which follows `Setup`'s class hash, so any change of `Setup` moves m, n and z5 (here
-// +416,653 on m and n, under their ceilings). z22, `credit_xp` of a PvP attack, and z23, the
-// `player_level` view, measured + 5 % (`docs/measures/baseline.md`, "After XP-LEVEL").
+// +416,653 on m and n, under their ceilings). z22, `credit_xp` of a PvP attack (`grant` since
+// #1185), and z23, the `player_level` view, measured + 5 % (`docs/measures/baseline.md`, "After
+// XP-LEVEL").
 // #1182 (A4): measured 772338: the XP is `Missions`', one call from `Account` (PvP has no caller
 // yet).
-pub const CEILING_CREDIT_XP: u128 = 810955;
-// #1182 (A4): measured 427408: the claim's call to the purse, or the level's to `Missions`.
-pub const CEILING_PLAYER_LEVEL: u128 = 448779;
+// XP v2 (#1185): a Challenge game over gives no XP (g, i, l, s, x, z6, k and y lose their
+// `XpGained`; their ceilings hold). z22 and z22b, `ISpoils::grant` of an attack's XP without and
+// with a level gained: the XP in `Account`'s purse slot, one read and one write, no call (A4's
+// call to `Missions` for the XP is gone). Measured 467,658 each (test profile, snforge 0.64.0,
+// the grant alone on a deployed `Account`, the slot empty or holding cobbles alike) + 5 %. z23,
+// the view, now one local read: measured 234,056 + 5 % (it was 427,408 with A4's call).
+pub const CEILING_GRANT: u128 = 491041;
+pub const CEILING_GRANT_LEVEL_UP: u128 = 491041;
+pub const CEILING_PLAYER_LEVEL: u128 = 245759;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4928868;
@@ -1201,34 +1209,60 @@ fn test_gas_z21_matchmaker_release_shields() {
     report("z21_matchmaker_release_shields", before - after, CEILING_MM_RELEASE);
 }
 
-/// z22. `credit_xp` of a PvP attack (#641), by a reporter, to an account that has played: the
-/// account read and written, one `XpGained`.
-#[test]
-fn test_gas_z22_credit_xp() {
-    let (systems, _, _) = cobbles_scenario();
-    // [Setup] `Challenge` allowed to credit on `Account`, as `Setup`'s reporter credited the XP
-    let setup = systems.account.contract_address;
-    // [Setup] The scenario's caller on `Missions` stopped: `Account` calls it for the XP (#1182)
-    stop_cheat_caller_address(systems.missions.contract_address);
-    start_cheat_caller_address(setup, OWNER());
-    systems.account.set_reporter(systems.challenge.contract_address, true);
-    start_cheat_caller_address(setup, systems.challenge.contract_address);
-    let level = IAccountLevelDispatcher { contract_address: setup };
-    let before = get_available_gas();
-    level.credit_xp(PLAYER().into(), XP_ATTACK, 25);
-    let after = get_available_gas();
-    report("z22_credit_xp", before - after, CEILING_CREDIT_XP);
+/// An attack's spoils of `xp` XP, packed.
+fn attack_spoils(xp: u32) -> felt252 {
+    Spoils { xp, source: XP_ATTACK, ..Default::default() }.pack()
 }
 
-/// z23. The `player_level` view (#641): the account read, the level and its two floors.
+/// `systems`' `Challenge` allowed to grant on `Account` (as a game's end will be), and the caller
+/// of the next calls to `Account`.
+fn grant_as_a_game(systems: @Systems) -> ISpoilsDispatcher {
+    let account = *systems.account.contract_address;
+    start_cheat_caller_address(account, OWNER());
+    (*systems.account).set_reporter(*systems.challenge.contract_address, true);
+    start_cheat_caller_address(account, *systems.challenge.contract_address);
+    ISpoilsDispatcher { contract_address: account }
+}
+
+/// z22. `ISpoils::grant` of a three-star attack's XP (#1185), to an account that has played, with
+/// no level gained: the purse's slot read and written, one `XpGained`.
+#[test]
+fn test_gas_z22_grant() {
+    let (systems, _, _) = cobbles_scenario();
+    let spoils = grant_as_a_game(@systems);
+    let before = get_available_gas();
+    spoils.grant(PLAYER().into(), attack_spoils(20));
+    let after = get_available_gas();
+    let level = IAccountLevelDispatcher { contract_address: systems.account.contract_address };
+    assert(level.player_level(PLAYER().into()).level == 1, 'Gas: no level gained');
+    report("z22_grant", before - after, CEILING_GRANT);
+}
+
+/// z22b. The same grant, which takes the player from 90 XP to level 2.
+#[test]
+fn test_gas_z22b_grant_level_up() {
+    let (systems, _, _) = cobbles_scenario();
+    let spoils = grant_as_a_game(@systems);
+    spoils.grant(PLAYER().into(), attack_spoils(90));
+    let before = get_available_gas();
+    spoils.grant(PLAYER().into(), attack_spoils(20));
+    let after = get_available_gas();
+    let level = IAccountLevelDispatcher { contract_address: systems.account.contract_address };
+    assert(level.player_level(PLAYER().into()).level == 2, 'Gas: a level gained');
+    report("z22b_grant_level_up", before - after, CEILING_GRANT_LEVEL_UP);
+}
+
+/// z23. The `player_level` view (#641): the purse's slot read, the level and its two floors.
 #[test]
 fn test_gas_z23_player_level() {
     let (systems, _, _) = cobbles_scenario();
+    grant_as_a_game(@systems).grant(PLAYER().into(), attack_spoils(20));
+    stop_cheat_caller_address(systems.account.contract_address);
     let level = IAccountLevelDispatcher { contract_address: systems.account.contract_address };
     let before = get_available_gas();
     let progress = level.player_level(PLAYER().into());
     let after = get_available_gas();
-    assert(progress.xp != 0, 'Gas: the player has played');
+    assert(progress.xp != 0, 'Gas: the player has XP');
     report("z23_player_level", before - after, CEILING_PLAYER_LEVEL);
 }
 

@@ -6,10 +6,9 @@
 
 use paved::constants;
 use paved::helpers::packing::{
-    MASK_16, MASK_32, MASK_8, TWO_POW_16, TWO_POW_32, TWO_POW_40, TWO_POW_48, TWO_POW_64,
+    MASK_16, MASK_32, MASK_64, MASK_8, TWO_POW_16, TWO_POW_32, TWO_POW_40, TWO_POW_48, TWO_POW_64,
     TWO_POW_64_NZ, TWO_POW_8, TWO_POW_80, add_u16, add_u32, field, halves, word,
 };
-use paved::level::curve::MAX_XP;
 use paved::missions::rules::{DAY, MAX_LISTED, WEEK, WEEKLY, WEEK_START};
 use paved::systems::missions::{AchievementCobbles, Progress, PvpProgress, QuestCobbles, Record};
 use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
@@ -17,7 +16,7 @@ use quiver_quest::types::batch::TaskProgress as QuestProgress;
 
 /// Layout: `credits` [0, 16) · `games` [16, 32) · `forests` [32, 48) · `wonders` [48, 64) ·
 /// `big`
-/// [64, 80) · `high` [80, 96) · `achievements_claimed` [128, 192) · `xp` [192, 219).
+/// [64, 80) · `high` [80, 96) · `achievements_claimed` [128, 192).
 pub impl RecordPacking of starknet::storage_access::StorePacking<Record, felt252> {
     fn pack(value: Record) -> felt252 {
         let low: u128 = value.credits.into()
@@ -26,12 +25,11 @@ pub impl RecordPacking of starknet::storage_access::StorePacking<Record, felt252
             + value.wonders.into() * TWO_POW_48
             + value.big.into() * TWO_POW_64
             + value.high.into() * TWO_POW_80;
-        word(low, value.achievements_claimed.into() + value.xp.into() * TWO_POW_64)
+        word(low, value.achievements_claimed.into())
     }
 
     fn unpack(value: felt252) -> Record {
         let (low, high) = halves(value);
-        let (xp, claimed) = DivRem::div_rem(high, TWO_POW_64_NZ);
         Record {
             credits: (low & MASK_16).try_into().unwrap(),
             games: field(low, TWO_POW_16, MASK_16).try_into().unwrap(),
@@ -39,8 +37,7 @@ pub impl RecordPacking of starknet::storage_access::StorePacking<Record, felt252
             wonders: field(low, TWO_POW_48, MASK_16).try_into().unwrap(),
             big: field(low, TWO_POW_64, MASK_16).try_into().unwrap(),
             high: field(low, TWO_POW_80, MASK_16).try_into().unwrap(),
-            achievements_claimed: claimed.try_into().unwrap(),
-            xp: xp.try_into().unwrap(),
+            achievements_claimed: (high & MASK_64).try_into().unwrap(),
         }
     }
 }
@@ -62,18 +59,6 @@ pub impl RecordImpl of RecordTrait {
                 _ => {},
             }
         }
-    }
-
-    /// Adds `xp` to the XP, saturating at `MAX_XP`; returns the XP added.
-    fn add_xp(ref self: Record, xp: u32) -> u32 {
-        let room = MAX_XP - self.xp;
-        let added = if xp > room {
-            room
-        } else {
-            xp
-        };
-        self.xp += added;
-        added
     }
 
     /// The lifetime count of an achievement task (1, 4, 5, 6 or 7); 0 for any other. Task 10 (the

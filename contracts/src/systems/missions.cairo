@@ -38,11 +38,10 @@ use starknet::ContractAddress;
 
 /// A player's record (one slot, key `player_id`): the free-game credits, the lifetime counts of
 /// every reported game over (each saturating at `u16::MAX`), the claimed achievements (bit `i` =
-/// achievement `i`) and the XP (#641, saturating at `MAX_XP`; the level is `Account`'s, read
-/// through the `Experience` port). Layout: `credits` [0, 16) · `games` [16, 32) · `forests`
-/// [32, 48) · `wonders` [48, 64) · `big` [64, 80) · `high` [80, 96) · `achievements_claimed`
-/// [128, 192) · `xp` [192, 219). A game over writes this one slot. The cobbles are `Account`'s
-/// (`paved::systems::account::Purse`).
+/// achievement `i`). Layout: `credits` [0, 16) · `games` [16, 32) · `forests` [32, 48) ·
+/// `wonders` [48, 64) · `big` [64, 80) · `high` [80, 96) · `achievements_claimed` [128, 192). A
+/// game over writes this one slot. The cobbles and the XP are `Account`'s
+/// (`paved::systems::account::Purse`, #1185).
 #[derive(Copy, Drop, Debug, PartialEq, Serde, Default)]
 pub struct Record {
     pub credits: u16,
@@ -52,7 +51,6 @@ pub struct Record {
     pub big: u16,
     pub high: u16,
     pub achievements_claimed: u64,
-    pub xp: u32,
 }
 
 /// A player's day or week (one slot, key `(player_id, period)`): the sums of the paid game overs
@@ -271,9 +269,11 @@ pub mod Missions {
     use paved::components::missions::MissionsComponent;
     use paved::components::ownable::OwnableComponent;
     use paved::ports::access::AccessPort;
-    use paved::ports::experience::IExperience;
     use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait, PursePort};
     use paved::ports::rewards::RewardsPort;
+    use paved::ports::spoils::{
+        ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsPort, SpoilsTrait,
+    };
     pub use paved::purse::errors;
     use paved::systems::rewards::{IRewardsDispatcher, IRewardsDispatcherTrait};
     use quiver_achievement::component::AchievementComponent;
@@ -560,18 +560,6 @@ pub mod Missions {
         }
     }
 
-    /// The `Experience` port's remote side (`Account`'s level).
-    #[abi(embed_v0)]
-    impl ExperienceImpl of IExperience<ContractState> {
-        fn xp(self: @ContractState, player_id: felt252) -> u32 {
-            self.missions.xp(player_id)
-        }
-
-        fn add_xp(ref self: ContractState, player_id: felt252, xp: u32, source: u8) {
-            self.quest.assert_reporter(get_caller_address());
-            self.missions.add_xp(player_id, xp, source);
-        }
-    }
 
     #[abi(embed_v0)]
     impl UpgradeableImpl of IUpgradeable<ContractState> {
@@ -618,6 +606,16 @@ pub mod Missions {
             let purse = self.purse.read();
             assert(purse.is_non_zero(), errors::NO_PURSE);
             IPurseDispatcher { contract_address: purse }.spend_cobbles(player_id, cobbles, reason)
+        }
+    }
+
+    /// A Story run's spoils (#1185): its stars' cobbles and XP, one call to the purse's `Account`
+    /// (`ISpoils::grant`, `Missions` a reporter there).
+    impl SpoilsRemote of SpoilsPort<ContractState> {
+        fn grant(ref self: ContractState, player_id: felt252, spoils: Spoils) -> u64 {
+            let purse = self.purse.read();
+            assert(purse.is_non_zero(), errors::NO_PURSE);
+            ISpoilsDispatcher { contract_address: purse }.grant(player_id, spoils.pack())
         }
     }
 

@@ -39,8 +39,8 @@ fn deploy(name: ByteArray) -> ContractAddress {
 }
 
 /// `Missions` and its `Account`, wired as `scripts/deploy.sh` wires them: `Missions` credits the
-/// purse (`set_purse`), a reporter of `Account`; `Account` reads the XP on `Missions`
-/// (`set_missions`), a reporter of `Missions` for the XP of PvP. Returns `(missions, account)`.
+/// purse (`set_purse`) and grants a Story run's spoils (`ISpoils::grant`, #1185), a reporter of
+/// `Account`. Returns `(missions, account)`.
 pub fn deploy_ledger() -> (ContractAddress, ContractAddress) {
     let account = deploy("Account");
     let missions = deploy("Missions");
@@ -52,11 +52,9 @@ pub fn deploy_ledger() -> (ContractAddress, ContractAddress) {
 pub fn wire(missions: ContractAddress, account: ContractAddress) {
     start_cheat_caller_address(missions, OWNER());
     IMissionsDispatcher { contract_address: missions }.set_purse(account);
-    IMissionsDispatcher { contract_address: missions }.set_reporter(account, true);
     stop_cheat_caller_address(missions);
     start_cheat_caller_address(account, OWNER());
     IAccountDispatcher { contract_address: account }.set_reporter(missions, true);
-    IAccountDispatcher { contract_address: account }.set_missions(missions);
     stop_cheat_caller_address(account);
 }
 
@@ -78,7 +76,7 @@ pub fn account_of(missions: ContractAddress, player_id: felt252) -> Account {
         big: record.big,
         high: record.high,
         achievements_claimed: record.achievements_claimed,
-        xp: record.xp,
+        xp: purse.xp,
     }
 }
 

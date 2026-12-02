@@ -1,16 +1,20 @@
-//! Level component (#1181, A3): a player's level (#641, `docs/architecture/xp-level.md`), in
-//! `Account`. The XP is `Missions`' (its record, where a game over and a Story star add it in the
-//! write they make anyway, #1182): the level reads it through the `Experience` port and is computed
-//! from it (`paved::level::curve`), never stored. PvP credits its XP here (`credit_xp`, #643).
+//! Level component (#1181, A3; v2 #1185): a player's XP and level (#641,
+//! `docs/architecture/xp-level.md`), in `Account`. The XP sits in the purse's slot with the
+//! cobbles (`Ledger` port, local): a grant reads and writes that one slot, and a purchase that
+//! asks a level reads it with the balance. The level is computed from the XP
+//! (`paved::level::curve`), never stored; the XP stops at `XP_CAP`, the level at `LEVEL_CAP`.
+//! A game over grants here (`grant`, the remote side of the `Spoils` port).
 //!
-//! No storage, no event of its own: `XpGained` is `Missions`'.
+//! No storage. Its event, `XpGained`, is flat in its host's event enum.
 
 #[starknet::component]
 pub mod LevelComponent {
-    use paved::level::curve::{MAX_CREDIT_XP, XP_ATTACK, XP_DEFENCE, level_floor, level_of};
+    use paved::level::curve::{LEVEL_CAP, MAX_GRANT_XP, XP_ATTACK, XP_STORY, level_floor, level_of};
     use paved::ports::access::AccessPort;
-    use paved::ports::experience::ExperiencePort;
+    use paved::ports::ledger::LedgerPort;
+    use paved::ports::spoils::Spoils;
     use paved::purse::errors;
+    use paved::purse::packing::PurseTrait;
     use paved::systems::account::PlayerLevel;
     use starknet::get_caller_address;
 
@@ -19,42 +23,82 @@ pub mod LevelComponent {
 
     #[event]
     #[derive(Drop, starknet::Event)]
-    pub enum Event {}
+    pub enum Event {
+        XpGained: XpGained,
+    }
+
+    /// XP credited to a player (#641, #1185): `source` 2 Story stars (one event per run), 3 a PvP
+    /// attack (1 and 4, the Challenge and a defence, were v1's); `xp` the XP kept (a grant over
+    /// `XP_CAP` is cut, 0 at the cap), `total` and `level` the player's after it.
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct XpGained {
+        #[key]
+        pub player_id: felt252,
+        pub source: u8,
+        pub xp: u32,
+        pub total: u32,
+        pub level: u16,
+    }
 
     #[generate_trait]
     pub impl InternalImpl<
         TContractState,
         +HasComponent<TContractState>,
         impl Access: AccessPort<TContractState>,
-        impl Experience: ExperiencePort<TContractState>,
+        impl Ledger: LedgerPort<TContractState>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
-        /// Credits `player_id` `xp` XP (1 to `MAX_CREDIT_XP`) for `source`, `XP_ATTACK` or
-        /// `XP_DEFENCE`: an allowlisted reporter only. `XpGained` is emitted where the XP is.
+        /// Grants `player_id` the spoils of one game over (`paved::ports::spoils`, #1185): an
+        /// allowlisted reporter only, from a source that gives XP, at most `MAX_GRANT_XP`. The XP
+        /// (stopped at `XP_CAP`) and the cobbles are added in one read and one write of the
+        /// purse's slot; `XpGained` says what XP was kept. The chest is refused until #1187 (B3)
+        /// reads it. A grant of nothing writes nothing. Returns the cobbles after it.
         #[inline(always)]
-        fn credit_xp(
-            ref self: ComponentState<TContractState>, player_id: felt252, source: u8, xp: u32,
-        ) {
-            // [Check] Caller is a reporter, a PvP source, an amount
+        fn grant(
+            ref self: ComponentState<TContractState>, player_id: felt252, spoils: Spoils,
+        ) -> u64 {
+            // [Check] Caller is a reporter, a source, an amount, no chest yet
             let mut contract = self.get_contract_mut();
             Access::assert_reporter(@contract, get_caller_address());
-            assert(source == XP_ATTACK || source == XP_DEFENCE, errors::INVALID_XP_SOURCE);
-            assert(xp != 0 && xp <= MAX_CREDIT_XP, errors::INVALID_XP);
-            // [Effect] The XP
-            Experience::add_xp(ref contract, player_id, xp, source);
+            assert(
+                spoils.source == XP_ATTACK || spoils.source == XP_STORY, errors::INVALID_XP_SOURCE,
+            );
+            assert(spoils.xp <= MAX_GRANT_XP, errors::INVALID_XP);
+            assert(spoils.chest == 0, errors::SPOILS_UNSUPPORTED);
+            // [Effect] The XP and the cobbles, in one write of the slot
+            let mut purse = Ledger::account(@contract, player_id);
+            let kept = purse.add_xp(spoils.xp);
+            purse.cobbles += spoils.cobbles.into();
+            if kept != 0 || spoils.cobbles != 0 {
+                Ledger::set_account(ref contract, player_id, purse);
+            }
+            if spoils.xp != 0 {
+                self
+                    .emit(
+                        XpGained {
+                            player_id,
+                            source: spoils.source,
+                            xp: kept,
+                            total: purse.xp,
+                            level: level_of(purse.xp),
+                        },
+                    );
+            }
+            purse.cobbles
         }
 
-        /// The XP and level of a player; level 1 at 0 XP.
+        /// The XP and level of a player; level 1 at 0 XP; `next` is `floor` at `LEVEL_CAP`.
         #[inline(always)]
         fn player_level(self: @ComponentState<TContractState>, player_id: felt252) -> PlayerLevel {
-            let xp = Experience::xp(self.get_contract(), player_id);
+            let xp = Ledger::account(self.get_contract(), player_id).xp;
             let level = level_of(xp);
-            PlayerLevel {
-                xp,
-                level,
-                floor: level_floor(level).try_into().unwrap(),
-                next: level_floor(level + 1).try_into().unwrap(),
-            }
+            let floor: u32 = level_floor(level).try_into().unwrap();
+            let next = if level >= LEVEL_CAP {
+                floor
+            } else {
+                level_floor(level + 1).try_into().unwrap()
+            };
+            PlayerLevel { xp, level, floor, next }
         }
     }
 }
