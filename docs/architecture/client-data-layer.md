@@ -20,7 +20,7 @@ The env variables of `packages/app-web` (`src/utils/network.ts`), each one set o
 |---|---|
 | `VITE_RPC_URL` | `rpc_url` (a public network's file holds the placeholder `$STARKNET_RPC_URL`, which is never used as a URL: without this variable a Sepolia build is "not connected", `missing: ["RPC URL"]`) |
 | `VITE_DEPLOYED_BLOCK` | `deployed_block` |
-| `VITE_CHALLENGE_ADDRESS`, `VITE_SETUP_ADDRESS` | `contracts.<Contract>.address` (the contracts, not the player); `Setup` is optional (see below). `VITE_ACCOUNT_ADDRESS` left with D-25 (E) |
+| `VITE_CHALLENGE_ADDRESS`, `VITE_ACCOUNT_ADDRESS`, `VITE_MISSIONS_ADDRESS` | `contracts.<Contract>.address` (the contracts, not the player); `Account` and `Missions` are optional (see below; #1182 split `Setup`, `VITE_SETUP_ADDRESS` before; a file naming only `Setup` gives its address to both). The `VITE_ACCOUNT_ADDRESS` of D-18 to D-25 (E) was another contract |
 | `VITE_SUPPORTS_TOKEN_MINT` | the test token's faucet; default on for `devnet` and `sepolia`, off elsewhere (it still needs a Faucet: mainnet resolves none) |
 | `VITE_COLLECTION_ADDRESS` | the game NFT's Collection (overrides `contracts.Collection` and the indexer's head, all optional; see "Game NFT") |
 
