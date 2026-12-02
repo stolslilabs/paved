@@ -286,9 +286,8 @@ describe.skipIf(!enabled)("client end-to-end on devnet", () => {
     expect(BigInt(head.data.chainId)).toBe(BigInt(await provider.getChainId()));
     expect(head.data.fromBlock).toBe(client.deployment.deployedBlock);
     expect(BigInt(head.data.contracts.challenge)).toBe(BigInt(client.deployment.addresses.Challenge));
-    expect(BigInt(head.data.contracts.setup)).toBe(BigInt(client.deployment.addresses.Setup));
-    // D-25 (E): no Account in the deployment nor in the indexer's sources.
-    expect(head.data.contracts).not.toHaveProperty("account");
+    expect(BigInt(head.data.contracts.account)).toBe(BigInt(client.deployment.addresses.Account));
+    expect(BigInt(head.data.contracts.missions)).toBe(BigInt(client.deployment.addresses.Missions));
     pass("deployment, node and indexer agree", `chain ${head.data.chainId}, from_block ${head.data.fromBlock}, indexer head ${head.head.number}`);
   });
 
@@ -311,7 +310,7 @@ describe.skipIf(!enabled)("client end-to-end on devnet", () => {
     pass("faucet: mint(self, N), no registration", `${FAUCET_USDC_AMOUNT} base units each; ${hashes.join(", ")}`);
   }, 60_000);
 
-  test("claims the tutorial on Setup (D-21): task 10 once, then nothing", async () => {
+  test("claims the tutorial on Missions (D-21): task 10 once, then nothing", async () => {
     const [alice] = players;
     expect(await client.views.tutorialClaimed(alice.address)).toBe(false);
     const first = await alice.writer.claimTutorial();

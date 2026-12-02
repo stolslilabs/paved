@@ -182,7 +182,7 @@ describe("/missions (P9, #832)", () => {
 
   it("a failed ledger read leaves the missions shown, without their Cobbles", async () => {
     const s = setup();
-    s.views.cobblesFail = new Error("Setup address is not configured");
+    s.views.cobblesFail = new Error("Missions address is not configured");
     open("/missions", s);
     await userEvent.click(await tile("Daily Run"));
     expect(screen.queryByText("Could not load the missions")).not.toBeInTheDocument();

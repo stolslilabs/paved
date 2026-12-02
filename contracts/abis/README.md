@@ -21,6 +21,12 @@ grant, the offer drawn on the VRF, the claim (place, merge or Cobbles), the copi
 drawn on the VRF, the surrender, the attacks, decks and moves; no deployment yet, as `Matchmaker`. `Matchmaker.json` gains
 the hold of an attack's 0-star cost (`held`, `CrownsHeld`, `CrownsReleased`), `Village.json` the snapshot's `parcel_of`.
 
+Since #1182 (Contracts v2 A4) `Setup.json` is gone: `Account.json` is what a player owns (the purse: cobbles and XP, the
+level, the packs, `IPurse` for the systems that credit or spend) and `Missions.json` the quests and achievements (the
+definitions, the reports, the claims and credits, the league tallies). The skins are in `Avatar.json` (`IAvatarSkins`), and
+`Challenge.json` holds its own wiring (`IChallengeWiring`). The old `Setup.json` is in git (`git show
+c7af2293c:contracts/abis/Setup.json`); the old `Account.json` of D-18 to D-25 E is a different contract with the same name.
+
 Regenerate them after any change of the contract interface (functions, events, types):
 
 ```sh

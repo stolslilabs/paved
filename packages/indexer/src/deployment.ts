@@ -1,10 +1,10 @@
-// Reads `contracts/deployments/<network>.json` (contracts/deployments/README.md): the four addresses the indexer
-// filters on (Challenge, Setup and Economy are required: Setup since D-24 holds the quests and achievements, and since D-25 (E)
-// the wiring; every deployment has an Economy since E3, and a file without one is refused, since its paid games would be
+// Reads `contracts/deployments/<network>.json` (contracts/deployments/README.md): the addresses the indexer
+// filters on (Challenge, Account, Missions and Economy are required: Missions holds the quests and achievements, Account the
+// Cobbles spent, the XP and the packs, #1182; every deployment has an Economy since E3, and a file without one is refused, since its paid games would be
 // half indexed; Collection, since E5b, is optional: without it the mints are not read and no game has a token id; so are
 // Arena, #643, Vault, D-31: without it no claim of the Vault's USDC is read, and Avatar, PLAYER-RENAME: without it no name set
 // on chain is read), the block it starts from, the chain id, and
-// the node's URL. Nothing else of the file is used: an `Account` key (a deployment before D-25 (E)) is ignored.
+// the node's URL. Nothing else of the file is used.
 import { readFileSync } from "node:fs";
 import { canonical } from "./events.ts";
 
@@ -15,8 +15,10 @@ export type Deployment = {
   /** The first block indexed: the block of the first deploy transaction. */
   deployedBlock: number;
   challenge: string;
-  /** Setup (D-24): the quests, the achievements and the tutorial claim. */
-  setup: string;
+  /** Account (#1182): the Cobbles spent, the packs. */
+  account: string;
+  /** Missions (#1182): the quests, the achievements, their Cobbles and credits, the XP, and the tutorial claim. */
+  missions: string;
   economy: string;
   /** Optional: a deployment before E5b has none, and its games carry no token id. */
   collection: string | undefined;
@@ -60,7 +62,10 @@ export function parseDeployment(file: unknown): Deployment {
     rpcUrl: typeof doc.rpc_url === "string" ? doc.rpc_url : undefined,
     deployedBlock: block,
     challenge: address("Challenge"),
-    setup: address("Setup"),
+    // A file written before #1182 names the one `Setup` that held both: its address is read as both (`Chain` reads it once).
+    ...(contracts.Account === undefined && contracts.Missions === undefined && contracts.Setup !== undefined
+      ? { account: address("Setup"), missions: address("Setup") }
+      : { account: address("Account"), missions: address("Missions") }),
     economy: address("Economy"),
     collection: contracts.Collection === undefined ? undefined : address("Collection"),
     arena: contracts.Arena === undefined ? undefined : address("Arena"),

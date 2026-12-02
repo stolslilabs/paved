@@ -13,11 +13,11 @@ import { BalanceNotice, DroppedReferrerNotice, RefusalNotice, retryLabel, shortT
 import { PriceButton, ShopCard, ShopGrid, cellRule } from "./shop-card";
 import { formatBps } from "./split-bar";
 
-/** The Cobble packs (P-61, cobbles v1, part 2: `Setup.pack`, `buy_pack`). */
+/** The Cobble packs (P-61, cobbles v1, part 2: `Account.pack`, `buy_pack`). */
 export interface CobbleShop {
-  /** `Setup.account(player).cobbles`. */
+  /** `Account.purse(player).cobbles`. */
   balance: number;
-  /** The packs on sale (`Setup.pack` of ids 1 to 8); only those with Cobbles and a price are shown. */
+  /** The packs on sale (`Account.pack` of ids 1 to 8); only those with Cobbles and a price are shown. */
   packs: readonly Pack[];
   selected: number | null;
   /** The approve + `buy_pack` is on its way. */
@@ -36,7 +36,7 @@ export interface CobbleShop {
   checkDismissable?: boolean;
   /** The check answered but cannot tell (a receipt still unknown, or a wallet that never answered): Pay stays held. */
   checkUnresolved?: boolean;
-  /** The packs are being read (`Setup.pack`). */
+  /** The packs are being read (`Account.pack`). */
   loading?: boolean;
   /** The packs could not be read: why (Retry reads them again). */
   error?: string | null;

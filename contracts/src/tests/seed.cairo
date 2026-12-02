@@ -136,7 +136,7 @@ fn spawn_random(challenge: ContractAddress, index: u32) -> felt252 {
 /// replayed off chain from it and compared. It is not the token's seed; two spawns of one day
 /// differ.
 #[test]
-#[available_gas(l2_gas: 129168542)]
+#[available_gas(l2_gas: 130774062)]
 fn test_token_seed_is_the_seed_of_a_challenge_spawn() {
     snforge_std::start_cheat_block_timestamp_global(TIME);
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
@@ -159,7 +159,7 @@ fn test_token_seed_is_the_seed_of_a_challenge_spawn() {
 
 /// Game 1 of two Challenge deployments draws two seeds: one salt, two consumers.
 #[test]
-#[available_gas(l2_gas: 185128913)]
+#[available_gas(l2_gas: 190747925)]
 fn test_token_seed_game_1_of_two_deployments_differ() {
     snforge_std::start_cheat_block_timestamp_global(TIME);
     let (store_a, systems_a, context_a) = setup::spawn_game(Mode::Challenge);

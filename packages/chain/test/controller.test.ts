@@ -20,12 +20,12 @@ const deployment = resolveDeployment({
   network: "sepolia",
   // Sepolia has a Faucet (D-16, P-39): the faucet's `mint` is a session policy there.
   file: { contracts: { Faucet: { address: "0x14" } } },
-  env: { rpcUrl: "http://s/rpc", addresses: { Challenge: "0x2", Setup: "0x3" } },
+  env: { rpcUrl: "http://s/rpc", addresses: { Challenge: "0x2", Missions: "0x3", Account: "0x6", Avatar: "0x7" } },
 });
 const mainnet = resolveDeployment({
   network: "mainnet",
   file: { contracts: { Faucet: { address: "0x14" } } },
-  env: { rpcUrl: "http://m/rpc", addresses: { Challenge: "0x2", Setup: "0x3" } },
+  env: { rpcUrl: "http://m/rpc", addresses: { Challenge: "0x2", Missions: "0x3", Account: "0x6", Avatar: "0x7" } },
 });
 const policies = controllerPolicies(deployment);
 /** The economy of the same deployment (E3): the Challenge entry is paid in USDC. */
@@ -90,7 +90,7 @@ async function sentByEveryWrite(executions: Record<string, Call[][]> = {}): Prom
     // The faucet (Faucet.mint): signed in the controller's session on Sepolia, where the deployment has a Faucet.
     "faucet mint": () => writer.mint(),
     "faucet on mainnet": () => mainnetWriter.mint(),
-    // The tutorial claim (D-21): `Setup.claim_tutorial()`, signed in the session where the deployment has a Setup.
+    // The tutorial claim (D-21): `Missions.claim_tutorial()`, signed in the session where the deployment has Missions.
     "tutorial claim": () => writer.claimTutorial(),
     // The Cobbles claims (cobbles v1, part 1), one by one and as Claim all's multicall.
     "quest claim": () => writer.claimQuest(5, DAY),
@@ -105,7 +105,7 @@ async function sentByEveryWrite(executions: Record<string, Call[][]> = {}): Prom
         { kind: "credit", credit: "daily", period: DAY },
         { kind: "credit", credit: "weekly", period: 2_857 },
       ]),
-    // The skins (cobbles v1, part 3): a purchase and a batch of switches, Cobbles only, no token.
+    // The skins (cobbles v1, part 3, on Avatar): a purchase and a batch of switches, Cobbles only, no token.
     "skin purchase": () => writer.buySkin({ theme: 1, plan: 7, confirmedPrice: 75 }, { skinPrice: async () => 75 }),
     "skins saved": () => writer.setSkins([{ plan: 7, theme: 1 }, { plan: 13, theme: 0 }]),
     // Play free: `Challenge.spawn_free()`, no token moves; the empty receipt makes the write throw after sending.
@@ -115,7 +115,7 @@ async function sentByEveryWrite(executions: Record<string, Call[][]> = {}): Prom
     "challenge surrender": () => writer.surrender({ mode: "challenge", gameId: 1 }),
     "purchase, stake 1": () => econWriter.purchase({ stake: 1, confirmedPrice: priceOf(FAKE_UNIT, 1), confirmedMinOut: 1n, referrer: null }),
     "purchase, stake 10": () => econWriter.purchase({ stake: MAX_STAKE, confirmedPrice: priceOf(FAKE_UNIT, MAX_STAKE), confirmedMinOut: 1n, referrer: null }),
-    // A pack of Cobbles (cobbles v1, part 2): approve Setup on USDC, then Setup.buy_pack.
+    // A pack of Cobbles (cobbles v1, part 2): approve Account on USDC, then Account.buy_pack.
     "pack, 50 for $5": () => pack(1, 5_000_000n),
     "pack, 1,000 for $70": () => pack(4, 70_000_000n),
     settle: () => econWriter.settle([7]),
@@ -279,8 +279,8 @@ describe("controllerPolicies against what the writers send (E3)", () => {
 
   test("the skins' purchase and save are signed in the session without any approve: they spend Cobbles, not a token", async () => {
     const sent = await sentByEveryWrite();
-    expect(sent["skin purchase"].map((c) => [BigInt(c.contractAddress), c.entrypoint, c.calldata.map(Number)])).toEqual([[3n, "buy_skin", [1, 7]]]);
-    expect(sent["skins saved"].map((c) => [BigInt(c.contractAddress), c.entrypoint, c.calldata.map(Number)])).toEqual([[3n, "set_skins", [2, 7, 1, 13, 0]]]);
+    expect(sent["skin purchase"].map((c) => [BigInt(c.contractAddress), c.entrypoint, c.calldata.map(Number)])).toEqual([[7n, "buy_skin", [1, 7]]]);
+    expect(sent["skins saved"].map((c) => [BigInt(c.contractAddress), c.entrypoint, c.calldata.map(Number)])).toEqual([[7n, "set_skins", [2, 7, 1, 13, 0]]]);
     for (const label of ["skin purchase", "skins saved"]) {
       for (const call of sent[label]) expect(inSession(call, policies), `${label}: ${call.entrypoint}`).toBe(true);
     }
@@ -294,7 +294,7 @@ describe("controllerPolicies against what the writers send (E3)", () => {
     for (const label of ["quest claim", "achievement claim", "daily credit", "weekly credit", "claim all"]) {
       for (const call of sent[label]) expect(inSession(call, policies), `${label}: ${call.entrypoint}`).toBe(true);
     }
-    // A deployment without Setup has no claim policy at all.
+    // A deployment without Missions has no claim policy at all.
     const none = resolveDeployment({ network: "sepolia", env: { rpcUrl: "http://s/rpc", addresses: { Challenge: "0x2" } } });
     expect(controllerPolicies(none).map((p) => p.method).filter((m) => m.startsWith("claim"))).toEqual([]);
   });
@@ -302,9 +302,11 @@ describe("controllerPolicies against what the writers send (E3)", () => {
   test("the policies hold exactly the game's calls and the faucet's mint, nothing else", async () => {
     const sent = await sentByEveryWrite();
     const keys = new Set(GAME.flatMap((label) => sent[label].map((c) => key(c.contractAddress, c.entrypoint))));
-    const expected = new Set([...keys, key("0x14", "mint")]);
+    // The avatar's own writes (`avatar.test.ts`) share the skins' Avatar address.
+    const avatar = ["buy_avatar_item", "set_avatar", "rename"].map((method) => key("0x7", method));
+    const expected = new Set([...keys, ...avatar, key("0x14", "mint")]);
     expect(new Set(policies.map((p) => key(p.target, p.method)))).toEqual(expected);
-    // No registration since D-25 (E): no `Account.create`, nor any policy on the old Account address.
+    // No registration since D-25 (E): no `Account.create`; the Account of #1182 (the purse) has no policy: `buy_pack` prompts.
     expect(policies.map((p) => p.method)).not.toContain("create");
     expect(Object.keys(CONTROLLER_ENTRY_POINTS)).not.toContain("Account");
     // The game's and the purchase's writes hold no mint (the faucet's own are checked below).
@@ -332,7 +334,7 @@ describe("controllerPolicies against what the writers send (E3)", () => {
     // A deployment with no Faucet at all (a Sepolia file without one) has none either.
     const none = resolveDeployment({ network: "sepolia", env: { rpcUrl: "http://s/rpc", addresses: { Challenge: "0x2", Token: "0x4" } } });
     expect(controllerPolicies(none).map((p) => p.method)).not.toContain("mint");
-    // Nor a Setup (a deployment from before step D): it stays configured, with no claim policy on an empty target.
+    // Nor Missions: it stays configured, with no claim policy on an empty target.
     expect(none.configured).toBe(true);
     expect(controllerPolicies(none).map((p) => p.method)).not.toContain("claim_tutorial");
   });
@@ -393,14 +395,14 @@ describe("controllerPolicies against what the writers send (E3)", () => {
     expect(inSession(sent.settle[0], controllerPolicies(deployment, { economy: "0x0" }))).toBe(false);
   });
 
-  test("a pack is one multicall of its approve to Setup, for exactly its price, and buy_pack: neither is in the session, one prompt", async () => {
+  test("a pack is one multicall of its approve to Account, for exactly its price, and buy_pack: neither is in the session, one prompt", async () => {
     const executions: Record<string, Call[][]> = {};
     const sent = await sentByEveryWrite(executions);
     for (const label of PACKS) {
       expect(executions[label], label).toHaveLength(1);
       const [approve, buy] = sent[label];
-      expect([BigInt(approve.contractAddress), approve.entrypoint, BigInt((approve.calldata as string[])[0])]).toEqual([BigInt(ECON.usdc), "approve", 3n]);
-      expect([BigInt(buy.contractAddress), buy.entrypoint]).toEqual([3n, "buy_pack"]);
+      expect([BigInt(approve.contractAddress), approve.entrypoint, BigInt((approve.calldata as string[])[0])]).toEqual([BigInt(ECON.usdc), "approve", 6n]);
+      expect([BigInt(buy.contractAddress), buy.entrypoint]).toEqual([6n, "buy_pack"]);
       for (const ps of [policies, ...onEveryNetwork()]) {
         expect(inSession(approve, ps), `${label}: approve`).toBe(false);
         expect(inSession(buy, ps), `${label}: buy_pack`).toBe(false);
@@ -423,8 +425,9 @@ describe("toControllerSessionPolicies", () => {
     const session = toControllerSessionPolicies(policies);
     expect(session.contracts[getChecksumAddress("0x2")].methods.map((m) => m.entrypoint)).toEqual(["spawn_free", "build", "discard", "surrender"]);
     expect(session.contracts[getChecksumAddress("0x3")].methods.map((m) => m.entrypoint)).toEqual([
-      "claim_tutorial", "claim_quest", "claim_achievement", "claim_daily_credit", "claim_weekly_credit", "buy_skin", "set_skins",
+      "claim_tutorial", "claim_quest", "claim_achievement", "claim_daily_credit", "claim_weekly_credit",
     ]);
+    expect(session.contracts[getChecksumAddress("0x7")].methods.map((m) => m.entrypoint)).toEqual(["buy_avatar_item", "set_avatar", "rename", "buy_skin", "set_skins"]);
     expect(session.contracts[getChecksumAddress("0x14")].methods).toEqual([{ entrypoint: "mint", description: "Test USDC faucet" }]);
   });
 });

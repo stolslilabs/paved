@@ -2,7 +2,7 @@
  * Cobbles v1 part 3 on a local starknet-devnet 0.10 (IX-COBBLES3): `scripts/deploy.sh devnet` deploys the working tree, one
  * account buys a pack of Cobbles, buys two Forest skins (theme 1) with `buy_skin` and activates them with `set_skins`, then
  * re-activates in a batch. The real indexer (`src/main.ts`) follows live. The API's skin prices, balance, owned skins and active
- * set must equal the contract's own views (`Setup.skin_price`, `Setup.account`, `Setup.skins`, `Setup.active_skins`).
+ * set must equal the contracts' own views (`Avatar.skin_price`, `Account.purse`, `Avatar.skins`, `Avatar.active_skins`).
  *
  * Runs only with PAVED_DEVNET=1 (`bun run test:devnet`), as the other scenarios do; one Cairo build at a time.
  */
@@ -26,7 +26,7 @@ describe.skipIf(!enabled)("devnet skins", () => {
   let node: Node;
   let work: string;
   let committed: string;
-  let deployment: { contracts: Record<"Challenge" | "Setup" | "Economy" | "Faucet", { address: string }> };
+  let deployment: { contracts: Record<"Challenge" | "Account" | "Avatar" | "Economy" | "Faucet", { address: string }> };
   let owner: Player;
   let alice: Player;
   let indexer: ChildProcess | undefined;
@@ -35,7 +35,8 @@ describe.skipIf(!enabled)("devnet skins", () => {
     if (!response.ok) throw new Error(`GET ${path}: ${response.status}`);
     return (await response.json()) as T;
   };
-  const setup = () => deployment.contracts.Setup.address;
+  const account = () => deployment.contracts.Account.address;
+  const avatar = () => deployment.contracts.Avatar.address;
   const send = (p: Player, address: string, entrypoint: string, calldata: (string | number | bigint)[] = []) =>
     p.send({ contractAddress: address, entrypoint, calldata });
   const u256 = (low: bigint, high: bigint) => low + (high << 128n);
@@ -91,14 +92,14 @@ describe.skipIf(!enabled)("devnet skins", () => {
 
     // The deploy priced Forest (theme 1) for the 19 plans by the rarity table: the API equals the contract's view for every plan.
     // The owner then prices theme 2's plan 1 and reprices Forest's plan 2 (80 to 65), the price in force being the last.
-    await send(owner, setup(), "set_skin_price", [2, 1, 70]);
-    await send(owner, setup(), "set_skin_price", [1, 2, 65]);
+    await send(owner, avatar(), "set_skin_price", [2, 1, 70]);
+    await send(owner, avatar(), "set_skin_price", [1, 2, 65]);
     await caught();
     for (const theme of [1, 2]) {
       const prices = await get<SkinsAnswer>(`/v1/skins?theme=${theme}`);
       const served = new Map(prices.prices.map((p) => [p.plan, p.cobbles]));
       for (const plan of plans) {
-        const view = Number((await owner.call(setup(), "skin_price", [theme, plan]))[0]);
+        const view = Number((await owner.call(avatar(), "skin_price", [theme, plan]))[0]);
         expect(served.get(plan) ?? 0, `theme ${theme} plan ${plan}`).toBe(view);
       }
     }
@@ -114,44 +115,44 @@ describe.skipIf(!enabled)("devnet skins", () => {
     // Alice buys the 100-pack (no referrer): 100 cobbles.
     const [token] = await alice.call(deployment.contracts.Challenge.address, "entry_price");
     const price = 9_000_000n;
-    await send(alice, `0x${token!.toString(16)}`, "approve", [setup(), price, 0]);
+    await send(alice, `0x${token!.toString(16)}`, "approve", [account(), price, 0]);
     const swap = await alice.call(economy, "quote_swap", [price, 0]);
     const minOut = (u256(swap[0]!, swap[1]!) * 99n) / 100n;
-    await send(alice, setup(), "buy_pack", [2, 0, minOut & (2n ** 128n - 1n), minOut >> 128n]);
+    await send(alice, account(), "buy_pack", [2, 0, minOut & (2n ** 128n - 1n), minOut >> 128n]);
 
     // She buys Forest's cheap plan (50) and shows it; the dear plan (100) comes after a second pack.
-    await send(alice, setup(), "buy_skin", [1, cheap]);
+    await send(alice, avatar(), "buy_skin", [1, cheap]);
     await caught();
     const afterOne = await get<PlayerCobblesAnswer>(`/v1/players/${aliceAddress}/cobbles`);
     expect(afterOne).toMatchObject({ cobbles: 50, skins_bought: 1, skins_spent: 50 });
-    expect(afterOne.cobbles).toBe(Number((await alice.call(setup(), "account", [alice.address]))[0]));
+    expect(afterOne.cobbles).toBe(Number((await alice.call(account(), "purse", [alice.address]))[0]));
 
-    await send(alice, setup(), "set_skins", [1, cheap, 1]);
+    await send(alice, avatar(), "set_skins", [1, cheap, 1]);
     await caught();
     const shown = (await get<PlayerSkinsAnswer>(`/v1/players/${aliceAddress}/skins`)).active;
     expect(shown.map((theme, i) => (theme ? i + 1 : 0)).filter(Boolean)).toEqual([cheap]);
 
     // A second pack, then the dear plan and a batch: the cheap plan back to the default, the dear one shown.
-    await send(alice, `0x${token!.toString(16)}`, "approve", [setup(), price, 0]);
-    await send(alice, setup(), "buy_pack", [2, 0, minOut & (2n ** 128n - 1n), minOut >> 128n]);
-    await send(alice, setup(), "buy_skin", [1, dear]);
-    await send(alice, setup(), "set_skins", [2, cheap, 0, dear, 1]);
+    await send(alice, `0x${token!.toString(16)}`, "approve", [account(), price, 0]);
+    await send(alice, account(), "buy_pack", [2, 0, minOut & (2n ** 128n - 1n), minOut >> 128n]);
+    await send(alice, avatar(), "buy_skin", [1, dear]);
+    await send(alice, avatar(), "set_skins", [2, cheap, 0, dear, 1]);
     await caught();
 
     // The balance, the owned skins and the active set equal the contract's views.
-    const account = await alice.call(setup(), "account", [alice.address]);
+    const purse = await alice.call(account(), "purse", [alice.address]);
     const cobbles = await get<PlayerCobblesAnswer>(`/v1/players/${aliceAddress}/cobbles`);
-    expect(cobbles.cobbles).toBe(Number(account[0]));
+    expect(cobbles.cobbles).toBe(Number(purse[0]));
     expect(cobbles).toMatchObject({ cobbles: 50, skins_bought: 2, skins_spent: 150 });
 
     const skins = await get<PlayerSkinsAnswer>(`/v1/players/${aliceAddress}/skins`);
     for (const theme of [1, 2]) {
-      const word = Number((await alice.call(setup(), "skins", [alice.address, theme]))[0]);
+      const word = Number((await alice.call(avatar(), "skins", [alice.address, theme]))[0]);
       const served = skins.owned.find((o) => o.theme === theme)?.plans ?? [];
       expect(served, `theme ${theme}`).toEqual(plans.filter((plan) => (word >> plan) & 1));
     }
     expect(skins.owned).toEqual([{ theme: 1, plans: [dear, cheap] }]);
-    const view = (await alice.call(setup(), "active_skins", [alice.address])).slice(1).map(Number); // the array's length first
+    const view = (await alice.call(avatar(), "active_skins", [alice.address])).slice(1).map(Number); // the array's length first
     expect(view).toHaveLength(19);
     expect(skins.active).toEqual(view);
     expect(skins.active[cheap - 1]).toBe(0);
@@ -160,8 +161,8 @@ describe.skipIf(!enabled)("devnet skins", () => {
     // The deployer's smoke test bought a skin of its own: the API says what the contract's views say for it too, and Alice's skins
     // are not its.
     const theirs = await get<PlayerSkinsAnswer>(`/v1/players/${padded(owner.address)}/skins`);
-    const word = Number((await owner.call(setup(), "skins", [owner.address, 1]))[0]);
+    const word = Number((await owner.call(avatar(), "skins", [owner.address, 1]))[0]);
     expect(theirs.owned.find((o) => o.theme === 1)?.plans ?? []).toEqual(plans.filter((plan) => (word >> plan) & 1));
-    expect(theirs.active).toEqual((await owner.call(setup(), "active_skins", [owner.address])).slice(1).map(Number));
+    expect(theirs.active).toEqual((await owner.call(avatar(), "active_skins", [owner.address])).slice(1).map(Number));
   });
 });

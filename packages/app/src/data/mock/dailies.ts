@@ -2,7 +2,7 @@ import type { Definitions, PlayerQuests, QuestDefinition } from "@paved/chain";
 import { DAY_S, questPeriod } from "../../lib/quest-window";
 
 // The fifth daily of the mock (#869, the owner's decisions of 2026-10-28, open point 2's default: one more family in the
-// rotation). The fresh `Setup` defines Daily Run and three rotating families, four dailies a day; until the contracts define
+// rotation). The fresh `Missions` defines Daily Run and three rotating families, four dailies a day; until the contracts define
 // the fifth (#738), the mock's indexer (`indexer.ts`) adds a fourth family to its definitions (`definitions.ts`) and counts it
 // as it counts the others, from the player's paid Challenge games, so a day can reach five dailies done. The ledger's
 // milestone claims count the dailies done through the same indexer.

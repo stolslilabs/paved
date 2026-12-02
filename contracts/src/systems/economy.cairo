@@ -10,7 +10,7 @@
 //!   price-guarded, times the stake boost and the supply factor read after the burn) and the curve
 //!   in force. `Economy` holds nothing after the call: any USDC on it, the router's strays
 //!   returned by `clear` included, goes to the Vault with the margin.
-//! - `sell` (the seller only, `Setup` for a cobble pack, cobbles v1 part 2): the same money path
+//! - `sell` (the seller only, `Account` for a cobble pack, cobbles v1 part 2): the same money path
 //!   as `purchase` on a price already on `Economy` (the referral, the burn's swap, the margin to
 //!   the Vault, the guard's rate), with no game: no terms, no player per game, no day, no mean.
 //!   Both run `pay`, so a pack takes the game's split to the basis point (the owner's answer of
@@ -237,7 +237,7 @@ pub trait IEconomy<TContractState> {
     /// Splits a price already on `Economy` as `purchase` does, through the same code (the referral,
     /// the burn's swap, the margin to the Vault, the guard's rate), with no game: no terms, no
     /// player per game, nothing in a day, no mean. Returns the referrer that counted, or zero. The
-    /// seller only (cobbles v1, 2.3: `Setup.buy_pack`).
+    /// seller only (cobbles v1, 2.3: `Account.buy_pack`).
     fn sell(
         ref self: TContractState,
         player: ContractAddress,
@@ -530,7 +530,7 @@ pub mod Economy {
         days: Map<u64, Day>,
         /// A closed day's mean (zero: open).
         means: Map<u64, u64>,
-        /// The seller allowed to `sell` (cobbles v1, part 2: `Setup`); appended (P-42), written
+        /// The seller allowed to `sell` (cobbles v1, part 2: `Account`); appended (P-42), written
         /// once.
         seller: ContractAddress,
     }
@@ -1104,7 +1104,7 @@ pub mod Economy {
             // [Interaction] The referral, out of the margin. No referral to the payer, the Vault,
             // the router (read now: `set_router` moves it), `Economy` itself, the game or the
             // seller: it is ignored and its share stays in the Vault's part, as for a
-            // self-referral. `Challenge` and `Setup` filter `Economy` and themselves first.
+            // self-referral. `Challenge` and `Account` filter `Economy` and themselves first.
             let referred = referrer.is_non_zero()
                 && referrer != player
                 && referrer != self.vault.read()

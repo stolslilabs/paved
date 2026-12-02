@@ -455,7 +455,8 @@ export type HeadInfo = {
   fromBlock: number;
   contracts: {
     challenge: string;
-    setup: string;
+    account: string;
+    missions: string;
     economy: string;
     collection: string | null;
     arena?: string;

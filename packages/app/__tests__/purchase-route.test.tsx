@@ -55,7 +55,7 @@ import { preloadPages } from "./route-helpers";
 
 const PLAYER = "0x5f1";
 const REF = "0x77";
-const ADDR = { Challenge: "0x2", Setup: "0x3" };
+const ADDR = { Challenge: "0x2", Account: "0x3" };
 const ECON = { economy: "0x10", pavedToken: "0x11", vault: "0x12" };
 const USDC = "0x13";
 const GAME_ID = 9;
@@ -155,7 +155,7 @@ function setup(options: { signer?: boolean; usdc?: bigint; revert?: string } = {
       ledger.cobbles += pack.cobbles;
       const referrer = BigInt(buy.calldata[1]) === 0n ? "0x0" : buy.calldata[1];
       const data = [`0x${pack.packId.toString(16)}`, `0x${pack.cobbles.toString(16)}`, `0x${pack.price.toString(16)}`, referrer, `0x${ledger.cobbles.toString(16)}`];
-      return { execution_status: "SUCCEEDED", events: [{ from_address: ADDR.Setup, keys: [hash.getSelectorFromName("PackBought"), PLAYER], data }] };
+      return { execution_status: "SUCCEEDED", events: [{ from_address: ADDR.Account, keys: [hash.getSelectorFromName("PackBought"), PLAYER], data }] };
     }
     return { execution_status: "SUCCEEDED", events: [] };
   };
@@ -505,7 +505,7 @@ describe("/cobbles: the packs (#621), the Shop's Cobbles tab (SHOP-PAGE)", () =>
     expect(new URLSearchParams(router.state.location.search).get("tab")).toBe("cobbles");
   });
 
-  it("shows the packs on sale from Setup.pack, each its Cobbles and its price", async () => {
+  it("shows the packs on sale from Account.pack, each its Cobbles and its price", async () => {
     const s = setup();
     open("/cobbles", s);
     const group = await screen.findByRole("list", { name: "Cobble packs" }, { timeout: slow(3000) });
@@ -513,15 +513,15 @@ describe("/cobbles: the packs (#621), the Shop's Cobbles tab (SHOP-PAGE)", () =>
     expect(packs.map((p) => p.getAttribute("aria-label"))).toEqual(["50 Cobbles for $5", "100 Cobbles for $9", "500 Cobbles for $40", "1,000 Cobbles for $70"]);
   });
 
-  it("a pack bought with a referrer: approve Setup for its price, buy_pack(id, referrer, min_out), the balance from PackBought", async () => {
+  it("a pack bought with a referrer: approve Account for its price, buy_pack(id, referrer, min_out), the balance from PackBought", async () => {
     const s = setup();
     open(`/cobbles?ref=${REF}`, s);
     await userEvent.click(await screen.findByRole("button", { name: /^100 Cobbles for \$9/ }, { timeout: slow(3000) }));
     await userEvent.click(await enabledPay(/Pay \$9 for/));
     expect(await screen.findByText("Pack bought", undefined, { timeout: slow(3000) })).toBeInTheDocument();
     const [calls] = s.sent;
-    expect(calls.map((c) => [c.contractAddress, c.entrypoint])).toEqual([[USDC, "approve"], [ADDR.Setup, "buy_pack"]]);
-    expect(BigInt(calls[0].calldata[0])).toBe(BigInt(ADDR.Setup));
+    expect(calls.map((c) => [c.contractAddress, c.entrypoint])).toEqual([[USDC, "approve"], [ADDR.Account, "buy_pack"]]);
+    expect(BigInt(calls[0].calldata[0])).toBe(BigInt(ADDR.Account));
     expect(u256(calls[0].calldata[1], calls[0].calldata[2])).toBe(9_000_000n);
     expect(Number(calls[1].calldata[0])).toBe(2);
     expect(BigInt(calls[1].calldata[1])).toBe(BigInt(REF));
@@ -803,7 +803,7 @@ describe("an unknown outcome survives a remount, a reload and a failed check (re
     expect(s.sent).toHaveLength(1);
   });
 
-  it("a ?ref= that is Economy.seller() (read from the chain, not the deployment's Setup) is dropped with a notice, and sent as 0x0", async () => {
+  it("a ?ref= that is Economy.seller() (read from the chain, not the deployment's Account) is dropped with a notice, and sent as 0x0", async () => {
     const s = setup();
     const seller = "0x99";
     s.economy.seller_ = seller;

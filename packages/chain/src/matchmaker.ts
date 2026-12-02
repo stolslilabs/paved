@@ -12,7 +12,7 @@ import type { Call } from "./writer";
 
 /** The kind of the matchmaker's VRF draws (`MATCH_KIND`). */
 export const MATCH_DRAW_KIND = "MATCH";
-/** The Cobbles of "Next" (`NEXT_PRICE`), spent on `Setup`'s ledger. */
+/** The Cobbles of "Next" (`NEXT_PRICE`), spent on `Account`'s ledger. */
 export const NEXT_PRICE = 1;
 /** The shield of an attacked village, in seconds (`ATTACK_SHIELD`, owner decision: 8 hours). */
 export const ATTACK_SHIELD_S = 8 * 3600;

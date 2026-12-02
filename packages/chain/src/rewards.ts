@@ -5,7 +5,7 @@ import type { Call } from "./writer";
 
 // The village rewards and the tiers (#642, docs/architecture/village-rewards.md): the writes a player sends to `Rewards` (open
 // a pending reward, claim its offer) and the shapes of its views, decoded from their ABI structs. A game's end grants the
-// reward on chain (`Setup` calls `Rewards.grant`); opening it draws its 3 tiles on Cartridge's VRF, so its write puts the
+// reward on chain (`Missions` calls `Rewards.grant`); opening it draws its 3 tiles on Cartridge's VRF, so its write puts the
 // provider's request first; the claim is one gesture: place the tile, merge it as a copy of its plan, or take the Cobbles.
 // `Rewards` is not deployed yet, as `Village`: the village screen's wiring (#646) takes its address from the deployment.
 

@@ -5,11 +5,11 @@ import { describe, expect, test } from "vitest";
 import { Chain, type Rpc } from "./chain.ts";
 import { Indexer } from "./indexer.ts";
 import { Halt, Store } from "./store.ts";
-import { CHALLENGE, COLLECTION, ECONOMY, FakeNode, SETUP, ev } from "./testing/fake-node.ts";
+import { CHALLENGE, COLLECTION, ECONOMY, FakeNode, ACCOUNT, MISSIONS, ev } from "./testing/fake-node.ts";
 import { CONFIG, settle } from "./testing/setup.ts";
 import { MAX_WAIT_MS, RateLimited, Throttle } from "./throttle.ts";
 
-const ADDRESSES = { challenge: CHALLENGE, setup: SETUP, economy: ECONOMY, collection: COLLECTION };
+const ADDRESSES = { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, collection: COLLECTION };
 
 /** A clock that only moves when the throttle sleeps: no real waits. */
 function fakeClock() {

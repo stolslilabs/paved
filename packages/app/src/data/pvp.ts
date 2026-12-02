@@ -143,7 +143,7 @@ export function boardOf(cells: readonly VillageCell[], tiles: readonly VillageTi
 }
 
 /**
- * A player as the PvP screens show them (#647): the name (`name`, the indexer's or the wallet's), the level (`Setup`, #641),
+ * A player as the PvP screens show them (#647): the name (`name`, the indexer's or the wallet's), the level (`Account`, #641),
  * the crowns (`Matchmaker.league`, a hold of an open attack counted, as the season's roll counts it) and the look they saved (#926). An NPC village has
  * no level (0). Null on a network without PvP; disabled without a player.
  */

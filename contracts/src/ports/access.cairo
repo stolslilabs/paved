@@ -1,8 +1,7 @@
-//! The `Access` port (#1181, A3): who may call what in `Setup`'s components. The owner (the
-//! contract's `OwnableComponent`) and the allowlisted reporters (quiver's reporter map, set by
-//! `set_reporter`), implemented locally in `Setup` (`AccessLocal`).
-//! `docs/architecture/contracts-v2.md`
-//! (section 4) replaces the reporters with `Callers` where #1182 (A4) decides it.
+//! The `Access` port (#1181, A3): who may call what in a contract's features. The owner (the
+//! contract's `OwnableComponent`) and the allowlisted reporters, implemented locally by each host
+//! (`AccessLocal`): in `Missions` quiver's reporter map (`IMissions::set_reporter`), in `Account`
+//! the purse's reporters, who may credit (`IAccount::set_reporter`, #1182).
 
 use starknet::ContractAddress;
 

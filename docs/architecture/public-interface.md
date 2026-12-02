@@ -1366,3 +1366,48 @@ Events of `Setup` (flat variant: the selector is the name):
 - `total` is the running XP: each event's `total` is the previous one's plus its `xp`. The last event of a player is its XP and level.
 - `Account` read from storage written before XP-LEVEL reads `xp` 0: no migration.
 
+
+## Breaking change #1182 (Contracts v2 A4): `Setup` split into `Account` and `Missions`, the skins to `Avatar`
+
+`Setup` is gone. Its features are the same components in three contracts (`docs/architecture/contracts-v2.md`, "A4"); the
+sections above that name `Setup` read with this table. A fresh deployment writes `contracts.Account` and `contracts.Missions`
+in the deployment file instead of `contracts.Setup` (`scripts/deploy.sh`). Error messages are unchanged (`'Setup: ...'`,
+`'Quest: not reporter'`), whichever contract reverts.
+
+| Was (`Setup`) | Is | Notes |
+|---|---|---|
+| `ISetup` (definitions, `set_reporter`, `report`, `claim_tutorial`, `is_reporter`, `tutorial_claimed`) | `Missions`, `IMissions` | `set_economy`, `set_collection` and `wiring` left: see `Challenge` below. New: `set_purse(purse)` (once, the owner, never zero; `PurseSet`) and `purse()` |
+| `ISetupCobbles` | `Missions`, `IMissionsCobbles` | `account(player_id) -> Account` is replaced by `record(player_id) -> Record { credits, games, forests, wonders, big, high, achievements_claimed, xp }`; the cobbles are `Account.purse` |
+| `ISetupStory`, `ISetupLeague`, `ISetupRewards` | `Missions`, `IMissionsStory`, `IMissionsLeague`, `IMissionsRewards` | same entry points |
+| `ISetupLevel` | `Account`, `IAccountLevel` | same entry points; the XP is read from `Missions` (`IExperience { xp, add_xp }`, `add_xp` a reporter's) |
+| `ISetupPacks` | `Account`, `IAccountPacks` | the player approves `Account` on USDC before `buy_pack`; `Economy.seller()` is `Account` |
+| `ISetupSpend` (`set_spender`, `is_spender`, `spend_cobbles`) | `Account`: `IAccount` (`set_spender`, `is_spender`), `IPurse` (`spend_cobbles`) | |
+| `account(player_id)` (cobbles, xp) | `Account`, `IAccount::purse(player_id) -> Purse { cobbles: u64 }`; the XP is `Missions.record(player_id).xp` | |
+| (new) | `Account`, `IAccount` (`set_reporter`, `is_reporter`, `set_economy`, `economy`, `set_missions`, `missions`; `MissionsSet`) and `IPurse::credit(player_id, cobbles: u32) -> u64` | the purse's reporters may credit (`Missions`); a spender may only spend |
+| `ISetupSkins` | `Avatar`, `IAvatarSkins` | `set_skin_tier` and `skin_tier` are removed (the plan removes the tiers with `Rewards`). A skin's price is spent on `Account` (`Avatar` a spender there) |
+| `Challenge`: `IChallengeSetup` (`set_setup`, `setup`, `SetupSet`) | `Challenge`: `IChallengeWiring` (`set_missions`, `missions`, `set_economy`, `set_collection`, `wiring() -> Wiring`; `MissionsSet`, `EconomySet`, `CollectionSet`) | the wiring `Setup.wiring()` returned is `Challenge`'s own, read in its storage; `'Challenge: setup is zero'` is `'Challenge: missions is zero'` |
+| `Story.set_setup`, `setup` | `Story.set_missions`, `missions` (`MissionsSet`) | |
+| `Avatar.set_setup`, `setup` | `Avatar.set_purse`, `purse` (`PurseSet`) | |
+| `Matchmaker.set_setup`, `setup` | `Matchmaker.set_missions`, `missions`, and `set_purse`, `purse` | constructor `(owner, missions, purse, vrf_provider)` |
+| `Village.set_setup`, `setup` | `Village.set_purse`, `purse` | |
+| `Rewards.set_setup`, `setup` | `Rewards.set_missions`, `missions` | |
+
+**Events: who emits what.** Each feature's events are now its component's (`#[flat]`: the selector is still the name, the keys
+and data are unchanged), emitted by the contract that hosts it:
+
+| Emitted by | Events |
+|---|---|
+| `Missions` | quiver's `QuestDefined`, `QuestProgressed`, ..., `AchievementProgressed`, ...; `QuestCobblesSet`, `AchievementCobblesSet`, `CobblesClaimed`, `CreditClaimed`, `CreditSpent`, `XpGained`, `PurseSet`, `RewardsSet` |
+| `Account` | `CobblesSpent`, `SpenderSet`, `ReporterSet`, `PackSet`, `PackBought`, `EconomySet`, `MissionsSet` |
+| `Avatar` | `SkinPriced`, `SkinBought`, `SkinsActivated` (and a skin's `CobblesSpent` from `Account`, reason `'SKIN'`) |
+
+**For the indexer and the client.**
+
+- A claim's `CobblesClaimed` comes from `Missions`, with `balance` the cobbles after it as `Account` returned them. Every
+  `XpGained` comes from `Missions` (a game over, Story stars, the XP of PvP credited through `Account`). `credit_story`'s
+  `XpGained` is now emitted before its `CobblesClaimed` (each event still carries the balance or total after it).
+- A player's cobbles: `Account.purse`; its XP, credits, lifetime counts and claimed achievements: `Missions.record`; its
+  level: `Account.player_level`.
+- A deployment file written before #1182 names `Setup` and neither `Account` nor `Missions`: the client then treats them as not
+  configured (it sends them nothing), and only a fresh deployment serves the entry points above.
+- A skin purchase emits `SkinBought` (`Avatar`) and `CobblesSpent` (`Account`); `SkinTierSet` no longer exists.

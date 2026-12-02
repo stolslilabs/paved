@@ -4,7 +4,7 @@ import { createCodecs } from "../src/abis";
 import { resolveDeployment } from "../src/deployment";
 import { FakeGameViews, NOT_AVAILABLE_MESSAGE, RpcGameViews, ViewError, toViewError, type CallProvider } from "../src/views";
 
-const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3", Token: "0x4" } } });
+const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Missions: "0x3", Token: "0x4" } } });
 
 function views(answer: (entrypoint: string) => string[]) {
   const calls: Array<{ entrypoint: string; calldata: string[] }> = [];

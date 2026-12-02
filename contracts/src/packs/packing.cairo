@@ -1,9 +1,9 @@
 //! The cobble packs (cobbles v1, 2.2; moved from `systems/setup.cairo`, #1181): their ids and the
-//! packing of a pack. The `Pack` record itself stays in `paved::systems::setup`, whose ABI names
+//! packing of a pack. The `Pack` record itself is in `paved::systems::account`, whose ABI names
 //! it.
 
 use paved::helpers::packing::{MASK_32, TWO_POW_32, halves, word};
-use paved::systems::setup::Pack;
+use paved::systems::account::Pack;
 
 /// The pack ids: 1 to 8 (cobbles v1, 2.2).
 pub const MAX_PACK_ID: u8 = 8;

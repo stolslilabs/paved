@@ -9,7 +9,7 @@
 //! the matchmaker's crown curves (`paved::matchmaker::crowns`). Every value below is the owner's
 //! ruling on the note's "LEAGUES proposal for the owner" (section 9, #644, 2026-10-22): A on every
 //! point, and seasons of three months that follow the real seasons. The amounts are each at most
-//! 255 so a credit fits `Setup`'s `CobblesClaimed`.
+//! 255 so a credit fits `Missions`' `CobblesClaimed`.
 //!
 //! **The calendar** (the owner's ruling, corrected on #644): the seasons change at the northern
 //! hemisphere's equinoxes and solstices, at the UTC timestamps of the astronomical events. Spring
@@ -190,7 +190,7 @@ pub fn floor_of(league: u8) -> u32 {
 
 /// The groups reached at `league`, its group's number: 0 for Unranked, 1 for leagues 1 to 3 (the
 /// app's Iron) up to 7 for 19 to 21, and 8 for Legend (Grand Master). The lifetime league missions
-/// count it (`Setup`'s `TASK_LEAGUE_REACHED`, #917).
+/// count it (`Missions`' `TASK_LEAGUE_REACHED`, #917).
 pub fn groups_of(league: u8) -> u8 {
     assert(league < LEAGUE_COUNT, errors::INVALID_LEAGUE);
     if league == UNRANKED {

@@ -26,6 +26,8 @@ use paved::components::leagueable::LeagueableComponent::{
 use paved::components::leagueable::{
     ILeagueableDispatcher, ILeagueableDispatcherTrait, LeagueRecord, LeagueRecordPacking,
 };
+use paved::components::missions::MissionsComponent::{CobblesClaimed, Event as MissionsEvent};
+use paved::components::purse::PurseComponent::{CobblesSpent, Event as PurseEvent};
 use paved::components::seasonable::SeasonableComponent::{Event as SeasonEvent, SeasonClockSet};
 use paved::components::seasonable::{ISeasonableDispatcher, ISeasonableDispatcherTrait};
 use paved::components::shieldable::ShieldableComponent::{
@@ -39,6 +41,10 @@ use paved::matchmaker::leagues::{
     LEGEND, MISSIONS_COUNT_NPC, POOL_CROWNS_CAP, RESET_CROWNS, league_of,
 };
 use paved::mocks::vrf::MockVrfProvider::MOCK_TAG;
+use paved::systems::account::{
+    IAccountDispatcher, IAccountDispatcherTrait, IAccountSafeDispatcher,
+    IAccountSafeDispatcherTrait, IPurseSafeDispatcher, IPurseSafeDispatcherTrait,
+};
 use paved::systems::matchmaker::Matchmaker::{
     AttackStarted, Event as MatchmakerEvent, OpponentDrawn, VillageJoined,
 };
@@ -48,13 +54,13 @@ use paved::systems::matchmaker::{
     IMatchmakerSafeDispatcher, IMatchmakerSafeDispatcherTrait, LeagueStatus, MATCH_KIND, Match,
     NEXT_PRICE, NEXT_REASON, STATUS_NONE, STATUS_NPC, STATUS_PLAYER,
 };
-use paved::systems::setup::Setup::{CobblesClaimed, CobblesSpent, Event as SetupEvent};
-use paved::systems::setup::{
-    CLAIM_SEASON, DAILY, DAY, ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait,
-    ISetupDispatcher, ISetupDispatcherTrait, ISetupLeagueDispatcher, ISetupLeagueDispatcherTrait,
-    ISetupSpendDispatcher, ISetupSpendDispatcherTrait, ISetupSpendSafeDispatcher,
-    ISetupSpendSafeDispatcherTrait, ISetupStoryDispatcher, ISetupStoryDispatcherTrait, PvpProgress,
+use paved::systems::missions::{
+    CLAIM_SEASON, DAILY, DAY, IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait,
+    IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsLeagueDispatcher,
+    IMissionsLeagueDispatcherTrait, IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait,
+    PvpProgress,
 };
+use paved::tests::ledger::deploy_ledger;
 use paved::vrf::draw_salt;
 use quiver_quest::types::schedule::QuestSchedule;
 use quiver_quest::types::task::QuestTask;
@@ -104,7 +110,9 @@ struct World {
     shields: IShieldableDispatcher,
     seasons: ISeasonableDispatcher,
     leagues: ILeagueableDispatcher,
-    setup: ISetupDispatcher,
+    setup: IMissionsDispatcher,
+    /// The purse `Missions` credits and "Next" spends on (#1182).
+    account: ContractAddress,
     provider: ContractAddress,
 }
 
@@ -126,14 +134,17 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
     address
 }
 
-/// `Setup`, the VRF mock and `Matchmaker`; `OPERATOR` an operator, `Matchmaker` a spender and a
-/// reporter of `Setup` (#644: league credits, PvP missions), `REPORTER` a reporter (to credit
-/// cobbles). No village yet, no season clock.
+/// `Missions` and its `Account` (`Setup` until #1182), the VRF mock and `Matchmaker`; `OPERATOR`
+/// an operator, `Matchmaker` a spender of `Account` and a reporter of `Missions` (#644: league
+/// credits, PvP missions), `REPORTER` a reporter (to credit cobbles). No village yet, no season
+/// clock.
 fn world() -> World {
     start_cheat_block_timestamp_global(START);
-    let setup = deploy("Setup", array![OWNER().into()]);
+    let (setup, account) = deploy_ledger();
     let provider = deploy("MockVrfProvider", array![]);
-    let matchmaker = deploy("Matchmaker", array![OWNER().into(), setup.into(), provider.into()]);
+    let matchmaker = deploy(
+        "Matchmaker", array![OWNER().into(), setup.into(), account.into(), provider.into()],
+    );
     let world = World {
         matchmaker: IMatchmakerDispatcher { contract_address: matchmaker },
         admin: IMatchmakerAdminDispatcher { contract_address: matchmaker },
@@ -142,7 +153,8 @@ fn world() -> World {
         shields: IShieldableDispatcher { contract_address: matchmaker },
         seasons: ISeasonableDispatcher { contract_address: matchmaker },
         leagues: ILeagueableDispatcher { contract_address: matchmaker },
-        setup: ISetupDispatcher { contract_address: setup },
+        setup: IMissionsDispatcher { contract_address: setup },
+        account,
         provider,
     };
     start_cheat_caller_address(matchmaker, OWNER());
@@ -151,8 +163,10 @@ fn world() -> World {
     start_cheat_caller_address(setup, OWNER());
     world.setup.set_reporter(REPORTER(), true);
     world.setup.set_reporter(matchmaker, true);
-    ISetupSpendDispatcher { contract_address: setup }.set_spender(matchmaker, true);
     stop_cheat_caller_address(setup);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_spender(matchmaker, true);
+    stop_cheat_caller_address(account);
     world
 }
 
@@ -184,14 +198,12 @@ fn set_npc(world: World, npc_id: u8, crowns: u32) {
 fn credit(world: World, player: ContractAddress) {
     let setup = world.setup.contract_address;
     start_cheat_caller_address(setup, REPORTER());
-    ISetupStoryDispatcher { contract_address: setup }.credit_story(player.into(), 1, 1, 0, 3);
+    IMissionsStoryDispatcher { contract_address: setup }.credit_story(player.into(), 1, 1, 0, 3);
     stop_cheat_caller_address(setup);
 }
 
 fn cobbles(world: World, player: ContractAddress) -> u64 {
-    ISetupCobblesDispatcher { contract_address: world.setup.contract_address }
-        .account(player.into())
-        .cobbles
+    IAccountDispatcher { contract_address: world.account }.purse(player.into()).cobbles
 }
 
 /// Runs what follows in the transaction `hash`.
@@ -444,8 +456,8 @@ fn test_next_spends_cobbles_and_draws_again() {
         .assert_emitted(
             @array![
                 (
-                    world.setup.contract_address,
-                    SetupEvent::CobblesSpent(
+                    world.account,
+                    PurseEvent::CobblesSpent(
                         CobblesSpent {
                             player_id: ALICE().into(),
                             spender: world.matchmaker.contract_address,
@@ -490,10 +502,10 @@ fn test_next_with_nothing_drawn_fails() {
 fn test_next_when_matchmaker_is_not_a_spender_fails() {
     let world = two_players();
     credit(world, ALICE());
-    start_cheat_caller_address(world.setup.contract_address, OWNER());
-    ISetupSpendDispatcher { contract_address: world.setup.contract_address }
+    start_cheat_caller_address(world.account, OWNER());
+    IAccountDispatcher { contract_address: world.account }
         .set_spender(world.matchmaker.contract_address, false);
-    stop_cheat_caller_address(world.setup.contract_address);
+    stop_cheat_caller_address(world.account);
     search(world, ALICE(), 'TX1');
     tx('TX2');
     as_player(world, ALICE());
@@ -511,8 +523,8 @@ fn test_next_when_matchmaker_is_not_a_spender_fails() {
 fn test_spend_cobbles_by_a_stranger_fails() {
     let world = world();
     credit(world, ALICE());
-    let setup = ISetupSpendSafeDispatcher { contract_address: world.setup.contract_address };
-    start_cheat_caller_address(world.setup.contract_address, ALICE());
+    let setup = IPurseSafeDispatcher { contract_address: world.account };
+    start_cheat_caller_address(world.account, ALICE());
     match setup.spend_cobbles(ALICE().into(), 1, 'X') {
         Result::Ok(_) => panic!("stranger spent"),
         Result::Err(error) => assert_eq!(*error.at(0), 'Setup: not spender'),
@@ -523,8 +535,8 @@ fn test_spend_cobbles_by_a_stranger_fails() {
 #[feature("safe_dispatcher")]
 fn test_spend_zero_cobbles_fails() {
     let world = world();
-    let setup = ISetupSpendSafeDispatcher { contract_address: world.setup.contract_address };
-    start_cheat_caller_address(world.setup.contract_address, world.matchmaker.contract_address);
+    let setup = IPurseSafeDispatcher { contract_address: world.account };
+    start_cheat_caller_address(world.account, world.matchmaker.contract_address);
     match setup.spend_cobbles(ALICE().into(), 0, 'X') {
         Result::Ok(_) => panic!("spent zero"),
         Result::Err(error) => assert_eq!(*error.at(0), 'Setup: invalid cobbles'),
@@ -535,8 +547,8 @@ fn test_spend_zero_cobbles_fails() {
 #[feature("safe_dispatcher")]
 fn test_set_spender_by_a_stranger_fails() {
     let world = world();
-    let setup = ISetupSpendSafeDispatcher { contract_address: world.setup.contract_address };
-    start_cheat_caller_address(world.setup.contract_address, ALICE());
+    let setup = IAccountSafeDispatcher { contract_address: world.account };
+    start_cheat_caller_address(world.account, ALICE());
     match setup.set_spender(ALICE(), true) {
         Result::Ok(_) => panic!("stranger allowed"),
         Result::Err(error) => assert_eq!(*error.at(0), 'Ownable: caller is not owner'),
@@ -978,8 +990,12 @@ fn test_owner_calls_by_a_stranger_fail() {
         Result::Ok(_) => panic!("stranger set an operator"),
         Result::Err(error) => assert_eq!(*error.at(0), 'Ownable: caller is not owner'),
     }
-    match admin.set_setup(ALICE()) {
-        Result::Ok(_) => panic!("stranger set setup"),
+    match admin.set_missions(ALICE()) {
+        Result::Ok(_) => panic!("stranger set missions"),
+        Result::Err(error) => assert_eq!(*error.at(0), 'Ownable: caller is not owner'),
+    }
+    match admin.set_purse(ALICE()) {
+        Result::Ok(_) => panic!("stranger set the purse"),
         Result::Err(error) => assert_eq!(*error.at(0), 'Ownable: caller is not owner'),
     }
     match admin.set_vrf_provider(ALICE()) {
@@ -1010,7 +1026,10 @@ fn test_storage_is_pinned_by_name() {
     let alice: felt252 = ALICE().into();
     // The system's own
     assert(raw(address, selector!("owner")) == OWNER().into(), 'Pin: owner');
-    assert(raw(address, selector!("setup")) == world.setup.contract_address.into(), 'Pin: setup');
+    assert(
+        raw(address, selector!("missions")) == world.setup.contract_address.into(), 'Pin: missions',
+    );
+    assert(raw(address, selector!("purse")) == world.account.into(), 'Pin: purse');
     assert(raw(address, selector!("vrf_provider")) == world.provider.into(), 'Pin: vrf_provider');
     // Status player, one draw
     assert(raw_entry(address, selector!("villages"), array![alice]) == 0x101, 'Pin: villages');
@@ -1042,8 +1061,10 @@ fn test_storage_is_pinned_by_name() {
         'Pin: shield_entries',
     );
     assert(raw_entry(address, selector!("shields"), array![CAROL().into()]) != 0, 'Pin: shields');
-    let setup = world.setup.contract_address;
-    assert(raw_entry(setup, selector!("spenders"), array![address.into()]) == 1, 'Pin: spenders');
+    assert(
+        raw_entry(world.account, selector!("spenders"), array![address.into()]) == 1,
+        'Pin: spenders',
+    );
 }
 
 #[test]
@@ -1234,7 +1255,7 @@ fn test_season_zero_has_no_league() {
 
 /// The groups `player` has reached in a lifetime, `Setup`'s count of the league missions (#917).
 fn groups(world: World, player: ContractAddress) -> u8 {
-    ISetupLeagueDispatcher { contract_address: world.setup.contract_address }
+    IMissionsLeagueDispatcher { contract_address: world.setup.contract_address }
         .league_groups(player.into())
 }
 
@@ -1365,7 +1386,7 @@ fn test_season_end_pays_the_league_and_resets_the_crowns() {
             @array![
                 (
                     world.setup.contract_address,
-                    SetupEvent::CobblesClaimed(
+                    MissionsEvent::CobblesClaimed(
                         CobblesClaimed {
                             player_id: ALICE().into(),
                             kind: CLAIM_SEASON,
@@ -1506,7 +1527,7 @@ fn test_npc_has_no_league() {
     let day = SEASON_START / DAY;
     assert!(!MISSIONS_COUNT_NPC);
     assert_eq!(
-        ISetupLeagueDispatcher { contract_address: world.setup.contract_address }
+        IMissionsLeagueDispatcher { contract_address: world.setup.contract_address }
             .pvp_progress(ALICE().into(), DAILY, day),
         Default::default(),
     );
@@ -1539,11 +1560,11 @@ fn test_settle_reports_the_pvp_missions() {
         .define_quest(
             50, daily, array![QuestTask { task_id: 19, total: 1 }].span(), array![].span(),
         );
-    ISetupCobblesDispatcher { contract_address: setup }.set_quest_cobbles(50, 10);
+    IMissionsCobblesDispatcher { contract_address: setup }.set_quest_cobbles(50, 10);
     stop_cheat_caller_address(setup);
     attack(world, 'TX1', 3);
     let day = SEASON_START / DAY;
-    let ledger = ISetupLeagueDispatcher { contract_address: setup };
+    let ledger = IMissionsLeagueDispatcher { contract_address: setup };
     assert_eq!(
         ledger.pvp_progress(ALICE().into(), DAILY, day),
         PvpProgress { attacks: 1, stars: 3, wins: 1, three_stars: 1, claimed: 0 },
@@ -1551,7 +1572,7 @@ fn test_settle_reports_the_pvp_missions() {
     // The defender's missions are not the attacker's
     assert_eq!(ledger.pvp_progress(BOB().into(), DAILY, day), Default::default());
     start_cheat_caller_address(setup, ALICE());
-    ISetupCobblesDispatcher { contract_address: setup }.claim_quest(50, day);
+    IMissionsCobblesDispatcher { contract_address: setup }.claim_quest(50, day);
     assert_eq!(cobbles(world, ALICE()), 10);
 }
 

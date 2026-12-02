@@ -6,7 +6,7 @@ import { questPeriod, weekOfDay } from "../lib/quest-window";
 import { addressKey, queryKeys } from "./keys";
 import { useDataSources, type DataSources } from "./sources";
 
-// The Cobbles of `Setup` (P9; cobbles v1, part 1): the balance, the credits and the claims, read from the chain's views
+// The Cobbles of `Account` and `Missions` (P9; cobbles v1, part 1): the balance, the credits and the claims, read from the chain's views
 // (`CobbleViews`), each quest's and achievement's Cobbles from the indexer's definitions, and the claims sent through the
 // signer. After a claim's receipt its events go into the cache (`setQueryData`), then one `invalidateQueries` on the keys it
 // touched reconciles them. Nothing polls.
@@ -16,11 +16,11 @@ import { useDataSources, type DataSources } from "./sources";
  * The ledger is read from the chain, not the indexer: right after a claim's receipt the chain has it, the indexer may not.
  */
 export const cobbleKeys = {
-  /** `Setup.account(player_id)`. */
+  /** `Account.purse(player_id)` and `Missions.record(player_id)`. */
   account: (playerId: string) => ["chain", "cobbles", "account", addressKey(playerId)] as const,
-  /** `Setup.day_progress(player_id, day)`. */
+  /** `Missions.day_progress(player_id, day)`. */
   day: (playerId: string, day: number) => ["chain", "cobbles", "day", addressKey(playerId), day] as const,
-  /** `Setup.week_progress(player_id, week)`. */
+  /** `Missions.week_progress(player_id, week)`. */
   week: (playerId: string, week: number) => ["chain", "cobbles", "week", addressKey(playerId), week] as const,
   /** Every read of the ledger: what a claim's receipt invalidates. */
   all: ["chain", "cobbles"] as const,
@@ -68,7 +68,7 @@ const NO_PROGRESS: PeriodProgress = { games: 0, structures: 0, forests: 0, point
 
 const claims = (p: PeriodProgress): PeriodClaims => ({ claimed: p.claimed, credit: p.credit });
 
-/** `Setup.account(player_id)`: the balance and the free-game credits (home's and play's Play free, a follow-up of P6). Null without the Cobbles views. */
+/** `Account.purse` and `Missions.record(player_id)`: the balance and the free-game credits (home's and play's Play free, a follow-up of P6). Null without the Cobbles views. */
 export function useCobbleAccount(playerId: string | null): UseQueryResult<CobbleAccount | null> {
   const { views } = useDataSources();
   const ledger = cobbleViews(views);

@@ -142,8 +142,10 @@ export async function players(url: string, count: number): Promise<Player[]> {
 
 export interface Contracts {
   Challenge: string;
-  /** Setup (D-24): the quests, the achievements and the tutorial claim. */
-  Setup: string;
+  /** Account (#1182): the Cobbles, the XP and the packs. */
+  Account: string;
+  /** Missions (#1182): the quests, the achievements and the tutorial claim. */
+  Missions: string;
   Token: string;
 }
 
