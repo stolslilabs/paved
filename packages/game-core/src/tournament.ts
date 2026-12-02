@@ -1,3 +1,4 @@
+import { CLOCK_DAY_S, CLOCK_WEEK_S, DEFAULT_SCHEDULES, type Schedule, dayInPeriod, periodAt, phaseAt, startsAt } from "./clock";
 import { PUZZLE_TILES } from "./puzzle";
 
 // The Tournament (the weekly individual event, the design proposal of 2026-11-09): knockout duels on the same cards. Registration on
@@ -8,11 +9,9 @@ import { PUZZLE_TILES } from "./puzzle";
 // tournament every week (the owner's ask: a new one starts when one ends), in place of the proposal's weeks 3 and 8 of a season.
 
 /** A tournament's week: Monday 00:00 UTC to the next. */
-export const TOURNAMENT_WEEK_S = 7 * 86_400;
+export const TOURNAMENT_WEEK_S = CLOCK_WEEK_S;
 /** A round's length, and the registration's: one UTC day. */
-export const TOURNAMENT_DAY_S = 86_400;
-/** The first Monday of the epoch (1970-01-05): the weeks count from it. */
-const FIRST_MONDAY_S = 4 * 86_400;
+export const TOURNAMENT_DAY_S = CLOCK_DAY_S;
 
 /** The seats of a bracket. The owner's 128 would need a seventh round; Monday's registration leaves six days. */
 export const TOURNAMENT_SEATS = 64;
@@ -28,20 +27,24 @@ export const TOURNAMENT_CHAMPION_COBBLES = 300;
 /** The league groups, by name: a player registers in their village's league's. */
 export const TOURNAMENT_LEAGUES = ["Wood", "Iron", "Bronze", "Silver", "Gold", "Emerald", "Diamond", "Master", "Grand Master"] as const;
 
-/** The tournament week of a time, in seconds since the epoch. */
-export const tournamentWeekOf = (seconds: number): number => Math.floor((seconds - FIRST_MONDAY_S) / TOURNAMENT_WEEK_S);
+/** The tournament week of a time, in seconds since the epoch, on `schedule` (the client's weekly calendar by default, or the one
+ * `scheduleAt` reads from the contracts' felt). Before week 0's Monday it reads week 0, as the contracts do. */
+export const tournamentWeekOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.tournament): number => periodAt(schedule, seconds);
 /** When a week starts (Monday 00:00 UTC): its registration opens. */
-export const tournamentWeekStart = (week: number): number => FIRST_MONDAY_S + week * TOURNAMENT_WEEK_S;
+export const tournamentWeekStart = (week: number, schedule: Schedule = DEFAULT_SCHEDULES.tournament): number => startsAt(schedule, week);
 /** The round of a time in its week: 0 on Monday (the registration), then 1 (Tuesday, the round of 64) to 6 (Sunday, the final). */
-export const tournamentRoundOf = (seconds: number): number => Math.floor((seconds - tournamentWeekStart(tournamentWeekOf(seconds))) / TOURNAMENT_DAY_S);
+export const tournamentRoundOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.tournament): number => dayInPeriod(schedule, seconds);
 /** When a week's round starts (00:00 UTC of its day); round 0 is the registration, round 1's start the draw. */
-export const tournamentRoundStart = (week: number, round: number): number => tournamentWeekStart(week) + round * TOURNAMENT_DAY_S;
+export const tournamentRoundStart = (week: number, round: number, schedule: Schedule = DEFAULT_SCHEDULES.tournament): number =>
+  startsAt(schedule, week) + round * CLOCK_DAY_S;
 /** When a week's round ends (24:00 UTC of its day): a move after it is refused. */
-export const tournamentRoundEnd = (week: number, round: number): number => tournamentRoundStart(week, round + 1);
+export const tournamentRoundEnd = (week: number, round: number, schedule: Schedule = DEFAULT_SCHEDULES.tournament): number =>
+  tournamentRoundStart(week, round + 1, schedule);
 
-/** A week's phase: the registration (Monday), then the rounds (Tuesday to Sunday). */
+/** A week's phase: the registration (Monday, the schedule's phase 0), then the rounds (Tuesday to Sunday). */
 export type TournamentPhase = "registration" | "rounds";
-export const tournamentPhaseOf = (seconds: number): TournamentPhase => (tournamentRoundOf(seconds) === 0 ? "registration" : "rounds");
+export const tournamentPhaseOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.tournament): TournamentPhase =>
+  phaseAt(schedule, seconds) === 0 ? "registration" : "rounds";
 
 /** The players a round holds in a full bracket: 64 in round 1, 2 in the final. */
 export const tournamentPlayersIn = (round: number): number => TOURNAMENT_SEATS >> (round - 1);

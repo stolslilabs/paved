@@ -3,6 +3,7 @@ import { poseidon } from "./engine/draw";
 import { CategoryType } from "./types/category";
 import { OrientationType } from "./types/orientation";
 import { PlanType } from "./types/plan";
+import { CLOCK_DAY_S, CLOCK_WEEK_S, DEFAULT_SCHEDULES, type Schedule, dayInPeriod, endsAt, periodAt, startsAt, variantOf } from "./clock";
 
 // The Masterpiece (the weekly individual event, the design proposal of 2026-11-09): one board for the whole week, twelve new tiles a
 // day (the same twelve cards for every builder, each board drawing them in its own order), and only the largest closed structure of
@@ -12,8 +13,8 @@ import { PlanType } from "./types/plan";
 // starts when one ends), in place of the proposal's weeks 3 and 7 of a season; the four seasons' kinds come in turn, a week each.
 
 /** A Masterpiece's week: Monday 00:00 UTC to the next. */
-export const MASTERPIECE_WEEK_S = 7 * 86_400;
-export const MASTERPIECE_DAY_S = 86_400;
+export const MASTERPIECE_WEEK_S = CLOCK_WEEK_S;
+export const MASTERPIECE_DAY_S = CLOCK_DAY_S;
 /** The days of a week: twelve tiles each. */
 export const MASTERPIECE_DAYS = 7;
 /** The tiles a day brings. */
@@ -22,17 +23,16 @@ export const MASTERPIECE_DAILY = 12;
 export const MASTERPIECE_TILES = MASTERPIECE_DAYS * MASTERPIECE_DAILY;
 /** The smallest masterpiece the percentiles count: a crowd of empty boards cannot lower the bars. */
 export const MASTERPIECE_FLOOR = 8;
-/** The first Monday of the epoch (1970-01-05): the weeks count from it. */
-const FIRST_MONDAY_S = 4 * 86_400;
 
-/** The Masterpiece week of a time, in seconds since the epoch. */
-export const masterpieceWeekOf = (seconds: number): number => Math.floor((seconds - FIRST_MONDAY_S) / MASTERPIECE_WEEK_S);
+/** The Masterpiece week of a time, in seconds since the epoch, on `schedule` (the client's weekly calendar by default, or the one
+ * `scheduleAt` reads from the contracts' felt). Before week 0's Monday it reads week 0, as the contracts do. */
+export const masterpieceWeekOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.masterpiece): number => periodAt(schedule, seconds);
 /** When a week starts (Monday 00:00 UTC): its board opens, its first twelve tiles wait. */
-export const masterpieceWeekStart = (week: number): number => FIRST_MONDAY_S + week * MASTERPIECE_WEEK_S;
+export const masterpieceWeekStart = (week: number, schedule: Schedule = DEFAULT_SCHEDULES.masterpiece): number => startsAt(schedule, week);
 /** When a week ends (Sunday 24:00 UTC, the next week's start): its board freezes, its tier is claimed. */
-export const masterpieceEndsAt = (week: number): number => masterpieceWeekStart(week + 1);
+export const masterpieceEndsAt = (week: number, schedule: Schedule = DEFAULT_SCHEDULES.masterpiece): number => endsAt(schedule, week);
 /** The day of a time in its week: 0 Monday to 6 Sunday. */
-export const masterpieceDayOf = (seconds: number): number => Math.floor((seconds - masterpieceWeekStart(masterpieceWeekOf(seconds))) / MASTERPIECE_DAY_S);
+export const masterpieceDayOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.masterpiece): number => dayInPeriod(schedule, seconds);
 
 export type MasterpieceSeason = "winter" | "spring" | "summer" | "autumn";
 /** The structure a season counts: the city, the road, the crowned wonder, the forest. */
@@ -41,7 +41,7 @@ const SEASONS: readonly MasterpieceSeason[] = ["winter", "spring", "summer", "au
 /** Every season's kind. */
 export const MASTERPIECE_KINDS: Record<MasterpieceSeason, MasterpieceKind> = { winter: "city", spring: "road", summer: "wonder", autumn: "forest" };
 /** The season whose kind a week plays: the four in turn (the client's weekly run; the proposal's is the calendar's season). */
-export const masterpieceSeasonOf = (week: number): MasterpieceSeason => SEASONS[((week % 4) + 4) % 4]!;
+export const masterpieceSeasonOf = (week: number): MasterpieceSeason => SEASONS[variantOf(week, SEASONS.length)]!;
 export const masterpieceKindOf = (week: number): MasterpieceKind => MASTERPIECE_KINDS[masterpieceSeasonOf(week)];
 
 const CATEGORY: Record<Exclude<MasterpieceKind, "wonder">, CategoryType> = { city: CategoryType.City, road: CategoryType.Road, forest: CategoryType.Forest };

@@ -3,6 +3,7 @@ import { poseidon } from "./engine/draw";
 import { CATEGORY_CITY, CATEGORY_FOREST, CATEGORY_ROAD, CATEGORY_WONDER, EAST, NORTH, SOUTH, WEST, edgeCategory, opposite, planRow, toward, wonderArea } from "./engine/geometry";
 import { Board } from "./engine/structures";
 import { PlanType } from "./types/plan";
+import { CLOCK_DAY_S, CLOCK_WEEK_S, DEFAULT_SCHEDULES, type Schedule, dayInPeriod, endsAt, periodAt, startsAt, variantOf } from "./clock";
 
 // The Colossus (the weekly collective event, the design proposal of 2026-11-10): one site for the whole server for one week. A heart
 // of 16 by 16 cells and districts of 8 by 8 around it, each inside a wall, about half built; every builder receives three tiles a day
@@ -17,12 +18,10 @@ import { PlanType } from "./types/plan";
 // tile's view holds, and what the engine's tables read.
 
 /** A Colossus's week: Monday 00:00 UTC to the next. */
-export const COLOSSUS_WEEK_S = 7 * 86_400;
-export const COLOSSUS_DAY_S = 86_400;
+export const COLOSSUS_WEEK_S = CLOCK_WEEK_S;
+export const COLOSSUS_DAY_S = CLOCK_DAY_S;
 /** The days of a week: three tiles each. */
 export const COLOSSUS_DAYS = 7;
-/** The first Monday of the epoch (1970-01-05): the weeks count from it. */
-const FIRST_MONDAY_S = 4 * 86_400;
 
 /** The tiles a day brings each builder, at 00:00 UTC. */
 export const COLOSSUS_RATION = 3;
@@ -35,14 +34,15 @@ export const COLOSSUS_HEART_SHARE = 50;
 /** The builders the plaque names and pays on top: the ten with the most stones set. */
 export const COLOSSUS_TOP = 10;
 
-/** The Colossus week of a time, in seconds since the epoch. */
-export const colossusWeekOf = (seconds: number): number => Math.floor((seconds - FIRST_MONDAY_S) / COLOSSUS_WEEK_S);
+/** The Colossus week of a time, in seconds since the epoch, on `schedule` (the client's weekly calendar by default, or the one
+ * `scheduleAt` reads from the contracts' felt). Before week 0's Monday it reads week 0, as the contracts do. */
+export const colossusWeekOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.colossus): number => periodAt(schedule, seconds);
 /** When a week starts (Monday 00:00 UTC): its site opens. */
-export const colossusWeekStart = (week: number): number => FIRST_MONDAY_S + week * COLOSSUS_WEEK_S;
+export const colossusWeekStart = (week: number, schedule: Schedule = DEFAULT_SCHEDULES.colossus): number => startsAt(schedule, week);
 /** When a week ends (Sunday 24:00 UTC, the next week's start): its site takes no more tile, its top 10 is paid. */
-export const colossusEndsAt = (week: number): number => colossusWeekStart(week + 1);
+export const colossusEndsAt = (week: number, schedule: Schedule = DEFAULT_SCHEDULES.colossus): number => endsAt(schedule, week);
 /** The day of a time in its week: 0 Monday to 6 Sunday. */
-export const colossusDayOf = (seconds: number): number => Math.floor((seconds - colossusWeekStart(colossusWeekOf(seconds))) / COLOSSUS_DAY_S);
+export const colossusDayOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.colossus): number => dayInPeriod(schedule, seconds);
 
 /** A tier of the gauge: its share of the site in percent, and the Cobbles it pays every participant. No XP, no chest. */
 export interface ColossusTier {
@@ -61,7 +61,7 @@ export const colossusTopCobbles = (place: number): number => (place === 1 ? 150 
 export type ColossusSeason = "winter" | "spring" | "summer" | "autumn";
 const SEASONS: readonly ColossusSeason[] = ["winter", "spring", "summer", "autumn"];
 /** The season whose monument a week builds: the four in turn (the client's weekly run; the proposal's is the calendar's season). */
-export const colossusSeasonOf = (week: number): ColossusSeason => SEASONS[((week % 4) + 4) % 4]!;
+export const colossusSeasonOf = (week: number): ColossusSeason => SEASONS[variantOf(week, SEASONS.length)]!;
 
 /** A season's monument: its name, the stone a builder's name wears, and the kind of area its site is rich in. */
 export interface ColossusMonument {

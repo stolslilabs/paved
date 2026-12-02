@@ -271,6 +271,173 @@ fn test_packing_reads_pick_the_schedule_in_force() {
     assert_eq!(schedule_of_period(word, slot.until), slot.next);
 }
 
+/// A slot and its felt: the current schedule's fields, `until`, the next one's stored fields (its
+/// origin and since follow from `until`; with `until` 0 they repeat the current one's).
+fn felt_case(
+    origin: u64,
+    since: u32,
+    period: u32,
+    window_days: u8,
+    phase_day_1: u8,
+    phase_day_2: u8,
+    phase_day_3: u8,
+    phase_day_4: u8,
+    every: u8,
+    phase_of_cycle: u8,
+    until: u32,
+    next_period: u32,
+    next_window_days: u8,
+    next_phase_day_1: u8,
+    next_phase_day_2: u8,
+    next_phase_day_3: u8,
+    next_phase_day_4: u8,
+    next_every: u8,
+    next_phase_of_cycle: u8,
+    felt: felt252,
+) -> (Slot, felt252) {
+    let current = Schedule {
+        origin,
+        since,
+        period,
+        window_days,
+        phase_day_1,
+        phase_day_2,
+        phase_day_3,
+        phase_day_4,
+        every,
+        phase_of_cycle,
+    };
+    let (next_origin, next_since) = if until == 0 {
+        (origin, since)
+    } else {
+        (starts_at(current, until), until)
+    };
+    let next = Schedule {
+        origin: next_origin,
+        since: next_since,
+        period: next_period,
+        window_days: next_window_days,
+        phase_day_1: next_phase_day_1,
+        phase_day_2: next_phase_day_2,
+        phase_day_3: next_phase_day_3,
+        phase_day_4: next_phase_day_4,
+        every: next_every,
+        phase_of_cycle: next_phase_of_cycle,
+    };
+    (Slot { current, until, next }, felt)
+}
+
+/// The felts game-core's decoder reads (`packages/game-core/__tests__/schedule-felt.test.ts`
+/// parses this list): the Joust's default alone, the Expedition's default with the season calendar
+/// from week 2980, the season behind a 4-day period 0, and every field at its maximum.
+fn felt_cases() -> Array<(Slot, felt252)> {
+    array![
+        felt_case(
+            345600,
+            0,
+            604800,
+            0,
+            4,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            604800,
+            0,
+            4,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0x10000000400093a8000000000040100093a800000000000000000054600,
+        ),
+        felt_case(
+            345600,
+            0,
+            604800,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            2980,
+            604800,
+            5,
+            4,
+            0,
+            0,
+            0,
+            13,
+            2,
+            0x20d0000000405093a8000000000000100093a80000ba40000000000054600,
+        ),
+        felt_case(
+            0,
+            0,
+            345600,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            604800,
+            5,
+            4,
+            0,
+            0,
+            0,
+            13,
+            3,
+            0x30d0000000405093a80000000000001000546000000010000000000000000,
+        ),
+        felt_case(
+            0xffffffffff,
+            0xfffff0,
+            0xffffff,
+            0xff,
+            0xf1,
+            0xf2,
+            0xf3,
+            0xf4,
+            0xff,
+            0xfe,
+            0xfffff2,
+            0xfffffc,
+            0xfc,
+            0xee,
+            0xef,
+            0xf0,
+            0xf1,
+            0xfc,
+            0xfb,
+            0xfbfcf1f0efeefcfffffcfef4f3f2f1fffffffffffffff2fffff0ffffffffff,
+        ),
+    ]
+}
+// End of felt_cases
+
+#[test]
+fn test_felt_cases() {
+    for (slot, felt) in felt_cases() {
+        assert_eq!(SlotPacking::pack(slot), felt);
+        assert_eq!(SlotPacking::unpack(felt), slot);
+    }
+    // The Expedition's case is the felt `set_schedule` writes (`test_one_felt_per_kind`)
+    let cases = felt_cases();
+    let (slot, _) = *cases.at(1);
+    assert_eq!(
+        slot, Slot { current: default_of(KIND_EXPEDITION), until: 2_980, next: season_from(2_980) },
+    );
+}
+
 // The pure clock
 
 #[test]
