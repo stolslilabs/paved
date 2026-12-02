@@ -132,6 +132,14 @@ describe("the client's calendar as defaults", () => {
     }
   });
 
+  it("reads a time before week 0 as the contracts do: week 0, its first day, the registration (#1204)", () => {
+    for (const t of [0, 1, CLOCK_FIRST_MONDAY_S - 1]) {
+      expect([joustWeekOf(t), tournamentWeekOf(t), expeditionWeekOf(t), masterpieceWeekOf(t), colossusWeekOf(t)]).toEqual([0, 0, 0, 0, 0]);
+      expect([tournamentRoundOf(t), expeditionDayOf(t), masterpieceDayOf(t), colossusDayOf(t)]).toEqual([0, 0, 0, 0]);
+      expect([joustPhaseOf(t), tournamentPhaseOf(t)]).toEqual(["registration", "registration"]);
+    }
+  });
+
   it("turns the seasonal content by `period % 4`", () => {
     for (let week = 0; week < 400; week += 1) {
       expect(expeditionSeasonOf(variantOf(week, 4))).toBe(expeditionSeasonOf(week));

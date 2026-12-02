@@ -4,6 +4,7 @@ import type { Cell } from "./engine/village";
 import { CategoryType } from "./types/category";
 import { OrientationType } from "./types/orientation";
 import { PlanType } from "./types/plan";
+import { CLOCK_DAY_S, CLOCK_WEEK_S, DEFAULT_SCHEDULES, type Schedule, dayInPeriod, endsAt, periodAt, startsAt, variantOf } from "./clock";
 
 // The Expedition (the weekly individual event, the design proposal of 2026-11-09): one board for the whole week, six tiles a day held
 // up to twelve, four landmarks to reach on one map, four score tiers and no ranking. The rules the client and the contracts will
@@ -12,12 +13,10 @@ import { PlanType } from "./types/plan";
 // a new one starts when one ends), in place of the proposal's first week of a season; the four seasons' maps come in turn, a week each.
 
 /** An expedition's week: Monday 00:00 UTC to the next. */
-export const EXPEDITION_WEEK_S = 7 * 86_400;
-export const EXPEDITION_DAY_S = 86_400;
+export const EXPEDITION_WEEK_S = CLOCK_WEEK_S;
+export const EXPEDITION_DAY_S = CLOCK_DAY_S;
 /** The days of a week: a ration each. */
 export const EXPEDITION_DAYS = 7;
-/** The first Monday of the epoch (1970-01-05): the weeks count from it. */
-const FIRST_MONDAY_S = 4 * 86_400;
 
 /** The tiles a day brings. */
 export const EXPEDITION_RATION = 6;
@@ -28,14 +27,15 @@ export const EXPEDITION_BAG = EXPEDITION_DAYS * EXPEDITION_RATION;
 /** The level the claim asks (no farming accounts). */
 export const EXPEDITION_LEVEL = 3;
 
-/** The expedition week of a time, in seconds since the epoch. */
-export const expeditionWeekOf = (seconds: number): number => Math.floor((seconds - FIRST_MONDAY_S) / EXPEDITION_WEEK_S);
+/** The expedition week of a time, in seconds since the epoch, on `schedule` (the client's weekly calendar by default, or the one
+ * `scheduleAt` reads from the contracts' felt). Before week 0's Monday it reads week 0, as the contracts do. */
+export const expeditionWeekOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.expedition): number => periodAt(schedule, seconds);
 /** When a week starts (Monday 00:00 UTC): its board opens. */
-export const expeditionWeekStart = (week: number): number => FIRST_MONDAY_S + week * EXPEDITION_WEEK_S;
+export const expeditionWeekStart = (week: number, schedule: Schedule = DEFAULT_SCHEDULES.expedition): number => startsAt(schedule, week);
 /** When a week ends (Sunday 24:00 UTC, the next week's start): its board takes no more tile, its tier is claimed. */
-export const expeditionEndsAt = (week: number): number => expeditionWeekStart(week + 1);
+export const expeditionEndsAt = (week: number, schedule: Schedule = DEFAULT_SCHEDULES.expedition): number => endsAt(schedule, week);
 /** The day of a time in its week: 0 Monday to 6 Sunday. */
-export const expeditionDayOf = (seconds: number): number => Math.floor((seconds - expeditionWeekStart(expeditionWeekOf(seconds))) / EXPEDITION_DAY_S);
+export const expeditionDayOf = (seconds: number, schedule: Schedule = DEFAULT_SCHEDULES.expedition): number => dayInPeriod(schedule, seconds);
 
 /** A score tier: the highest one reached pays its Cobbles. No XP, no chest. */
 export interface ExpeditionTier {
@@ -58,7 +58,7 @@ export const expeditionNextTier = (score: number): ExpeditionTier | null => EXPE
 export type ExpeditionSeason = "winter" | "spring" | "summer" | "autumn";
 const SEASONS: readonly ExpeditionSeason[] = ["winter", "spring", "summer", "autumn"];
 /** The season whose map a week plays: the four in turn (the client's weekly run; the proposal's is the calendar's season). */
-export const expeditionSeasonOf = (week: number): ExpeditionSeason => SEASONS[((week % 4) + 4) % 4]!;
+export const expeditionSeasonOf = (week: number): ExpeditionSeason => SEASONS[variantOf(week, SEASONS.length)]!;
 
 /** The map's size: 11 by 12 cells, the camp at (0, 0); a cell outside takes no tile, a structure facing it stays open. */
 export const EXPEDITION_BOUNDS = { minX: -5, maxX: 5, minY: -4, maxY: 7 } as const;
