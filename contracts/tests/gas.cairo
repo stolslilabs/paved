@@ -43,18 +43,21 @@ use paved::components::schedulable::{
 use paved::components::seasonable::{ISeasonableDispatcher, ISeasonableDispatcherTrait};
 use paved::constants::{self, CENTER};
 use paved::engine::{Board, BoardTile, MoveRandom, ReplayMove};
+use paved::estate::rules::hall_byte;
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
 use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
 use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
+use paved::ports::estate::{IEstateDispatcher, IEstateDispatcherTrait};
 use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsTrait};
 use paved::schedule::clock::{
     KIND_EXPEDITION, Schedule, default_of, starts_at as schedule_starts_at,
 };
 use paved::seed::SeedSource;
 use paved::systems::account::{
-    IAccountDispatcher, IAccountDispatcherTrait, IAccountLevelDispatcher,
-    IAccountLevelDispatcherTrait, IAccountPacksDispatcher, IAccountPacksDispatcherTrait, XP_ATTACK,
+    IAccountDispatcher, IAccountDispatcherTrait, IAccountEstateDispatcher,
+    IAccountEstateDispatcherTrait, IAccountLevelDispatcher, IAccountLevelDispatcherTrait,
+    IAccountPacksDispatcher, IAccountPacksDispatcherTrait, Purse, PursePacking, XP_ATTACK,
 };
 use paved::systems::avatar::{
     IAvatarDispatcher, IAvatarDispatcherTrait, IAvatarNameDispatcher, IAvatarNameDispatcherTrait,
@@ -213,6 +216,13 @@ pub const CEILING_MM_RELEASE: u128 = 2091957;
 pub const CEILING_GRANT: u128 = 491041;
 pub const CEILING_GRANT_LEVEL_UP: u128 = 491041;
 pub const CEILING_PLAYER_LEVEL: u128 = 245759;
+// z46 to z49: the inventory, the Town Hall and the layout slots (#1186, B2, 2026-12-02, test
+// profile), measured + 5 %: found 1,057,037, upgrade_town_hall 482,856, buy_layout_slot 446,952,
+// estate 266,569.
+pub const CEILING_FOUND: u128 = 1109889;
+pub const CEILING_UPGRADE_TOWN_HALL: u128 = 506999;
+pub const CEILING_BUY_LAYOUT_SLOT: u128 = 469300;
+pub const CEILING_ESTATE: u128 = 279898;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4928868;
@@ -1938,4 +1948,73 @@ fn test_gas_e6_engine_replay_one_move() {
     host.replay(board, array![road].span());
     let after = get_available_gas();
     report("e6_engine_replay_one_move", before - after, CEILING_ENGINE_REPLAY_ONE_MOVE);
+}
+
+// The inventory, the Town Hall and the layout slots (#1186, B2, `docs/architecture/village-v2.md`):
+// `Account` alone, no wiring (none of these calls another contract), the purse's slot written by
+// the test before the window.
+
+/// `Account`, deployed alone, with `PLAYER`'s purse set to `purse`; the caller of its next calls
+/// `PLAYER`.
+fn estate_account(purse: Purse) -> ContractAddress {
+    let class = declare("Account").unwrap().contract_class();
+    let (account, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let slot = map_entry_address(selector!("accounts"), array![PLAYER().into()].span());
+    store_felts(account, slot, array![PursePacking::pack(purse)].span());
+    start_cheat_caller_address(account, PLAYER());
+    account
+}
+
+/// z46. `found()`: the purse's slot read and written (the Town Hall at 1), the starter's index (one
+/// Poseidon), its 8 plans added to the inventory's page (one read, one write), `Founded`.
+#[test]
+fn test_gas_z46_found() {
+    let account = estate_account(Default::default());
+    let estate = IAccountEstateDispatcher { contract_address: account };
+    let before = get_available_gas();
+    estate.found();
+    let after = get_available_gas();
+    assert(
+        IEstateDispatcher { contract_address: account }.estate(PLAYER().into()).level == 1,
+        'Gas: founded',
+    );
+    report("z46_found", before - after, CEILING_FOUND);
+}
+
+/// z47. `upgrade_town_hall` from level 1 to 2: the purse's slot read once (cobbles, XP, level) and
+/// written once, `CobblesSpent` and `TownHallUpgraded`.
+#[test]
+fn test_gas_z47_upgrade_town_hall() {
+    let account = estate_account(Purse { cobbles: 100, xp: 100, estate: hall_byte(1, 0) });
+    let estate = IAccountEstateDispatcher { contract_address: account };
+    let before = get_available_gas();
+    estate.upgrade_town_hall(40);
+    let after = get_available_gas();
+    report("z47_upgrade_town_hall", before - after, CEILING_UPGRADE_TOWN_HALL);
+}
+
+/// z48. `buy_layout_slot(1, 100)`: the purse's slot read and written once, `CobblesSpent` and
+/// `LayoutSlotBought`.
+#[test]
+fn test_gas_z48_buy_layout_slot() {
+    let account = estate_account(Purse { cobbles: 400, xp: 0, estate: hall_byte(1, 0) });
+    let estate = IAccountEstateDispatcher { contract_address: account };
+    let before = get_available_gas();
+    estate.buy_layout_slot(1, 100);
+    let after = get_available_gas();
+    report("z48_buy_layout_slot", before - after, CEILING_BUY_LAYOUT_SLOT);
+}
+
+/// z49. `IEstate::estate`, `Village`'s one read (#1189, B5): the purse's slot and the inventory's
+/// page, on a founded village.
+#[test]
+fn test_gas_z49_estate() {
+    let account = estate_account(Default::default());
+    IAccountEstateDispatcher { contract_address: account }.found();
+    let view = IEstateDispatcher { contract_address: account };
+    let before = get_available_gas();
+    let estate = view.estate(PLAYER().into());
+    let after = get_available_gas();
+    assert(estate.slots == 9, 'Gas: 9 slots');
+    report("z49_estate", before - after, CEILING_ESTATE);
 }

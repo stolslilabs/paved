@@ -182,8 +182,8 @@ fields of both.
 | Port | Functions | Packed argument (low to high) | Owner (implements it) | Remote callers (the plan's map) |
 |---|---|---|---|---|
 | `Purse` | `spend(player, order) -> u32` (balance after), `credit(player, order) -> u32`, `level(player) -> u8` | `order`: cobbles `u32`, reason `u8`, minimum player level `u8` (0: none) | `Account` | `Avatar` (items, skins, rename), `Matchmaker` (`next`), `Missions` (claims), `Trial` (the Puzzle's day prize), `Voyage`, `Colossus`, `Guild`, `Tournament` (event claims) |
-| `Stock` | `add(player, tiles)`, `take(player, tiles)`, `count(player, plan) -> u16` | `tiles`: up to 15 plan ids of 16 bits, 0 ends the list | `Account` | none: the chests and the shop that add tiles live in `Account` |
-| `Estate` | `estate(player) -> (felt252, Span<felt252>)` | head: Town Hall level `u8`, layout slots owned (bitmap `u8`), active slot `u8`; then the inventory, 15 counts of 16 bits per felt, by plan id | `Account` | `Village` (save, activate a layout: one read of everything it checks) |
+| `Stock` | as built by #1186 (B2): `add(player, plan, n) -> u16`, `add_plans(player, plans: u64, count)`, `has_all(player, counts: Span<felt252>) -> bool`, `inventory(player)`; no `take` (a layout uses tiles, it does not spend them), no remote side | `plans`: a plan code a byte, low first; `counts`: pages of the inventory | `Account` | none: the chests and the shop that add tiles live in `Account` |
+| `Estate` | as built by #1186 (B2): `estate(player) -> Estate { level: u8, slots: u8, bought: u8, inventory: Span<felt252> }` | the inventory's pages: 20 counters of 12 bits per felt, by plan id (`village-v2.md`); the active slot is `Village`'s own (#1189) | `Account` | `Village` (save, activate a layout: one read of everything it checks) |
 | `Spoils` | `grant(player, spoils)` | XP `u32`, chest kind `u8` (0 none, 1 basic, 2 rare, 3 epic), source `u8`, league `u8` (the caller's knowledge, for the chest's Cobble chance), cobbles `u32` | `Account` | `Story`, `Arena`, `Voyage` |
 | `Herald` | `report(player, outcome)` | mode `u8`, the tally of `quests::encode` `u128`, stars `u8`, flags `u8` (won, three stars, new star, surrendered, free game) | `Missions` | `Challenge`, `Trial`, `Story`, `Arena`, `Voyage`, `Colossus` |
 | `Organiser` | `enter(player, entry) -> felt252` (the game's seed), `record(player, result)` | `entry`: event kind `u8`, period `u32`, round `u8`; `result`: the same, game id `u32`, score `u32` | `Tournament`, `Guild` (the Joust) | `Trial` (the event kind picks the address) |
@@ -518,6 +518,13 @@ The calls between the game's contracts:
 - An achievement claim writes two slots (the record and the purse) in both layouts.
 - Open point 7 of #1178 (one class or two) is the owner's. The default, two classes, is merged; the one-class system file is
   in the pull request, not merged.
+
+## 11. The inventory, the Town Hall and the layout slots (B2, #1186)
+
+In `Account`: `StockComponent` (the inventory) and `HallComponent` (the founding, the Town Hall, the layout slots bought); the
+`Stock` port (local only) and the `Estate` port (`IEstate::estate`, `Village`'s one read). The storage, the measure that put the
+Town Hall in the purse's felt, the gas and the sizes are in `docs/architecture/village-v2.md`. The two rows of section 3 above
+are as built: the counters are 12 bits (the issue's), 20 a felt, not 16 bits and 15 a felt.
 
 ## How it was measured
 

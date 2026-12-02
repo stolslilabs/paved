@@ -15,6 +15,10 @@
       {
         "name": "xp",
         "type": "core::integer::u32"
+      },
+      {
+        "name": "estate",
+        "type": "core::integer::u8"
       }
     ]
   },
@@ -373,6 +377,111 @@
         "outputs": [
           {
             "type": "paved::systems::account::Pack"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "AccountEstateImpl",
+    "interface_name": "paved::systems::account::IAccountEstate"
+  },
+  {
+    "type": "interface",
+    "name": "paved::systems::account::IAccountEstate",
+    "items": [
+      {
+        "type": "function",
+        "name": "found",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "upgrade_town_hall",
+        "inputs": [
+          {
+            "name": "confirmed_price",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "buy_layout_slot",
+        "inputs": [
+          {
+            "name": "slot",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "confirmed_price",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "EstateImpl",
+    "interface_name": "paved::ports::estate::IEstate"
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<core::felt252>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<core::felt252>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::ports::estate::Estate",
+    "members": [
+      {
+        "name": "level",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "slots",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "bought",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "inventory",
+        "type": "core::array::Span::<core::felt252>"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "paved::ports::estate::IEstate",
+    "items": [
+      {
+        "type": "function",
+        "name": "estate",
+        "inputs": [
+          {
+            "name": "player_id",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::ports::estate::Estate"
           }
         ],
         "state_mutability": "view"
@@ -754,6 +863,90 @@
   },
   {
     "type": "event",
+    "name": "paved::components::stock::StockComponent::Event",
+    "kind": "enum",
+    "variants": []
+  },
+  {
+    "type": "event",
+    "name": "paved::components::hall::HallComponent::Founded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "starter",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::hall::HallComponent::TownHallUpgraded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "level",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "slots",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::hall::HallComponent::LayoutSlotBought",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "slot",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::hall::HallComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "Founded",
+        "type": "paved::components::hall::HallComponent::Founded",
+        "kind": "nested"
+      },
+      {
+        "name": "TownHallUpgraded",
+        "type": "paved::components::hall::HallComponent::TownHallUpgraded",
+        "kind": "nested"
+      },
+      {
+        "name": "LayoutSlotBought",
+        "type": "paved::components::hall::HallComponent::LayoutSlotBought",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::systems::account::Account::EconomySet",
     "kind": "struct",
     "members": [
@@ -792,6 +985,16 @@
       {
         "name": "PackEvent",
         "type": "paved::components::pack::PackComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "StockEvent",
+        "type": "paved::components::stock::StockComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "HallEvent",
+        "type": "paved::components::hall::HallComponent::Event",
         "kind": "flat"
       },
       {

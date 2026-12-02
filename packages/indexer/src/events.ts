@@ -533,6 +533,12 @@ export const IGNORED = [
   "AttackPlayed",
   "WiringSet",
   "NpcLevelSet",
+  // The village v2's estate in Account (#1186): a founding, a Town Hall's upgrade, a layout slot bought. No table reads them
+  // yet (the client reads `IEstate::estate`); their Cobbles are in the `CobblesSpent` indexed with them. Known by name so
+  // that the strict decoder never halts on an Account that emits them.
+  "Founded",
+  "TownHallUpgraded",
+  "LayoutSlotBought",
 ] as const;
 
 /**

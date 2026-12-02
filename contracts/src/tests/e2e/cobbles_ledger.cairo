@@ -201,7 +201,7 @@ fn day_of_rotation(rotation: u64) -> u64 {
 const XP_FIELD_MAX: u32 = 0xffffffff;
 
 fn round_trip_account(value: Account) {
-    let purse = Purse { cobbles: value.cobbles, xp: value.xp };
+    let purse = Purse { cobbles: value.cobbles, xp: value.xp, ..Default::default() };
     assert_eq!(PursePacking::unpack(PursePacking::pack(purse)), purse);
     let record = Record {
         credits: value.credits,
