@@ -1064,11 +1064,13 @@ moves are library calls to `Engine`, one per whole operation, and its class keep
   position'`); the free cell and the fit are the engine's.
 - **`Challenge`**: `spawn` and `spawn_free` draw the spawn's word (its salt is the host's) and call `start`; `build`
   and `discard` make one call each with `MoveRandom::Drawn(MOVE_KIND)`, so the engine draws after its one read of the
-  game and `Challenge.move_random` (the second read #1203 noted) is gone; `surrender` calls `finish`. The purchase, the
-  mint, the game-over report and the wiring stay in `Challenge`. `HostableComponent` and `PlayableComponent` stay
-  declared for their storage and events only (`upgrades.md`, "New live slots since the Engine class"). `challenge.cairo`
-  stays on `LEGACY`: its purchase, report and wiring are functions of the system file, and its test-only pin of the
-  dead fields (`DeadFieldsTrait`, read by `cold_paths_audit`) cannot leave it without changing that test.
+  game and `Challenge.move_random` (the second read #1203 noted) is gone; `surrender` calls `finish`. Its rules moved
+  to components, flat at the names it held them under: the wiring, the spawn pause and its guardian, the spawn counts,
+  the mint and the game-over report to `ChallengeComponent` (`components/challenge.cairo`), the purchase to
+  `PayableComponent`; the test-only pin of the dead fields (`DeadFieldsTrait`, read by `cold_paths_audit`) moved
+  beside the component and is re-exported at its old path. So `challenge.cairo` holds entry points only and left
+  `LEGACY` too. `HostableComponent` and `PlayableComponent` stay declared for their storage and events only
+  (`upgrades.md`, "New live slots since the Engine class").
 - **The class hash** of each: the constructor's last argument and the owner's `set_engine_class`
   (`EngineHostComponent`), read once per transaction. `scripts/deploy.sh` declares `Engine` first and passes it to
   both constructors. Zero, another class and an unset slot fail closed, tested in `tests::story` and
@@ -1079,7 +1081,7 @@ moves are library calls to `Engine`, one per whole operation, and its class keep
 | Class | Main | On `Engine` | The gate's prototype | Against the prototype |
 |---|---:|---:|---:|---:|
 | `Story` | 58,837 (71.8 %) | 15,576 (19.0 %) | 15,005 | +571 (+3.8 %) |
-| `Challenge` | 70,526 (86.1 %) | 16,540 (20.2 %) | 15,506 | +1,034 (+6.7 %) |
+| `Challenge` | 70,526 (86.1 %) | 16,595 (20.3 %) | 15,506 | +1,089 (+7.0 %) |
 | `Engine` | 63,814 | 63,814 | 64,168 | unchanged by this change |
 
 The differences against the prototypes, both within the 10 % of #1211: `Challenge` gained `Engine`'s setter and view
@@ -1089,20 +1091,22 @@ setter and view, and turns its moves into the engine's `ReplayMove` list with it
 are free in `Challenge` (open point 2 of #1211: nothing is added to it here).
 
 **Gas** (`contracts/tests/gas.cairo`, L2 gas, main at `208b976d9` against this branch; every scenario not listed is
-unchanged to the unit in both profiles). The figures are the gate's variant (E), to the unit:
+unchanged to the unit in both profiles). Before `Challenge`'s rules moved to components, the figures were the gate's
+variant (E) to the unit; the move changes a call by -700 to +900 (release and test), and `z5`'s game draws another seed
+(the class hash, so the address, changed: -12,740 in release):
 
 | Scenario | Release | Change | Test profile | Change |
 |---|---:|---:|---:|---:|
-| a simple move | 3,321,654 | -36,723 (-1.1 %) | 6,217,011 | -60,783 (-1.0 %) |
-| a0, c, d, e, f, z25 (moves) | | -36,343 to -36,723 | | -60,783 |
-| z24 move without a draw | 2,350,137 | -36,623 (-1.5 %) | 4,633,287 | -60,863 (-1.3 %) |
-| l game over on a build | 3,795,955 | -36,623 (-1.0 %) | 7,384,355 | -60,863 (-0.8 %) |
-| s game over on a discard | 2,241,061 | -41,493 (-1.8 %) | 4,175,961 | -83,583 (-2.0 %) |
-| g, i, k, x, y (closing by surrender) | | +120,920 (+5.2 to +7.0 %) | | +160,590 (+3.5 to +4.9 %) |
-| z6 free game over | 1,133,933 | +120,920 (+11.9 %) | 1,975,433 | +160,590 (+8.8 %) |
-| m, n spawn | | +126,430 (+1.1 to +1.2 %) | | +198,700 (+1.0 %) |
-| z5 free spawn | 3,999,026 | +126,430 (+3.3 %) | 8,530,320 | +198,900 (+2.4 %) |
-| z26 set the VRF provider | 199,230 | 0 | 272,550 | +400 |
+| a simple move | 3,322,454 | -35,923 (-1.1 %) | 6,217,911 | -59,883 (-1.0 %) |
+| a0, c, d, e, f, z25 (moves) | | -35,543 to -35,923 | | -59,883 |
+| z24 move without a draw | 2,350,937 | -35,823 (-1.5 %) | 4,634,187 | -59,963 (-1.3 %) |
+| l game over on a build | 3,796,755 | -35,823 (-0.9 %) | 7,384,955 | -60,263 (-0.8 %) |
+| s game over on a discard | 2,241,761 | -40,793 (-1.8 %) | 4,176,561 | -82,983 (-1.9 %) |
+| g, i, k, x, y (closing by surrender) | | +121,620 (+5.2 to +7.1 %) | | +161,190 (+3.5 to +4.9 %) |
+| z6 free game over | 1,134,633 | +121,620 (+12.0 %) | 1,976,233 | +161,390 (+8.9 %) |
+| m, n spawn | | +125,730 (+1.1 %) | | +198,900 (+1.0 %) |
+| z5 free spawn | 3,986,286 | +113,690 (+2.9 %) | 8,515,480 | +184,060 (+2.2 %) |
+| z26 set the VRF provider | 199,230 | 0 | 272,950 | +800 |
 | `Story.submit_run`, 38 tiles (`test_story_gas_submit_38`) | | | 163,922,150 | +2,767,060 (+1.7 %) |
 | `Story.submit_run`, 72 tiles | | | 327,859,822 | +5,057,180 (+1.6 %) |
 

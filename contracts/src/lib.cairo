@@ -134,6 +134,7 @@ pub mod ports {
 pub mod components {
     pub mod bucketable;
     pub mod campaigns;
+    pub mod challenge;
     pub mod crownable;
     pub mod deckable;
     pub mod drawable;

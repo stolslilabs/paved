@@ -264,7 +264,7 @@ feature code and a library dispatcher, and the merges of A4 and #1189 (B5) becom
 measure.
 
 **As built on `Engine`** (#1211, A7; `class-headroom.md`, "As built: `Story` and `Challenge` on `Engine`"): `Story`
-15,576 (from 58,837) and `Challenge` 16,540 (from 70,526), release CASM at `208b976d9`; `Engine` 63,814. The rows of
+15,576 (from 58,837) and `Challenge` 16,595 (from 70,526), release CASM at `208b976d9`; `Engine` 63,814. The rows of
 `Challenge` and `Story` in the map above are the fallback's and are replaced by these: about 57,000 felts are free in
 `Challenge` and 58,000 in `Story`, what may share their classes being the map's question (open point 2 of #1211).
 
@@ -319,7 +319,7 @@ impl, an impl `of <Name>Port<ContractState>`, `#[external(v0)]`, `#[constructor]
 visibility (`pub`, `pub(crate)`, ...) or qualifier (`const`, `extern`) (comments and strings removed first;
 declarations of traits ignored). It found **175 such functions in 11 of the 13 system
 files** at A1 (`Setup` 51, `Economy` 22, `Story` 17, `Vault` 16, `Arena` 15, `Matchmaker` 14, `Village` 13, `Challenge` 10,
-`Collection` 8, `Rewards` 8, `Avatar` 1); `Setup` passes since #1181 (A3), which left 124 in 10; `Setup` is gone and `Avatar` passes since #1182 (A4), which leaves 123 in 9. Those 9 are listed in the script's `LEGACY`, each with the issue that thins
+`Collection` 8, `Rewards` 8, `Avatar` 1); `Setup` passes since #1181 (A3), which left 124 in 10; `Setup` is gone and `Avatar` passes since #1182 (A4), which leaves 123 in 9; `Story` and `Challenge` pass since #1211 (A7), which leaves 7. Those 7 are listed in the script's `LEGACY`, each with the issue that thins
 it where one is planned. Every other system file, and every new one, is checked. The check also fails when a listed
 file passes or no longer exists, so the list only shrinks: the pull request that thins a file removes its line. It
 cannot see a rule written inside an entry point's body; the review does.

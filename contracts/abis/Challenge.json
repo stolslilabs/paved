@@ -1178,6 +1178,12 @@
   },
   {
     "type": "event",
+    "name": "paved::components::challenge::ChallengeComponent::Event",
+    "kind": "enum",
+    "variants": []
+  },
+  {
+    "type": "event",
     "name": "paved::systems::challenge::MissionsSet",
     "kind": "struct",
     "members": [
@@ -1285,6 +1291,11 @@
       {
         "name": "EngineHostEvent",
         "type": "paved::components::engine_host::EngineHostComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "ChallengeEvent",
+        "type": "paved::components::challenge::ChallengeComponent::Event",
         "kind": "flat"
       },
       {

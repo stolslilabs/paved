@@ -249,6 +249,10 @@ one variable, the flat `engine_host` substorage of `EngineHostComponent`; nothin
 - **`Challenge`'s games** stay where they were: `HostableComponent` and `PlayableComponent` stay declared in `Challenge`
   (flat) for their storage and events, and `Engine` declares the same components, so its code, run on `Challenge`'s
   storage, reads and writes the same names; `PavedStorage` (`selector!("paved")`) is shared by both.
+- **`Challenge`'s own rules** moved into `ChallengeComponent`, a flat substorage at the names `Challenge` declared
+  (`missions`, `guardian`, `spawn_paused`, `vrf_spawn_counts`, `economy`, `collection`), and its purchase into
+  `PayableComponent` (whose `token_address` it already held): no address moves. `cold_paths_audit` pins them by name,
+  and the G1, G4, D18 and D19 upgrade tests read them back across the upgrade.
 - **The upgrade's step.** The open point 4 of #1178 defaults to a fresh deployment, so no in-place upgrade of the
   deployed `Challenge` is planned. If one runs, it is one multicall: declare `Engine` first, then `upgrade` and
   `set_engine_class` in the same transaction, so no transaction runs the new class with the slot at 0. Run alone, the

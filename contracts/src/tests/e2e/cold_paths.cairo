@@ -345,7 +345,9 @@ pub fn daily_paid_in(
 /// `spawn` pays by `transferFrom` from `Daily` to `Economy`, after the game is stored, then
 /// `Economy.purchase` runs on the stored game, with the values `Lobby` passed before D-24.
 #[test]
-#[available_gas(l2_gas: 35518046)]
+// #1211: measured. `Challenge`'s new class hash moves its address, so the mock draw gives this
+// test's game another seed and first tile; the calls are the same
+#[available_gas(l2_gas: 36300653)]
 fn test_cold_paths_spawn_writes_state_before_the_transfer() {
     start_cheat_block_timestamp_global(100);
     let spied = spied_daily();
@@ -393,7 +395,9 @@ fn test_cold_paths_spawn_passes_a_referrer_other_than_the_payer() {
 
 /// The payer as its own referrer is ignored: the purchase goes on with no referrer.
 #[test]
-#[available_gas(l2_gas: 34010645)]
+// #1211: measured. `Challenge`'s new class hash moves its address, so the mock draw gives this
+// test's game another seed and first tile; the calls are the same
+#[available_gas(l2_gas: 34793252)]
 fn test_cold_paths_spawn_ignores_the_payer_as_referrer() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, PLAYER(), 0);
@@ -405,7 +409,9 @@ fn test_cold_paths_spawn_ignores_the_payer_as_referrer() {
 /// A zero referrer is no referral (`test_cold_paths_spawn_writes_state_before_the_transfer`
 /// passes zero too): the purchase gets zero.
 #[test]
-#[available_gas(l2_gas: 34008461)]
+// #1211: measured. `Challenge`'s new class hash moves its address, so the mock draw gives this
+// test's game another seed and first tile; the calls are the same
+#[available_gas(l2_gas: 34791068)]
 fn test_cold_paths_spawn_zero_referrer_is_no_referral() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -497,7 +503,9 @@ fn test_cold_paths_game_over_by_discard_reports_once() {
 }
 
 #[test]
-#[available_gas(l2_gas: 44403889)]
+// #1211: measured. `Challenge`'s new class hash moves its address, so the mock draw gives this
+// test's game another seed and first tile; the calls are the same
+#[available_gas(l2_gas: 45187096)]
 fn test_cold_paths_game_over_by_surrender_reports_once() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
