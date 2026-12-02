@@ -1,9 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import * as m from "motion/react-m";
 import { useReducedMotionConfig } from "motion/react";
 import { CHAT_MESSAGE_MAX, CHAT_REPORT_REASONS, chatLength, formatDate, formatInteger, type ChatReportReason } from "@paved/game-core";
-import { ChatRefusedError, type ChatMessage, type ChatPageHead, type ConversationSummary } from "../../data/social-source";
-import { CHAT_REFUSALS, PRIVATE_NOTICE, REPORT_REASONS, REPORT_REVEAL, UNREADABLE_MESSAGE, chatErrorText, conversationName } from "../../lib/chat-text";
+import { ChatRefusedError, type ChatMessage, type ChatPageHead, type ChatReplyTarget, type ConversationSummary } from "../../data/social-source";
+import { CHAT_REFUSALS, PRIVATE_NOTICE, REPLY_TARGET_TEXT, REPORT_REASONS, REPORT_REVEAL, UNREADABLE_MESSAGE, chatErrorText, conversationName } from "../../lib/chat-text";
 import { logLine } from "../../lib/guild-text";
 import { LEAGUES } from "../../lib/pvp-rules";
 import { cn } from "../../lib/utils";
@@ -35,6 +35,8 @@ export type ChatMessageAction = { type: "report"; id: string; reason: ChatReport
 const AT_BOTTOM_PX = 48;
 /** How near the top (px) the older page is loaded. */
 const NEAR_TOP_PX = 120;
+/** How long (ms) the message a reply's line jumped to stays lit. */
+const JUMP_LIT_MS = 1600;
 
 /** The room (px) kept under the chat page's conversation when a phone's keyboard shrinks the visual viewport. */
 const KEYBOARD_GAP_PX = 8;
@@ -124,9 +126,45 @@ interface MessageRowProps {
   mayMute: boolean;
   /** It came while the conversation was shown: it fades in (no motion with reduced motion). */
   arrived: boolean;
+  /** A reply's line just jumped to it: lit for a moment. */
+  lit: boolean;
   onOpenPlayer?: (address: string) => void;
+  /** Starts a reply to it; none where the player may not write. */
+  onReply?: (m: ChatMessage) => void;
+  /** The field takes the focus, once the menu that started a reply is closed. */
+  onReplyStarted?: () => void;
+  /** Shows the message this one answers; none while that one is not among the messages read. */
+  onJump?: (id: string) => void;
   onReport: (m: ChatMessage) => void;
   onMute: (m: ChatMessage) => void;
+}
+
+/**
+ * Above a reply's bubble (the owner's ask of 2026-12-02: a reply as Twitch's and Discord's): the message it answers on one
+ * line, its author then its text, cut at the line's end; in its place, that it is deleted, unreadable on this device or not
+ * available. A tap shows that message where it is in the conversation (`onJump`), lit for a moment.
+ */
+function ReplyLine({ target, onJump }: { target: ChatReplyTarget; onJump?: () => void }) {
+  const shown = target.state === "shown";
+  const who = target.author === null ? null : target.mine ? "You" : (target.author.name ?? shortAddress(target.author.address));
+  const text = target.state === "shown" ? target.text : REPLY_TARGET_TEXT[target.state];
+  return (
+    <button
+      type="button"
+      data-slot="chat-reply-to"
+      data-state={target.state}
+      disabled={!onJump}
+      onClick={onJump}
+      // The line is cut at its end: its whole words on hover and for a screen reader.
+      title={who ? `${who}: ${text}` : text}
+      aria-label={who ? `In reply to ${who}: ${text}` : text}
+      className="state-layer relative flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-left text-xs font-semibold text-muted-foreground outline-none enabled:after:absolute enabled:after:inset-x-0 enabled:after:-inset-y-2"
+    >
+      <Icon name="reply" size="xs" className="shrink-0" />
+      {who && <span className="max-w-[45%] shrink-0 truncate font-bold text-foreground">{who}</span>}
+      <span className={cn("min-w-0 truncate", !shown && "pr-0.5 italic")}>{text}</span>
+    </button>
+  );
 }
 
 /**
@@ -147,8 +185,10 @@ const QUIET_BUBBLE = "bg-secondary/50 text-sm text-muted-foreground italic";
  * link or an address is never made clickable; no guild's tag, the owner's ask of 2026-11-05: the name opens the profile); the player's own at the right, in a gold bubble. "Message deleted", one this device cannot
  * open (#997), or an event of the guild's log, centred.
  */
-function MessageRow({ message: msg, now, timeZone, mayMute, arrived, onOpenPlayer, onReport, onMute }: MessageRowProps) {
+function MessageRow({ message: msg, now, timeZone, mayMute, arrived, lit, onOpenPlayer, onReply, onReplyStarted, onJump, onReport, onMute }: MessageRowProps) {
   const reduced = useReducedMotionConfig();
+  // The menu's Reply was picked: as the menu closes, the focus goes to the field, not back to the menu's button.
+  const replied = useRef(false);
   const motion = arrived && !reduced ? { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.2 } } : {};
   if (msg.kind === "event" && msg.event)
     return (
@@ -163,7 +203,8 @@ function MessageRow({ message: msg, now, timeZone, mayMute, arrived, onOpenPlaye
   const author = msg.author;
   const name = authorName(msg);
   const mine = msg.mine;
-  const hasMenu = !msg.deleted && (msg.mayReport || (mayMute && !mine && author !== null));
+  const mayReply = onReply !== undefined && !msg.deleted && !msg.unreadable;
+  const hasMenu = !msg.deleted && (mayReply || msg.mayReport || (mayMute && !mine && author !== null));
   const menu = hasMenu && (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
@@ -171,7 +212,26 @@ function MessageRow({ message: msg, now, timeZone, mayMute, arrived, onOpenPlaye
           <Icon name="ellipsis" size="sm" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(e) => {
+          if (!replied.current) return;
+          replied.current = false;
+          e.preventDefault();
+          onReplyStarted?.();
+        }}
+      >
+        {mayReply && (
+          <DropdownMenuItem
+            onSelect={() => {
+              replied.current = true;
+              onReply(msg);
+            }}
+          >
+            <Icon name="reply" size="xs" fixedWidth />
+            Reply
+          </DropdownMenuItem>
+        )}
         {author && !mine && (
           <DropdownMenuItem onSelect={() => onOpenPlayer?.(author.address)}>
             <Icon name="user" size="xs" fixedWidth />
@@ -204,7 +264,14 @@ function MessageRow({ message: msg, now, timeZone, mayMute, arrived, onOpenPlaye
     );
   else text = <p className={cn(BUBBLE, "whitespace-pre-wrap wrap-break-word", mine ? MINE_BUBBLE : OTHER_BUBBLE)}>{msg.text}</p>;
   return (
-    <m.li {...motion} data-slot="chat-message" data-mine={mine || undefined} className={cn("flex min-w-0 items-start gap-2.5 px-2 py-2", mine && "flex-row-reverse")}>
+    <m.li
+      {...motion}
+      data-slot="chat-message"
+      data-message-id={msg.id}
+      data-mine={mine || undefined}
+      data-lit={lit || undefined}
+      className={cn("flex min-w-0 items-start gap-2.5 rounded-xl px-2 py-2 transition-colors duration-500", mine && "flex-row-reverse", lit && "bg-primary/15")}
+    >
       <button
         type="button"
         aria-label={author ? `${name}'s profile` : name}
@@ -230,6 +297,7 @@ function MessageRow({ message: msg, now, timeZone, mayMute, arrived, onOpenPlaye
           {author && <LevelStar level={author.level} />}
           <span className="shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">{messageTime(msg.at, now, timeZone)}</span>
         </div>
+        {msg.replyTo && <ReplyLine target={msg.replyTo} onJump={onJump && (() => onJump(msg.replyTo!.id))} />}
         {/* The message's menu beside its bubble, on the side away from the avatar: the name's line keeps its room (the book's). */}
         <div className={cn("flex max-w-full min-w-0 items-center gap-1", mine && "flex-row-reverse")}>
           {text}
@@ -333,13 +401,15 @@ export interface ChatConversationProps {
   /** The conversation's title: the other player's profile, or the guild's page. */
   onOpenTitle?: () => void;
   onOpenPlayer?: (address: string) => void;
-  /** Sends a message; resolves once kept, rejects with why (a `ChatRefusedError`). */
-  onSend?: (text: string) => Promise<unknown>;
+  /** Sends a message, `replyTo` the ID of the message it answers (null: none); resolves once kept, rejects with why (a `ChatRefusedError`). */
+  onSend?: (text: string, replyTo: string | null) => Promise<unknown>;
   onAction?: (action: ChatMessageAction) => Promise<unknown>;
   /** A request: accept (the conversation opens) or decline (it goes away). */
   onAnswer?: (accept: boolean) => Promise<unknown>;
   /** The draft the field starts with (the stories'). */
   initialDraft?: string;
+  /** The message the field starts as a reply to (the stories'). */
+  initialReply?: string;
   /** The message whose report dialog starts open (the stories'). */
   initialReport?: string;
   /** The Encryption sheet starts open (the stories'). */
@@ -357,7 +427,9 @@ export interface ChatConversationProps {
  * pill when one comes while the player reads older ones; then the field, which stays above a phone's keyboard (its height follows
  * `visualViewport`). In private: the notice of the first conversation, a request's Accept and Decline, and a note while the
  * player's own request waits. Each message's menu: Profile, Mute (the World and the guild), Report (no Delete: on the ledger, a message
- * stays). A write refused by the rules says why; the rate limits count down to when the player may send again. End-to-end
+ * stays), and Reply where the player may write: the field then says whom it answers, with a cross to drop it, and the message sent
+ * shows the one it answers on a line above its bubble, a tap away from it (`ReplyLine`).
+ * A write refused by the rules says why; the rate limits count down to when the player may send again. End-to-end
  * encryption (#997): a line under the title says what is encrypted (the World is public; in private, the conversation's opening, until
  * its first message, as the notice), a joiner's line in the guild, the other's key changes among the messages,
  * a message this device cannot open in place of its text, what a report reveals, and in private the Encryption sheet with the
@@ -383,6 +455,7 @@ export function ChatConversation({
   onAction,
   onAnswer,
   initialDraft = "",
+  initialReply,
   initialReport,
   initialEncryptionOpen = false,
   fill = false,
@@ -391,6 +464,12 @@ export function ChatConversation({
   const scroller = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(initialDraft);
+  // The message the draft answers, by its ID: read from the messages, so that one deleted or gone meanwhile drops the reply.
+  const [replyingId, setReplyingId] = useState<string | null>(initialReply ?? null);
+  const replying = replyingId === null ? null : (messages.find((x) => x.id === replyingId && x.kind === "message" && !x.deleted && !x.unreadable) ?? null);
+  const loaded = useMemo(() => new Set(messages.map((x) => x.id)), [messages]);
+  const [lit, setLit] = useState<string | null>(null);
+  const reduced = useReducedMotionConfig();
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [retryAt, setRetryAt] = useState<number | null>(null);
@@ -443,7 +522,28 @@ export function ChatConversation({
     setUnseen(0);
     setAtBottom(true);
   };
-
+  // The reply's bar takes its room from the messages: a reader at the latest ones stays at them as it comes and goes.
+  const replyBar = replying !== null;
+  const pinned = useRef(atBottom);
+  useLayoutEffect(() => {
+    pinned.current = atBottom;
+  }, [atBottom]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [replyBar]);
+  // A reply's line: the message it answers comes to the middle of the messages, lit for a moment.
+  const jumpTo = (id: string) => {
+    const row = Array.from(scroller.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []).find((el) => el.dataset.messageId === id);
+    if (!row) return;
+    row.scrollIntoView?.({ block: "center", behavior: reduced ? "auto" : "smooth" });
+    setLit(id);
+  };
+  useEffect(() => {
+    if (lit === null) return;
+    const timer = setTimeout(() => setLit(null), JUMP_LIT_MS);
+    return () => clearTimeout(timer);
+  }, [lit]);
 
   const c = head?.conversation;
   const name = c ? conversationName(c, shortAddress) : "";
@@ -477,9 +577,10 @@ export function ChatConversation({
     if (text === "" || tooLong || sending || wait > 0 || !onSend) return;
     setSending(true);
     setSendError(null);
-    onSend(text)
+    onSend(text, replying?.id ?? null)
       .then(() => {
         setDraft("");
+        setReplyingId(null);
         setRetryAt(null);
       })
       .catch((err: unknown) => {
@@ -614,7 +715,11 @@ export function ChatConversation({
                     timeZone={timeZone}
                     mayMute={c?.kind !== "private"}
                     arrived={baseline !== null && msg.at > baseline}
+                    lit={lit === msg.id}
                     onOpenPlayer={onOpenPlayer}
+                    onReply={head && !refusal && onSend ? (x) => setReplyingId(x.id) : undefined}
+                    onReplyStarted={() => field.current?.focus()}
+                    onJump={msg.replyTo && msg.replyTo.state !== "unavailable" && loaded.has(msg.replyTo.id) ? jumpTo : undefined}
                     onReport={setReporting}
                     onMute={(x) => void actions.run({ type: "mute", address: x.author!.address })}
                   />,
@@ -655,38 +760,56 @@ export function ChatConversation({
             <Notice icon={refusal === "level-low" ? "lock" : undefined}>{CHAT_REFUSALS[refusal]}</Notice>
           ) : (
             head && (
-              <form className="flex min-w-0 items-center gap-2" onSubmit={send}>
-                <div className="relative flex min-w-0 flex-1">
-                  <input
-                    ref={field}
-                    type="text"
-                    aria-label={`Message ${name}`}
-                    placeholder={placeholder}
-                    enterKeyHint="send"
-                    autoComplete="off"
-                    value={draft}
-                    onChange={(e) => {
-                      setDraft(e.target.value);
-                      if (sendError) setSendError(null);
-                    }}
-                    className={cn("min-h-12 w-full min-w-0 rounded-xl border border-input bg-secondary px-4 py-2 text-base font-semibold outline-none placeholder:text-muted-foreground", nearLimit && "pr-20")}
-                  />
-                  {/* The count past 80 % of the limit only (the book's field has none), inside the field's end; read out as it changes. */}
-                  <span aria-live="polite" className={cn("numeric pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs font-bold", tooLong ? "text-warning" : "text-muted-foreground")}>
-                    {nearLimit && `${formatInteger(length)}/${formatInteger(CHAT_MESSAGE_MAX)}`}
-                  </span>
-                </div>
-                <Button
-                  type="submit"
-                  className="h-12 w-16 shrink-0 rounded-xl"
-                  style={GOLD_RAISED}
-                  loading={sending}
-                  disabled={draft.trim() === "" || tooLong || wait > 0}
-                  aria-label={wait > 0 ? `Send, in ${formatInteger(wait)} s` : "Send"}
-                >
-                  {wait > 0 ? <span className="numeric text-outline font-bold text-foreground">{formatInteger(wait)} s</span> : <UiIcon name="send" px={32} className="drawer-icon size-8" />}
-                </Button>
-              </form>
+              <>
+                {replying && (
+                  <div data-slot="chat-replying" className="flex min-w-0 items-center gap-2 rounded-xl bg-secondary/60 py-0.5 pr-0.5 pl-3">
+                    <Icon name="reply" size="sm" className="shrink-0 text-muted-foreground" />
+                    <p title={`${authorName(replying)}: ${replying.text}`} className="flex min-w-0 flex-1 flex-col text-xs leading-snug font-semibold">
+                      <span className="truncate text-muted-foreground">
+                        Replying to <span className="font-bold text-foreground">{replying.mine ? "yourself" : authorName(replying)}</span>
+                      </span>
+                      <span className="truncate text-muted-foreground">
+                        {replying.text}
+                      </span>
+                    </p>
+                    <Button type="button" size="icon" variant="ghost" className="shrink-0 text-muted-foreground" aria-label="Cancel the reply" onClick={() => setReplyingId(null)}>
+                      <Icon name="xmark" size="sm" />
+                    </Button>
+                  </div>
+                )}
+                <form className="flex min-w-0 items-center gap-2" onSubmit={send}>
+                  <div className="relative flex min-w-0 flex-1">
+                    <input
+                      ref={field}
+                      type="text"
+                      aria-label={`Message ${name}`}
+                      placeholder={placeholder}
+                      enterKeyHint="send"
+                      autoComplete="off"
+                      value={draft}
+                      onChange={(e) => {
+                        setDraft(e.target.value);
+                        if (sendError) setSendError(null);
+                      }}
+                      className={cn("min-h-12 w-full min-w-0 rounded-xl border border-input bg-secondary px-4 py-2 text-base font-semibold outline-none placeholder:text-muted-foreground", nearLimit && "pr-20")}
+                    />
+                    {/* The count past 80 % of the limit only (the book's field has none), inside the field's end; read out as it changes. */}
+                    <span aria-live="polite" className={cn("numeric pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs font-bold", tooLong ? "text-warning" : "text-muted-foreground")}>
+                      {nearLimit && `${formatInteger(length)}/${formatInteger(CHAT_MESSAGE_MAX)}`}
+                    </span>
+                  </div>
+                  <Button
+                    type="submit"
+                    className="h-12 w-16 shrink-0 rounded-xl"
+                    style={GOLD_RAISED}
+                    loading={sending}
+                    disabled={draft.trim() === "" || tooLong || wait > 0}
+                    aria-label={wait > 0 ? `Send, in ${formatInteger(wait)} s` : "Send"}
+                  >
+                    {wait > 0 ? <span className="numeric text-outline font-bold text-foreground">{formatInteger(wait)} s</span> : <UiIcon name="send" px={32} className="drawer-icon size-8" />}
+                  </Button>
+                </form>
+              </>
             )
           )}
           <InlineError title="Send" message={sendError} />

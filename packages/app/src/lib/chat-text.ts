@@ -1,5 +1,5 @@
 import { CHAT_MESSAGE_MAX, CHAT_WORLD_MIN_LEVEL, CHAT_WORLD_PER_MINUTE, formatInteger, type ChatReportReason } from "@paved/game-core";
-import { ChatRefusedError, type ChatWriteRefusal, type ConversationSummary } from "../data/social-source";
+import { ChatRefusedError, type ChatReplyTarget, type ChatWriteRefusal, type ConversationSummary } from "../data/social-source";
 
 // The messages' words (#955): why a write is refused, the report's reasons, and a conversation's name, as the Chat tab and
 // the conversations say them. Game-core holds the rules; this is how the pages read them.
@@ -67,6 +67,13 @@ export const JOINER_LINE = "Messages from before you joined are not shown";
 
 /** A sealed message this device cannot open, in the place of its text (#997, point 6). */
 export const UNREADABLE_MESSAGE = "This message can't be read on this device";
+
+/** What a reply shows in the place of the answered message's text when that text is not shown (`ChatReplyTarget.state`). */
+export const REPLY_TARGET_TEXT: Record<Exclude<ChatReplyTarget["state"], "shown">, string> = {
+  deleted: "Original message deleted",
+  unreadable: UNREADABLE_MESSAGE,
+  unavailable: "Original message not available",
+};
 
 /** The other player's new key, as a line of the conversation (#997, point 10). */
 export const keyChangedLine = (otherName: string): string => `${otherName}'s security key changed`;
