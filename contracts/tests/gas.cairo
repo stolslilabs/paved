@@ -206,7 +206,9 @@ pub const CEILING_MM_RELEASE: u128 = 2091957;
 // yet).
 // XP v2 (#1185): a Challenge game over gives no XP (g, i, l, s, x, z6, k and y lose their
 // `XpGained`; their ceilings hold). z22 and z22b, `ISpoils::grant` of an attack's XP without and
-// with a level gained (the call to `Missions` included), measured + 5 %; z23 is measured after a
+// with a level gained (the call to `Missions` included): not measured locally (the test build
+// passes the machine's memory cap), set to `credit_xp`'s ceiling (measured 772,338 + 5 %, the same
+// path plus the spoils' decoding) until CI's `Test game` gives the figure; z23 is measured after a
 // grant (the player's games give no XP).
 pub const CEILING_GRANT: u128 = 810955;
 pub const CEILING_GRANT_LEVEL_UP: u128 = 810955;
