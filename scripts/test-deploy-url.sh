@@ -2105,7 +2105,7 @@ done
 for mode in step smoke; do
   dd_case; dd_run step >/dev/null; dd_edit old-quest-3
   out="$(dd_run "$mode")"; rc=$?
-  if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"quest 3 is defined on Setup, but this set leaves quests 2 to 4 undefined (four dailies a day): it would show seven dailies; nothing more was sent"* ]] || ! fg_clean "$out"; then
+  if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"quest 3 is defined on Missions, but this set leaves quests 2 to 4 undefined (four dailies a day): it would show seven dailies; nothing more was sent"* ]] || ! fg_clean "$out"; then
     dd_fail "quest 3 defined on Setup, $mode: expected a non-zero exit, nothing sent, the message, got $rc" "$out"
   else
     echo "ok: the fresh path's definitions $mode dies when Setup holds quest 3 (seven dailies would be live), nothing sent"
@@ -2113,7 +2113,7 @@ for mode in step smoke; do
 done
 dd_case; dd_run step >/dev/null; dd_edit old-quest-3-retired
 out="$(dd_run smoke)"; rc=$?
-if [[ $rc -ne 0 || "$out" != *"Setup holds every definition, each as specified"* ]]; then
+if [[ $rc -ne 0 || "$out" != *"Missions holds every definition, each as specified"* ]]; then
   dd_fail "quest 3 defined and retired: expected exit 0, got $rc" "$out"
 else
   echo "ok: the fresh smoke accepts a retired quest 3 (not live)"
@@ -2121,14 +2121,14 @@ fi
 # The smoke: every definition as specified passes, also with a quest and an achievement retired since (live state).
 dd_case; dd_run step >/dev/null
 out="$(dd_run smoke)"; rc=$?
-if [[ $rc -ne 0 || -s "$rp/bin/sent.log" || "$out" != *"Setup holds every definition, each as specified: quests 1 and 5 to 16, achievements 1 to 16 (v1 and v2a)"* ]]; then
+if [[ $rc -ne 0 || -s "$rp/bin/sent.log" || "$out" != *"Missions holds every definition, each as specified: quests 1 and 5 to 16, achievements 1 to 16 (v1 and v2a)"* ]]; then
   dd_fail "the smoke on a complete Setup: expected exit 0 and nothing sent, got $rc" "$out"
 else
   echo "ok: the fresh smoke reads quests 1 and 5 to 16 and achievements 1 to 16 back as specified"
 fi
 dd_edit retired
 out="$(dd_run smoke)"; rc=$?
-if [[ $rc -ne 0 || "$out" != *"Setup holds every definition, each as specified"* ]]; then
+if [[ $rc -ne 0 || "$out" != *"Missions holds every definition, each as specified"* ]]; then
   dd_fail "the smoke with a retired quest and a retired achievement: expected exit 0, got $rc" "$out"
 else
   echo "ok: the fresh smoke accepts a retired quest and a retired achievement (the owner's retirement is not a change of the definition)"
@@ -2143,9 +2143,9 @@ else
 fi
 rm -f "$rp/bin/storage" "$rp/bin/calls.log" "$rp/bin/cobbles" "$rp/bin/shop"
 
-# S1 audit: no external entry point of Challenge or Setup takes a Mode (Challenge fixes it: Mode::Challenge; the Lobby class
+# S1 audit: no external entry point of Challenge, Account or Missions (Setup until #1182) takes a Mode (Challenge fixes it: Mode::Challenge; the Lobby class
 # that took one is gone since D-24). Read from the committed ABIs, which CI checks against the build.
-for contract in Challenge Setup; do
+for contract in Challenge Account Missions; do
   abi="$here/../contracts/abis/$contract.json"
   if python3 -I - "$abi" <<'PY'
 import json, sys
