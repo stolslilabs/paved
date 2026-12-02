@@ -810,36 +810,6 @@
   },
   {
     "type": "event",
-    "name": "paved::components::campaigns::CampaignsComponent::Event",
-    "kind": "enum",
-    "variants": []
-  },
-  {
-    "type": "event",
-    "name": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "class_hash",
-        "type": "core::starknet::class_hash::ClassHash",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::components::engine_host::EngineHostComponent::Event",
-    "kind": "enum",
-    "variants": [
-      {
-        "name": "EngineClassSet",
-        "type": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
-        "kind": "nested"
-      }
-    ]
-  },
-  {
-    "type": "event",
     "name": "paved::systems::story::Story::MissionsSet",
     "kind": "struct",
     "members": [
@@ -958,6 +928,57 @@
   },
   {
     "type": "event",
+    "name": "paved::components::campaigns::CampaignsComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "MissionsSet",
+        "type": "paved::systems::story::Story::MissionsSet",
+        "kind": "nested"
+      },
+      {
+        "name": "CampaignSet",
+        "type": "paved::systems::story::Story::CampaignSet",
+        "kind": "nested"
+      },
+      {
+        "name": "LevelSet",
+        "type": "paved::systems::story::Story::LevelSet",
+        "kind": "nested"
+      },
+      {
+        "name": "RunSubmitted",
+        "type": "paved::systems::story::Story::RunSubmitted",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "class_hash",
+        "type": "core::starknet::class_hash::ClassHash",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::engine_host::EngineHostComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "EngineClassSet",
+        "type": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::systems::story::Story::Event",
     "kind": "enum",
     "variants": [
@@ -985,26 +1006,6 @@
         "name": "EngineHostEvent",
         "type": "paved::components::engine_host::EngineHostComponent::Event",
         "kind": "flat"
-      },
-      {
-        "name": "MissionsSet",
-        "type": "paved::systems::story::Story::MissionsSet",
-        "kind": "nested"
-      },
-      {
-        "name": "CampaignSet",
-        "type": "paved::systems::story::Story::CampaignSet",
-        "kind": "nested"
-      },
-      {
-        "name": "LevelSet",
-        "type": "paved::systems::story::Story::LevelSet",
-        "kind": "nested"
-      },
-      {
-        "name": "RunSubmitted",
-        "type": "paved::systems::story::Story::RunSubmitted",
-        "kind": "nested"
       }
     ]
   }

@@ -11,6 +11,8 @@
 //! check of the two engines on long decks).
 
 use core::testing::get_available_gas;
+// `Story`'s events are `CampaignsComponent`'s since #1211, emitted flat: same names, keys and data
+use paved::components::campaigns::CampaignsComponent::Event as StoryEvent;
 use paved::components::missions::MissionsComponent::{CobblesClaimed, Event as MissionsEvent};
 use paved::constants::CENTER;
 use paved::engine::{IEngineHostDispatcher, IEngineHostDispatcherTrait};
@@ -18,7 +20,7 @@ use paved::systems::missions::{
     IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsStoryDispatcher,
     IMissionsStoryDispatcherTrait,
 };
-use paved::systems::story::Story::{Event as StoryEvent, RunSubmitted};
+use paved::systems::story::Story::RunSubmitted;
 use paved::systems::story::{
     IStoryDispatcher, IStoryDispatcherTrait, IStoryMissionsDispatcher,
     IStoryMissionsDispatcherTrait, StoryCampaign, StoryMove, StoryTile, star_unit, stars_at,

@@ -264,11 +264,12 @@ feature code and a library dispatcher, and the merges of A4 and #1189 (B5) becom
 measure.
 
 **As built on `Engine`** (#1211, A7; `class-headroom.md`, "As built: `Story` and `Challenge` on `Engine`"): `Story`
-15,576 (from 58,837) and `Challenge` 16,604 (from 70,526), release CASM at `208b976d9`; `Engine` 63,814. The rows of
+15,592 (from 58,837) and `Challenge` 16,519 (from 70,526), release CASM at `208b976d9`; `Engine` 63,814. The rows of
 `Challenge` and `Story` in the map above are the fallback's and are replaced by these: about 57,000 felts are free in
 `Challenge` and 58,000 in `Story`, what may share their classes being the map's question (open point 2 of #1211). `Challenge`'s rules are
 `ChallengeComponent`'s, behind five new ports (`ports/engine.cairo`, `draw.cairo`, `missions.cairo`, `purchase.cairo`,
-`mint.cairo`) and `Access`.
+`mint.cairo`) and `Access`; `Story`'s are `CampaignsComponent`'s, behind two (`ports/replay.cairo`, `stars.cairo`)
+and `Access`.
 
 ### Calls
 

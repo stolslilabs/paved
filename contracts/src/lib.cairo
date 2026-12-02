@@ -131,8 +131,10 @@ pub mod ports {
     pub mod missions;
     pub mod purchase;
     pub mod purse;
+    pub mod replay;
     pub mod rewards;
     pub mod spoils;
+    pub mod stars;
     pub mod stock;
 }
 

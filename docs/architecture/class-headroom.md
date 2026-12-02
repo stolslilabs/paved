@@ -1057,9 +1057,13 @@ The two hosts no other issue moves (`Village` and `Arena` move with #1189 and #1
 moves are library calls to `Engine`, one per whole operation, and its class keeps its own feature.
 
 - **`Story`**: `submit_run` is one `replay` call for the whole run (a new board, not kept, every move checked and
-  fitted); the level's reads, the unlock, the stars, the best score and the payment through `Missions` stay in
-  `Story`. The campaigns' storage and rules moved to `CampaignsComponent` (`components/campaigns.cairo`, flat at the
-  same names), so `story.cairo` left the `LEGACY` list of `scripts/check-system-files.sh`. A built move's orientation
+  fitted). Every rule of Story mode moved to `CampaignsComponent` (`components/campaigns.cairo`, flat at the same
+  names, `Story`'s events flat under the same names and keys): the owner's `set_campaign` and `set_level` (their
+  checks and packing), the run (the level's reads, the unlock, the replay, the best score, the stars and their
+  payment) and the wiring of `Missions`. The component names no other contract: it calls the ports `Replay` (local,
+  `EngineHostComponent`), `Stars` (remote, `Missions.credit_story`) and `Access` (local, the owner). `story.cairo`
+  holds the component lines, the storage and events, the constructor, entry points of one call each and one
+  implementation per port, so it left the `LEGACY` list of `scripts/check-system-files.sh`. A built move's orientation
   and position are checked first with `Story`'s errors, as before (`'Story: invalid orientation'`, `'Story: invalid
   position'`); the free cell and the fit are the engine's.
 - **`Challenge`**: `spawn` and `spawn_free` draw the spawn's word (its salt is the host's) and call `start`; `build`
@@ -1076,7 +1080,8 @@ moves are library calls to `Engine`, one per whole operation, and its class keep
   `HostableComponent` and `PlayableComponent` stay declared for their storage and events only (`upgrades.md`, "New
   live slots since the Engine class").
 - **The class hash** of each: the constructor's last argument and the owner's `set_engine_class`
-  (`EngineHostComponent`), read once per transaction. `scripts/deploy.sh` declares `Engine` first and passes it to
+  (`EngineHostComponent`), read once per transaction: by the one `start`, `build`, `discard`, `finish` or `replay` call
+  (a spawn checks no class before its draw: without one, `start` reverts the whole spawn). `scripts/deploy.sh` declares `Engine` first and passes it to
   both constructors. Zero, another class and an unset slot fail closed, tested in `tests::story` and
   `tests::e2e::access` (`test_*_engine_class_*`).
 
@@ -1084,8 +1089,8 @@ moves are library calls to `Engine`, one per whole operation, and its class keep
 
 | Class | Main | On `Engine` | The gate's prototype | Against the prototype |
 |---|---:|---:|---:|---:|
-| `Story` | 58,837 (71.8 %) | 15,576 (19.0 %) | 15,005 | +571 (+3.8 %) |
-| `Challenge` | 70,526 (86.1 %) | 16,604 (20.3 %) | 15,506 | +1,098 (+7.1 %) |
+| `Story` | 58,837 (71.8 %) | 15,592 (19.0 %) | 15,005 | +587 (+3.9 %) |
+| `Challenge` | 70,526 (86.1 %) | 16,519 (20.2 %) | 15,506 | +1,013 (+6.5 %) |
 | `Engine` | 63,814 | 63,814 | 64,168 | unchanged by this change |
 
 The differences against the prototypes, both within the 10 % of #1211: `Challenge` gained `Engine`'s setter and view
@@ -1096,8 +1101,8 @@ are free in `Challenge` (open point 2 of #1211: nothing is added to it here).
 
 **Gas** (`contracts/tests/gas.cairo`, L2 gas, main at `208b976d9` against this branch; every scenario not listed is
 unchanged to the unit in both profiles). Before `Challenge`'s rules moved to components, the figures were the gate's
-variant (E) to the unit. The move to `ChallengeComponent` and its ports changes a call by -1,700 (a move) to +25,780
-(a spawn: the engine's class is checked before the draw, then the ports' calls) in release, and `z5`'s game draws
+variant (E) to the unit. The move to `ChallengeComponent` and its ports changes a call by -1,700 (a move) to -400
+(a spawn: the ports' calls, less the class's second read; the class is read once, by `start`) in release, and `z5`'s game draws
 another seed (the class hash, so the address, changed). The component's move entries and small helpers are
 `#[inline(always)]`; the spawns, the purchase and the report are not (inlined, `Challenge` weighs 18,268):
 
@@ -1110,11 +1115,11 @@ another seed (the class hash, so the address, changed). The component's move ent
 | s game over on a discard | 2,241,761 | -40,793 (-1.8 %) | 4,179,161 | -80,383 (-1.9 %) |
 | g, i, k, x, y (closing by surrender) | | +121,620 (+5.2 to +7.1 %) | | +163,790 (+3.6 to +5.0 %) |
 | z6 free game over | 1,134,633 | +121,620 (+12.0 %) | 1,979,933 | +165,090 (+9.1 %) |
-| m, n spawn | | +151,510 (+1.4 %) | | +254,990 (+1.3 %) |
-| z5 free spawn | 4,024,606 | +152,010 (+3.9 %) | 8,584,910 | +253,490 (+3.0 %) |
+| m, n spawn | | +125,330 (+1.1 %) | | +206,500 (+1.1 %) |
+| z5 free spawn | 3,998,426 | +125,830 (+3.1 %) | 8,536,420 | +205,000 (+2.4 %) |
 | z26 set the VRF provider | 199,230 | 0 | 272,950 | +800 |
-| `Story.submit_run`, 38 tiles (`test_story_gas_submit_38`) | | | 163,922,150 | +2,767,060 (+1.7 %) |
-| `Story.submit_run`, 72 tiles | | | 327,859,822 | +5,057,180 (+1.6 %) |
+| `Story.submit_run`, 38 tiles (`test_story_gas_submit_38`) | | | 163,932,950 | +2,777,860 (+1.7 %) |
+| `Story.submit_run`, 72 tiles | | | 327,870,622 | +5,067,980 (+1.6 %) |
 
 - A move costs less than on main (the acceptance: at most +3.8 %): one read of the game instead of two.
 - A closing by surrender pays the call alone, as the gate measured; a spawn pays it and the ports' calls (above). No

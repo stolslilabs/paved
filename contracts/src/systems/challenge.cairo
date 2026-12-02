@@ -447,11 +447,6 @@ pub mod Challenge {
     /// randoms from `Challenge`'s draw kind.
     impl EngineLocal of EnginePort<ContractState> {
         #[inline(always)]
-        fn assert_engine(self: @ContractState) {
-            self.engine_host.engine();
-        }
-
-        #[inline(always)]
         fn start(ref self: ContractState, mode: Mode, random: felt252, free: bool) -> (u32, u256) {
             self.engine_host.engine().start(mode, random, free)
         }

@@ -1,10 +1,11 @@
 //! Campaigns component: the storage and rules of Story mode (`systems/story.cairo`,
 //! `docs/architecture/story-mode.md`), moved out of the system file with the engine (#1211, A7):
-//! the campaigns and levels as the owner set them, a player's stars and best scores, and the run
-//! turned into one `replay` of the engine (`board`). The system keeps the entry points, its events
-//! and the one library call. Storage, flat, at the names `Story` held them under (no address
-//! moves): `missions`, `campaigns`, `levels`, `level_plans`, `level_placed`, `progress`,
-//! `best_scores`.
+//! the campaigns and levels the owner sets (their checks and packing), a run (the unlock, one
+//! `replay` of the engine, the best score, the stars and their payment), the wiring of `Missions`.
+//! It names no other contract: the engine is the `Replay` port, `Missions`' payment the `Stars`
+//! port, the owner the `Access` port (`paved::ports`). Storage, flat, at the names `Story` held
+//! them under (no address moves): `missions`, `campaigns`, `levels`, `level_plans`, `level_placed`,
+//! `progress`, `best_scores`. Events: `Story`'s, flat, under the same names and keys.
 
 use core::num::traits::Bounded;
 use paved::engine::{Board, BoardTile, ReplayMove};
@@ -28,6 +29,7 @@ pub mod errors {
     pub const INVALID_MOVES: felt252 = 'Story: invalid moves';
     pub const INVALID_POSITION: felt252 = 'Story: invalid position';
     pub const INVALID_ORIENTATION: felt252 = 'Story: invalid orientation';
+    pub const NO_REPORTER: felt252 = 'Story: no reporters';
 }
 
 // Packing
@@ -176,12 +178,23 @@ pub fn board(
 #[starknet::component]
 pub mod CampaignsComponent {
     use core::num::traits::Zero;
-    use paved::systems::story::{StoryCampaign, StoryLevel, StoryProgress, StoryTile};
-    use starknet::ContractAddress;
+    use paved::ports::access::AccessPort;
+    use paved::ports::replay::ReplayPort;
+    use paved::ports::stars::StarsPort;
+    use paved::systems::story::Story::{CampaignSet, LevelSet, MissionsSet, RunSubmitted};
+    use paved::systems::story::{
+        MAX_LEVELS, MAX_PLACED, MAX_STARS, MAX_TILES, StoryCampaign, StoryLevel, StoryMove,
+        StoryProgress, StoryTile,
+    };
     use starknet::storage::{
         Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
+        StoragePointerWriteAccess,
     };
-    use super::{MASK_16, MASK_32, MASK_8, PAGE_PLANS, TWO_POW_128, TWO_POW_16, TWO_POW_8, errors};
+    use starknet::{ContractAddress, get_caller_address};
+    use super::{
+        MASK_16, MASK_32, MASK_8, PAGE_PLANS, TWO_POW_128, TWO_POW_16, TWO_POW_8, assert_plan,
+        assert_tile, board, errors, star_unit, stars_at, stars_of, stars_over, tile_word,
+    };
 
     #[storage]
     pub struct Storage {
@@ -207,12 +220,222 @@ pub mod CampaignsComponent {
 
     #[event]
     #[derive(Drop, starknet::Event)]
-    pub enum Event {}
+    pub enum Event {
+        MissionsSet: MissionsSet,
+        CampaignSet: CampaignSet,
+        LevelSet: LevelSet,
+        RunSubmitted: RunSubmitted,
+    }
 
     #[generate_trait]
     pub impl InternalImpl<
-        TContractState, +HasComponent<TContractState>,
+        TContractState,
+        +HasComponent<TContractState>,
+        impl Access: AccessPort<TContractState>,
+        impl Replay: ReplayPort<TContractState>,
+        impl Stars: StarsPort<TContractState>,
+        +Drop<TContractState>,
     > of InternalTrait<TContractState> {
+        /// The constructor's: the `Missions` that pays the stars, never zero.
+        fn initialize(ref self: ComponentState<TContractState>, missions: ContractAddress) {
+            assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
+            self.missions.write(missions);
+        }
+
+        /// Sets the `Missions` that pays the stars: the owner only, never zero.
+        fn set_missions(ref self: ComponentState<TContractState>, missions: ContractAddress) {
+            Access::assert_owner(self.get_contract());
+            assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
+            self.missions.write(missions);
+            self.emit(MissionsSet { missions });
+        }
+
+        /// Sets a campaign: the owner only; the campaigns are numbered from 1 with no gap.
+        fn set_campaign(
+            ref self: ComponentState<TContractState>,
+            campaign_id: u8,
+            level_count: u8,
+            unlock_average: u8,
+        ) {
+            // [Check] The owner; the campaigns are numbered from 1 with no gap
+            Access::assert_owner(self.get_contract());
+            assert(campaign_id != 0, errors::INVALID_CAMPAIGN);
+            if campaign_id > 1 {
+                assert(
+                    self.campaign_of(campaign_id - 1).level_count != 0, errors::INVALID_CAMPAIGN,
+                );
+            }
+            assert(level_count != 0 && level_count <= MAX_LEVELS, errors::INVALID_LEVEL_COUNT);
+            assert(unlock_average <= MAX_STARS, errors::INVALID_UNLOCK);
+            // [Effect] Set
+            let word: u128 = level_count.into() + unlock_average.into() * TWO_POW_8;
+            self.campaigns.write(campaign_id, word.into());
+            self.emit(CampaignSet { campaign_id, level_count, unlock_average });
+        }
+
+        /// Sets or corrects a level of a campaign that exists: the owner only.
+        fn set_level(
+            ref self: ComponentState<TContractState>,
+            campaign_id: u8,
+            level_id: u8,
+            plans: Span<u8>,
+            starter: StoryTile,
+            placed: Span<StoryTile>,
+            target: u32,
+        ) {
+            // [Check] The owner, a level of a campaign that exists
+            Access::assert_owner(self.get_contract());
+            let campaign = self.campaign_of(campaign_id);
+            assert(campaign.level_count != 0, errors::INVALID_CAMPAIGN);
+            assert(level_id != 0 && level_id <= campaign.level_count, errors::INVALID_LEVEL);
+            // [Check] The deck, the tiles written before the first draw, the target
+            assert(plans.len() != 0 && plans.len() <= MAX_TILES, errors::INVALID_PLANS);
+            for plan in plans {
+                assert_plan(*plan);
+            }
+            assert_tile(starter);
+            assert(placed.len() <= MAX_PLACED, errors::TOO_MANY_PLACED);
+            let mut i = 0;
+            while i < placed.len() {
+                let tile = *placed.at(i);
+                assert_tile(tile);
+                assert(tile.x != starter.x || tile.y != starter.y, errors::INVALID_TILE);
+                let mut j = i + 1;
+                while j < placed.len() {
+                    let other = *placed.at(j);
+                    assert(tile.x != other.x || tile.y != other.y, errors::INVALID_TILE);
+                    j += 1;
+                }
+                i += 1;
+            }
+            assert(target != 0, errors::INVALID_TARGET);
+            // [Effect] The header, the plans by page, the placed tiles
+            let key = (campaign_id, level_id);
+            let tiles: u8 = plans.len().try_into().unwrap();
+            let count: u8 = placed.len().try_into().unwrap();
+            let low: u128 = tiles.into() + count.into() * TWO_POW_8 + target.into() * TWO_POW_16;
+            self.levels.write(key, low.into() + tile_word(starter) * TWO_POW_128);
+            let mut page: u8 = 0;
+            let mut word: u256 = 0;
+            let mut unit: u256 = 1;
+            let mut index: u32 = 0;
+            for plan in plans {
+                word += (*plan).into() * unit;
+                unit *= 0x100;
+                index += 1;
+                if index % PAGE_PLANS == 0 || index == plans.len() {
+                    self.level_plans.write((campaign_id, level_id, page), word.try_into().unwrap());
+                    page += 1;
+                    word = 0;
+                    unit = 1;
+                }
+            }
+            let mut index: u8 = 0;
+            for tile in placed {
+                self.level_placed.write((campaign_id, level_id, index), tile_word(*tile));
+                index += 1;
+            }
+            self.emit(LevelSet { campaign_id, level_id, tiles, placed: count, target });
+        }
+
+        /// A run of level `level_id` of `campaign_id` by the caller: one move per drawn tile,
+        /// replayed by the engine (`Replay` port); the best score and the best stars kept, the
+        /// stars gained paid through `Missions` (`Stars` port). Returns the run's stars.
+        fn submit_run(
+            ref self: ComponentState<TContractState>,
+            campaign_id: u8,
+            level_id: u8,
+            moves: Span<StoryMove>,
+        ) -> u8 {
+            let player_id: felt252 = get_caller_address().into();
+            // [Check] The level exists and is in its campaign
+            let campaign = self.campaign_of(campaign_id);
+            assert(campaign.level_count != 0, errors::INVALID_CAMPAIGN);
+            assert(level_id != 0 && level_id <= campaign.level_count, errors::INVALID_LEVEL);
+            let level = self.level_of(campaign_id, level_id);
+            assert(level.target != 0, errors::NO_LEVEL);
+            // [Check] The level is unlocked: the one before it finished; for the first one, the
+            // campaign's average over the levels the campaigns before it have now (the stars of a
+            // level the owner removed do not count). A first level the player has finished stays
+            // open: the campaign was open then, and its later levels stay open too
+            let progress = self.progress_of(player_id, campaign_id);
+            if level_id > 1 {
+                assert(stars_at(progress.stars, level_id - 1) != 0, errors::LEVEL_LOCKED);
+            } else if campaign_id > 1 && stars_at(progress.stars, 1) == 0 {
+                let mut levels: u32 = 0;
+                let mut stars: u32 = 0;
+                let mut id: u8 = 1;
+                while id < campaign_id {
+                    let count = self.campaign_of(id).level_count;
+                    levels += count.into();
+                    stars += stars_over(self.progress_of(player_id, id).stars, count);
+                    id += 1;
+                }
+                assert(stars >= levels * campaign.unlock_average.into(), errors::CAMPAIGN_LOCKED);
+            }
+            // [Check] One move per drawn tile; [Effect] the run, replayed
+            assert(moves.len() == level.plans.len(), errors::INVALID_MOVES);
+            let (board, moves) = board(player_id, @level, moves);
+            let mut contract = self.get_contract_mut();
+            let replayed = Replay::replay(ref contract, board, moves);
+            let (game_id, score) = (replayed.game_id, replayed.score);
+            // [Effect] The best score and the best stars; the stars gained are paid
+            let stars = stars_of(score, level.target);
+            let key = (player_id, campaign_id, level_id);
+            if score > self.best_scores.read(key) {
+                self.best_scores.write(key, score);
+            }
+            let held = stars_at(progress.stars, level_id);
+            let (best_stars, gained) = if stars > held {
+                let unit = star_unit(level_id);
+                let raised = StoryProgress {
+                    stars: progress.stars + (stars - held).into() * unit,
+                    total: progress.total + (stars - held).into(),
+                };
+                self.write_progress(player_id, campaign_id, raised);
+                (stars, stars - held)
+            } else {
+                (held, 0)
+            };
+            // [Interaction] The cobbles of the stars gained, through `Missions` (the purse's)
+            let cobbles = if gained != 0 {
+                let missions = self.missions_address();
+                Stars::credit_story(
+                    ref contract, missions, player_id, campaign_id, level_id, held, stars,
+                )
+            } else {
+                0
+            };
+            self
+                .emit(
+                    RunSubmitted {
+                        player_id,
+                        campaign_id,
+                        level_id,
+                        game_id,
+                        score,
+                        stars,
+                        best_stars,
+                        gained,
+                        cobbles,
+                    },
+                );
+            stars
+        }
+
+        /// The stars of `level_id` held by `player_id` (0 for a level out of range).
+        fn stars_of_level(
+            self: @ComponentState<TContractState>,
+            player_id: felt252,
+            campaign_id: u8,
+            level_id: u8,
+        ) -> u8 {
+            if level_id == 0 || level_id > MAX_LEVELS {
+                return 0;
+            }
+            stars_at(self.progress_of(player_id, campaign_id).stars, level_id)
+        }
+
         fn missions_address(self: @ComponentState<TContractState>) -> ContractAddress {
             let missions = self.missions.read();
             assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);

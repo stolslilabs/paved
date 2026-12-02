@@ -245,7 +245,8 @@ one variable, the flat `engine_host` substorage of `EngineHostComponent`; nothin
 | `engine_class` (`selector!("engine_class")`) | `ClassHash` | the constructor and the owner's `set_engine_class` only (never zero, only a class whose `version` is `ENGINE_VERSION`) | 0: every spawn and move of `Challenge`, and every `submit_run` of `Story`, reverts (`'Engine: class not set'`) until the owner sets it |
 
 - **`Story`'s campaigns** moved into `CampaignsComponent`, a flat substorage at the names `Story` declared
-  (`missions`, `campaigns`, `levels`, `level_plans`, `level_placed`, `progress`, `best_scores`): no address moves.
+  (`missions`, `campaigns`, `levels`, `level_plans`, `level_placed`, `progress`, `best_scores`): no address moves. Its events
+  (`MissionsSet`, `CampaignSet`, `LevelSet`, `RunSubmitted`) are the component's, flat: the same names, keys and data.
 - **`Challenge`'s games** stay where they were: `HostableComponent` and `PlayableComponent` stay declared in `Challenge`
   (flat) for their storage and events, and `Engine` declares the same components, so its code, run on `Challenge`'s
   storage, reads and writes the same names; `PavedStorage` (`selector!("paved")`) is shared by both.

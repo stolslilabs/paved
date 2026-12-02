@@ -132,7 +132,7 @@ pub mod ChallengeComponent {
             // `'Challenge: collection not set'` until the owner sets them)
             let economy = self.economy_address();
             let collection = self.collection_address();
-            // [Interaction] The spawn's draw, the engine's class checked first
+            // [Interaction] The spawn's draw
             let random = self.spawn_random();
             // [Effect] Spawn a game
             let mut contract = self.get_contract_mut();
@@ -293,11 +293,11 @@ pub mod ChallengeComponent {
             assert(!self.spawn_paused.read(), errors::SPAWN_PAUSED);
         }
 
-        /// The spawn's VRF word (#645), the engine's class checked first: salted with the caller
-        /// and its spawn count, counted, so the salt is known before the transaction and no other
-        /// player's spawn moves it; a reverted spawn counts nothing, so its retry draws the same.
+        /// The spawn's VRF word (#645): salted with the caller and its spawn count, counted, so the
+        /// salt is known before the transaction and no other player's spawn moves it; a reverted
+        /// spawn counts nothing, so its retry draws the same. The engine's class is read once,
+        /// after it, by `start`: without one the spawn reverts whole (`'Engine: class not set'`).
         fn spawn_random(ref self: ComponentState<TContractState>) -> felt252 {
-            Engine::assert_engine(self.get_contract());
             let player = get_caller_address();
             let index = self.vrf_spawn_counts.read(player);
             self.vrf_spawn_counts.write(player, index + 1);
