@@ -17,7 +17,7 @@ use paved::systems::challenge::{
 use paved::systems::collection::{ICollectionDispatcher, ICollectionDispatcherTrait};
 use paved::tests::setup::setup::{
     ANYONE, IChallengeDispatcherTrait, OWNER, PLAYER, TestChallenge, TestStore, TestStoreTrait,
-    set_mock_vrf,
+    engine_class, set_mock_vrf,
 };
 use paved::types::orientation::Orientation;
 use paved::types::plan::Plan;
@@ -319,7 +319,7 @@ pub fn daily_paid_in(
     let token = deploy(token_name, array![]);
     let economy = deploy("SpyEconomy", array![]);
     let setup = deploy("SpySetup", array![]);
-    let challenge = deploy("Challenge", array![owner, token.into(), setup.into()]);
+    let challenge = deploy("Challenge", array![owner, token.into(), setup.into(), engine_class()]);
     set_mock_vrf(challenge);
     ISpyEconomyDispatcher { contract_address: economy }.watch_setup(setup);
     let collection = deploy("Collection", array![owner]);

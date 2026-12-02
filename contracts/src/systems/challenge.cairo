@@ -124,6 +124,7 @@ pub mod Challenge {
     use openzeppelin_interfaces::upgrades::IUpgradeable;
     use openzeppelin_upgrades::UpgradeableComponent;
     use paved::components::drawable::DrawableComponent;
+    use paved::components::engine_host::EngineHostComponent;
     use paved::components::hostable::HostableComponent;
     use paved::components::ownable::OwnableComponent;
     use paved::components::payable::{IERC20Dispatcher, IERC20DispatcherTrait, PayableComponent};
@@ -131,10 +132,10 @@ pub mod Challenge {
 
     // Internal imports
 
+    use paved::engine::{IEngineDispatcherTrait, IEngineHost, MoveRandom};
     use paved::events::Event as PavedEvent;
     use paved::models::game::GameImpl;
     use paved::quests::{achievement_entries, decode, is_free, quest_entries};
-    use paved::seed::VrfSeed;
     use paved::store::StoreImpl;
     use paved::systems::collection::{ICollectionDispatcher, ICollectionDispatcherTrait};
     use paved::systems::economy::{DAY, IEconomyDispatcher, IEconomyDispatcherTrait};
@@ -192,8 +193,9 @@ pub mod Challenge {
 
     // Components
 
+    // `hostable` and `playable`: their storage and events only, the engine's code runs them
+    // (`Engine`, by library call, #1211)
     component!(path: HostableComponent, storage: hostable, event: HostableEvent);
-    impl HostableInternalImpl = HostableComponent::InternalImpl<ContractState>;
     component!(path: OwnableComponent, storage: ownable, event: OwnableEvent);
     #[abi(embed_v0)]
     impl OwnableImpl = OwnableComponent::OwnableImpl<ContractState>;
@@ -203,11 +205,12 @@ pub mod Challenge {
     component!(path: PayableComponent, storage: payable, event: PayableEvent);
     impl PayableInternalImpl = PayableComponent::InternalImpl<ContractState>;
     component!(path: PlayableComponent, storage: playable, event: PlayableEvent);
-    impl PlayableInternalImpl = PlayableComponent::InternalImpl<ContractState>;
     component!(path: DrawableComponent, storage: drawable, event: DrawableEvent);
     #[abi(embed_v0)]
     impl DrawableImpl = DrawableComponent::DrawableImpl<ContractState>;
     impl DrawableInternalImpl = DrawableComponent::InternalImpl<ContractState>;
+    component!(path: EngineHostComponent, storage: engine_host, event: EngineHostEvent);
+    impl EngineHostInternalImpl = EngineHostComponent::InternalImpl<ContractState>;
 
     // Storage
 
@@ -256,6 +259,11 @@ pub mod Challenge {
         /// The `Collection` of the game NFTs (#1182, from `Setup`'s wiring); written once by
         /// `set_collection`.
         collection: ContractAddress,
+        /// The class of `Engine` (#1211, flat: `engine_class`, a new name), written by the
+        /// constructor and `set_engine_class`. Zero after an in-place upgrade until the owner sets
+        /// it: every spawn and move reverts until then (`'Engine: class not set'`).
+        #[substorage(v0)]
+        engine_host: EngineHostComponent::Storage,
     }
 
     // Events
@@ -277,6 +285,8 @@ pub mod Challenge {
         UpgradeableEvent: UpgradeableComponent::Event,
         #[flat]
         DrawableEvent: DrawableComponent::Event,
+        #[flat]
+        EngineHostEvent: EngineHostComponent::Event,
         MissionsSet: MissionsSet,
         EconomySet: EconomySet,
         CollectionSet: CollectionSet,
@@ -293,6 +303,7 @@ pub mod Challenge {
         owner: ContractAddress,
         token_address: ContractAddress,
         missions_address: ContractAddress,
+        engine_class: ClassHash,
     ) {
         // [Check] Addresses are set
         assert(token_address.is_non_zero(), errors::ZERO_TOKEN_ADDRESS);
@@ -301,6 +312,7 @@ pub mod Challenge {
         self.ownable.initialize(owner);
         self.payable.initialize(token_address);
         self.missions.write(missions_address);
+        self.engine_host.set_class(engine_class);
     }
 
     // Implementations
@@ -321,8 +333,9 @@ pub mod Challenge {
             let collection = self.collection.read();
             assert(collection.is_non_zero(), errors::NO_COLLECTION);
             // [Effect] Spawn a free game, marked free, `GameSpawned.price` 0, its seed drawn
+            let engine = self.engine_host.engine();
             let random = self.spawn_random();
-            let (game_id, _) = self.hostable.spawn_with(Mode::Challenge, @VrfSeed { random }, true);
+            let (game_id, _) = engine.start(Mode::Challenge, random, true);
             // [Interaction] One credit of the caller spent for it (reverts without one)
             IMissionsCobblesDispatcher { contract_address: missions.contract_address }
                 .spend_credit(get_caller_address().into(), game_id);
@@ -332,15 +345,14 @@ pub mod Challenge {
         }
 
         fn discard(ref self: ContractState, game_id: u32) {
-            // [Effect] Discard tile, the queue's draw first if it draws
-            let random = self.move_random(game_id);
-            let over = self.playable.discard(game_id, random);
+            // [Effect] Discard tile, the queue's draw by the engine after its one read of the game
+            let over = self.engine_host.engine().discard(game_id, MoveRandom::Drawn(MOVE_KIND));
             self.finish(game_id, over);
         }
 
         fn surrender(ref self: ContractState, game_id: u32) {
             // [Effect] Surrender game
-            let over = self.playable.surrender(game_id);
+            let over = self.engine_host.engine().finish(game_id);
             self.finish(game_id, over);
         }
 
@@ -354,9 +366,11 @@ pub mod Challenge {
                     && y != core::num::traits::Bounded::<u32>::MAX,
                 errors::INVALID_POSITION,
             );
-            // [Effect] Build a tile, the queue's draw first if it draws
-            let random = self.move_random(game_id);
-            let over = self.playable.build(game_id, orientation, x, y, random);
+            // [Effect] Build a tile, the queue's draw by the engine after its one read of the game
+            let over = self
+                .engine_host
+                .engine()
+                .build(game_id, orientation, x, y, MoveRandom::Drawn(MOVE_KIND));
             self.finish(game_id, over);
         }
     }
@@ -469,6 +483,20 @@ pub mod Challenge {
     }
 
     #[abi(embed_v0)]
+    impl EngineHostImpl of IEngineHost<ContractState> {
+        /// The class of `Engine` every spawn and move runs: the owner only, never zero, only a
+        /// class that answers `ENGINE_VERSION` (`EngineHostComponent`). Emits `EngineClassSet`.
+        fn set_engine_class(ref self: ContractState, class_hash: ClassHash) {
+            self.ownable.assert_only_owner();
+            self.engine_host.set_class(class_hash);
+        }
+
+        fn engine_class(self: @ContractState) -> ClassHash {
+            self.engine_host.engine_class.read()
+        }
+    }
+
+    #[abi(embed_v0)]
     impl UpgradeableImpl of IUpgradeable<ContractState> {
         /// Replaces the class, keeping the storage (OpenZeppelin's `Upgraded`). The owner only.
         fn upgrade(ref self: ContractState, new_class_hash: ClassHash) {
@@ -556,11 +584,10 @@ pub mod Challenge {
             let collection = self.collection.read();
             assert(collection.is_non_zero(), errors::NO_COLLECTION);
             // [Interaction] The spawn's draw
+            let engine = self.engine_host.engine();
             let random = self.spawn_random();
             // [Effect] Spawn a game
-            let (game_id, unit) = self
-                .hostable
-                .spawn_with(Mode::Challenge, @VrfSeed { random }, false);
+            let (game_id, unit) = engine.start(Mode::Challenge, random, false);
             // [Interaction] The game is purchased
             self.purchase(economy, game_id, unit, stake, referrer, min_out);
             // [Interaction] The game is minted to its player, under its own id and no other
@@ -577,18 +604,6 @@ pub mod Challenge {
             let index = self.vrf_spawn_counts.read(player);
             self.vrf_spawn_counts.write(player, index + 1);
             self.drawable.draw_random(SPAWN_KIND, player.into(), index)
-        }
-
-        /// The random of a build or discard of `game_id` by the caller, if the move draws
-        /// (`GameImpl::move_draw`): salted with the game id and the id of the tile it queues.
-        fn move_random(ref self: ContractState, game_id: u32) -> Option<felt252> {
-            let game = StoreImpl::new().live_game(game_id);
-            match game.move_draw(get_caller_address().into(), get_block_timestamp()) {
-                Option::Some(index) => Option::Some(
-                    self.drawable.draw_random(MOVE_KIND, game_id.into(), index),
-                ),
-                Option::None => Option::None,
-            }
         }
 
         /// The `Missions` of the reports and the credits. With none (a zero slot: an in-place

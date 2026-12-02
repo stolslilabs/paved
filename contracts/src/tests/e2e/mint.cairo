@@ -134,7 +134,9 @@ fn test_mint_a_spawn_reverts_without_a_collection_and_leaves_no_game() {
     let owner: felt252 = OWNER().into();
     let (economy, usdc) = setup::deploy_economy();
     let setup_address = deploy_one("Missions", array![owner]);
-    let challenge = deploy_one("Challenge", array![owner, usdc.into(), setup_address.into()]);
+    let challenge = deploy_one(
+        "Challenge", array![owner, usdc.into(), setup_address.into(), setup::engine_class()],
+    );
     start_cheat_caller_address(challenge, OWNER());
     IChallengeWiringDispatcher { contract_address: challenge }.set_economy(economy);
     stop_cheat_caller_address(challenge);
@@ -209,7 +211,9 @@ fn test_mint_a_spawn_reverts_when_the_minters_were_never_set() {
     let (economy, usdc) = setup::deploy_economy();
     let collection = deploy_one("Collection", array![owner]);
     let setup_address = deploy_one("Missions", array![owner]);
-    let challenge = deploy_one("Challenge", array![owner, usdc.into(), setup_address.into()]);
+    let challenge = deploy_one(
+        "Challenge", array![owner, usdc.into(), setup_address.into(), setup::engine_class()],
+    );
     // [Setup] The VRF mock: the spawn draws before it mints (#645)
     setup::set_mock_vrf(challenge);
     start_cheat_caller_address(challenge, OWNER());
