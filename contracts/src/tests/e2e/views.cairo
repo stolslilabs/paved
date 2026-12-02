@@ -232,7 +232,7 @@ fn test_views_tiles_paging_edges() {
 }
 
 #[test]
-#[available_gas(l2_gas: 103961139)]
+#[available_gas(l2_gas: 108358816)]
 fn test_views_tiles_capped_at_max_page() {
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
     // Pretend more tiles were drawn than one page holds; the extra ids read as empty tiles.

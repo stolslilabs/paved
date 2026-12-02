@@ -1061,8 +1061,10 @@ fn test_storage_is_pinned_by_name() {
         'Pin: shield_entries',
     );
     assert(raw_entry(address, selector!("shields"), array![CAROL().into()]) != 0, 'Pin: shields');
-    let setup = world.setup.contract_address;
-    assert(raw_entry(setup, selector!("spenders"), array![address.into()]) == 1, 'Pin: spenders');
+    assert(
+        raw_entry(world.account, selector!("spenders"), array![address.into()]) == 1,
+        'Pin: spenders',
+    );
 }
 
 #[test]

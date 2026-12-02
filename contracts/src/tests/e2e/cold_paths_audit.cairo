@@ -62,8 +62,14 @@ fn test_daily_pins_its_storage_variables_by_name() {
         'Pin: token_address',
     );
     assert(
-        raw(challenge, selector!("setup")) == systems.missions.contract_address.into(),
-        'Pin: setup',
+        raw(challenge, selector!("missions")) == systems.missions.contract_address.into(),
+        'Pin: missions',
+    );
+    // #1182: the wiring `Setup` held, `Challenge`'s own
+    assert(raw(challenge, selector!("economy")) == systems.economy.contract_address.into(), 'Pin: economy');
+    assert(
+        raw(challenge, selector!("collection")) == systems.collection.contract_address.into(),
+        'Pin: collection',
     );
     assert(raw(challenge, selector!("owner")) == OWNER().into(), 'Pin: owner');
     assert(raw(challenge, selector!("pending_owner")) == 0, 'Pin: pending_owner before');

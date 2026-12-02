@@ -101,7 +101,7 @@ pub fn define_accepted_list(setup_address: ContractAddress) {
 /// The definitions are in `Setup`'s own storage, at the addresses the components give
 /// (`Quest_definitions`, `Achievement_definitions`): the layout pin of the quiver components.
 #[test]
-#[available_gas(l2_gas: 79395026)]
+#[available_gas(l2_gas: 80430201)]
 fn test_quests_definitions_live_in_setups_storage() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let setup_address = systems.missions.contract_address;
@@ -115,7 +115,7 @@ fn test_quests_definitions_live_in_setups_storage() {
 }
 
 #[test]
-#[available_gas(l2_gas: 80875631)]
+#[available_gas(l2_gas: 81854402)]
 fn test_quests_owner_defines_the_accepted_list() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let setup_address = systems.missions.contract_address;
@@ -557,7 +557,7 @@ fn test_quests_daily_game_over_on_the_last_discard() {
 /// The tutorial claim (D-21, P-49 ruling 2) credits First Stone once: the achievement the accepted
 /// list gives task 10 (achievement 1).
 #[test]
-#[available_gas(l2_gas: 80959616)]
+#[available_gas(l2_gas: 81939733)]
 fn test_quests_tutorial_claim_credits_first_stone_once() {
     let (_, systems, context) = setup::spawn_game(Mode::None);
     let setup_address = systems.missions.contract_address;

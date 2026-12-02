@@ -58,7 +58,7 @@ fn test_economy_entry_price_is_the_stake_unit() {
 }
 
 #[test]
-#[available_gas(l2_gas: 118222700)]
+#[available_gas(l2_gas: 122909828)]
 fn test_economy_spawn_moves_exactly_the_price_of_its_stake() {
     let (store, systems, context) = setup::spawn_game(Mode::None);
     assert_paid_spawn(store, @systems, @context, 1);
@@ -135,7 +135,7 @@ fn test_economy_referrer_is_any_address_but_the_payer() {
 /// to `Economy`, the 5 % would be swept back into the margin and counted twice by `Purchased`; paid
 /// to `Daily`, it would be stuck.
 #[test]
-#[available_gas(l2_gas: 119907100)]
+#[available_gas(l2_gas: 124610535)]
 fn test_economy_protocol_address_referrer_is_no_referral() {
     let (_, systems, context) = setup::spawn_game(Mode::None);
     let token = context.token;

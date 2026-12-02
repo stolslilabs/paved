@@ -119,15 +119,18 @@ pub const CEILING_FOREST_WORST: u128 = 20549788;
 // i). D-20 took the ranking out of g, k and l, and h (the closing move that did not rank) and j
 // (the `tournament` view) out with it; the ceilings are those set when the ranking was there
 // (`docs/measures/baseline.md`, "After D-20").
-pub const CEILING_CLOSING_IN_DAY: u128 = 4227720;
+// #1182 (A4): measured 4244503, the split's call to the purse or its wiring.
+pub const CEILING_CLOSING_IN_DAY: u128 = 4456729;
 // i: raised at D-24 to measured + 5 % (2,712,368; CORE's decision, reversed if the PM asks for
 // savings): the external `Setup.report` call at game over that D-24 chose costs +181,280 over D-20
 // (2,531,088).
-pub const CEILING_CLOSING_AFTER: u128 = 3746925;
+// #1182 (A4): measured 3786603, the split's call to the purse or its wiring.
+pub const CEILING_CLOSING_AFTER: u128 = 3975934;
 pub const CEILING_CLOSING_FULL_REPORT: u128 = 4785911;
 pub const CEILING_GAME_OVER_ON_BUILD: u128 = 8089321;
 // s: the game over on the last `discard` (D-24: measured 3,360,103 + 5 %; no figure before D-24).
-pub const CEILING_GAME_OVER_ON_DISCARD: u128 = 4744364;
+// #1182 (A4): measured 4786324, the split's call to the purse or its wiring.
+pub const CEILING_GAME_OVER_ON_DISCARD: u128 = 5025641;
 // m, n: spawns (P8 E3); o (the Tutorial spawn) left with the Tutorial (D-21). A Daily spawn pays
 // `Economy.purchase` (swap, burn, Vault). G1 cut the deck walk of the spawn (about 32M). D-31: the
 // margin is paid to the Vault in USDC (`approve`, `Vault.pay`) instead of a PAVED transfer, and
@@ -148,14 +151,19 @@ pub const CEILING_VAULT_CLAIM: u128 = 2008713;
 // account's slots, and the week's from week 0 on), so g, i, k, l and s are reset to measured + 5 %
 // (`docs/measures/baseline.md`, "After cobbles v1, part 1"): +645,916 each, +722,746 on k. x and y
 // are g and k in a week (+940,298 on x); z1 to z6, the claims, the free spawn and a free game over.
-pub const CEILING_CLOSING_IN_A_WEEK: u128 = 4538712;
-pub const CEILING_FULL_REPORT_IN_A_WEEK: u128 = 4874485;
-pub const CEILING_CLAIM_QUEST: u128 = 949842;
-pub const CEILING_CLAIM_ACHIEVEMENT: u128 = 578407;
+// #1182 (A4): measured 4539085, the split's call to the purse or its wiring.
+pub const CEILING_CLOSING_IN_A_WEEK: u128 = 4766040;
+// #1182 (A4): measured 5088285, the split's call to the purse or its wiring.
+pub const CEILING_FULL_REPORT_IN_A_WEEK: u128 = 5342700;
+// #1182 (A4): measured 1064396, the split's call to the purse or its wiring.
+pub const CEILING_CLAIM_QUEST: u128 = 1117616;
+// #1182 (A4): measured 958256, the split's call to the purse or its wiring.
+pub const CEILING_CLAIM_ACHIEVEMENT: u128 = 1006169;
 pub const CEILING_CLAIM_DAILY_CREDIT: u128 = 2438641;
 pub const CEILING_CLAIM_WEEKLY_CREDIT: u128 = 1545317;
 pub const CEILING_SPAWN_FREE: u128 = 8937440;
-pub const CEILING_FREE_GAME_OVER: u128 = 1983591;
+// #1182 (A4): measured 2341623, the split's call to the purse or its wiring.
+pub const CEILING_FREE_GAME_OVER: u128 = 2458705;
 // Cobbles v1, part 2 (P-61): z7 and z8, `buy_pack` with no referrer and with one; z9, `set_pack`
 // (measured + 5 %, `docs/measures/baseline.md`, "After cobbles v1, part 2").
 pub const CEILING_BUY_PACK: u128 = 11582624;
@@ -165,7 +173,8 @@ pub const CEILING_SET_PACK: u128 = 327873;
 // z13 `set_skins` (1 and 19 changes), z14 `set_skin_price` (measured + 5 %,
 // `docs/measures/baseline.md`, "After cobbles v1, part 3").
 pub const CEILING_BUY_PACK_FIRST_OF_BLOCK: u128 = 11897824;
-pub const CEILING_BUY_SKIN: u128 = 787830;
+// #1182 (A4): measured 851939, the split's call to the purse or its wiring.
+pub const CEILING_BUY_SKIN: u128 = 894536;
 pub const CEILING_SET_SKINS_1: u128 = 479549;
 pub const CEILING_SET_SKINS_19: u128 = 2789690;
 pub const CEILING_SET_SKIN_PRICE: u128 = 317636;
@@ -237,11 +246,14 @@ pub const CEILING_MM_LEAGUE_RECORD: u128 = 172165;
 // PVP-ATTACKS (#643, review 1): z38 measured again (1,145,056): the view reads the attacker's hold,
 // which the roll counts.
 pub const CEILING_MM_LEAGUE: u128 = 1202309;
-pub const CEILING_CREDIT_LEAGUE: u128 = 546177;
+// #1182 (A4): measured 651933, the split's call to the purse or its wiring.
+pub const CEILING_CREDIT_LEAGUE: u128 = 684530;
 pub const CEILING_REPORT_PVP: u128 = 1121073;
 pub const CEILING_PVP_PROGRESS: u128 = 207493;
-pub const CEILING_CLAIM_PVP_QUEST: u128 = 1658340;
-pub const CEILING_MM_CLOSE_SEASON: u128 = 2068336;
+// #1182 (A4): measured 1712236, the split's call to the purse or its wiring.
+pub const CEILING_CLAIM_PVP_QUEST: u128 = 1797848;
+// #1182 (A4): measured 2167698, the split's call to the purse or its wiring.
+pub const CEILING_MM_CLOSE_SEASON: u128 = 2276083;
 // VILLAGE-REWARDS (#642, `docs/architecture/village-rewards.md`): every game over reads `Setup`'s
 // `rewards` to grant a village reward (none is set here: +48,580 on g, i and k, +48,980 on x), and
 // `buy_skin` reads the skin's minimum tier (+66,430 on z11). Measured on the VPS against main the
@@ -968,8 +980,8 @@ fn test_gas_z13_set_skins_19() {
 /// z14. `set_skin_price` by the owner, a new price: one write, one event.
 #[test]
 fn test_gas_z14_set_skin_price() {
-    let (systems, skins) = skins_scenario();
-    start_cheat_caller_address(systems.missions.contract_address, OWNER());
+    let (_, skins) = skins_scenario();
+    start_cheat_caller_address(skins.contract_address, OWNER());
     let before = get_available_gas();
     skins.set_skin_price(2, 7, 75);
     let after = get_available_gas();

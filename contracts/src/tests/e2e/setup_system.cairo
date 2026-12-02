@@ -69,7 +69,7 @@ fn achievement_set(allowed: bool) -> Missions::Event {
 
 /// `set_reporter` writes both components and emits both events; the view follows it.
 #[test]
-#[available_gas(l2_gas: 3958101)]
+#[available_gas(l2_gas: 7165890)]
 fn test_setup_owner_sets_and_revokes_a_reporter() {
     let system = deploy_setup();
     let address = system.contract_address;
@@ -142,7 +142,7 @@ fn test_setup_report_owner_is_not_a_reporter() {
 /// `AchievementProgressed` per achievement entry, and the `XpGained` of its game over (#641),
 /// nothing else.
 #[test]
-#[available_gas(l2_gas: 7699811)]
+#[available_gas(l2_gas: 12044647)]
 fn test_setup_reporter_reports_every_entry() {
     let system = setup_with_reporter();
     let address = system.contract_address;
@@ -197,7 +197,7 @@ fn test_setup_reporter_reports_every_entry() {
 /// The first claim emits task 10 once for its caller and sets the flag; a second claim emits
 /// nothing, does not revert and changes nothing; another player's flag is untouched.
 #[test]
-#[available_gas(l2_gas: 4010524)]
+#[available_gas(l2_gas: 7215002)]
 fn test_setup_claim_tutorial_once() {
     let system = deploy_setup();
     let address = system.contract_address;
@@ -228,7 +228,7 @@ fn test_setup_claim_tutorial_once() {
 
 /// The claim needs no registration and no reporter: any caller claims for itself only.
 #[test]
-#[available_gas(l2_gas: 2820370)]
+#[available_gas(l2_gas: 6067460)]
 fn test_setup_claim_tutorial_is_the_callers() {
     let system = deploy_setup();
     let address = system.contract_address;
@@ -261,7 +261,7 @@ fn test_setup_upgrade_not_owner() {
 
 /// An upgrade keeps the storage: the allowlist and the claims survive it.
 #[test]
-#[available_gas(l2_gas: 5045110)]
+#[available_gas(l2_gas: 8211084)]
 fn test_setup_upgrade_keeps_the_storage() {
     let system = setup_with_reporter();
     let address: ContractAddress = system.contract_address;

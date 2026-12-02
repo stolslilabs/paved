@@ -45,7 +45,8 @@ use starknet::ContractAddress;
 pub const CEILING_GRANT: u128 = 487266;
 pub const CEILING_REPORT_WITH_GRANT: u128 = 871534;
 pub const CEILING_OPEN: u128 = 1431794;
-pub const CEILING_CLAIM_COBBLES: u128 = 943551;
+// #1182 (A4): measured 1031185, the split's call to the purse or its wiring.
+pub const CEILING_CLAIM_COBBLES: u128 = 1082745;
 pub const CEILING_CLAIM_MERGE: u128 = 563695;
 pub const CEILING_CLAIM_PLACE: u128 = 4963999;
 
@@ -653,7 +654,7 @@ fn test_rewards_pins_its_storage_variables_by_name() {
     let world = world();
     let rewards = world.rewards.contract_address;
     assert_eq!(raw(rewards, selector!("owner")), OWNER().into());
-    assert_eq!(raw(rewards, selector!("setup")), world.setup.into());
+    assert_eq!(raw(rewards, selector!("missions")), world.setup.into());
     assert_eq!(raw(rewards, selector!("village")), world.village.contract_address.into());
     assert_eq!(raw(rewards, selector!("vrf_provider")), world.provider.into());
     assert_eq!(raw(rewards, selector!("daily_cap")), DAILY_CAP.into());

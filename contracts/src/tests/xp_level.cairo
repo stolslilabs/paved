@@ -209,12 +209,13 @@ fn test_xp_credit_pvp_attack_and_defence() {
 #[feature("safe_dispatcher")]
 fn test_xp_credit_refusals() {
     let setup = setup_alone();
-    let safe = IAccountLevelSafeDispatcher { contract_address: setup };
+    let account = purse_of(setup);
+    let safe = IAccountLevelSafeDispatcher { contract_address: account };
     // [Check] A reporter only: a player cannot credit itself
-    start_cheat_caller_address(setup, PLAYER());
+    start_cheat_caller_address(account, PLAYER());
     assert_eq!(error_of(safe.credit_xp(PLAYER().into(), XP_ATTACK, 10)), 'Quest: not reporter');
     // [Check] PvP sources only: Challenge and Story credit through their own calls
-    start_cheat_caller_address(setup, REPORTER());
+    start_cheat_caller_address(account, REPORTER());
     for source in array![0, XP_CHALLENGE, XP_STORY, 5, 255] {
         assert_eq!(
             error_of(safe.credit_xp(PLAYER().into(), source, 10)), 'Setup: invalid xp source',
@@ -226,7 +227,7 @@ fn test_xp_credit_refusals() {
         error_of(safe.credit_xp(PLAYER().into(), XP_ATTACK, MAX_CREDIT_XP + 1)),
         'Setup: invalid xp',
     );
-    stop_cheat_caller_address(setup);
+    stop_cheat_caller_address(account);
     assert_eq!(level_of_setup(setup).player_level(PLAYER().into()).xp, 0);
 }
 

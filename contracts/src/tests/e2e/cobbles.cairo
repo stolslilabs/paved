@@ -96,7 +96,7 @@ fn free_game() -> (TestStore, setup::Systems, setup::Context, u32) {
 
 /// A paid game over writes the day, the week and the account from its tally (7.2).
 #[test]
-#[available_gas(l2_gas: 177898958)]
+#[available_gas(l2_gas: 184844055)]
 fn test_cobbles_e2e_paid_game_over_writes_the_ledger() {
     let (store, systems, context) = cobbles_game();
     end_with(store, @systems, context.game_id, 4500, GameImpl::counts_of(2, 1, 1, 1));

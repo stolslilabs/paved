@@ -105,7 +105,7 @@ fn upgradables(systems: @setup::Systems) -> Array<(ContractAddress, felt252, fel
 // Upgrade
 
 #[test]
-#[available_gas(l2_gas: 73971765)]
+#[available_gas(l2_gas: 77449227)]
 #[feature("safe_dispatcher")]
 fn test_upgrade_reverts_for_non_owner() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
@@ -126,7 +126,7 @@ fn test_upgrade_reverts_for_non_owner() {
 }
 
 #[test]
-#[available_gas(l2_gas: 66002402)]
+#[available_gas(l2_gas: 68275225)]
 #[feature("safe_dispatcher")]
 fn test_upgrade_reverts_on_zero_class_hash() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
@@ -143,7 +143,7 @@ fn test_upgrade_reverts_on_zero_class_hash() {
 /// The owner replaces the class: OpenZeppelin's `Upgraded` is emitted, and the value stored before
 /// is read back through the new class.
 #[test]
-#[available_gas(l2_gas: 68397494)]
+#[available_gas(l2_gas: 71033949)]
 fn test_upgrade_by_owner_emits_and_keeps_the_state() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let probe = class_of("UpgradeProbe");
@@ -165,7 +165,7 @@ fn test_upgrade_by_owner_emits_and_keeps_the_state() {
 
 /// After a two-step transfer, the new owner upgrades and the old one no longer can.
 #[test]
-#[available_gas(l2_gas: 76139553)]
+#[available_gas(l2_gas: 79950613)]
 #[feature("safe_dispatcher")]
 fn test_upgrade_follows_the_ownership_transfer() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
@@ -193,7 +193,7 @@ fn test_upgrade_follows_the_ownership_transfer() {
 
 /// `PavedToken` has no `upgrade` entry point: a call to its selector finds none.
 #[test]
-#[available_gas(l2_gas: 62681703)]
+#[available_gas(l2_gas: 64325095)]
 #[feature("safe_dispatcher")]
 fn test_paved_token_has_no_upgrade() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
