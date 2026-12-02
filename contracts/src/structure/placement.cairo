@@ -436,12 +436,12 @@ mod tests {
                 while direction <= tables::WEST {
                     let category = edge_category(plan, orientation, direction);
                     // [Info] A6: a river edge (6, the test-only plan) is the field 0
-                    let field = if category == 6 {
+                    let field = if category == tables::RIVER {
                         0
                     } else {
                         category
                     };
-                    assert!(category == 6 || (category >= 1 && category <= 3));
+                    assert!(category == tables::RIVER || (category >= 1 && category <= 3));
                     word += field * unit;
                     if direction < tables::WEST {
                         unit *= 4;

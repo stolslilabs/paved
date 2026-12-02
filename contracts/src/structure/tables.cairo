@@ -15,7 +15,8 @@
 //! All values are the `u8` codes of the enums (`Spot`, `Direction`, `Area`, `Category`,
 //! `Orientation`, `Plan`): spots 0 (none), 1 (center), 2..=9 (north-west to west); directions 0
 //! (none), 1..=8 (north-west to west); areas 0 (none), 1..=9 (A to I); orientations 1..=4 (north,
-//! east, south, west); categories 0 (none), 1 forest, 2 road, 3 city, 4 stop, 5 wonder, 6 river.
+//! east, south, west); categories 0 (none), 1 forest, 2 road, 3 city, 4 stop, 5 wonder, 6 river
+//! (`RIVER`, a code with no `Category` variant).
 //!
 //! Plan row (`u128`, low bits first):
 //!
@@ -69,6 +70,10 @@ pub const ABSENT: u128 = 0x78;
 /// The shipped plans, codes 1..=19.
 pub const PLAN_COUNT: u8 = 19;
 pub const AREA_COUNT: u8 = 9;
+/// The category code of a river (A6): an edge that fits only a river edge, never scored. It has no
+/// variant in the `Category` enum, which names the categories that score: `6_u8.into()` is
+/// `Category::None` there, so the assessment skips a river as it skips no category.
+pub const RIVER: u8 = 6;
 /// The mark of a shield (on a city area): the first mark kind.
 pub const MARK_SHIELD: u8 = 1;
 /// The code of the test-only plan (`cfg(test)`): `VFFFVFCFV`, the layout of `RFFFRFCFR` whose road
@@ -1481,7 +1486,7 @@ pub mod tests {
             let mut area: u8 = 1;
             while area <= AREA_COUNT {
                 assert_eq!(mark(plan, area), 0);
-                assert!(category(plan, area) != category_code(Category::River));
+                assert!(category(plan, area) != RIVER);
                 area += 1;
             }
             plan += 1;
@@ -1504,10 +1509,10 @@ pub mod tests {
             let row = area_row(TEST_PLAN, area);
             let shipped = area_row(base, area);
             // Moves, half-edges, record index: bits 3..107
-            let middle: u128 = 0x7ffffffffffffffffffffffffff8;
+            let middle: u128 = 0x7fffffffffffffffffffffffff8;
             assert_eq!(row & middle, shipped & middle);
             let expected = if category(base, area) == category_code(Category::Road) {
-                category_code(Category::River)
+                RIVER
             } else {
                 category(base, area)
             };
