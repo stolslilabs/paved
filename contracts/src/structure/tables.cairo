@@ -1,19 +1,21 @@
-//! Packed constant tables of the plans (phase P5, PR P5-1).
+//! Packed constant tables of the plans (phase P5, PR P5-1; #1184, A6).
 //!
-//! The layouts (`elements/layouts/*`) answer with arrays built by `match` at every call. These
-//! tables hold the same facts as packed integers, one row per plan and one per area of a plan, in
-//! the north-oriented frame of the plan. A placed tile is read by rotating indices, never by
-//! building an array: `turns(orientation)` quarter turns move a spot or a direction `2 * turns`
-//! places round the ring of eight (north-west, north, north-east, east, south-east, south,
-//! south-west, west).
+//! A plan is an id, not its letters (A6): these tables are keyed by the plan's code (a `u8`), and
+//! a plan's row holds its layout and its properties. They are the source of a plan's facts: the
+//! layouts (`elements/layouts/*`), which answer with arrays built by `match` at every call, hold
+//! the same facts for the 19 shipped plans, and the tests at the end check them against these
+//! rows, field by field. Two plans may share nine letters; a new tile is a new row (and its
+//! oriented rows, `oriented.cairo`), with no new layout. `tile-properties.md` is the design.
 //!
-//! Nothing in the runtime reads them yet: the structure state of P5-4 does. The tests at the end
-//! generate every answer again from the layouts and compare, so a table never drifts from them.
+//! The rows are in the north-oriented frame of the plan. A placed tile is read by rotating
+//! indices, never by building an array: `turns(orientation)` quarter turns move a spot or a
+//! direction `2 * turns` places round the ring of eight (north-west, north, north-east, east,
+//! south-east, south, south-west, west).
 //!
 //! All values are the `u8` codes of the enums (`Spot`, `Direction`, `Area`, `Category`,
 //! `Orientation`, `Plan`): spots 0 (none), 1 (center), 2..=9 (north-west to west); directions 0
 //! (none), 1..=8 (north-west to west); areas 0 (none), 1..=9 (A to I); orientations 1..=4 (north,
-//! east, south, west).
+//! east, south, west); categories 0 (none), 1 forest, 2 road, 3 city, 4 stop, 5 wonder, 6 river.
 //!
 //! Plan row (`u128`, low bits first):
 //!
@@ -23,6 +25,8 @@
 //! | 36..40 | number of start spots |
 //! | 40..72 | start spots in `starts()` order (4 bits each, room for 8) |
 //! | 72..76 | wonder spot (1 = center, 0 = none) |
+//! | 76..80 | tile mark: a property of the whole tile (a garden, a source); 0 = none, no code used
+//! |
 //!
 //! Area row (`u128`, low bits first):
 //!
@@ -35,13 +39,19 @@
 //! | 75..107 | half-edges per direction 1..=8 (4 bits each) |
 //! | 107..116 | adjacent road areas (bit `area - 1`) |
 //! | 116..125 | adjacent city areas (bit `area - 1`) |
+//! | 125..128 | mark of the area: 0 none, 1 to 7 a kind (`MARK_SHIELD` on a city; A6) |
+//!
+//! Every property is 0 on the 19 shipped plans (checked by the tests). An area's mark is counted
+//! by the structure it joins (`record.cairo`, `marks`); the score reads the count at the closing
+//! (`assessment.cairo`). The oriented area rows of `oriented.cairo` keep the mark at the same
+//! bits, so `row_mark` reads both.
 //!
 //! The adjacency is by area: the layouts give it by spot, and it is the same for every spot of an
 //! area (checked by the tests). A wonder's half-edges have no spot (a move `(direction, None)`):
 //! they only ask for the tile to exist.
 //!
-//! Rows are generated from the layouts by a script that is not part of the repository; the tests
-//! are the check.
+//! The test-only plan `TEST_PLAN` (`cfg(test)`, it ships nowhere) proves the door: a river and a
+//! city with a shield (`test_plan_row`, `test_area_row`).
 
 // Constants
 
@@ -56,8 +66,14 @@ pub const SOUTH_WEST: u8 = 7;
 pub const WEST: u8 = 8;
 /// Row of an area that has no spot in the plan: no category, no record, no move.
 pub const ABSENT: u128 = 0x78;
+/// The shipped plans, codes 1..=19.
 pub const PLAN_COUNT: u8 = 19;
 pub const AREA_COUNT: u8 = 9;
+/// The mark of a shield (on a city area): the first mark kind.
+pub const MARK_SHIELD: u8 = 1;
+/// The code of the test-only plan (`cfg(test)`): `VFFFVFCFV`, the layout of `RFFFRFCFR` whose road
+/// is a river and whose city carries a shield.
+pub const TEST_PLAN: u8 = 20;
 
 pub mod errors {
     pub const INVALID_ORIENTATION: felt252 = 'Tables: invalid orientation';
@@ -87,7 +103,7 @@ pub fn plan_row(plan: u8) -> u128 {
         17 => 0x987654328987654321, // SFRFRFRFR
         18 => 0x1000000312222222221, // WFFFFFFFF
         19 => 0x1000009313322222221, // WFFFFFFFR
-        _ => 0,
+        _ => test_plan_row(plan),
     }
 }
 
@@ -113,6 +129,44 @@ pub fn area_row(plan: u8, area: u8) -> u128 {
         17 => area_row_17(area),
         18 => area_row_18(area),
         19 => area_row_19(area),
+        _ => test_area_row(plan, area),
+    }
+}
+
+/// The rows of the test-only plan: none outside the tests.
+#[cfg(not(test))]
+#[inline(always)]
+fn test_plan_row(_plan: u8) -> u128 {
+    0
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+fn test_area_row(_plan: u8, _area: u8) -> u128 {
+    ABSENT
+}
+
+/// The plan row of `TEST_PLAN` (`VFFFVFCFV`): the row of `RFFFRFCFR`.
+#[cfg(test)]
+fn test_plan_row(plan: u8) -> u128 {
+    match plan {
+        20 => 0x76134134312221, // VFFFVFCFV
+        _ => 0,
+    }
+}
+
+/// The area rows of `TEST_PLAN`: those of `RFFFRFCFR`, its road a river (category 6) that no
+/// forest counts as a road, its city marked with a shield.
+#[cfg(test)]
+fn test_area_row(plan: u8, area: u8) -> u128 {
+    if plan != TEST_PLAN {
+        return ABSENT;
+    }
+    match area {
+        1 => 0x80008000000000000002c4a106,
+        2 => 0x80008080000000000241239189,
+        3 => 0x800080008000000000000003442111,
+        4 => 0x2000000080000000000000000001b09b,
         _ => ABSENT,
     }
 }
@@ -556,6 +610,25 @@ pub fn adjacent_roads(plan: u8, area: u8) -> u16 {
 /// Returns the city areas adjacent to an area, as a bitmap (bit `area - 1`).
 pub fn adjacent_cities(plan: u8, area: u8) -> u16 {
     field(area_row(plan, area), 116, 0x1ff).try_into().unwrap()
+}
+
+/// The first bit of the mark of an area row: a row at or above it has a mark.
+pub const MARK_ROW: u128 = 0x20000000000000000000000000000000;
+
+/// Returns the mark of an area row, north-oriented or oriented (0 for none).
+#[inline(always)]
+pub fn row_mark(row: u128) -> u8 {
+    small(row / MARK_ROW)
+}
+
+/// Returns the mark of an area (0 for none).
+pub fn mark(plan: u8, area: u8) -> u8 {
+    row_mark(area_row(plan, area))
+}
+
+/// Returns the tile mark of a plan (0 for none).
+pub fn tile_mark(plan: u8) -> u8 {
+    small(field(plan_row(plan), 76, 0xf))
 }
 
 #[cfg(test)]
@@ -1396,5 +1469,58 @@ pub mod tests {
     #[test]
     fn test_tables_move_relation_is_symmetric_west_facing_west_high() {
         assert_symmetric(Direction::West, 4, SPLIT_PLAN + 1, PLAN_COUNT);
+    }
+
+    /// A6: every property is 0 on the 19 shipped plans (no tile mark, no area mark, no river), and
+    /// no plan past them exists outside the test-only one.
+    #[test]
+    fn test_tables_shipped_plans_have_no_property() {
+        let mut plan: u8 = 1;
+        while plan <= PLAN_COUNT {
+            assert_eq!(tile_mark(plan), 0);
+            let mut area: u8 = 1;
+            while area <= AREA_COUNT {
+                assert_eq!(mark(plan, area), 0);
+                assert!(category(plan, area) != category_code(Category::River));
+                area += 1;
+            }
+            plan += 1;
+        }
+        assert_eq!(plan_row(TEST_PLAN + 1), 0);
+        assert_eq!(area_row(TEST_PLAN + 1, 1), ABSENT);
+    }
+
+    /// The test-only plan is `RFFFRFCFR` with a river for a road and a shield on its city: the
+    /// same plan row, moves, half-edges and record indexes; its river is not a road to its
+    /// forests; only its city has a mark. Its moves being those of `RFFFRFCFR`, the symmetry of
+    /// the move relation proved for the shipped plans holds for it.
+    #[test]
+    fn test_tables_test_plan_is_a_river_with_a_shielded_city() {
+        let base: u8 = 9;
+        assert_eq!(plan_row(TEST_PLAN), plan_row(base));
+        assert_eq!(tile_mark(TEST_PLAN), 0);
+        let mut area: u8 = 1;
+        while area <= AREA_COUNT {
+            let row = area_row(TEST_PLAN, area);
+            let shipped = area_row(base, area);
+            // Moves, half-edges, record index: bits 3..107
+            let middle: u128 = 0x7ffffffffffffffffffffffffff8;
+            assert_eq!(row & middle, shipped & middle);
+            let expected = if category(base, area) == category_code(Category::Road) {
+                category_code(Category::River)
+            } else {
+                category(base, area)
+            };
+            assert_eq!(category(TEST_PLAN, area), expected);
+            assert_eq!(adjacent_roads(TEST_PLAN, area), 0);
+            assert_eq!(adjacent_cities(TEST_PLAN, area), adjacent_cities(base, area));
+            let shield = if category(TEST_PLAN, area) == category_code(Category::City) {
+                MARK_SHIELD
+            } else {
+                0
+            };
+            assert_eq!(mark(TEST_PLAN, area), shield);
+            area += 1;
+        }
     }
 }

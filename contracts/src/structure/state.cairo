@@ -13,8 +13,8 @@ use core::dict::{Felt252Dict, Felt252DictTrait};
 use paved::models::tile::{Tile, ZeroableTile};
 use paved::store::{Store, StoreImpl};
 use paved::structure::record::{
-    Record, RecordTrait, child_of, grow, open_of, pack_slot, parent_of, root_of, size_of,
-    unpack_slot,
+    MARKS_BITS, Record, RecordTrait, add_marks, child_of, grow, open_of, pack_slot, parent_of,
+    root_of, size_of, unpack_slot,
 };
 
 // Constants
@@ -131,15 +131,16 @@ pub impl StructuresImpl of StructuresTrait {
         (current, record)
     }
 
-    /// Joins distinct roots and a new node with `open` half-edges to empty positions into one
-    /// structure. The root of the largest size stays root (the lowest id on a tie, so the result
-    /// does not depend on the order of `roots`); the others point at it. Returns the root.
-    fn merge(ref self: Structures, roots: Span<u32>, open: u16) -> u32 {
+    /// Joins distinct roots and a new node with `open` half-edges to empty positions and `marks`
+    /// (packed, `record::node_marks`) into one structure. The root of the largest size stays root
+    /// (the lowest id on a tie, so the result does not depend on the order of `roots`); the others
+    /// point at it, and their sizes, opens and marks go to it. Returns the root.
+    fn merge(ref self: Structures, roots: Span<u32>, open: u16, marks: u64) -> u32 {
         let mut root: u32 = *roots.at(0);
         if roots.len() == 1 {
             // [Effect] The node joins one structure
             let record = self.record(root);
-            self.set(root, grow(record, open));
+            self.set(root, grow(record, open, marks));
             return root;
         }
         let best = self.record(root);
@@ -158,15 +159,24 @@ pub impl StructuresImpl of StructuresTrait {
         // [Effect] The others point at it, their sizes and opens go to it
         let mut size: u16 = 1;
         let mut opens: u16 = open;
+        // [Info] The roots' marks, in place: a root's field is at most `MAX_MARKS`, so a few
+        // fields add up in a `u64` with no carry out of it
+        let mut joined: u64 = 0;
         for other in roots {
             let record = self.record(*other);
             size += size_of(record);
             opens += open_of(record);
+            joined += record & MARKS_BITS;
             if *other != root {
                 self.set(*other, child_of(record, root));
             }
         }
-        self.set(root, root_of(size, opens));
+        let merged = root_of(size, opens);
+        if joined == 0 && marks == 0 {
+            self.set(root, merged);
+        } else {
+            self.set(root, add_marks(add_marks(merged, joined), marks));
+        }
         root
     }
 
@@ -192,7 +202,7 @@ pub impl StructuresImpl of StructuresTrait {
 
 #[cfg(test)]
 mod tests {
-    use paved::structure::record::{Record, founded, root_of, sid};
+    use paved::structure::record::{MARK_ONE, Record, founded, root_of, sid};
     use paved::structure::state::{Structures, StructuresTrait};
     use paved::tests::setup::setup;
     use paved::types::mode::Mode;
@@ -220,22 +230,22 @@ mod tests {
         let a = sid(10, 0);
         let b = sid(10, 1);
         let c = sid(10, 2);
-        let bc = structures.merge(array![c, b].span(), 2);
+        let bc = structures.merge(array![c, b].span(), 2, 0);
         // A tie keeps the lowest id, whatever the order
         assert_eq!(bc, b);
-        assert_eq!(structures.unpacked(b), Record { parent: 0, size: 3, open: 4, chars: 0 });
+        assert_eq!(structures.unpacked(b), Record { parent: 0, size: 3, open: 4, marks: 0 });
         assert_eq!(structures.unpacked(c).parent.into(), b);
         // The larger structure stays root, though its id is higher
-        let abc = structures.merge(array![a, b].span(), 0);
+        let abc = structures.merge(array![a, b].span(), 0, 0);
         assert_eq!(abc, b);
         assert_eq!(structures.unpacked(a).parent.into(), b);
         let (root, _) = structures.find(c);
         assert_eq!(root, b);
-        assert_eq!(structures.unpacked(b), Record { parent: 0, size: 5, open: 5, chars: 0 });
+        assert_eq!(structures.unpacked(b), Record { parent: 0, size: 5, open: 5, marks: 0 });
         // A node that joins one structure grows it
-        let grown = structures.merge(array![b].span(), 3);
+        let grown = structures.merge(array![b].span(), 3, 0);
         assert_eq!(grown, b);
-        assert_eq!(structures.unpacked(b), Record { parent: 0, size: 6, open: 8, chars: 0 });
+        assert_eq!(structures.unpacked(b), Record { parent: 0, size: 6, open: 8, marks: 0 });
     }
 
     #[test]
@@ -245,6 +255,40 @@ mod tests {
             || {
                 let mut structures = StructuresTrait::new(7);
                 union_by_size(ref structures);
+            },
+        );
+    }
+
+    /// A6: a union adds the marks of its roots and of the node that joins them, as it adds their
+    /// sizes; a node that joins one structure adds its own.
+    fn union_with_marks(ref structures: Structures) {
+        structures.fresh(40, false);
+        let a = sid(40, 0);
+        let b = sid(40, 1);
+        let c = sid(40, 2);
+        structures.set(a, founded(1) + MARK_ONE);
+        structures.set(b, founded(1));
+        structures.set(c, founded(1) + MARK_ONE);
+        // A marked node joins `a` alone
+        let grown = structures.merge(array![a].span(), 1, MARK_ONE);
+        assert_eq!(grown, a);
+        assert_eq!(structures.unpacked(a), Record { parent: 0, size: 2, open: 2, marks: 2 });
+        // A marked node joins the three: 2 + 0 + 1 + 1
+        let root = structures.merge(array![c, b, a].span(), 0, MARK_ONE);
+        assert_eq!(root, a);
+        assert_eq!(structures.unpacked(a), Record { parent: 0, size: 5, open: 4, marks: 4 });
+        // An unmarked node joins
+        structures.merge(array![a].span(), 0, 0);
+        assert_eq!(structures.unpacked(a).marks, 4);
+    }
+
+    #[test]
+    fn test_structures_union_adds_marks() {
+        interact_with_state(
+            contract(),
+            || {
+                let mut structures = StructuresTrait::new(7);
+                union_with_marks(ref structures);
             },
         );
     }
@@ -309,10 +353,10 @@ mod tests {
         structures.set(sid(12, 5), root_of(9, 3));
         structures.flush(paved::store::StoreImpl::new());
         let mut fresh = StructuresTrait::new(7);
-        assert_eq!(fresh.unpacked(sid(12, 0)), Record { parent: 0, size: 1, open: 1, chars: 0 });
-        assert_eq!(fresh.unpacked(sid(12, 5)), Record { parent: 0, size: 9, open: 3, chars: 0 });
-        assert_eq!(fresh.unpacked(sid(12, 6)), Record { parent: 0, size: 0, open: 0, chars: 0 });
-        assert_eq!(fresh.unpacked(sid(13, 0)), Record { parent: 0, size: 0, open: 0, chars: 0 });
+        assert_eq!(fresh.unpacked(sid(12, 0)), Record { parent: 0, size: 1, open: 1, marks: 0 });
+        assert_eq!(fresh.unpacked(sid(12, 5)), Record { parent: 0, size: 9, open: 3, marks: 0 });
+        assert_eq!(fresh.unpacked(sid(12, 6)), Record { parent: 0, size: 0, open: 0, marks: 0 });
+        assert_eq!(fresh.unpacked(sid(13, 0)), Record { parent: 0, size: 0, open: 0, marks: 0 });
     }
 
     #[test]

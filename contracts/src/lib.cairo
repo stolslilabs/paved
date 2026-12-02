@@ -163,6 +163,7 @@ pub mod tests {
     pub mod matchmaker_system;
     pub mod oracle;
     pub mod owners;
+    pub mod properties;
     pub mod rewards;
     pub mod seed;
     pub mod setup;

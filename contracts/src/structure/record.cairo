@@ -15,8 +15,15 @@
 //! | 0..12 | `parent` | `sid` of the parent; 0 for a root |
 //! | 12..22 | `size` | nodes of the structure (a root only) |
 //! | 22..32 | `open` | half-edges of its nodes that point to an empty position (a root only) |
-//! | 32..48 | `chars` | dead since D-18: the role bitmap of the characters on a root before D-18.
-//! |  |  | Never read; a root rebuilt by a union is written with 0 there (D-17: kept, not reused) |
+//! | 32..40 | dead | since D-18: the low byte of the role bitmap of the characters on a root before
+//! |  |  | D-18 (roles 1..=7, bits 1..=7). Never read; a founded record or a root rebuilt by a
+//! union |  |  | is written with 0 there (D-17: kept, not reused) |
+//! | 40..48 | `marks` | A6: the areas of the structure that carry a mark (`tables::row_mark` not
+//! 0), a |  |  | root only. A node adds 1 when it founds or joins; a union adds the roots' counts |
+//!
+//! The marks take the high byte of the old `chars`, which no role ever used (roles stopped at 7):
+//! a record written before D-18 reads 0 marks there, the right value, and the low byte, where a
+//! pre-D-18 open structure may still hold role bits, stays dead (`tile-properties.md`).
 //!
 //! Refs (`u128`, kept in the high bits of the tile's slot): for each area 1..=9 of a placed tile,
 //! 12 bits at `12 (area - 1)`, the structure id the node was given when the tile was placed; 0 for
@@ -32,16 +39,17 @@ pub const RECORDS_PER_SLOT: u8 = 4;
 pub const MAX_PARENT: u16 = 0xfff;
 pub const MAX_SIZE: u16 = 0x3ff;
 pub const MAX_OPEN: u16 = 0x3ff;
+pub const MAX_MARKS: u8 = 0xff;
 
 const TWO_POW_12: u64 = 0x1000;
 const TWO_POW_22: u64 = 0x400000;
-const TWO_POW_32: u64 = 0x100000000;
+const TWO_POW_40: u64 = 0x10000000000;
 const TWO_POW_48: u128 = 0x1000000000000;
 const TWO_POW_128: felt252 = 0x100000000000000000000000000000000;
 const MASK_10: u64 = 0x3ff;
 const OPEN_MASK: u64 = 0xffc00000;
 const MASK_12: u64 = 0xfff;
-const MASK_16: u64 = 0xffff;
+const MASK_8: u64 = 0xff;
 const MASK_48: u128 = 0xffffffffffff;
 const MASK_12_U128: u128 = 0xfff;
 
@@ -56,7 +64,7 @@ pub struct Record {
     pub parent: u16,
     pub size: u16,
     pub open: u16,
-    pub chars: u16,
+    pub marks: u8,
 }
 
 #[generate_trait]
@@ -64,7 +72,7 @@ pub impl RecordImpl of RecordTrait {
     /// The record of a node that founds a structure.
     #[inline(always)]
     fn found(open: u16) -> Record {
-        Record { parent: 0, size: 1, open, chars: 0 }
+        Record { parent: 0, size: 1, open, marks: 0 }
     }
 
     #[inline(always)]
@@ -86,17 +94,17 @@ pub impl RecordImpl of RecordTrait {
         self.parent.into()
             + self.size.into() * TWO_POW_12
             + self.open.into() * TWO_POW_22
-            + self.chars.into() * TWO_POW_32
+            + self.marks.into() * TWO_POW_40
     }
 
-    /// Unpacks a record from its 48 bits (higher bits are ignored).
+    /// Unpacks a record from its 48 bits (higher bits and the dead byte are ignored).
     #[inline(always)]
     fn unpack(value: u64) -> Record {
         Record {
             parent: (value & MASK_12).try_into().unwrap(),
             size: ((value / TWO_POW_12) & MASK_10).try_into().unwrap(),
             open: ((value / TWO_POW_22) & MASK_10).try_into().unwrap(),
-            chars: ((value / TWO_POW_32) & MASK_16).try_into().unwrap(),
+            marks: ((value / TWO_POW_40) & MASK_8).try_into().unwrap(),
         }
     }
 }
@@ -114,7 +122,7 @@ pub fn founded(open: u16) -> u64 {
     TWO_POW_12 + open.into() * TWO_POW_22
 }
 
-/// The packed record of a root (its dead `chars` bits 0).
+/// The packed record of a root without marks (its dead bits 0).
 #[inline(always)]
 pub fn root_of(size: u16, open: u16) -> u64 {
     assert(size <= MAX_SIZE && open <= MAX_OPEN, errors::OUT_OF_RANGE);
@@ -136,12 +144,48 @@ pub fn open_of(record: u64) -> u16 {
     ((record / TWO_POW_22) & MASK_10).try_into().unwrap()
 }
 
-/// A root record that one more node joins, with `open` half-edges to empty positions.
+/// A root record that one more node joins, with `open` half-edges to empty positions and `marks`
+/// (packed, `node_marks`).
 #[inline(always)]
-pub fn grow(record: u64, open: u16) -> u64 {
+pub fn grow(record: u64, open: u16, marks: u64) -> u64 {
     assert(size_of(record) < MAX_SIZE, errors::OUT_OF_RANGE);
     assert(open_of(record) + open <= MAX_OPEN, errors::OUT_OF_RANGE);
-    record + TWO_POW_12 + open.into() * TWO_POW_22
+    let record = record + TWO_POW_12 + open.into() * TWO_POW_22;
+    if marks == 0 {
+        return record;
+    }
+    add_marks(record, marks)
+}
+
+/// The `marks` field of a packed record, in place: a mask reads whether it is 0 without a shift.
+pub const MARKS_BITS: u64 = 0xff0000000000;
+/// One mark in the `marks` field of a packed record.
+pub const MARK_ONE: u64 = TWO_POW_40;
+
+/// The marks of a node of area row `row` (oriented or not), packed: one if the area has a mark,
+/// whatever its kind, else 0. One comparison: the mark is the highest field of the row.
+#[inline(always)]
+pub fn node_marks(row: u128) -> u64 {
+    if row >= paved::structure::tables::MARK_ROW {
+        MARK_ONE
+    } else {
+        0
+    }
+}
+
+/// The marks of a packed record.
+#[inline(always)]
+pub fn marks_of(record: u64) -> u8 {
+    ((record / TWO_POW_40) & MASK_8).try_into().unwrap()
+}
+
+/// A record with `marks` (packed, in place) more marks.
+#[inline(always)]
+pub fn add_marks(record: u64, marks: u64) -> u64 {
+    assert(marks <= MARKS_BITS, errors::OUT_OF_RANGE);
+    let total: u16 = marks_of(record).into() + marks_of(marks).into();
+    assert(total <= MAX_MARKS.into(), errors::OUT_OF_RANGE);
+    record + marks
 }
 
 /// A root record that now points at `parent` (its other fields stay, unread).
@@ -280,10 +324,9 @@ mod tests {
     #[test]
     fn test_record_pack_round_trip() {
         let records = array![
-            Record { parent: 0, size: 1, open: 0, chars: 0 },
-            Record { parent: MAX_PARENT, size: MAX_SIZE, open: MAX_OPEN, chars: 0xffff },
-            Record { parent: 0x123, size: 0x2aa, open: 0x155, chars: 0x8081 },
-            RecordTrait::found(7),
+            Record { parent: 0, size: 1, open: 0, marks: 0 },
+            Record { parent: MAX_PARENT, size: MAX_SIZE, open: MAX_OPEN, marks: 0xff },
+            Record { parent: 0x123, size: 0x2aa, open: 0x155, marks: 0x81 }, RecordTrait::found(7),
         ];
         for record in records {
             let packed = record.pack();
@@ -295,23 +338,21 @@ mod tests {
     #[test]
     #[should_panic(expected: ('Record: out of range',))]
     fn test_record_pack_size_out_of_range() {
-        Record { parent: 0, size: MAX_SIZE + 1, open: 0, chars: 0 }.pack();
+        Record { parent: 0, size: MAX_SIZE + 1, open: 0, marks: 0 }.pack();
     }
 
     #[test]
     #[should_panic(expected: ('Record: out of range',))]
     fn test_record_pack_parent_out_of_range() {
-        Record { parent: MAX_PARENT + 1, size: 1, open: 0, chars: 0 }.pack();
+        Record { parent: MAX_PARENT + 1, size: 1, open: 0, marks: 0 }.pack();
     }
 
     #[test]
     fn test_record_page_slot_round_trip() {
-        let r0 = Record { parent: 0, size: 3, open: 2, chars: 0x2 }.pack();
-        let r1 = Record { parent: MAX_PARENT, size: MAX_SIZE, open: MAX_OPEN, chars: 0xffff }
-            .pack();
-        let r2 = Record { parent: 0x45, size: 1, open: 0, chars: 0 }.pack();
-        let r3 = Record { parent: MAX_PARENT, size: MAX_SIZE, open: MAX_OPEN, chars: 0xffff }
-            .pack();
+        let r0 = Record { parent: 0, size: 3, open: 2, marks: 0x2 }.pack();
+        let r1 = Record { parent: MAX_PARENT, size: MAX_SIZE, open: MAX_OPEN, marks: 0xff }.pack();
+        let r2 = Record { parent: 0x45, size: 1, open: 0, marks: 0 }.pack();
+        let r3 = Record { parent: MAX_PARENT, size: MAX_SIZE, open: MAX_OPEN, marks: 0xff }.pack();
         let word = pack_slot(r0, r1, r2, r3);
         assert_eq!(unpack_slot(word), (r0, r1, r2, r3));
         assert_eq!(unpack_slot(pack_slot(0, 0, 0, r3)), (0, 0, 0, r3));
@@ -325,11 +366,37 @@ mod tests {
         let record = super::close_one(record);
         assert_eq!(super::open_of(record), 2);
         let root = super::root_of(5, 0);
-        assert_eq!(RecordTrait::unpack(root), Record { parent: 0, size: 5, open: 0, chars: 0 });
+        assert_eq!(RecordTrait::unpack(root), Record { parent: 0, size: 5, open: 0, marks: 0 });
         assert_eq!(super::size_of(root), 5);
         let child = super::child_of(root, 0x123);
         assert_eq!(super::parent_of(child), 0x123);
         assert_eq!(RecordTrait::unpack(child).size, 5);
+    }
+
+    /// A6: a node with a mark adds one to its structure; a pre-D-18 role bitmap (bits 32..40) is
+    /// not read as marks.
+    #[test]
+    fn test_record_marks() {
+        let row_with_shield: u128 = 0x2000000000000000000000000001b09b;
+        assert_eq!(super::node_marks(0x1b09b), 0);
+        assert_eq!(super::node_marks(row_with_shield), super::MARK_ONE);
+        let record = super::founded(1) + super::node_marks(row_with_shield);
+        assert_eq!(super::marks_of(record), 1);
+        let record = super::grow(record, 2, super::MARK_ONE);
+        assert_eq!(RecordTrait::unpack(record), Record { parent: 0, size: 2, open: 3, marks: 2 });
+        let record = super::grow(record, 0, 0);
+        assert_eq!(super::marks_of(record), 2);
+        // Two role bits (3 and 6) that a structure kept from before D-18, in the dead byte
+        let legacy = super::root_of(4, 1) + 0x48 * 0x100000000;
+        assert_eq!(super::marks_of(legacy), 0);
+        assert_eq!(RecordTrait::unpack(legacy).marks, 0);
+    }
+
+    #[test]
+    #[should_panic(expected: ('Record: out of range',))]
+    fn test_record_marks_out_of_range() {
+        let full = super::root_of(1, 1) + super::MARKS_BITS;
+        super::grow(full, 0, super::MARK_ONE);
     }
 
     #[test]

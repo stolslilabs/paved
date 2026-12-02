@@ -15,9 +15,12 @@
 //! | 104..108 | the wonder's area (0 for none) |
 //!
 //! Oriented area row (`u128`): the area row of `tables.cairo` (category, record index, move count,
-//! moves) with the direction and the spot of each move rotated; the half-edge and adjacency fields
-//! are left out (0). The row readers of `tables.cairo` (`row_category`, `row_record_index`,
-//! `row_move_count`, `row_moves`) read it; a move is read with `next_move`.
+//! moves, and the area's mark at bits 125..128, A6) with the direction and the spot of each move
+//! rotated; the half-edge and adjacency fields are left out (0).
+//!
+//! The test-only plan `tables::TEST_PLAN` has its oriented rows here too, under `cfg(test)`. The
+//! row readers of `tables.cairo` (`row_category`, `row_record_index`, `row_move_count`,
+//! `row_moves`) read it; a move is read with `next_move`.
 
 /// Returns the oriented plan row (0 for no plan or no orientation).
 pub fn plan_row(plan: u8, orientation: u8) -> u128 {
@@ -41,7 +44,7 @@ pub fn plan_row(plan: u8, orientation: u8) -> u128 {
         17 => plan_row_17(orientation),
         18 => plan_row_18(orientation),
         19 => plan_row_19(orientation),
-        _ => 0,
+        _ => test_plan_row(plan, orientation),
     }
 }
 
@@ -68,7 +71,7 @@ pub fn record_areas(plan: u8) -> u128 {
         17 => 0x98765432, // SFRFRFRFR
         18 => 0x21, // WFFFFFFFF
         19 => 0x321, // WFFFFFFFR
-        _ => 0,
+        _ => test_record_areas(plan),
     }
 }
 
@@ -94,7 +97,105 @@ pub fn area_row(plan: u8, orientation: u8, area: u8) -> u128 {
         17 => area_row_17(orientation, area),
         18 => area_row_18(orientation, area),
         19 => area_row_19(orientation, area),
+        _ => test_area_row(plan, orientation, area),
+    }
+}
+
+// The oriented rows of the test-only plan: none outside the tests.
+
+#[cfg(not(test))]
+#[inline(always)]
+fn test_plan_row(_plan: u8, _orientation: u8) -> u128 {
+    0
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+fn test_record_areas(_plan: u8) -> u128 {
+    0
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+fn test_area_row(_plan: u8, _orientation: u8, _area: u8) -> u128 {
+    0x78
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+fn test_edges(_plan: u8, _orientation: u8) -> u8 {
+    0
+}
+
+/// Oriented plan rows of the test-only `VFFFVFCFV`: those of `RFFFRFCFR`.
+#[cfg(test)]
+fn test_plan_row(plan: u8, orientation: u8) -> u128 {
+    if plan != 20 {
+        return 0;
+    }
+    plan_row_9(orientation)
+}
+
+#[cfg(test)]
+fn test_record_areas(plan: u8) -> u128 {
+    match plan {
+        20 => 0x4321, // VFFFVFCFV
+        _ => 0,
+    }
+}
+
+/// Oriented area rows of the test-only `VFFFVFCFV`: those of `RFFFRFCFR`, the road a river
+/// (category 6), the city marked with a shield (bit 125).
+#[cfg(test)]
+fn test_area_row(plan: u8, orientation: u8, area: u8) -> u128 {
+    if plan != 20 {
+        return 0x78;
+    }
+    match orientation {
+        1 => match area {
+            1 => 0x2c4a106,
+            2 => 0x241239189,
+            3 => 0x3442111,
+            4 => 0x2000000000000000000000000001b09b,
+            _ => 0x78,
+        },
+        2 => match area {
+            1 => 0x391b106,
+            2 => 0x31234a189,
+            3 => 0x4113111,
+            4 => 0x2000000000000000000000000002c09b,
+            _ => 0x78,
+        },
+        3 => match area {
+            1 => 0x4a2c106,
+            2 => 0x42341b189,
+            3 => 0x1224111,
+            4 => 0x2000000000000000000000000003909b,
+            _ => 0x78,
+        },
+        4 => match area {
+            1 => 0x1b39106,
+            2 => 0x13412c189,
+            3 => 0x2331111,
+            4 => 0x2000000000000000000000000004a09b,
+            _ => 0x78,
+        },
         _ => 0x78,
+    }
+}
+
+/// Edge words of the test-only `VFFFVFCFV`: a river edge is the field 0.
+#[cfg(test)]
+fn test_edges(plan: u8, orientation: u8) -> u8 {
+    if plan != 20 {
+        return 0;
+    }
+    match orientation {
+        1 => 0x31,
+        2 => 0xc4,
+        3 => 0x13,
+        4 => 0x4c,
+        _ => 0,
     }
 }
 
@@ -955,7 +1056,8 @@ fn area_row_19(orientation: u8, area: u8) -> u128 {
 /// Returns the edge word of a plan placed with `orientation` (G7a, C5): the category (`Category`
 /// code: 1 forest, 2 road, 3 city) of the middle spot of each edge, 2 bits each from the low bits,
 /// north, east, south, west (0 for no plan or no orientation). The fit check compares two words
-/// instead of reading two area rows per side.
+/// instead of reading two area rows per side. A6: a river edge (category 6) is the field 0, the
+/// one value no other edge takes, so a river fits only a river with no wider word.
 pub fn edges(plan: u8, orientation: u8) -> u8 {
     match plan {
         1 => match orientation { // CCCCCCCCC
@@ -1091,7 +1193,7 @@ pub fn edges(plan: u8, orientation: u8) -> u8 {
             4 => 0x65,
             _ => 0,
         },
-        _ => 0,
+        _ => test_edges(plan, orientation),
     }
 }
 
@@ -1167,7 +1269,7 @@ mod tests {
     #[test]
     fn test_oriented_rows_equal_the_tables() {
         let mut plan: u8 = 1;
-        while plan <= tables::PLAN_COUNT {
+        while plan <= tables::TEST_PLAN {
             assert_eq!(wonder_area(plan), tables::area_at(plan, tables::wonder(plan), 1));
             // Areas with moves, in area order
             let mut areas = record_areas(plan);
@@ -1207,6 +1309,7 @@ mod tests {
                     assert_eq!(tables::row_category(oriented), tables::row_category(north));
                     assert_eq!(tables::row_record_index(oriented), tables::row_record_index(north));
                     assert_eq!(tables::row_move_count(oriented), tables::row_move_count(north));
+                    assert_eq!(tables::row_mark(oriented), tables::row_mark(north));
                     let mut moves = tables::row_moves(oriented);
                     let mut index: u8 = 0;
                     while index < tables::row_move_count(oriented) {
@@ -1227,6 +1330,8 @@ mod tests {
         }
         assert_eq!(plan_row(0, 1), 0);
         assert_eq!(plan_row(1, 0), 0);
-        assert_eq!(area_row(20, 1, 1), tables::ABSENT);
+        assert_eq!(area_row(tables::TEST_PLAN + 1, 1, 1), tables::ABSENT);
+        assert_eq!(plan_row(tables::TEST_PLAN + 1, 1), 0);
+        assert_eq!(record_areas(tables::TEST_PLAN + 1), 0);
     }
 }

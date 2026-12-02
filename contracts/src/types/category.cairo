@@ -12,12 +12,14 @@ pub const ROAD: felt252 = 'ROAD';
 pub const CITY: felt252 = 'CITY';
 pub const STOP: felt252 = 'STOP';
 pub const WONDER: felt252 = 'WNDR';
+pub const RIVER: felt252 = 'RIVER';
 
 pub const FOREST_KEY: felt252 = 'F';
 pub const ROAD_KEY: felt252 = 'R';
 pub const CITY_KEY: felt252 = 'C';
 pub const STOP_KEY: felt252 = 'S';
 pub const WONDER_KEY: felt252 = 'W';
+pub const RIVER_KEY: felt252 = 'V';
 
 #[derive(Copy, Drop, Serde, PartialEq)]
 pub enum Category {
@@ -27,6 +29,10 @@ pub enum Category {
     City,
     Stop,
     Wonder,
+    /// A kind of land that changes how edges match (#1184, A6): a river edge fits only a river
+    /// edge. It never scores. Code 6, one of the two free codes of the 3 bits; no shipped plan has
+    /// one (`docs/architecture/tile-properties.md`).
+    River,
 }
 
 #[generate_trait]
@@ -40,6 +46,7 @@ pub impl CategoryImpl of CategoryTrait {
             Category::City => constants::CITY_BASE_POINTS,
             Category::Stop => 0,
             Category::Wonder => constants::WONDER_BASE_POINTS,
+            Category::River => 0,
         }
     }
 }
@@ -54,6 +61,7 @@ pub impl CategoryIntoFelt252 of Into<Category, felt252> {
             Category::City => CITY,
             Category::Stop => STOP,
             Category::Wonder => WONDER,
+            Category::River => RIVER,
         }
     }
 }
@@ -68,6 +76,7 @@ pub impl CategoryIntoU8 of Into<Category, u8> {
             Category::City => 3,
             Category::Stop => 4,
             Category::Wonder => 5,
+            Category::River => 6,
         }
     }
 }
@@ -85,6 +94,8 @@ pub impl Felt252IntoCategory of Into<felt252, Category> {
             Category::Stop
         } else if self == WONDER || self == WONDER_KEY {
             Category::Wonder
+        } else if self == RIVER || self == RIVER_KEY {
+            Category::River
         } else {
             Category::None
         }
@@ -104,6 +115,8 @@ pub impl U8IntoCategory of Into<u8, Category> {
             Category::Stop
         } else if self == 5 {
             Category::Wonder
+        } else if self == 6 {
+            Category::River
         } else {
             Category::None
         }
@@ -117,8 +130,8 @@ pub mod tests {
     // Local imports
 
     use super::{
-        CITY, CITY_KEY, Category, FOREST, FOREST_KEY, NONE, ROAD, ROAD_KEY, STOP, STOP_KEY, WONDER,
-        WONDER_KEY,
+        CITY, CITY_KEY, Category, CategoryImpl, FOREST, FOREST_KEY, NONE, RIVER, RIVER_KEY, ROAD,
+        ROAD_KEY, STOP, STOP_KEY, WONDER, WONDER_KEY,
     };
 
     // Constants
@@ -134,6 +147,7 @@ pub mod tests {
         assert(CITY == Category::City.into(), 'Category: wrong City');
         assert(STOP == Category::Stop.into(), 'Category: wrong Stop');
         assert(WONDER == Category::Wonder.into(), 'Category: wrong Wonder');
+        assert(RIVER == Category::River.into(), 'Category: wrong River');
     }
 
     #[test]
@@ -149,6 +163,8 @@ pub mod tests {
         assert(Category::City == CITY_KEY.into(), 'Category: wrong City');
         assert(Category::Stop == STOP_KEY.into(), 'Category: wrong Stop');
         assert(Category::Wonder == WONDER_KEY.into(), 'Category: wrong Wonder');
+        assert(Category::River == RIVER.into(), 'Category: wrong River');
+        assert(Category::River == RIVER_KEY.into(), 'Category: wrong River');
     }
 
     #[test]
@@ -164,6 +180,7 @@ pub mod tests {
         assert(3_u8 == Category::City.into(), 'Category: wrong City');
         assert(4_u8 == Category::Stop.into(), 'Category: wrong Stop');
         assert(5_u8 == Category::Wonder.into(), 'Category: wrong Wonder');
+        assert(6_u8 == Category::River.into(), 'Category: wrong River');
     }
 
     #[test]
@@ -174,6 +191,13 @@ pub mod tests {
         assert(Category::City == 3_u8.into(), 'Category: wrong City');
         assert(Category::Stop == 4_u8.into(), 'Category: wrong Stop');
         assert(Category::Wonder == 5_u8.into(), 'Category: wrong Wonder');
+        assert(Category::River == 6_u8.into(), 'Category: wrong River');
+    }
+
+    /// A river never scores.
+    #[test]
+    fn test_river_has_no_points() {
+        assert_eq!(Category::River.base_points(), 0);
     }
 
     #[test]

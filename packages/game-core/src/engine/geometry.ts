@@ -1,6 +1,7 @@
 // Rotation and lookups on the plan tables, as `contracts/src/structure/tables.cairo` and
 // `oriented.cairo` answer them for a placed tile. Codes are the contracts' (see `tables.ts`).
 
+import { definedPlan } from "./extensions";
 import { PLAN_ROWS, type AreaRow, type PlanRow } from "./tables";
 
 export const NO_RECORD = 15;
@@ -13,10 +14,12 @@ export const CATEGORY_FOREST = 1;
 export const CATEGORY_ROAD = 2;
 export const CATEGORY_CITY = 3;
 export const CATEGORY_WONDER = 5;
+/** A river (#1184): its edge fits only a river edge, and it never scores. No shipped plan has one. */
+export const CATEGORY_RIVER = 6;
 
-/** The row of a plan code; throws for an unknown plan. */
+/** The row of a plan code (a shipped plan, or one a test defined: `extensions.ts`); throws for an unknown plan. */
 export function planRow(plan: number): PlanRow {
-  const row = PLAN_ROWS[plan];
+  const row = PLAN_ROWS[plan] ?? definedPlan(plan);
   if (!row) throw new Error(`Engine: unknown plan ${plan}`);
   return row;
 }
@@ -68,6 +71,11 @@ export function movesOf(plan: number, orientation: number, area: number): [numbe
 /** The category code of an area of a plan (0 when the plan has no such area). */
 export function categoryOf(plan: number, area: number): number {
   return areaRow(plan, area)?.category ?? 0;
+}
+
+/** The mark of an area of a plan (0 for none, or no such area): `tables::mark`. */
+export function markOf(plan: number, area: number): number {
+  return areaRow(plan, area)?.mark ?? 0;
 }
 
 /** The areas of a plan that have moves, in area order: those a placed tile puts on the state. */
