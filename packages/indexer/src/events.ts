@@ -431,8 +431,8 @@ export const EMITTERS: Record<EventName, readonly Source[]> = {
   SkinsActivated: ["avatar", "setup"],
   // #639: the cobbles a system Account allows spends for a player (the matchmaker's "Next", a skin).
   CobblesSpent: ["account", "setup"],
-  // XP-LEVEL (#641): the XP of every credit (a Challenge game over, Story stars, PvP), on Missions since #1182.
-  XpGained: ["missions", "setup"],
+  // XP-LEVEL (#641): the XP of every credit (Story stars, a game over's grant); on Missions under #1182, on Account since #1185.
+  XpGained: ["account", "missions", "setup"],
   Sold: ["economy"],
   Purchased: ["economy"],
   Recorded: ["economy"],

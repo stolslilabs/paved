@@ -1,10 +1,10 @@
 //! The player's XP and level (#641, v2 #1185, `docs/architecture/xp-level.md`): the curve and the
 //! amounts against game-core's (`contracts/fixtures/xp.json`, read by both sides), the cap, the
-//! grants of `ISpoils` (on `Account`, the XP forwarded to `Missions`' record) and of Story stars,
-//! who may grant, the record's slot and the view. `Missions` and `Account` alone, with a test
-//! reporter in place of `Story` and the attack.
+//! grants of `ISpoils` (on `Account`, the XP in the purse's slot with the cobbles) and of Story
+//! stars (`Missions`, one grant), who may grant, the slot and the view. `Missions` and `Account`
+//! alone, with a test reporter in place of `Story` and the attack.
 
-use paved::components::missions::MissionsComponent::{Event as MissionsEvent, XpGained};
+use paved::components::level::LevelComponent::{Event as LevelEvent, XpGained};
 use paved::ports::spoils::{
     ISpoilsDispatcher, ISpoilsDispatcherTrait, ISpoilsSafeDispatcher, ISpoilsSafeDispatcherTrait,
     Spoils, SpoilsTrait,
@@ -70,16 +70,16 @@ fn error_of<T, +Drop<T>>(result: Result<T, Array<felt252>>) -> felt252 {
     }
 }
 
-fn xp_gained(player: ContractAddress, source: u8, xp: u32, total: u32) -> MissionsEvent {
-    MissionsEvent::XpGained(
+fn xp_gained(player: ContractAddress, source: u8, xp: u32, total: u32) -> LevelEvent {
+    LevelEvent::XpGained(
         XpGained { player_id: player.into(), source, xp, total, level: level_of(total) },
     )
 }
 
-/// Writes `player`'s account slots as they are stored: the purse on `Account`, the record on
-/// `Missions` (one slot of `Setup` until #1182).
+/// Writes `player`'s slots as they are stored: the purse and the XP on `Account`, the record on
+/// `Missions`.
 fn store_account(setup: ContractAddress, player: ContractAddress, account: Account) {
-    let purse = Purse { cobbles: account.cobbles };
+    let purse = Purse { cobbles: account.cobbles, xp: account.xp };
     let slot = map_entry_address(selector!("accounts"), array![player.into()].span());
     store(purse_of(setup), slot, array![PursePacking::pack(purse)].span());
     let record = Record {
@@ -90,7 +90,6 @@ fn store_account(setup: ContractAddress, player: ContractAddress, account: Accou
         big: account.big,
         high: account.high,
         achievements_claimed: account.achievements_claimed,
-        xp: account.xp,
     };
     let slot = map_entry_address(selector!("records"), array![player.into()].span());
     store(setup, slot, array![RecordPacking::pack(record)].span());
@@ -162,8 +161,8 @@ fn test_xp_grant_of_an_attack() {
     spy
         .assert_emitted(
             @array![
-                (setup, xp_gained(PLAYER(), XP_ATTACK, 20, 20)),
-                (setup, xp_gained(PLAYER(), XP_ATTACK, MAX_GRANT_XP, 120)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_ATTACK, 20, 20)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_ATTACK, MAX_GRANT_XP, 120)),
             ],
         );
     assert_eq!(
@@ -192,7 +191,7 @@ fn test_xp_challenge_gives_none() {
     let account = account_of(setup, PLAYER().into());
     assert_eq!(account.games, 2);
     assert_eq!(account.xp, 0);
-    spy.assert_not_emitted(@array![(setup, xp_gained(PLAYER(), 1, 0, 0))]);
+    spy.assert_not_emitted(@array![(purse_of(setup), xp_gained(PLAYER(), 1, 0, 0))]);
 }
 
 #[test]
@@ -208,8 +207,8 @@ fn test_xp_story_credits_each_new_star() {
     spy
         .assert_emitted(
             @array![
-                (setup, xp_gained(PLAYER(), XP_STORY, 10, 10)),
-                (setup, xp_gained(PLAYER(), XP_STORY, 5, 15)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_STORY, 10, 10)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_STORY, 5, 15)),
             ],
         );
     let account = account_of(setup, PLAYER().into());
@@ -238,11 +237,9 @@ fn test_xp_grant_refusals() {
     assert_eq!(
         error_of(safe.grant(player, spoils(XP_ATTACK, MAX_GRANT_XP + 1))), 'Setup: invalid xp',
     );
-    // [Check] No chest nor cobbles before #1187 and #1192; a felt over 88 bits does not unpack
+    // [Check] No chest before #1187; a felt over 88 bits does not unpack
     let chest = Spoils { xp: 5, chest: 1, source: XP_ATTACK, ..Default::default() }.pack();
     assert_eq!(error_of(safe.grant(player, chest)), 'Setup: spoils unsupported');
-    let cobbles = Spoils { xp: 5, cobbles: 10, source: XP_ATTACK, ..Default::default() }.pack();
-    assert_eq!(error_of(safe.grant(player, cobbles)), 'Setup: spoils unsupported');
     assert_eq!(error_of(safe.grant(player, 0x10000000000000000000000)), 'Spoils: invalid');
     stop_cheat_caller_address(account);
     assert_eq!(level_view(setup).player_level(player).xp, 0);
@@ -274,8 +271,8 @@ fn test_xp_stops_at_the_cap() {
     spy
         .assert_emitted(
             @array![
-                (setup, xp_gained(PLAYER(), XP_ATTACK, 10, XP_CAP)),
-                (setup, xp_gained(PLAYER(), XP_ATTACK, 0, XP_CAP)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_ATTACK, 10, XP_CAP)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_ATTACK, 0, XP_CAP)),
             ],
         );
     let after = account_of(setup, PLAYER().into());
@@ -304,13 +301,18 @@ fn test_xp_cap_is_never_lowered() {
 }
 
 #[test]
-fn test_xp_sits_at_its_bits_of_the_account_slot() {
-    // [Info] The XP sits at bits [192, 219) of `Missions`' record (#1182)
+fn test_xp_sits_with_the_cobbles_in_the_purse() {
+    // [Info] The XP sits at bits [64, 96) of `Account`'s purse, with the cobbles at [0, 64)
+    // (#1185): one slot for a grant and for a purchase that asks a level
     let setup = setup_alone();
+    store_account(setup, PLAYER(), Account { cobbles: 7, ..Default::default() });
     grant(setup, PLAYER(), XP_ATTACK, 3);
+    let slot = map_entry_address(selector!("accounts"), array![PLAYER().into()].span());
+    let word: u256 = (*load(purse_of(setup), slot, 1).at(0)).into();
+    assert_eq!(word, u256 { low: 7 + 3 * 0x10000000000000000, high: 0 });
+    // [Info] And the record on `Missions` holds no XP
     let slot = map_entry_address(selector!("records"), array![PLAYER().into()].span());
-    let word: u256 = (*load(setup, slot, 1).at(0)).into();
-    assert_eq!(word.high, 3 * 0x10000000000000000);
+    assert_eq!(*load(setup, slot, 1).at(0), 0);
 }
 
 /// Any sequence of grants leaves the XP at the sum of what the events kept, never above the cap,
@@ -343,4 +345,55 @@ fn test_fuzz_xp_level_of_is_between_its_floors(xp: u32) {
     assert!(level >= 1, "level 1 at least");
     assert!(level_floor(level) <= xp.into(), "floor reached");
     assert!(level_floor(level + 1) > xp.into(), "next floor not reached");
+}
+
+/// `level_of` by a 20-entry table: a binary search of the floors of levels 1 to 20 (the
+/// alternative of #1185's proposal 2, kept here to be measured against the square root).
+fn level_of_by_table(xp: u32) -> u16 {
+    let floors: [u32; 20] = [
+        0, 100, 300, 600, 1000, 1500, 2100, 2800, 3600, 4500, 5500, 6600, 7800, 9100, 10500, 12000,
+        13600, 15300, 17100, 19000,
+    ];
+    let floors = floors.span();
+    let mut lo: u32 = 0;
+    let mut hi: u32 = 20;
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2;
+        if *floors.at(mid) <= xp {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (lo + 1).try_into().unwrap()
+}
+
+/// The two closed forms of #1185's proposal 2 agree on every level boundary up to the cap; the
+/// gas of each over the same 40 XP values is printed (`XP level_of`), the figures of the choice
+/// in `xp-level.md`.
+#[test]
+fn test_xp_level_of_square_root_against_a_table() {
+    let fixture = fixture();
+    let mut xps: Array<u32> = array![];
+    for floor in fixture.floors.span() {
+        xps.append(*floor);
+        xps.append(if *floor == 0 {
+            1
+        } else {
+            *floor - 1
+        });
+    }
+    let mut root_gas: u128 = 0;
+    let mut table_gas: u128 = 0;
+    for xp in xps.span() {
+        let before = core::testing::get_available_gas();
+        let by_root = level_of(*xp);
+        let middle = core::testing::get_available_gas();
+        let by_table = level_of_by_table(*xp);
+        let after = core::testing::get_available_gas();
+        assert_eq!(by_root, by_table);
+        root_gas += before - middle;
+        table_gas += middle - after;
+    }
+    println!("XP level_of: square root {}, table {} (40 values)", root_gas, table_gas);
 }

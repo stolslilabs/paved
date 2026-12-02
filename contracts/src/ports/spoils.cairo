@@ -1,9 +1,9 @@
 //! The `Spoils` port (#1185, B1; `docs/architecture/contracts-v2.md`, section 3): what a game over
 //! gives a player, in one packed argument, so an attack's or a run's end makes one call to the
-//! `Account`. Owned by `LevelComponent`'s host, `Account`: the remote side is `ISpoils::grant`.
-//! The XP itself is `Missions`' (A4): `Account` forwards it through the `Experience` port, one
-//! call. B1 builds the XP part; the chest (#1187, B3) and the cobbles (#1192, B8)
-//! are refused until their issues read them.
+//! `Account`. Owned by `LevelComponent`'s host, `Account`, where the XP and the cobbles share the
+//! purse's slot: the remote side is `ISpoils::grant`, one read and one write of that slot. B1
+//! builds the XP and the cobbles (a Story run's stars, from `Missions`); the chest is refused
+//! until #1187 (B3) reads it.
 
 use paved::helpers::packing::{MASK_32, MASK_8};
 
@@ -51,13 +51,14 @@ pub impl SpoilsImpl of SpoilsTrait {
 
 /// What a feature that ends a game needs from the ledger: one grant per game over.
 pub trait SpoilsPort<TContractState> {
-    fn grant(ref self: TContractState, player_id: felt252, spoils: Spoils);
+    /// Grants `player_id` `spoils`; returns the cobbles after it.
+    fn grant(ref self: TContractState, player_id: felt252, spoils: Spoils) -> u64;
 }
 
 /// The remote side: the entry point the ledger's contract exposes. `spoils` is `Spoils` packed.
 #[starknet::interface]
 pub trait ISpoils<TContractState> {
     /// Grants `player_id` the spoils of one game over: an allowed caller only. The XP is stopped
-    /// at the cap; `XpGained` carries what was kept.
-    fn grant(ref self: TContractState, player_id: felt252, spoils: felt252);
+    /// at the cap; `XpGained` carries what was kept. Returns the cobbles after it.
+    fn grant(ref self: TContractState, player_id: felt252, spoils: felt252) -> u64;
 }

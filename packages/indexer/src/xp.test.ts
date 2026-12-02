@@ -96,10 +96,11 @@ describe("XpGained", () => {
     expect(() => xp([1, 0, MAX_XP + 1, 1638])).toThrow(/above the ceiling or the total/);
   });
 
-  test("Missions emits it since #1182, Setup before; Account no longer does", () => {
+  test("Account emits it since #1185, Missions under #1182, Setup before; no other contract", () => {
     const data = ["0x1", "0x14", "0x14", "0x1"];
+    expect(decode("account", [SELECTORS.XpGained, "0xa1"], data)).toMatchObject({ name: "XpGained", total: 20 });
     expect(decode("missions", [SELECTORS.XpGained, "0xa1"], data)).toMatchObject({ name: "XpGained", total: 20 });
-    expect(() => decode("account", [SELECTORS.XpGained, "0xa1"], data)).toThrow(/XpGained emitted by account, which does not emit it/);
+    expect(() => decode("avatar", [SELECTORS.XpGained, "0xa1"], data)).toThrow(/XpGained emitted by avatar, which does not emit it/);
   });
 
   test("a reorg takes the replaced gains back", async () => {

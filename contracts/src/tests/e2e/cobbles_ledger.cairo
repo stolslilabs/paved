@@ -197,11 +197,11 @@ fn day_of_rotation(rotation: u64) -> u64 {
 // Packing (7.1)
 
 /// The account split in two slots since #1182: the purse (`Account`) and the record (`Missions`).
-/// The largest XP the record's 27 bits hold.
-const XP_FIELD_MAX: u32 = 0x7ffffff;
+/// The largest XP the purse's 32 bits hold (#1185).
+const XP_FIELD_MAX: u32 = 0xffffffff;
 
 fn round_trip_account(value: Account) {
-    let purse = Purse { cobbles: value.cobbles };
+    let purse = Purse { cobbles: value.cobbles, xp: value.xp };
     assert_eq!(PursePacking::unpack(PursePacking::pack(purse)), purse);
     let record = Record {
         credits: value.credits,
@@ -211,7 +211,6 @@ fn round_trip_account(value: Account) {
         big: value.big,
         high: value.high,
         achievements_claimed: value.achievements_claimed,
-        xp: value.xp,
     };
     assert_eq!(RecordPacking::unpack(RecordPacking::pack(record)), record);
 }

@@ -11,13 +11,13 @@
 //! - `PurseComponent` (`components/purse.cairo`): the account slot of every player, the credit and
 //!   the spend (the `Purse` port's owner, `paved::ports::purse`), the reporters who may credit and
 //!   the spenders who may spend.
-//! - `LevelComponent` (`components/level.cairo`): the level, from the XP `Missions` holds in its
-//!   record (`Experience` port), and the XP a reporter grants (`ISpoils`, #1185).
+//! - `LevelComponent` (`components/level.cairo`): the XP, in the purse's slot with the cobbles,
+//!   the level computed from it, and the spoils a reporter grants (`ISpoils`, #1185).
 //! - `PackComponent` (`components/pack.cairo`): the cobble packs, sold through `Economy`.
 //!
-//! Ports: `Ledger`, `Purse`, `Access` local; `Economy` (a pack's sale) and `Experience` (the XP,
-//! `Missions`') remote. Its callers: `Missions` credits (claims, a Story star, a season's reward),
-//! `Avatar`, `Matchmaker` and `Village` spend (`IPurse`).
+//! Ports: `Ledger`, `Purse`, `Access` local; `Economy` (a pack's sale) remote. Its callers:
+//! `Missions` credits (claims, a Story star, a season's reward), `Avatar`, `Matchmaker` and
+//! `Village` spend (`IPurse`).
 
 pub use paved::level::curve::{
     LEVEL_CAP, LEVEL_STEP, MAX_GRANT_XP, STAR_XP, XP_ATTACK, XP_CAP, XP_STORY, attack_xp,
@@ -31,12 +31,14 @@ pub use paved::ports::purse::{
 pub use paved::purse::packing::PursePacking;
 use starknet::ContractAddress;
 
-/// A player's purse (one slot, key `player_id`): its cobbles. Layout: `cobbles` [0, 64). The XP,
-/// the lifetime counts, the free-game credits and the claimed achievements are `Missions`'
-/// (`paved::systems::missions::Record`): a game over writes that one slot.
+/// A player's purse (one slot, key `player_id`): its cobbles and its XP (#1185, stopped at
+/// `XP_CAP`). Layout: `cobbles` [0, 64) · `xp` [64, 96). The lifetime counts, the free-game
+/// credits and the claimed achievements are `Missions`' (`paved::systems::missions::Record`): a
+/// game over writes that one slot.
 #[derive(Copy, Drop, Debug, PartialEq, Serde, Default)]
 pub struct Purse {
     pub cobbles: u64,
+    pub xp: u32,
 }
 
 /// A player's XP and level (#641, `IAccountLevel::player_level`): its level starts at `floor` XP
@@ -77,11 +79,6 @@ pub trait IAccount<TContractState> {
     /// `EconomySet`. `Economy` must take `Account` as its seller (`IEconomy::set_seller`).
     fn set_economy(ref self: TContractState, economy: ContractAddress);
     fn economy(self: @TContractState) -> ContractAddress;
-    /// Sets the `Missions` that holds the XP (the level's `Experience` port), once: the owner only,
-    /// never zero. Emits `MissionsSet`. `Missions` must allow `Account` as a reporter for the XP
-    /// of PvP (`credit_xp`).
-    fn set_missions(ref self: TContractState, missions: ContractAddress);
-    fn missions(self: @TContractState) -> ContractAddress;
 }
 
 /// Cobbles v1, part 2 (P-61, `docs/architecture/cobbles-v1.md`, 2): the packs of cobbles, set by
@@ -123,9 +120,6 @@ pub mod Account {
     use paved::components::purse::PurseComponent;
     use paved::ports::access::AccessPort;
     use paved::ports::economy::EconomyPort;
-    use paved::ports::experience::{
-        ExperiencePort, IExperienceDispatcher, IExperienceDispatcherTrait,
-    };
     use paved::ports::ledger::LedgerPort;
     use paved::ports::purse::{IPurse, PursePort};
     use paved::ports::spoils::{ISpoils, SpoilsTrait};
@@ -172,8 +166,6 @@ pub mod Account {
         pack: PackComponent::Storage,
         /// The `Economy` of the packs' sales; written once by the owner.
         economy: ContractAddress,
-        /// The `Missions` that holds the XP; written once by the owner.
-        missions: ContractAddress,
     }
 
     // Events
@@ -192,17 +184,11 @@ pub mod Account {
         #[flat]
         PackEvent: PackComponent::Event,
         EconomySet: EconomySet,
-        MissionsSet: MissionsSet,
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct EconomySet {
         pub economy: ContractAddress,
-    }
-
-    #[derive(Drop, Debug, PartialEq, starknet::Event)]
-    pub struct MissionsSet {
-        pub missions: ContractAddress,
     }
 
     // Constructor
@@ -250,21 +236,6 @@ pub mod Account {
         fn economy(self: @ContractState) -> ContractAddress {
             self.economy.read()
         }
-
-        /// The wiring's setter.
-        fn set_missions(ref self: ContractState, missions: ContractAddress) {
-            // [Check] The owner, once, a real address
-            self.ownable.assert_only_owner();
-            assert(self.missions.read().is_zero(), errors::MISSIONS_SET);
-            assert(missions.is_non_zero(), errors::ZERO_MISSIONS);
-            // [Effect] Set it for good
-            self.missions.write(missions);
-            self.emit(MissionsSet { missions });
-        }
-
-        fn missions(self: @ContractState) -> ContractAddress {
-            self.missions.read()
-        }
     }
 
     /// The `Purse` port's remote side.
@@ -292,8 +263,8 @@ pub mod Account {
     /// The `Spoils` port's remote side (#1185): one grant per game over.
     #[abi(embed_v0)]
     impl AccountSpoilsImpl of ISpoils<ContractState> {
-        fn grant(ref self: ContractState, player_id: felt252, spoils: felt252) {
-            self.level.grant(player_id, SpoilsTrait::unpack(spoils));
+        fn grant(ref self: ContractState, player_id: felt252, spoils: felt252) -> u64 {
+            self.level.grant(player_id, SpoilsTrait::unpack(spoils))
         }
     }
 
@@ -368,22 +339,6 @@ pub mod Account {
         #[inline(always)]
         fn assert_reporter(self: @ContractState, caller: ContractAddress) {
             self.purse.assert_reporter(caller);
-        }
-    }
-
-    /// The XP, in `Missions`' record (`set_missions`): a view for the level, one call for the XP of
-    /// PvP.
-    impl ExperienceRemote of ExperiencePort<ContractState> {
-        fn xp(self: @ContractState, player_id: felt252) -> u32 {
-            let missions = self.missions.read();
-            assert(missions.is_non_zero(), errors::NO_MISSIONS);
-            IExperienceDispatcher { contract_address: missions }.xp(player_id)
-        }
-
-        fn add_xp(ref self: ContractState, player_id: felt252, xp: u32, source: u8) {
-            let missions = self.missions.read();
-            assert(missions.is_non_zero(), errors::NO_MISSIONS);
-            IExperienceDispatcher { contract_address: missions }.add_xp(player_id, xp, source);
         }
     }
 

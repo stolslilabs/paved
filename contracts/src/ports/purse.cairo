@@ -6,7 +6,7 @@
 //! (`PurseRemote`), one call to `IPurse` at the address of their wiring. The remote side checks its
 //! caller: a credit is a reporter's (`IAccount::set_reporter`), a spend a spender's
 //! (`IAccount::set_spender`), two allow-lists, so a contract that may only spend can never raise
-//! a balance. The XP is not the purse's: it is `Missions`' (`paved::ports::experience`).
+//! a balance. The XP shares the purse's slot; it is granted through `paved::ports::spoils` (#1185).
 
 pub trait PursePort<TContractState> {
     /// Credits `player_id` `cobbles` in one write of its account slot. Returns the cobbles after

@@ -47,6 +47,3 @@ pub const PURSE_SET: felt252 = 'Missions: purse already set';
 pub const ZERO_PURSE: felt252 = 'Missions: purse is zero';
 pub const NO_PURSE: felt252 = 'Missions: purse not set';
 /// `Account`'s wiring: the `Missions` that holds the XP, set once.
-pub const MISSIONS_SET: felt252 = 'Account: missions already set';
-pub const ZERO_MISSIONS: felt252 = 'Account: missions is zero';
-pub const NO_MISSIONS: felt252 = 'Account: missions not set';

@@ -4,8 +4,8 @@
 //! and the credit and the spend themselves: the `Purse` port's owner (`paved::ports::purse`).
 //!
 //! The credit adds cobbles in one write (a claim, a Story star, a season's reward); the claim's own
-//! event is its caller's (`CobblesClaimed`). The spend is `IPurse::spend_cobbles` (#639). The XP is
-//! `Missions`' (`paved::ports::experience`).
+//! event is its caller's (`CobblesClaimed`). The spend is `IPurse::spend_cobbles` (#639). The XP
+//! shares the slot (`LevelComponent`, #1185): every write here keeps it.
 
 #[starknet::component]
 pub mod PurseComponent {

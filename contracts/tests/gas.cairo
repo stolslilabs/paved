@@ -206,10 +206,11 @@ pub const CEILING_MM_RELEASE: u128 = 2091957;
 // yet).
 // XP v2 (#1185): a Challenge game over gives no XP (g, i, l, s, x, z6, k and y lose their
 // `XpGained`; their ceilings hold). z22 and z22b, `ISpoils::grant` of an attack's XP without and
-// with a level gained (the call to `Missions` included): not measured locally (the test build
-// passes the machine's memory cap), set to `credit_xp`'s ceiling (measured 772,338 + 5 %, the same
-// path plus the spoils' decoding) until CI's `Test game` gives the figure; z23 is measured after a
-// grant (the player's games give no XP).
+// with a level gained: the XP in `Account`'s purse slot, one read and one write, no call (A4's
+// call to `Missions` for the XP is gone). The test build does not fit the machine's memory cap,
+// so these and z23 (now one local read) are measured by CI's `Test game` (+ 5 %); until then
+// they keep `credit_xp`'s ceiling of A4 (772,338 + 5 %), which the grant without its call cannot
+// pass.
 pub const CEILING_GRANT: u128 = 810955;
 pub const CEILING_GRANT_LEVEL_UP: u128 = 810955;
 // #1182 (A4): measured 427408: the claim's call to the purse, or the level's to `Missions`.
@@ -1219,8 +1220,6 @@ fn attack_spoils(xp: u32) -> felt252 {
 /// of the next calls to `Account`.
 fn grant_as_a_game(systems: @Systems) -> ISpoilsDispatcher {
     let account = *systems.account.contract_address;
-    // [Setup] The scenario's caller on `Missions` stopped: `Account` calls it for the XP (#1182)
-    stop_cheat_caller_address(*systems.missions.contract_address);
     start_cheat_caller_address(account, OWNER());
     (*systems.account).set_reporter(*systems.challenge.contract_address, true);
     start_cheat_caller_address(account, *systems.challenge.contract_address);
@@ -1228,7 +1227,7 @@ fn grant_as_a_game(systems: @Systems) -> ISpoilsDispatcher {
 }
 
 /// z22. `ISpoils::grant` of a three-star attack's XP (#1185), to an account that has played, with
-/// no level gained: the call to `Missions`, its record read and written, one `XpGained`.
+/// no level gained: the purse's slot read and written, one `XpGained`.
 #[test]
 fn test_gas_z22_grant() {
     let (systems, _, _) = cobbles_scenario();
@@ -1255,8 +1254,7 @@ fn test_gas_z22b_grant_level_up() {
     report("z22b_grant_level_up", before - after, CEILING_GRANT_LEVEL_UP);
 }
 
-/// z23. The `player_level` view (#641): the call to `Missions` for the XP, the level and its two
-/// floors.
+/// z23. The `player_level` view (#641): the purse's slot read, the level and its two floors.
 #[test]
 fn test_gas_z23_player_level() {
     let (systems, _, _) = cobbles_scenario();

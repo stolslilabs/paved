@@ -58,8 +58,8 @@
 #   and the owner's stake, the Vault's first shares (one multicall, D-31: no dead shares), Economy (its router, pool key and the P-46 configuration in its constructor),
 #   PavedToken.set_minter(Economy), Account, Missions, Challenge(owner, USDC, Missions), Collection, Story(owner, Missions), Avatar(owner, Account) (#1182: Setup
 #   split into Account and Missions); 3. wire, one multicall of what is missing: Missions.set_reporter(Challenge),
-#   Missions.set_reporter(Story), Missions.set_reporter(Account), Missions.set_purse(Account), Account.set_reporter(Missions),
-#   Account.set_missions(Missions), Account.set_spender(Avatar),
+#   Missions.set_reporter(Story), Missions.set_purse(Account), Account.set_reporter(Missions),
+#   Account.set_spender(Avatar),
 #   Account.set_economy, Economy.set_game(Challenge), Challenge.set_economy, Challenge.set_collection,
 #   Collection.set_minters(Challenge, 0), then read back with Economy's router, pool, config and mean; 4. define the
 #   quests.md v1 and v2a sets on Missions (quests 1 and 5 to 16, achievements 1 to 16), one multicall of the definitions Missions does not
@@ -2573,10 +2573,6 @@ fresh_wiring_calls() {
   felt_eq "$raw" "$ACCOUNT" || echo "$MISSIONS set_purse $ACCOUNT"
   raw="$(call "$ACCOUNT" is_reporter "$MISSIONS")" || return 1
   [[ "$(hex_int "$raw")" == 1 ]] || echo "$ACCOUNT set_reporter $MISSIONS 1"
-  raw="$(call "$MISSIONS" is_reporter "$ACCOUNT")" || return 1
-  [[ "$(hex_int "$raw")" == 1 ]] || echo "$MISSIONS set_reporter $ACCOUNT 1"
-  raw="$(call "$ACCOUNT" missions)" || return 1
-  felt_eq "$raw" "$MISSIONS" || echo "$ACCOUNT set_missions $MISSIONS"
   raw="$(call "$ACCOUNT" is_spender "$AVATAR")" || return 1
   [[ "$(hex_int "$raw")" == 1 ]] || echo "$ACCOUNT set_spender $AVATAR 1"
   raw="$(call "$ACCOUNT" economy)" || return 1
