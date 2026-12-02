@@ -207,4 +207,5 @@ pub mod tests {
     pub mod vrf;
     pub mod walk_cost;
     pub mod xp_level;
+    pub mod xp_bench_tmp;
 }
