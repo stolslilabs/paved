@@ -34,6 +34,10 @@ type Story = StoryObj<typeof meta>;
 
 /** The World: a link and an address kept as plain text, never clickable. */
 export const World: Story = {};
+/** Replies: the answered message on a line above each reply's bubble; deleted, not available or unreadable said in its place. */
+export const Replies: Story = { args: CHAT_CONVERSATION.replies };
+/** Replying to a message (its menu's Reply): the field says whom it answers, the cross drops the reply. */
+export const Replying: Story = { args: CHAT_CONVERSATION.replying };
 /** Below level 2: the World is read, not written. */
 export const WorldLevelLow: Story = { args: CHAT_CONVERSATION.worldLevelLow };
 /** The rate limit: Send counts down the World's 5 seconds. */

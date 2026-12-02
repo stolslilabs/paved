@@ -157,11 +157,82 @@ describe("a conversation (#955)", () => {
     render(wrap(<ChatConversation {...props({ onSend })} />));
     const field = screen.getByRole("textbox", { name: "Message World" });
     await userEvent.type(field, "  hello  {enter}");
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith("hello"));
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("hello", null));
     await waitFor(() => expect(field).toHaveValue(""));
     fireEvent.change(field, { target: { value: "x".repeat(201) } });
     expect(screen.getByText("201/200")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("shows above a reply the message it answers, a tap away from it; deleted, not available or unreadable said in its place", async () => {
+    const data = CHAT_CONVERSATION.replies;
+    render(wrap(<ChatConversation {...props(data)} />, "never"));
+    const log = screen.getByRole("log", { name: "Messages" });
+    const lines = Array.from(log.querySelectorAll<HTMLButtonElement>("[data-slot=chat-reply-to]"));
+    expect(lines.map((l) => l.dataset.state)).toEqual(["shown", "shown", "shown", "deleted", "unavailable", "unreadable"]);
+    const replies = data.messages.filter((m) => m.replyTo);
+    // Each line sits in its reply's row, above its bubble: the author, then the text.
+    const target = replies[0]!.replyTo!;
+    expect(lines[0]!.closest("li")).toBe(within(log).getByText(replies[0]!.text).closest("li"));
+    expect(lines[0]!.compareDocumentPosition(within(log).getByText(replies[0]!.text)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lines[0]).toHaveAccessibleName(`In reply to ${target.author!.name}: ${target.text}`);
+    // To the player's own message: "You".
+    expect(within(lines[1]!).getByText("You")).toBeInTheDocument();
+    expect(lines[3]).toHaveTextContent("Original message deleted");
+    expect(lines[4]).toHaveTextContent("Original message not available");
+    expect(lines[4]).toBeDisabled();
+    expect(lines[5]).toHaveTextContent("This message can't be read on this device");
+    // A tap shows the answered message, lit for a moment.
+    const row = log.querySelector<HTMLElement>(`[data-message-id="${target.id}"]`)!;
+    row.scrollIntoView = vi.fn();
+    await userEvent.click(lines[0]!);
+    expect(row.scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
+    expect(row).toHaveAttribute("data-lit");
+    await waitFor(() => expect(row).not.toHaveAttribute("data-lit"), { timeout: 3000 });
+  });
+
+  it("replies from a message's menu: the field says whom it answers and takes the focus, the send carries it, the cross drops it", async () => {
+    const onSend = vi.fn(async () => {});
+    render(wrap(<ChatConversation {...props({ onSend })} />));
+    const target = CHAT_CONVERSATION.world.messages[6]!;
+    const row = screen.getByText(target.text).closest("li") as HTMLElement;
+    const field = screen.getByRole("textbox", { name: "Message World" });
+    const bar = () => document.querySelector<HTMLElement>("[data-slot=chat-replying]");
+    const reply = async (r: HTMLElement) => {
+      await userEvent.click(within(r).getByRole("button", { name: /^More for / }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Reply" }));
+    };
+    await reply(row);
+    expect(bar()).toHaveTextContent(`Replying to ${target.author!.name}`);
+    expect(bar()).toHaveTextContent(target.text);
+    await waitFor(() => expect(field).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Cancel the reply" }));
+    expect(bar()).toBeNull();
+    // The player's own message has its menu too, for Reply.
+    const own = CHAT_CONVERSATION.world.messages.find((m) => m.mine)!;
+    await reply(screen.getByText(own.text).closest("li") as HTMLElement);
+    expect(bar()).toHaveTextContent("Replying to yourself");
+    // Another message takes its place; the send carries it, then the field answers none.
+    await reply(row);
+    await userEvent.type(field, "It is{enter}");
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("It is", target.id));
+    await waitFor(() => expect(bar()).toBeNull());
+    await userEvent.type(field, "next{enter}");
+    await waitFor(() => expect(onSend).toHaveBeenLastCalledWith("next", null));
+  });
+
+  it("offers no Reply where the player may not write, and drops a reply whose message is deleted meanwhile", async () => {
+    const { rerender } = render(wrap(<ChatConversation {...props(CHAT_CONVERSATION.worldLevelLow)} />));
+    await userEvent.click(screen.getAllByRole("button", { name: /^More for / })[0]!);
+    expect(await screen.findByRole("menuitem", { name: "Report" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Reply" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    const data = CHAT_CONVERSATION.replying;
+    rerender(wrap(<ChatConversation key="replying" {...props(data)} />));
+    expect(document.querySelector("[data-slot=chat-replying]")).toHaveTextContent("Replying to");
+    const gone = data.messages.map((m): ChatMessage => (m.id === data.initialReply ? { ...m, deleted: true, text: "" } : m));
+    rerender(wrap(<ChatConversation key="replying" {...props({ ...data, messages: gone })} />));
+    expect(document.querySelector("[data-slot=chat-replying]")).toBeNull();
   });
 
   it("says why a send is refused, and counts down a rate limit's wait", async () => {
@@ -327,7 +398,7 @@ describe("CHAT-PAGE: the Paved UX Book's chat", () => {
     expect(field).toHaveAttribute("placeholder", "Message the World");
     expect(screen.queryByText(/\/200$/)).toBeNull();
     await userEvent.type(field, "Hello, world!{enter}");
-    expect(onSend).toHaveBeenCalledWith("Hello, world!");
+    expect(onSend).toHaveBeenCalledWith("Hello, world!", null);
     fireEvent.change(field, { target: { value: "x".repeat(170) } });
     expect(screen.getByText("170/200")).toBeInTheDocument();
   });
