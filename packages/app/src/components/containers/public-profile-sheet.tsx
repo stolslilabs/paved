@@ -50,7 +50,7 @@ export interface PublicProfileSheetProps {
    * village score. Left out (no follow source, or still read): none shown.
    */
   follow?: Pick<FollowStatus, "followers" | "followed" | "followsYou" | "friend">;
-  /** Their level and XP (`Setup.player_level`, as the player's own profile reads theirs); undefined while read: the bar's star empty. */
+  /** Their level and XP (`Account.player_level`, as the player's own profile reads theirs); undefined while read: the bar's star empty. */
   progress?: PlayerProgress | null;
   /**
    * Their Hall of Fame and records (the owner's ask of 2026-11-05: as on the player's own profile). Left out with `records`, read where

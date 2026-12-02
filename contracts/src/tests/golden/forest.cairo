@@ -160,7 +160,7 @@ fn test_golden_daily_forest_herdsman_open_city() {
 // the walks after every build. Separate runs, so that the cases above measure the games alone.
 
 #[test]
-#[available_gas(l2_gas: 394024317)]
+#[available_gas(l2_gas: 399778626)]
 fn test_golden_daily_forest_woodsman_ring_structures_agree() {
     play_daily_checked(
         'forest_ring',
@@ -202,7 +202,7 @@ fn test_golden_daily_forest_both_roles_structures_agree() {
 }
 
 #[test]
-#[available_gas(l2_gas: 400499018)]
+#[available_gas(l2_gas: 406181919)]
 fn test_golden_daily_forest_herdsman_open_city_structures_agree() {
     play_daily_checked(
         'forest_open',
@@ -221,7 +221,7 @@ fn test_golden_daily_forest_herdsman_open_city_structures_agree() {
 /// game. (Board A of the audit, the ring with a Lord on the road, is the ring itself since
 /// D-18: it left with its Lord.)
 #[test]
-#[available_gas(l2_gas: 398360228)]
+#[available_gas(l2_gas: 403131095)]
 fn test_golden_daily_forest_woodsman_ring_last_tile_structures_agree() {
     play_daily_checked(
         'forest_last',

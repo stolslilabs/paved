@@ -435,7 +435,7 @@ describe("/vault (P10)", { timeout: slow(20_000) }, () => {
       events: [{ from_address: ECON.vault, keys: [hash.getSelectorFromName("Deposit"), PLAYER, PLAYER], data: [...u256(2n * P), ...u256(2n * P)] }],
     };
     const rpc = { callContract: async () => [], getChainId: async () => FAKE_CHAIN_ID, getEvents: async () => ({ events: [] }), waitForTransaction: async () => receipt } as unknown as PavedRpc;
-    const base = resolveDeployment({ network: "devnet", file: FAKE_ROUTER_FILE, env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3" } } });
+    const base = resolveDeployment({ network: "devnet", file: FAKE_ROUTER_FILE, env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Account: "0x3" } } });
     const client = new PavedClient({ ...base, chainId: FAKE_CHAIN_ID }, rpc, createCodecs(), f.views);
     const econ = createEconomyClient(resolveEconomyDeployment({ base: { ...base, chainId: FAKE_CHAIN_ID }, file: FAKE_ROUTER_FILE, env: ECON }), client, f.economy, f.pool)!;
     const writer = client.writer({ address: PLAYER, execute: async (calls: typeof sent) => (sent.push(...calls), { transaction_hash: "0x1" }) });

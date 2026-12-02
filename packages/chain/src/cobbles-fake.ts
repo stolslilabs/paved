@@ -3,7 +3,7 @@ import type { DecodedEvent } from "./codec";
 import type { FakeGameViews } from "./views";
 import { ClaimRefusedError, WriteError, type ClaimRefusal, type WriteResult } from "./writer";
 
-/** `Progress.count(task)` of `setup.cairo`: tasks 1 to 4 of a day or a week. */
+/** `Progress.count(task)` of `missions.cairo`: tasks 1 to 4 of a day or a week. */
 const periodCount = (p: PeriodProgress, task: number): number => [0, p.games, p.structures, p.points, p.forests][task] ?? 0;
 
 /** `Account.count(task)`: the lifetime counts of tasks 1, 4, 5, 6, 7. */
@@ -20,7 +20,7 @@ function isActive(q: QuestCobbles, time: number): boolean {
 const bit = (id: number): bigint => 1n << BigInt(id);
 
 /**
- * The claims of `Setup` (cobbles v1) in memory, on a `FakeGameViews` ledger (`cobblePlayer`, `questRates`,
+ * The claims of `Missions` (cobbles v1) in memory, on a `FakeGameViews` ledger (`cobblePlayer`, `questRates`,
  * `achievementRates`, `tutorialClaims`), with the contract's checks and their typed refusals: the writer's claim methods
  * for a test of the app. A multicall is atomic, as on chain: one refusal leaves the ledger as it was.
  */
@@ -36,7 +36,7 @@ export class FakeClaimer {
   constructor(
     readonly views: FakeGameViews,
     readonly address: string,
-    private readonly setup = "0x3",
+    private readonly missions = "0x3",
   ) {}
 
   claimQuest(questId: number, period: number): Promise<WriteResult> {
@@ -124,6 +124,6 @@ export class FakeClaimer {
   }
 
   private event(name: string, fields: DecodedEvent["fields"]): DecodedEvent {
-    return { name, fields, fromAddress: this.setup };
+    return { name, fields, fromAddress: this.missions };
   }
 }

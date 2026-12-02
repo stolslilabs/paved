@@ -1,7 +1,8 @@
 //! The village rewards and the tiers (`systems/rewards.cairo`,
-//! `docs/architecture/village-rewards.md`, #642): the grant through `Setup` under the daily cap,
+//! `docs/architecture/village-rewards.md`, #642): the grant through `Missions` under the daily cap,
 //! the offer drawn by the VRF from the base deck, the claim (placed in the village, merged as a
-//! copy, or taken as Cobbles), the tiers, the skins reserved to a tier, access, the storage pins,
+//! copy, or taken as Cobbles), the tiers, access, the storage pins (the skins reserved to a tier
+//! left with #1182),
 //! and a fuzz of the ledger's invariants.
 //!
 //! The VRF component refuses a second draw in one transaction by its hash, so each `open_reward`
@@ -9,8 +10,14 @@
 
 use core::poseidon::poseidon_hash_span;
 use core::testing::get_available_gas;
+use paved::components::missions::MissionsComponent::{CobblesClaimed, Event as MissionsEvent};
 use paved::constants::CENTER;
 use paved::mocks::vrf::MockVrfProvider::MOCK_TAG;
+use paved::systems::missions::{
+    CLAIM_REWARD, IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsLeagueDispatcher,
+    IMissionsLeagueDispatcherTrait, IMissionsRewardsDispatcher, IMissionsRewardsDispatcherTrait,
+    IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait,
+};
 use paved::systems::rewards::Rewards::{
     Event as RewardsEvent, RewardClaimed, RewardGranted, RewardOpened,
 };
@@ -20,17 +27,11 @@ use paved::systems::rewards::{
     REWARD_KIND, RewardGrants, RewardOffer, SOURCE_CHALLENGE, SOURCE_PVP, SOURCE_STORY, offer_plans,
     tier_of,
 };
-use paved::systems::setup::Setup::{CobblesClaimed, Event as SetupEvent};
-use paved::systems::setup::{
-    CLAIM_REWARD, ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupDispatcher,
-    ISetupDispatcherTrait, ISetupLeagueDispatcher, ISetupLeagueDispatcherTrait,
-    ISetupRewardsDispatcher, ISetupRewardsDispatcherTrait, ISetupSkinsDispatcher,
-    ISetupSkinsDispatcherTrait, ISetupStoryDispatcher, ISetupStoryDispatcherTrait,
-};
 use paved::systems::village::{
     IVillageAdminDispatcher, IVillageAdminDispatcherTrait, IVillageDispatcher,
     IVillageDispatcherTrait,
 };
+use paved::tests::ledger::{account_of, deploy_ledger};
 use paved::vrf::draw_salt;
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, load,
@@ -44,11 +45,10 @@ use starknet::ContractAddress;
 pub const CEILING_GRANT: u128 = 487266;
 pub const CEILING_REPORT_WITH_GRANT: u128 = 871534;
 pub const CEILING_OPEN: u128 = 1431794;
-pub const CEILING_CLAIM_COBBLES: u128 = 943551;
+// #1182 (A4): measured 989875: the claim's call to the purse, or the level's to `Missions`.
+pub const CEILING_CLAIM_COBBLES: u128 = 1039369;
 pub const CEILING_CLAIM_MERGE: u128 = 563695;
 pub const CEILING_CLAIM_PLACE: u128 = 4963999;
-pub const CEILING_SET_SKIN_TIER: u128 = 308438;
-pub const CEILING_BUY_GATED_SKIN: u128 = 1048020;
 
 fn OWNER() -> ContractAddress {
     'OWNER'.try_into().unwrap()
@@ -82,12 +82,13 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
     address
 }
 
-/// `Setup`, `Village`, the VRF mock and `Rewards`, wired as the deployment will: `Rewards` a
-/// granter-allowed reporter of `Setup` and a placer of `Village`, `Setup` a granter of `Rewards`
-/// and set on it; `REPORTER` a reporter of `Setup`; the player's village founded.
+/// `Missions` and its `Account` (`Setup` until #1182), `Village`, the VRF mock and `Rewards`, wired
+/// as the deployment will: `Rewards` a granter-allowed reporter of `Missions` and a placer of
+/// `Village`, `Missions` a granter of `Rewards` and set on it; `REPORTER` a reporter of
+/// `Missions`; the player's village founded.
 fn world() -> World {
-    let setup = deploy("Setup", array![OWNER().into()]);
-    let village = deploy("Village", array![OWNER().into(), setup.into(), 38]);
+    let (setup, account) = deploy_ledger();
+    let village = deploy("Village", array![OWNER().into(), account.into(), 38]);
     let provider = deploy("MockVrfProvider", array![]);
     let rewards = deploy(
         "Rewards",
@@ -104,9 +105,9 @@ fn world() -> World {
     world.admin.set_granter(setup, true);
     stop_cheat_caller_address(rewards);
     start_cheat_caller_address(setup, OWNER());
-    ISetupDispatcher { contract_address: setup }.set_reporter(rewards, true);
-    ISetupDispatcher { contract_address: setup }.set_reporter(REPORTER(), true);
-    ISetupRewardsDispatcher { contract_address: setup }.set_rewards(rewards);
+    IMissionsDispatcher { contract_address: setup }.set_reporter(rewards, true);
+    IMissionsDispatcher { contract_address: setup }.set_reporter(REPORTER(), true);
+    IMissionsRewardsDispatcher { contract_address: setup }.set_rewards(rewards);
     stop_cheat_caller_address(setup);
     start_cheat_caller_address(village, OWNER());
     IVillageAdminDispatcher { contract_address: village }.set_placer(rewards, true);
@@ -120,7 +121,7 @@ fn world() -> World {
 /// A Challenge game over of `PLAYER`, as `Challenge.finish` reports it (a free game: no quest).
 fn game_over(world: World) {
     start_cheat_caller_address(world.setup, REPORTER());
-    ISetupDispatcher { contract_address: world.setup }
+    IMissionsDispatcher { contract_address: world.setup }
         .report(PLAYER().into(), array![].span(), array![].span());
     stop_cheat_caller_address(world.setup);
 }
@@ -163,7 +164,7 @@ fn mock_random(salt: felt252, consumer: ContractAddress) -> felt252 {
 }
 
 fn cobbles_of(world: World) -> u64 {
-    ISetupCobblesDispatcher { contract_address: world.setup }.account(PLAYER().into()).cobbles
+    account_of(world.setup, PLAYER().into()).cobbles
 }
 
 // The tier
@@ -269,9 +270,9 @@ fn test_rewards_a_story_star_and_an_attack_grant() {
     let world = world();
     let mut spy = spy_events();
     start_cheat_caller_address(world.setup, REPORTER());
-    ISetupStoryDispatcher { contract_address: world.setup }
+    IMissionsStoryDispatcher { contract_address: world.setup }
         .credit_story(PLAYER().into(), 1, 1, 0, 2);
-    ISetupLeagueDispatcher { contract_address: world.setup }.report_pvp(PLAYER().into(), 0);
+    IMissionsLeagueDispatcher { contract_address: world.setup }.report_pvp(PLAYER().into(), 0);
     stop_cheat_caller_address(world.setup);
     assert_eq!(world.rewards.grants(PLAYER().into()).pending, 2);
     spy
@@ -366,7 +367,7 @@ fn test_rewards_only_a_granter_grants() {
 fn test_rewards_no_rewards_set_grants_nothing() {
     let world = world();
     start_cheat_caller_address(world.setup, OWNER());
-    ISetupRewardsDispatcher { contract_address: world.setup }.set_rewards(0.try_into().unwrap());
+    IMissionsRewardsDispatcher { contract_address: world.setup }.set_rewards(0.try_into().unwrap());
     stop_cheat_caller_address(world.setup);
     game_over(world);
     assert_eq!(world.rewards.grants(PLAYER().into()).pending, 0);
@@ -464,7 +465,7 @@ fn test_rewards_take_cobbles() {
             @array![
                 (
                     world.setup,
-                    SetupEvent::CobblesClaimed(
+                    MissionsEvent::CobblesClaimed(
                         CobblesClaimed {
                             player_id: PLAYER().into(),
                             kind: CLAIM_REWARD,
@@ -607,65 +608,8 @@ fn test_rewards_a_fourth_slot_is_refused() {
 fn test_rewards_only_a_reporter_credits_a_reward() {
     let world = world();
     start_cheat_caller_address(world.setup, ANYONE());
-    ISetupRewardsDispatcher { contract_address: world.setup }.credit_reward(PLAYER().into(), 0, 5);
-}
-
-// Tier-gated skins
-
-fn gated_skin(world: World, min_tier: u8) -> ISetupSkinsDispatcher {
-    let skins = ISetupSkinsDispatcher { contract_address: world.setup };
-    start_cheat_caller_address(world.setup, OWNER());
-    skins.set_skin_price(4, 10, 50);
-    skins.set_skin_tier(4, 10, min_tier);
-    stop_cheat_caller_address(world.setup);
-    let slot = map_entry_address(selector!("accounts"), array![PLAYER().into()].span());
-    store(world.setup, slot, array![100].span());
-    skins
-}
-
-#[test]
-#[should_panic(expected: 'Setup: tier too low')]
-fn test_rewards_a_reserved_skin_needs_its_tier() {
-    let world = world();
-    let skins = gated_skin(world, 1);
-    set_offer(world, 0, (10, 10, 10));
-    claim(world, CHOICE_MERGE, 0, 0, 0, 0);
-    start_cheat_caller_address(world.setup, PLAYER());
-    skins.buy_skin(4, 10);
-}
-
-#[test]
-fn test_rewards_a_reserved_skin_is_sold_at_its_tier() {
-    let world = world();
-    let skins = gated_skin(world, 1);
-    assert_eq!(skins.skin_tier(4, 10), 1);
-    set_offer(world, 0, (10, 10, 10));
-    claim(world, CHOICE_MERGE, 0, 0, 0, 0);
-    set_offer(world, 1, (10, 10, 10));
-    claim(world, CHOICE_MERGE, 0, 0, 0, 0);
-    start_cheat_caller_address(world.setup, PLAYER());
-    skins.buy_skin(4, 10);
-    assert_eq!(skins.skins(PLAYER().into(), 4), 1_u32 * 0x400);
-}
-
-#[test]
-#[should_panic(expected: 'Setup: tier too low')]
-fn test_rewards_a_reserved_skin_without_rewards_is_not_sold() {
-    let world = world();
-    let skins = gated_skin(world, 1);
-    start_cheat_caller_address(world.setup, OWNER());
-    ISetupRewardsDispatcher { contract_address: world.setup }.set_rewards(0.try_into().unwrap());
-    stop_cheat_caller_address(world.setup);
-    start_cheat_caller_address(world.setup, PLAYER());
-    skins.buy_skin(4, 10);
-}
-
-#[test]
-#[should_panic(expected: 'Ownable: caller is not owner')]
-fn test_rewards_only_the_owner_reserves_a_skin() {
-    let world = world();
-    start_cheat_caller_address(world.setup, ANYONE());
-    ISetupSkinsDispatcher { contract_address: world.setup }.set_skin_tier(4, 10, 1);
+    IMissionsRewardsDispatcher { contract_address: world.setup }
+        .credit_reward(PLAYER().into(), 0, 5);
 }
 
 // Access
@@ -683,18 +627,18 @@ fn test_rewards_only_the_owner_sets_a_granter() {
 fn test_rewards_only_the_owner_sets_the_rewards_of_setup() {
     let world = world();
     start_cheat_caller_address(world.setup, ANYONE());
-    ISetupRewardsDispatcher { contract_address: world.setup }.set_rewards(ANYONE());
+    IMissionsRewardsDispatcher { contract_address: world.setup }.set_rewards(ANYONE());
 }
 
 #[test]
 fn test_rewards_admin_views() {
     let world = world();
-    assert_eq!(world.admin.setup(), world.setup);
+    assert_eq!(world.admin.missions(), world.setup);
     assert_eq!(world.admin.village(), world.village.contract_address);
     assert!(world.admin.is_granter(world.setup));
     assert!(!world.admin.is_granter(ANYONE()));
     assert_eq!(
-        ISetupRewardsDispatcher { contract_address: world.setup }.rewards(),
+        IMissionsRewardsDispatcher { contract_address: world.setup }.rewards(),
         world.rewards.contract_address,
     );
 }
@@ -710,7 +654,7 @@ fn test_rewards_pins_its_storage_variables_by_name() {
     let world = world();
     let rewards = world.rewards.contract_address;
     assert_eq!(raw(rewards, selector!("owner")), OWNER().into());
-    assert_eq!(raw(rewards, selector!("setup")), world.setup.into());
+    assert_eq!(raw(rewards, selector!("missions")), world.setup.into());
     assert_eq!(raw(rewards, selector!("village")), world.village.contract_address.into());
     assert_eq!(raw(rewards, selector!("vrf_provider")), world.provider.into());
     assert_eq!(raw(rewards, selector!("daily_cap")), DAILY_CAP.into());
@@ -737,15 +681,8 @@ fn test_rewards_pins_its_storage_variables_by_name() {
     claim(world, CHOICE_MERGE, 0, 0, 0, 0);
     let copies = map_entry_address(selector!("copies"), array![PLAYER().into(), 10].span());
     assert_eq!(raw(rewards, copies), 1);
-    // `Setup`'s appended variables
+    // `Missions`' variable (`Setup`'s until #1182)
     assert_eq!(raw(world.setup, selector!("rewards")), rewards.into());
-    let skins = ISetupSkinsDispatcher { contract_address: world.setup };
-    start_cheat_caller_address(world.setup, OWNER());
-    skins.set_skin_tier(4, 10, 3);
-    stop_cheat_caller_address(world.setup);
-    assert_eq!(
-        raw(world.setup, map_entry_address(selector!("skin_tiers"), array![4, 10].span())), 3,
-    );
 }
 
 // The ledger's invariants, over a random sequence of games, opens and claims across days: every
@@ -841,7 +778,7 @@ fn test_rewards_gas_report_with_grant() {
     let world = world();
     game_over(world);
     start_cheat_caller_address(world.setup, REPORTER());
-    let setup = ISetupDispatcher { contract_address: world.setup };
+    let setup = IMissionsDispatcher { contract_address: world.setup };
     let before = get_available_gas();
     setup.report(PLAYER().into(), array![].span(), array![].span());
     let after = get_available_gas();
@@ -895,31 +832,4 @@ fn test_rewards_gas_claim_place() {
     world.rewards.claim_reward(CHOICE_PLACE, 0, 1, CENTER + 1, CENTER);
     let after = get_available_gas();
     report("rewards_claim_place", before - after, CEILING_CLAIM_PLACE);
-}
-
-#[test]
-fn test_rewards_gas_set_skin_tier() {
-    let world = world();
-    let skins = ISetupSkinsDispatcher { contract_address: world.setup };
-    start_cheat_caller_address(world.setup, OWNER());
-    let before = get_available_gas();
-    skins.set_skin_tier(4, 10, 2);
-    let after = get_available_gas();
-    report("setup_set_skin_tier", before - after, CEILING_SET_SKIN_TIER);
-}
-
-/// `buy_skin` of a skin reserved to tier 1, its tier read on `Rewards`.
-#[test]
-fn test_rewards_gas_buy_gated_skin() {
-    let world = world();
-    let skins = gated_skin(world, 1);
-    set_offer(world, 0, (10, 10, 10));
-    claim(world, CHOICE_MERGE, 0, 0, 0, 0);
-    set_offer(world, 1, (10, 10, 10));
-    claim(world, CHOICE_MERGE, 0, 0, 0, 0);
-    start_cheat_caller_address(world.setup, PLAYER());
-    let before = get_available_gas();
-    skins.buy_skin(4, 10);
-    let after = get_available_gas();
-    report("setup_buy_gated_skin", before - after, CEILING_BUY_GATED_SKIN);
 }

@@ -92,6 +92,7 @@ pub mod models {
 }
 
 pub mod purse {
+    pub mod errors;
     pub mod packing;
 }
 
@@ -115,8 +116,9 @@ pub mod skins {
 pub mod ports {
     pub mod access;
     pub mod economy;
-    pub mod host;
+    pub mod experience;
     pub mod ledger;
+    pub mod purse;
     pub mod rewards;
 }
 
@@ -143,6 +145,7 @@ pub mod components {
 }
 
 pub mod systems {
+    pub mod account;
     pub mod arena;
     pub mod avatar;
     pub mod challenge;
@@ -151,8 +154,8 @@ pub mod systems {
     pub mod engine;
     pub mod faucet;
     pub mod matchmaker;
+    pub mod missions;
     pub mod rewards;
-    pub mod setup;
     pub mod story;
     pub mod token;
     pub mod vault;
@@ -201,6 +204,7 @@ pub mod tests {
     pub mod engine;
     pub mod golden;
     pub mod leagues;
+    pub mod ledger;
     pub mod legacy;
     pub mod legacy_d18;
     pub mod legacy_g1;

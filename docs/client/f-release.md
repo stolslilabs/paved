@@ -125,7 +125,7 @@ What the files set:
 - **Client build variables, public, in `build.env`:** `VITE_NETWORK=sepolia` (nothing in the build checks it: without it a production build has no network and its pages say "Not connected"),
   `VITE_INDEXER_URL=https://api.paved.bal7hazar.com` and `VITE_RPC_URL=https://starknet-sepolia-rpc.publicnode.com` (the
   deployment file's `rpc_url` is a placeholder). The Challenge and Setup addresses and the deployed block come from the committed
-  `contracts/deployments/sepolia.json`: `VITE_CHALLENGE_ADDRESS`, `VITE_SETUP_ADDRESS` and `VITE_DEPLOYED_BLOCK` stay unset (each only
+  `contracts/deployments/sepolia.json`: `VITE_CHALLENGE_ADDRESS`, `VITE_ACCOUNT_ADDRESS`, `VITE_MISSIONS_ADDRESS` (`VITE_SETUP_ADDRESS` before #1182) and `VITE_DEPLOYED_BLOCK` stay unset (each only
   overrides the file). `VITE_PLAYER_ADDRESS` and `VITE_PLAYER_PRIVATE_KEY` (the devnet burner) are never set, in a file or in the
   dashboard; the app reads them only behind a devnet build, so a Sepolia bundle holds neither. No other variable, and no secret.
 - **Client routes:** every path without a file extension, and outside `assets/`, `renderer-assets/`, `fontawesome/` and `backgrounds/`,

@@ -40,7 +40,7 @@ const HASHED = /^([a-z]{9})\.([0-9a-f]{10})\.glb$/;
 const VARIANT = /^([a-z]{9})_[A-Z]{2}_(\d+)\.([0-9a-f]{10})\.glb$/;
 
 /**
- * Each theme's folder under `models/`, by its `u8` id on chain (`Setup`'s skins, cobbles v1, part 3): Forest is theme 1, the
+ * Each theme's folder under `models/`, by its `u8` id on chain (`Avatar`'s skins, cobbles v1, part 3): Forest is theme 1, the
  * high-forest set (`scripts/compress-models.ts`). Theme 0, the default, is the base models.
  */
 export const THEME_FOLDERS: Record<string, number> = { forest: 1 };

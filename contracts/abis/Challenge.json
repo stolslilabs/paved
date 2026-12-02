@@ -135,19 +135,33 @@
   },
   {
     "type": "impl",
-    "name": "ChallengeSetupImpl",
-    "interface_name": "paved::systems::challenge::IChallengeSetup"
+    "name": "ChallengeWiringImpl",
+    "interface_name": "paved::systems::challenge::IChallengeWiring"
+  },
+  {
+    "type": "struct",
+    "name": "paved::systems::challenge::Wiring",
+    "members": [
+      {
+        "name": "economy",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "collection",
+        "type": "core::starknet::contract_address::ContractAddress"
+      }
+    ]
   },
   {
     "type": "interface",
-    "name": "paved::systems::challenge::IChallengeSetup",
+    "name": "paved::systems::challenge::IChallengeWiring",
     "items": [
       {
         "type": "function",
-        "name": "set_setup",
+        "name": "set_missions",
         "inputs": [
           {
-            "name": "setup",
+            "name": "missions",
             "type": "core::starknet::contract_address::ContractAddress"
           }
         ],
@@ -156,11 +170,46 @@
       },
       {
         "type": "function",
-        "name": "setup",
+        "name": "missions",
         "inputs": [],
         "outputs": [
           {
             "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_economy",
+        "inputs": [
+          {
+            "name": "economy",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "set_collection",
+        "inputs": [
+          {
+            "name": "collection",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "wiring",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "paved::systems::challenge::Wiring"
           }
         ],
         "state_mutability": "view"
@@ -699,7 +748,7 @@
         "type": "core::starknet::contract_address::ContractAddress"
       },
       {
-        "name": "setup_address",
+        "name": "missions_address",
         "type": "core::starknet::contract_address::ContractAddress"
       }
     ]
@@ -1067,11 +1116,35 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::challenge::SetupSet",
+    "name": "paved::systems::challenge::MissionsSet",
     "kind": "struct",
     "members": [
       {
-        "name": "setup",
+        "name": "missions",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::systems::challenge::EconomySet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "economy",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::systems::challenge::CollectionSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "collection",
         "type": "core::starknet::contract_address::ContractAddress",
         "kind": "data"
       }
@@ -1148,8 +1221,18 @@
         "kind": "flat"
       },
       {
-        "name": "SetupSet",
-        "type": "paved::systems::challenge::SetupSet",
+        "name": "MissionsSet",
+        "type": "paved::systems::challenge::MissionsSet",
+        "kind": "nested"
+      },
+      {
+        "name": "EconomySet",
+        "type": "paved::systems::challenge::EconomySet",
+        "kind": "nested"
+      },
+      {
+        "name": "CollectionSet",
+        "type": "paved::systems::challenge::CollectionSet",
         "kind": "nested"
       },
       {

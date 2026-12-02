@@ -314,7 +314,7 @@ impl, an impl `of <Name>Port<ContractState>`, `#[external(v0)]`, `#[constructor]
 visibility (`pub`, `pub(crate)`, ...) or qualifier (`const`, `extern`) (comments and strings removed first;
 declarations of traits ignored). It found **175 such functions in 11 of the 13 system
 files** at A1 (`Setup` 51, `Economy` 22, `Story` 17, `Vault` 16, `Arena` 15, `Matchmaker` 14, `Village` 13, `Challenge` 10,
-`Collection` 8, `Rewards` 8, `Avatar` 1); `Setup` passes since #1181 (A3), which leaves 124 in 10. Those 10 are listed in the script's `LEGACY`, each with the issue that thins
+`Collection` 8, `Rewards` 8, `Avatar` 1); `Setup` passes since #1181 (A3), which left 124 in 10; `Setup` is gone and `Avatar` passes since #1182 (A4), which leaves 123 in 9. Those 9 are listed in the script's `LEGACY`, each with the issue that thins
 it where one is planned. Every other system file, and every new one, is checked. The check also fails when a listed
 file passes or no longer exists, so the list only shrinks: the pull request that thins a file removes its line. It
 cannot see a rule written inside an entry point's body; the review does.
@@ -427,6 +427,96 @@ A pull request that changes an entry point quotes its figure in both profiles (`
   the new `since`. The chosen felt keeps the schedule in force until the boundary, so a change is accepted at any time
   and no started period moves. Decoding the chosen felt in one function (no helper calls) saved 8,970 a read in
   release and 21,390 in the test profile against the first version.
+
+## 10. `Setup` split into `Account` and `Missions`, the skins to `Avatar` (A4, #1182)
+
+`Setup` is replaced by two contracts built from the same components (no component file differs between the layouts below):
+
+| Contract | Components | Ports |
+|---|---|---|
+| `Account` | `PurseComponent` (the purse: a player's cobbles, one slot; the reporters who credit, the spenders who spend), `LevelComponent`, `PackComponent` | `Ledger`, `Purse`, `Access` local; `Economy` and `Experience` remote |
+| `Missions` | quiver's quests and achievements, `MissionsComponent` (definitions, reports, tallies, claims, free-game credits, league groups, and a player's `Record`: credits, lifetime counts, claimed achievements and the XP) | `Access` local; `Purse` (one call to `Account`) and `Rewards` remote; owner of `Experience` |
+| `Avatar` | the catalogue, the look, the name, and `SkinComponent` | `Access` local; `Purse` remote (a skin is spent like an item) |
+
+- **The account slot is split by who writes it**:
+  - The purse (`cobbles` [0, 64)) is in `Account`.
+  - The record is in `Missions`: `credits`, `games`, `forests`, `wonders`, `big`, `high`, `achievements_claimed`, and `xp`
+    [192, 219).
+  - The XP sits with the lifetime counts because a game over and a Story star write it together with them. A game over
+    then writes one slot and calls nothing, as under `Setup`.
+  - A claim writes its own slot and makes one call to the purse (`IPurse::credit(player, cobbles)`).
+- **The `Purse` port** replaces A3's `Ledger` for every feature outside `Account`:
+  - `credit`, for a reporter of `Account`: `Missions`;
+  - `spend`, for a spender: `Avatar`, `Matchmaker`, `Village`.
+
+  These are two allow-lists, so a contract that may only spend can never raise a balance.
+- **The `Experience` port** (`ports/experience.cairo`, `IExperience` on `Missions`) serves `Account`'s level. The level
+  reads the XP with a view; the XP of PvP (`credit_xp`, no caller yet) goes through one call, with `Account` a reporter of
+  `Missions`. Neither is on a game's path.
+- **Events** are their components' own now (`component!`, `#[flat]`):
+  - the selectors, keys and data are unchanged;
+  - the emitter is the contract that hosts the feature: `XpGained` is `Missions`' (`public-interface.md`, "Breaking change
+    #1182").
+- **`Challenge`** holds its own wiring (`economy` and `collection`, each set once) and reads it in its storage.
+  `Setup.wiring()`, one call per spawn and per game over, is gone. `Challenge` reports to `Missions` and spends a free
+  game's credit there.
+- **The skins' tier gate** (`Rewards.tier`) is removed with the plan's tiers.
+- **Allow-lists after the split** (who may credit, spend, report):
+  - `Account.reporters` may credit cobbles without bound, and the XP of PvP. As deployed, only `Missions` is on it.
+  - `Account.spenders` may lower any balance: `Avatar`, `Matchmaker`, `Village`.
+  - `Missions`' quiver reporters may report, spend a credit, and make the bounded credits of Story, a season and a v1
+    reward: `Challenge`, `Story`, `Matchmaker`, `Rewards`. `Account` is on this list too, for the XP of PvP.
+  - `Missions.set_purse` and `Account.set_missions` can each be set once, and never to zero, so the purse a claim credits
+    and the XP a level reads cannot be re-pointed.
+
+### Sizes (`scripts/class-sizes.sh`, release, CASM felts; base `70bea6d8a`)
+
+| Class | Before | After (two classes) | One class (measured, not merged) |
+|---|---:|---:|---:|
+| `Setup` | 50,998 | gone | gone |
+| `Account` | | 9,291 | `AccountMissions` 45,796 (55.9 %) |
+| `Missions` | | 39,412 | |
+| `Avatar` | 18,854 | 23,225 | 23,225 |
+| `Challenge` | 69,494 | 70,526 | 70,526 |
+
+Every class is under the 73,728 line.
+
+### Gas (`contracts/tests/gas.cairo`, test profile, L2 gas; base `70bea6d8a`)
+
+| Scenario | Before | Two classes | One class |
+|---|---:|---:|---:|
+| m, a paid spawn | 19,168,149 | 19,004,359 (-163,790) | 19,004,359 (-163,790) |
+| g, a game over in its day | 4,026,300 | 3,853,550 (-172,750) | 3,857,750 (-168,550) |
+| l, a game over on a build | 7,753,795 | 7,581,045 (-172,750) | 7,585,245 (-168,550) |
+| s, a game over on a discard | 4,568,121 | 4,395,371 (-172,750) | 4,399,571 (-168,550) |
+| z5, a free spawn | 8,511,247 | 8,347,597 (-163,650) | 8,349,397 (-161,850) |
+| z6, a free game over | 1,962,540 | 1,950,670 (-11,870) | 1,953,070 (-9,470) |
+| z1, a quest claim | 929,531 | 1,023,086 (+93,555) | 793,526 (-136,005) |
+| z2, an achievement claim | 571,573 | 934,796 (+363,223) | 705,236 (+133,663) |
+| z20, an attack's settlement | 5,007,616 | 5,003,916 (-3,700) | 5,007,516 (-100) |
+| z32, a settlement at a season's end | 6,179,528 | 6,358,838 (+179,310) | 5,904,718 (-274,810) |
+| z11, a skin bought | 744,394 | 832,679 (+88,285) | 835,279 (+90,885) |
+| z7, a pack bought | 11,029,171 | 10,886,066 (-143,105) | 10,891,366 (-137,805) |
+| z22, the XP of PvP | 552,388 | 772,338 (+219,950) | 543,628 (-8,760) |
+| z23, the level view | 275,078 | 427,408 (+152,330) | 269,628 (-5,450) |
+
+The calls between the game's contracts:
+
+- **A paid spawn**: before, `Setup.wiring` + `Economy` + `Collection`; after, `Economy` + `Collection` (the wiring read in
+  place).
+- **A game over**: before, `Setup.report` + `Setup.wiring` + `Economy.record`; after, `Missions.report` (no call of its own)
+  + `Economy.record`, in both layouts.
+- **A claim**: before, none; two classes, one (`Account.credit`); one class, none.
+- **A season's reward**: one more call per credit in two classes (`Missions` to `Account`).
+
+**Reading.**
+- The paid spawn and every game over, paid or free, go down in both layouts, as #1182 asks. The paid spawn no longer calls
+  for the wiring. The game over keeps one slot and no extra call, since the XP is the record's.
+- What two classes cost is the claims, the season's rewards, a skin, the level view and the XP of PvP: each makes one call
+  to the other contract, about 90,000 to 220,000 L2 gas. None is on a game's path.
+- An achievement claim writes two slots (the record and the purse) in both layouts.
+- Open point 7 of #1178 (one class or two) is the owner's. The default, two classes, is merged; the one-class system file is
+  in the pull request, not merged.
 
 ## How it was measured
 

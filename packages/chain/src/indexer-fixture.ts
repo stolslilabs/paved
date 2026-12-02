@@ -187,7 +187,7 @@ export class FixtureIndexer {
     if (a === "head" && !b) {
       const e = allowed();
       if (e) return fail(400, e);
-      return ok({ state: "ok", chain_id: "0x534e5f5345504f4c4941", from_block: 12, contracts: { account: "0x1", challenge: "0x2", setup: "0x3", ...(this.state.collection === undefined ? {} : { collection: this.state.collection }) }, checks: { definitions_excluded: 0 } });
+      return ok({ state: "ok", chain_id: "0x534e5f5345504f4c4941", from_block: 12, contracts: { account: "0x1", challenge: "0x2", missions: "0x3", ...(this.state.collection === undefined ? {} : { collection: this.state.collection }) }, checks: { definitions_excluded: 0 } });
     }
     if (a === "tournaments" && !b) {
       const e = allowed("limit", "before");

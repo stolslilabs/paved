@@ -284,12 +284,6 @@ export const MOCK_MAX_CELLS = 38;
  */
 export const MOCK_STARTING_REWARDS = 3;
 
-/**
- * The skins reserved to a tier in the mock (#642, `Setup.skin_tier`), by theme and plan: none. No deployment sets any, and the
- * tier-gated skins left the client with v2 (#739); the contract's gate goes with #736.
- */
-export const MOCK_SKIN_TIERS: ReadonlyMap<number, Readonly<Record<number, number>>> = new Map();
-
 /** The starter `Village.found` writes at (0, 0): `RFFFRFCFR` (plan 9) facing South (orientation 3). */
 const STARTER = { id: 1, plan: 9, orientation: 3, x: 0, y: 0 } as const;
 
@@ -611,7 +605,7 @@ const activeWord = (active: readonly number[]): bigint => active.reduce((word, t
 export interface MockLedgerOptions {
   /** Where the state is kept: `localStorage` in the app, a memory store in the tests; null keeps it for the visit only. */
   store: () => KeyValueStore | null;
-  /** `Economy.seller()`: the deployment's `Setup`, as the fresh deployment sets it. */
+  /** `Economy.seller()`: the deployment's `Account`, as the fresh deployment sets it. */
   seller: string;
   /** Before each write's receipt; `MOCK_LATENCY_MS` by default, 0 in the tests. */
   latencyMs?: number;
@@ -721,7 +715,7 @@ export class MockLedger {
 
   /**
    * The player's settled PvP v2 attacks (#976), oldest first: when each ended and its stars (a surrender's none), the rows
-   * `Setup.report_pvp` reports to the quests. The mock's indexer counts the PvP weeklies from them.
+   * `Missions.report_pvp` reports to the quests. The mock's indexer counts the PvP weeklies from them.
    */
   settledAttacks(playerId: string): { finishedAt: number; stars: number }[] {
     this.sync();
@@ -763,7 +757,7 @@ export class MockLedger {
   // --- MockedReads -------------------------------------------------------------------------------------------------
 
   /**
-   * `Setup.player_level` (#641) with PvP v2's XP (#741): the XP of the mock's attacks and Story reports, its level capped at 20
+   * `Account.player_level` (#641) with PvP v2's XP (#741): the XP of the mock's attacks and Story reports, its level capped at 20
    * (game-core's `levelStatus`; at the cap `next` is the level's floor). The Challenge's games give no XP.
    */
   async playerLevel(playerId: string): Promise<PlayerLevel> {
@@ -973,11 +967,6 @@ export class MockLedger {
   async planCopies(playerId: string): Promise<number[]> {
     this.sync();
     return [...(this.peek(playerId).rewards ?? freshRewards()).copies];
-  }
-
-  async skinTiers(theme: number): Promise<number[]> {
-    const tiers = MOCK_SKIN_TIERS.get(theme) ?? {};
-    return Array.from({ length: SKIN_PLANS }, (_, i) => tiers[i + 1] ?? 0);
   }
 
   /** `Matchmaker.village(v)`: a founded village is joined (an operator joins it, #639); a rival always is. */
@@ -2336,7 +2325,7 @@ export class MockLedger {
     return dayView(this.challenge(), day);
   }
 
-  /** `Setup.tutorial_claimed(player)`: whether the account claimed First Stone (`claimTutorial`). */
+  /** `Missions.tutorial_claimed(player)`: whether the account claimed First Stone (`claimTutorial`). */
   async tutorialClaimed(playerId: string): Promise<boolean> {
     return this.tutorialAt(playerId) !== null;
   }
@@ -2444,7 +2433,7 @@ export class MockLedger {
   }
 
   /**
-   * `Setup.claim_tutorial()` (D-21, #927): First Stone's progress, reported once. Idempotent as the contract's: the first claim
+   * `Missions.claim_tutorial()` (D-21, #927): First Stone's progress, reported once. Idempotent as the contract's: the first claim
    * emits `AchievementProgressed { task 10 }`, a later one nothing, so the receipt tells them apart (`claimOutcome`).
    */
   async claimTutorial(account: string): Promise<WriteResult> {
@@ -2510,7 +2499,7 @@ export class MockLedger {
     });
   }
 
-  /** `Setup.buy_skin(theme, plan)`, after the writer's checks: the confirmed price, then owned, then the balance. */
+  /** `Avatar.buy_skin(theme, plan)`, after the writer's checks: the confirmed price, then owned, then the balance. */
   async buySkin(account: string, { theme, plan, confirmedPrice }: BuySkinRequest): Promise<WriteResult> {
     if (!Number.isInteger(theme) || theme < 1 || theme > 255 || !Number.isInteger(plan) || plan < 1 || plan > SKIN_PLANS) throw new SkinRefusedError("invalid-skin");
     if (!Number.isInteger(confirmedPrice) || confirmedPrice <= 0) throw new WriteError("No confirmed price for this skin: nothing was sent");
@@ -2521,15 +2510,13 @@ export class MockLedger {
       const owned = p.owned[theme] ?? 0;
       if ((owned >>> plan) & 1) throw new SkinRefusedError("owned", hash);
       if (p.cobbles < price) throw new SkinRefusedError("not-enough-cobbles", hash);
-      const tier = MOCK_SKIN_TIERS.get(theme)?.[plan] ?? 0;
-      if (tier > 0 && tierOf((p.rewards ?? freshRewards()).copies[plan - 1] ?? 0) < tier) throw new SkinRefusedError("tier-too-low", hash);
       p.owned[theme] = owned | (1 << plan);
       p.cobbles -= price;
       return [this.event("SkinBought", { playerId: account, theme, plan, price, balance: p.cobbles })];
     });
   }
 
-  /** `Setup.set_skins(changes)`: theme 0 always passes, another only when owned; the whole batch or nothing. */
+  /** `Avatar.set_skins(changes)`: theme 0 always passes, another only when owned; the whole batch or nothing. */
   async setSkins(account: string, changes: readonly SkinChange[]): Promise<WriteResult> {
     if (changes.length === 0) throw new WriteError("No skin changed");
     if (new Set(changes.map((c) => c.plan)).size !== changes.length) throw new WriteError("A plan is named twice");
@@ -2544,7 +2531,7 @@ export class MockLedger {
 
   /**
    * `Avatar.buy_avatar_item(part, id, max_cobbles)`, after the writer's checks: the item on sale at the confirmed price (the
-   * block time is the device's), then owned, then the balance. Its Cobbles leave the balance as `Setup.spend_cobbles` takes them.
+   * block time is the device's), then owned, then the balance. Its Cobbles leave the balance as `Account.spend_cobbles` takes them.
    */
   async buyAvatarItem(account: string, { part, id, confirmedPrice }: BuyAvatarItemRequest): Promise<WriteResult> {
     const item = await this.avatarItem(part, id);
@@ -2806,7 +2793,7 @@ export class MockLedger {
   /**
    * `Arena.play(...)`: the tile in hand built (checked on game-core's engine in the snapshot's territory, as `Arena` checks
    * it) or discarded; the next tile drawn, or the finish: the moves scored, the stars, the crowns settled, a village reward
-   * granted (#642, `Setup.report_pvp`).
+   * granted (#642, `Missions.report_pvp`).
    */
   async playAttack(account: string, play: AttackPlay): Promise<WriteResult> {
     await sleep(this.latency);
@@ -3134,7 +3121,7 @@ export class MockLedger {
   }
 
   /**
-   * `Setup.buy_pack`: the pack on sale at the confirmed price (`PackBuyer`'s checks), paid from the player's USDC, its Cobbles
+   * `Account.buy_pack`: the pack on sale at the confirmed price (`PackBuyer`'s checks), paid from the player's USDC, its Cobbles
    * added. The pool and the referral are not run: no PAVED is burned.
    */
   async buyPack(account: string, request: PackPurchaseRequest): Promise<PackReceipt> {

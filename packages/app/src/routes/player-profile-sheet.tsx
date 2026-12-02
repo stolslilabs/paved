@@ -44,7 +44,7 @@ export default function PlayerProfile({ playerId, open, onClose }: { playerId: s
   const now = useNow();
   // The follows (#954): the marks, the counts and the actions, from one read.
   const follow = useFollowStatus(self || restoring ? null : me, self || restoring ? null : playerId);
-  // FRIENDS-PAGE: their level and XP for the Profile's bar, `Setup.player_level` as the player's own profile reads theirs.
+  // FRIENDS-PAGE: their level and XP for the Profile's bar, `Account.player_level` as the player's own profile reads theirs.
   // PLAYER-LINK-CRASH (#1026): the canonical ID, or null for what is not one (a typed `/player/:id`), so that the level's read stays
   // idle (its key normalises the ID with `BigInt`, which throws on it) and the sheet says "Player not found", as its profile read does.
   const id = parsePlayerId(playerId);

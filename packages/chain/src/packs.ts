@@ -7,16 +7,16 @@ import { PoolCannotFillError, PoolPriceMovedError, PoolQuoteBelowFloorError, Poo
 import { MAX_PACK_ID, type PackView, type PackViews } from "./views";
 import { WriteError, type PackBought, type PavedWriter, type WriteResult } from "./writer";
 
-// The packs of Cobbles (cobbles v1, part 2, CORE #453): the packs on sale, read from `Setup.pack`, and their purchase
+// The packs of Cobbles (cobbles v1, part 2, CORE #453): the packs on sale, read from `Account.pack`, and their purchase
 // (`PavedWriter.buyPack`) after the same fresh reads and checks as a game's purchase (`EconomyWriter.planPurchase`).
 
-/** Every pack id `Setup` may hold, 1 to `MAX_PACK_ID`. */
+/** Every pack id `Account` may hold, 1 to `MAX_PACK_ID`. */
 export const PACK_IDS: readonly number[] = Array.from({ length: MAX_PACK_ID }, (_, i) => i + 1);
 
 /** A pack that can be bought: on sale, with Cobbles and a price (its price per Cobble and its discount divide by them). */
 export const onSale = (pack: PackView): boolean => pack.active && pack.cobbles > 0 && pack.price > 0n;
 
-/** The packs on sale, cheapest first: `Setup.pack` of every id, in parallel. A failed read fails the whole list. */
+/** The packs on sale, cheapest first: `Account.pack` of every id, in parallel. A failed read fails the whole list. */
 export async function readPacks(views: PackViews, ids: readonly number[] = PACK_IDS): Promise<PackView[]> {
   const packs = await Promise.all(ids.map((id) => views.pack(id)));
   return packs.filter(onSale).sort((a, b) => (a.price < b.price ? -1 : a.price > b.price ? 1 : a.packId - b.packId));
@@ -74,7 +74,7 @@ export class PackNotOnSaleError extends WriteError {
 
 export interface PackBuyerOptions {
   writer: Pick<PavedWriter, "address" | "buyPack">;
-  /** `Setup.pack`. */
+  /** `Account.pack`. */
   packs: PackViews;
   /** The economy's split, guard rate and router. */
   economy: Pick<EconomyViews, "split" | "guardRate" | "router" | "seller">;
@@ -89,7 +89,7 @@ export interface PackBuyerOptions {
  * A pack's purchase for one account. Before sending it reads again what it pays and what protects it, as a game's purchase
  * does: the chain, the pack (on sale, at the confirmed price), the router pin, the guard's rate, the split and a fresh pool
  * quote for the pack's swap; a `min_out` below the confirmed one, or any failed read, sends nothing. Then
- * `PavedWriter.buyPack`: the approve of exactly the price and `Setup.buy_pack`, serialised with the account's other writes.
+ * `PavedWriter.buyPack`: the approve of exactly the price and `Account.buy_pack`, serialised with the account's other writes.
  */
 export class PackBuyer {
   constructor(private readonly options: PackBuyerOptions) {

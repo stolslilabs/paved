@@ -11,7 +11,7 @@ import { AvatarPriceChangedError, AvatarRefusedError, RenameRefusedError, WriteE
 
 const AVATAR = "0x7";
 const PLAYER = "0x5";
-const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3", Avatar: AVATAR } } });
+const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Missions: "0x3", Avatar: AVATAR } } });
 const codecs = createCodecs();
 /** The tests' parts in use, as the contract's tests. */
 const PARTS = 4;
@@ -232,13 +232,13 @@ describe("the writes", () => {
 });
 
 describe("the session and the fakes", () => {
-  test("the two writes are session policies where the deployment has an Avatar", () => {
-    expect(CONTROLLER_ENTRY_POINTS.Avatar).toEqual(["buy_avatar_item", "set_avatar", "rename"]);
+  test("the writes are session policies where the deployment has an Avatar, the skins' two (#1182) included", () => {
+    expect(CONTROLLER_ENTRY_POINTS.Avatar).toEqual(["buy_avatar_item", "set_avatar", "rename", "buy_skin", "set_skins"]);
     const methods = controllerPolicies(deployment)
       .filter((p) => BigInt(p.target) === BigInt(AVATAR))
       .map((p) => p.method);
-    expect(methods).toEqual(["buy_avatar_item", "set_avatar", "rename"]);
-    const none = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3" } } });
+    expect(methods).toEqual(["buy_avatar_item", "set_avatar", "rename", "buy_skin", "set_skins"]);
+    const none = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Missions: "0x3" } } });
     expect(controllerPolicies(none).map((p) => p.method)).not.toContain("set_avatar");
   });
 

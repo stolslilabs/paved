@@ -14,8 +14,8 @@ const REWARDS = "0x9";
 const PLAYER = "0x5";
 const CENTER = 0x7fffffff;
 const hex = (n: number | bigint) => `0x${n.toString(16)}`;
-const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3", Village: VILLAGE, Rewards: REWARDS } } });
-const bare = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3" } } });
+const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Village: VILLAGE, Rewards: REWARDS } } });
+const bare = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2" } } });
 const codecs = createCodecs();
 
 function views(answer: (entrypoint: string, calldata: string[]) => string[], dep = deployment) {
@@ -97,8 +97,8 @@ describe("RpcGameViews' village reads", () => {
     ]);
   });
 
-  test("grants, offer and copies on Rewards; the skins' tiers on Setup", async () => {
-    const { views: v, calls } = views((entrypoint, calldata) => {
+  test("grants, offer and copies on Rewards", async () => {
+    const { views: v, calls } = views((entrypoint) => {
       switch (entrypoint) {
         case "grants":
           return ["0x4e20", "0x2", "0x1", "0x3"];
@@ -106,8 +106,6 @@ describe("RpcGameViews' village reads", () => {
           return ["0x3", "0xa", "0x9", "0x12"];
         case "copies":
           return ["0x13", ...Array.from({ length: 19 }, (_, i) => hex(i === 9 ? 4 : 0))];
-        case "skin_tier":
-          return [calldata[1] === "0x12" ? "0x2" : "0x0"];
         default:
           throw new Error(entrypoint);
       }
@@ -117,15 +115,11 @@ describe("RpcGameViews' village reads", () => {
     const copies = await v.planCopies(PLAYER);
     expect(copies).toHaveLength(19);
     expect(copies[9]).toBe(4);
-    const tiers = await v.skinTiers(1);
-    expect(tiers[17]).toBe(2);
-    expect(tiers.filter((t) => t > 0)).toHaveLength(1);
-    expect(calls.slice(0, 3).map((c) => [c.contractAddress, c.entrypoint])).toEqual([
+    expect(calls.map((c) => [c.contractAddress, c.entrypoint])).toEqual([
       [REWARDS, "grants"],
       [REWARDS, "offer"],
       [REWARDS, "copies"],
     ]);
-    expect(calls.filter((c) => c.entrypoint === "skin_tier").every((c) => c.contractAddress === "0x3")).toBe(true);
   });
 
   test("copies of another length than the 19 plans is the ABI's mismatch", async () => {
@@ -152,10 +146,8 @@ describe("FakeGameViews' village", () => {
     const player = fake.villagePlayer(PLAYER);
     player.offer = { index: 1, plans: [3, 4, 5] };
     player.copies[2] = 2;
-    fake.skinTierTable.set("1:3", 1);
     expect(await fake.rewardOffer("0x05")).toEqual({ index: 1, plans: [3, 4, 5] });
     expect((await fake.planCopies(PLAYER))[2]).toBe(2);
-    expect((await fake.skinTiers(1))[2]).toBe(1);
     expect(await fake.villageMaxCells()).toBe(38);
     fake.villageFail = new ViewError("rpc", "down");
     await expect(fake.village(PLAYER)).rejects.toThrow("down");

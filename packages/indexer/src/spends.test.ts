@@ -1,4 +1,4 @@
-// #639: the cobbles a system `Setup` allows spends for a player (the matchmaker's "Next", `CobblesSpent`), in the same running
+// #639: the cobbles a system `Account` allows spends for a player (the matchmaker's "Next", `CobblesSpent`), in the same running
 // ledger as the claims, the packs and the skins.
 import { describe, expect, test } from "vitest";
 import { padded } from "./events.ts";

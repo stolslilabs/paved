@@ -115,7 +115,7 @@ function memoryStorage(): KeyStorage {
 /** The app's mock as `routes/sources.ts` and `wallet/mock-connector.ts` build it, on a ledger of its own clock. */
 function mockApp(clock: { now: number }, starting = { usdc: 100n * USDC, paved: 5n * PAVED }) {
   const store = memoryStore();
-  const ledger = new MockLedger({ store: () => store, seller: deploymentOf("sepolia").addresses.Setup || "0x0", latencyMs: 0, now: () => clock.now, starting });
+  const ledger = new MockLedger({ store: () => store, seller: deploymentOf("sepolia").addresses.Account || "0x0", latencyMs: 0, now: () => clock.now, starting });
   const storage = memoryStorage();
   const connector = mockConnector(mockKeyConnector({ storage, ledger, signer: offlineSigner }), ledger, { random: seededRandom(927) });
   return { ledger, storage, connector, sources: mockAppSources(ledger, deploymentOf("sepolia")) };

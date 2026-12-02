@@ -354,10 +354,10 @@
     "items": [
       {
         "type": "function",
-        "name": "set_setup",
+        "name": "set_purse",
         "inputs": [
           {
-            "name": "setup",
+            "name": "purse",
             "type": "core::starknet::contract_address::ContractAddress"
           }
         ],
@@ -405,7 +405,7 @@
       },
       {
         "type": "function",
-        "name": "setup",
+        "name": "purse",
         "inputs": [],
         "outputs": [
           {
@@ -516,7 +516,7 @@
         "type": "core::starknet::contract_address::ContractAddress"
       },
       {
-        "name": "setup_address",
+        "name": "purse_address",
         "type": "core::starknet::contract_address::ContractAddress"
       },
       {
@@ -846,11 +846,11 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::village::Village::SetupSet",
+    "name": "paved::systems::village::Village::PurseSet",
     "kind": "struct",
     "members": [
       {
-        "name": "setup",
+        "name": "purse",
         "type": "core::starknet::contract_address::ContractAddress",
         "kind": "data"
       }
@@ -1074,8 +1074,8 @@
         "kind": "flat"
       },
       {
-        "name": "SetupSet",
-        "type": "paved::systems::village::Village::SetupSet",
+        "name": "PurseSet",
+        "type": "paved::systems::village::Village::PurseSet",
         "kind": "nested"
       },
       {

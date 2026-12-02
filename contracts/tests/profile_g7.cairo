@@ -47,11 +47,13 @@ use paved::structure::placement::{self, Neighborhood, NeighborhoodTrait};
 use paved::structure::record::{open_of, ref_of, size_of};
 use paved::structure::state::{Structures, StructuresTrait};
 use paved::structure::{oriented, tables};
-use paved::systems::challenge::Challenge;
 use paved::systems::challenge::Challenge::InternalTrait;
+use paved::systems::challenge::{
+    Challenge, IChallengeWiringDispatcher, IChallengeWiringDispatcherTrait,
+};
 use paved::systems::collection::ICollectionDispatcherTrait;
 use paved::systems::economy::IEconomyDispatcherTrait;
-use paved::systems::setup::ISetupDispatcherTrait;
+use paved::systems::missions::IMissionsDispatcherTrait;
 use paved::types::category::{Category, CategoryImpl};
 use paved::types::mode::Mode;
 use paved::types::orientation::Orientation;
@@ -870,7 +872,7 @@ fn replay_surrender(game_id: u32, player_id: felt252) {
 /// quests' and the achievements' entries alone, on a second player), `Economy.record`.
 fn finish_parts(s: @Scenario, game: Game) {
     let challenge = *s.systems.challenge.contract_address;
-    let setup = *s.systems.setup;
+    let setup = *s.systems.missions;
     let economy = *s.systems.economy;
     let player_id = *s.player_id;
     let tally = decode(encode(game), player_id);
@@ -878,7 +880,7 @@ fn finish_parts(s: @Scenario, game: Game) {
     let achievements = achievement_entries(tally);
     println!("PROFILE report_entries quests={} achievements={}", quests.len(), achievements.len());
     let before = get_available_gas();
-    let _ = setup.wiring();
+    let _ = IChallengeWiringDispatcher { contract_address: challenge }.wiring();
     println!("PROFILE call_setup_wiring {}", before - get_available_gas());
     cheat_caller_address(setup.contract_address, challenge, CheatSpan::TargetCalls(1));
     let before = get_available_gas();
@@ -942,7 +944,8 @@ fn test_profile_g7_replay_m() {
     let (_, systems, context) = setup::spawn_game(Mode::Challenge);
     let challenge = systems.challenge.contract_address;
     let before = get_available_gas();
-    let wiring = systems.setup.wiring();
+    let wiring = IChallengeWiringDispatcher { contract_address: systems.challenge.contract_address }
+        .wiring();
     println!("PROFILE call_setup_wiring {}", before - get_available_gas());
     let player_id: felt252 = PLAYER().into();
     let (game_id, unit) = interact_with_state(challenge, || replay_spawn(player_id));

@@ -185,7 +185,7 @@ fn test_differential_two_areas_of_one_tile_join_one_structure() {
 /// The wonder ring of `e2e/events.cairo`: six of the eight neighbours are written without a build
 /// (`Store::set_tile` places them on the structure state), the last one closes the wonder.
 #[test]
-#[available_gas(l2_gas: 326828198)]
+#[available_gas(l2_gas: 333582678)]
 fn test_differential_wonder_ring() {
     let board = BoardTrait::new();
     board.build(Plan::WFFFFFFFR, Orientation::North, CENTER + 1, CENTER);

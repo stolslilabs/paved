@@ -6,7 +6,8 @@
 //! kept here as `tiles_before_g1`, with its `paved::` paths kept. `ChallengeBeforeG1` spawns as
 //! `Challenge.spawn` of f94c34f did (`spawn_from` with `TokenSeed`: the wiring, `spawn_with` with
 //! the frozen `Game::start`, the purchase, the mint), on the same storage node
-//! (`selector!("paved")`) and the same storage fields (`ownable`, `payable`, `setup`), and upgrades
+//! (`selector!("paved")`) and the same storage fields (`ownable`, `payable`, and since #1182 the
+//! wiring `economy` and `collection`, `Challenge`'s own where it read `Setup`'s), and upgrades
 //! as `Challenge` does (owner only). Everything after the spawn (the draws, the builds, the game
 //! over) is the current class's: the test upgrades before the first move.
 
@@ -78,7 +79,6 @@ pub mod ChallengeBeforeG1 {
     use paved::store::{Store, StoreImpl};
     use paved::systems::collection::{ICollectionDispatcher, ICollectionDispatcherTrait};
     use paved::systems::economy::{DAY, IEconomyDispatcher, IEconomyDispatcherTrait};
-    use paved::systems::setup::{ISetupDispatcher, ISetupDispatcherTrait};
     use paved::types::deck::{Deck, DeckImpl};
     use paved::types::mode::{Mode, ModeTrait};
     use paved::types::orientation::Orientation;
@@ -97,7 +97,8 @@ pub mod ChallengeBeforeG1 {
     component!(path: PayableComponent, storage: payable, event: PayableEvent);
 
     /// The fields of `Challenge` that its spawn reads, under the same names (so the same
-    /// addresses): the owner, the payment token and the `Setup`.
+    /// addresses): the owner, the payment token and the wiring (`Setup`'s at f94c34f, `Challenge`'s
+    /// own since #1182).
     #[storage]
     struct Storage {
         #[substorage(v0)]
@@ -106,7 +107,8 @@ pub mod ChallengeBeforeG1 {
         upgradeable: UpgradeableComponent::Storage,
         #[substorage(v0)]
         payable: PayableComponent::Storage,
-        setup: ContractAddress,
+        economy: ContractAddress,
+        collection: ContractAddress,
     }
 
     #[event]
@@ -126,8 +128,9 @@ pub mod ChallengeBeforeG1 {
         fn spawn(
             ref self: ContractState, stake: u8, referrer: ContractAddress, min_out: u256,
         ) -> u32 {
-            // [Interaction] The wiring, in one call to `Setup`
-            let wiring = ISetupDispatcher { contract_address: self.setup.read() }.wiring();
+            // [Interaction] The wiring (one call to `Setup` at f94c34f; read in place since #1182)
+            let economy = self.economy.read();
+            let collection = self.collection.read();
             // [Effect] Spawn a game
             let (game_id, unit) = spawn_with(
                 Mode::Challenge, @TokenSeed { contract: get_contract_address() },
@@ -137,14 +140,13 @@ pub mod ChallengeBeforeG1 {
             let player = get_caller_address();
             let price = stake.into() * unit;
             let token = IERC20Dispatcher { contract_address: self.payable.token_address.read() };
-            assert(token.transferFrom(player, wiring.economy, price), 'ERC20: pay failed');
-            IEconomyDispatcher { contract_address: wiring.economy }
+            assert(token.transferFrom(player, economy, price), 'ERC20: pay failed');
+            IEconomyDispatcher { contract_address: economy }
                 .purchase(
                     game_id, player, get_block_timestamp() / DAY, stake, price, referrer, min_out,
                 );
             // [Interaction] The game is minted to its player
-            ICollectionDispatcher { contract_address: wiring.collection }
-                .mint(player, game_id.into());
+            ICollectionDispatcher { contract_address: collection }.mint(player, game_id.into());
             game_id
         }
 

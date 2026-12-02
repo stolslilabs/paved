@@ -349,10 +349,10 @@
       },
       {
         "type": "function",
-        "name": "set_setup",
+        "name": "set_missions",
         "inputs": [
           {
-            "name": "setup",
+            "name": "missions",
             "type": "core::starknet::contract_address::ContractAddress"
           }
         ],
@@ -361,7 +361,30 @@
       },
       {
         "type": "function",
-        "name": "setup",
+        "name": "missions",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_purse",
+        "inputs": [
+          {
+            "name": "purse",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "purse",
         "inputs": [],
         "outputs": [
           {
@@ -858,7 +881,11 @@
         "type": "core::starknet::contract_address::ContractAddress"
       },
       {
-        "name": "setup",
+        "name": "missions",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "purse",
         "type": "core::starknet::contract_address::ContractAddress"
       },
       {
@@ -1349,11 +1376,23 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::matchmaker::Matchmaker::SetupSet",
+    "name": "paved::systems::matchmaker::Matchmaker::MissionsSet",
     "kind": "struct",
     "members": [
       {
-        "name": "setup",
+        "name": "missions",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::systems::matchmaker::Matchmaker::PurseSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "purse",
         "type": "core::starknet::contract_address::ContractAddress",
         "kind": "data"
       }
@@ -1532,8 +1571,13 @@
         "kind": "nested"
       },
       {
-        "name": "SetupSet",
-        "type": "paved::systems::matchmaker::Matchmaker::SetupSet",
+        "name": "MissionsSet",
+        "type": "paved::systems::matchmaker::Matchmaker::MissionsSet",
+        "kind": "nested"
+      },
+      {
+        "name": "PurseSet",
+        "type": "paved::systems::matchmaker::Matchmaker::PurseSet",
         "kind": "nested"
       },
       {

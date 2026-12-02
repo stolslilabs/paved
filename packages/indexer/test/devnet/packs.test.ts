@@ -2,7 +2,7 @@
  * Cobbles v1 part 2 on a local starknet-devnet 0.10 (IX-COBBLES2): `scripts/deploy.sh devnet` deploys the working tree (it sets
  * Economy's seller and the four packs), one account buys a pack with a referrer, plays a paid game and claims the quest. The real
  * indexer (`src/main.ts`) follows live. The API's packs, balance, pack purchases and referral totals must equal the contract's
- * own views (`Setup.pack`, `Setup.account`, `Economy.seller`) and the `Sold` the transaction emitted.
+ * own views (`Account.pack`, `Account.purse`, `Economy.seller`) and the `Sold` the transaction emitted.
  *
  * Runs only with PAVED_DEVNET=1 (`bun run test:devnet`), as the other scenarios do; one Cairo build at a time.
  */
@@ -32,7 +32,7 @@ describe.skipIf(!enabled)("devnet packs", () => {
   let node: Node;
   let work: string;
   let committed: string;
-  let deployment: { contracts: Record<"Challenge" | "Setup" | "Economy" | "Faucet", { address: string }> };
+  let deployment: { contracts: Record<"Challenge" | "Account" | "Missions" | "Economy" | "Faucet", { address: string }> };
   let owner: Player;
   let alice: Player;
   let bo: Player;
@@ -43,7 +43,8 @@ describe.skipIf(!enabled)("devnet packs", () => {
     return (await response.json()) as T;
   };
   const challenge = () => deployment.contracts.Challenge.address;
-  const setup = () => deployment.contracts.Setup.address;
+  const account = () => deployment.contracts.Account.address;
+  const missions = () => deployment.contracts.Missions.address;
   const send = (p: Player, address: string, entrypoint: string, calldata: (string | number | bigint)[] = []) =>
     p.send({ contractAddress: address, entrypoint, calldata });
   const u256 = (low: bigint, high: bigint) => low + (high << 128n);
@@ -122,15 +123,15 @@ describe.skipIf(!enabled)("devnet packs", () => {
     const aliceAddress = padded(alice.address);
     const boAddress = padded(bo.address);
     // Daily Run alone gives cobbles (see the cobbles scenario), so one paid game completes the quest.
-    for (let id = 5; id <= 13; id++) await send(owner, setup(), "set_quest_cobbles", [id, 0]);
-    await send(owner, setup(), "set_quest_cobbles", [1, 5]);
+    for (let id = 5; id <= 13; id++) await send(owner, missions(), "set_quest_cobbles", [id, 0]);
+    await send(owner, missions(), "set_quest_cobbles", [1, 5]);
 
     // The shop the deploy set: the packs against the contract's `pack` view, and the seller.
     await caught();
     const packs = await get<PacksAnswer>("/v1/packs");
     expect(packs.packs).toHaveLength(4);
     for (const pack of packs.packs) {
-      const view = await owner.call(setup(), "pack", [pack.pack_id]);
+      const view = await owner.call(account(), "pack", [pack.pack_id]);
       expect([pack.cobbles, BigInt(pack.price), pack.active]).toEqual([Number(view[0]), view[1], view[2] === 1n]);
     }
     expect(packs.packs.map((p) => [p.pack_id, p.cobbles, p.price])).toEqual([
@@ -139,18 +140,18 @@ describe.skipIf(!enabled)("devnet packs", () => {
       [3, 500, "40000000"],
       [4, 1000, "70000000"],
     ]);
-    expect(BigInt((await owner.call(economy, "seller"))[0]!)).toBe(BigInt(setup()));
+    expect(BigInt((await owner.call(economy, "seller"))[0]!)).toBe(BigInt(account()));
 
     // Bo plays a paid game (a known player to refer to), then Alice buys the 100-pack with Bo as the referrer.
     const boGame = await spawnPaid(bo);
     await play(boGame, 0, bo);
     const [token] = await alice.call(challenge(), "entry_price");
     const price = 9_000_000n;
-    await send(alice, `0x${token!.toString(16)}`, "approve", [setup(), price, 0]);
+    await send(alice, `0x${token!.toString(16)}`, "approve", [account(), price, 0]);
     // The swap takes the price less the referral (5 %); min_out is the quote less 1 %.
     const swap = await alice.call(economy, "quote_swap", [(price * 95n) / 100n, 0]);
     const minOut = (u256(swap[0]!, swap[1]!) * 99n) / 100n;
-    const receipt = await send(alice, setup(), "buy_pack", [2, bo.address, minOut & (2n ** 128n - 1n), minOut >> 128n]);
+    const receipt = await send(alice, account(), "buy_pack", [2, bo.address, minOut & (2n ** 128n - 1n), minOut >> 128n]);
     const sold = receipt.events.find((e) => BigInt(e.from_address) === BigInt(economy) && BigInt(e.keys[1]!) === BigInt(alice.address))!;
     const referral = u256(BigInt(sold.data[3]!), BigInt(sold.data[4]!));
     expect(referral).toBeGreaterThan(0n);
@@ -161,13 +162,13 @@ describe.skipIf(!enabled)("devnet packs", () => {
     await caught();
     const gameOver = (await alice.call(challenge(), "game", [paid.id]))!;
     const day = Math.floor(Number(gameOver[14]) / DAY);
-    await send(alice, setup(), "claim_quest", [1, day]);
+    await send(alice, missions(), "claim_quest", [1, day]);
     await caught();
 
     // The balance equals the contract's, and is the pack's 100 plus the quest's 5.
-    const account = await alice.call(setup(), "account", [alice.address]);
+    const purse = await alice.call(account(), "purse", [alice.address]);
     const cobbles = await get<PlayerCobblesAnswer>(`/v1/players/${aliceAddress}/cobbles`);
-    expect(cobbles.cobbles).toBe(Number(account[0]));
+    expect(cobbles.cobbles).toBe(Number(purse[0]));
     expect(cobbles.cobbles).toBe(105);
 
     // The purchase: the pack, its price, the referrer and the referral of the Sold in the same transaction.
@@ -183,6 +184,6 @@ describe.skipIf(!enabled)("devnet packs", () => {
     expect(BigInt(totals.total)).toBe(referral);
     // Bo bought no pack and claimed nothing.
     expect((await get<PlayerPacksAnswer>(`/v1/players/${boAddress}/packs`)).purchases).toEqual([]);
-    expect((await get<PlayerCobblesAnswer>(`/v1/players/${boAddress}/cobbles`)).cobbles).toBe(Number((await bo.call(setup(), "account", [bo.address]))[0]));
+    expect((await get<PlayerCobblesAnswer>(`/v1/players/${boAddress}/cobbles`)).cobbles).toBe(Number((await bo.call(account(), "purse", [bo.address]))[0]));
   });
 });

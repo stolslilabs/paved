@@ -1,7 +1,7 @@
 /** The village rewards (#642, `docs/architecture/village-rewards.md`): `Rewards`' writes and the shapes of its views. */
 import { describe, expect, test } from "vitest";
 import rewardsAbi from "../../../contracts/abis/Rewards.json";
-import setupAbi from "../../../contracts/abis/Setup.json";
+import avatarAbi from "../../../contracts/abis/Avatar.json";
 import { AbiCodec, type Abi } from "../src/codec";
 import {
   REWARD_GRANTS_FIELDS,
@@ -23,11 +23,11 @@ describe("Rewards' ABI", () => {
     expect(codec.structFields("paved::systems::rewards::RewardOffer")).toEqual(REWARD_OFFER_FIELDS);
   });
 
-  test("it has the writes and views the client uses, and Setup the skins' tier", () => {
+  test("it has the writes and views the client uses; the skins' tier gate is gone (#1182)", () => {
     for (const name of ["open_reward", "claim_reward", "grants", "offer", "copies", "tier", "daily_cap"]) {
       expect(codec.hasFunction(name), name).toBe(true);
     }
-    expect(new AbiCodec(setupAbi as Abi).hasFunction("skin_tier")).toBe(true);
+    expect(new AbiCodec(avatarAbi as Abi).hasFunction("skin_tier")).toBe(false);
   });
 });
 

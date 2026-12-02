@@ -5,7 +5,7 @@ import { cobbleKeys } from "./cobbles";
 import { queryKeys } from "./keys";
 import { useDataSources, type DataSources } from "./sources";
 
-// "Play free" (home, play): `Challenge.spawn_free()` spends one of the free-game credits (`Setup.account(player).credits`,
+// "Play free" (home, play): `Challenge.spawn_free()` spends one of the free-game credits (`Missions.record(player).credits`,
 // earned on the missions page) and spawns a Challenge game with `GameSpawned.price` 0. The receipt gives the game's id, which
 // the pages open as `/game/:id`. Nothing polls: the credits in the cache follow the receipt, then the reads it touched are
 // read again.

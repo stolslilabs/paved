@@ -1,7 +1,7 @@
 import { SkinPriceChangedError, SkinRefusedError, WriteError, type BuySkinRequest, type DecodedEvent, type FakeGameViews, type SkinChange, type SkinViews, type WriteResult } from "@paved/chain";
 
 /**
- * `Setup`'s skin writes (cobbles v1, part 3) in memory, on a `FakeGameViews` ledger (`cobblePlayer`, `skinPlayer`,
+ * `Avatar`'s skin writes (cobbles v1, part 3) in memory, on a `FakeGameViews` ledger (`cobblePlayer`, `skinPlayer`,
  * `priceSkins`), with the contract's checks and their typed refusals: `buy_skin` and `set_skins` for a test of the page.
  * A batch is atomic, as on chain: one refusal leaves the active set as it was.
  */

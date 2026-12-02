@@ -15,7 +15,7 @@ import type { TournamentSource } from "./tournament-source";
  * one from its account (`PavedClient.writer`, `wallet/`). A test gives its own, or only part of it: the claims' pages read
  * them through `claimSigner`, which answers null ("Connect to claim") for a signer without `claim`. The purchases (P7b) are
  * built on it by the sources' `purchases`: `sendCalls` serialises the economy's writes with the game's, `buyPack` is a
- * pack's approve and `Setup.buy_pack`. The skins (P11b) are `buySkin` and `setSkins`, read through `skinSigner`.
+ * pack's approve and `Account.buy_pack`. The skins (P11b) are `buySkin` and `setSkins`, read through `skinSigner`.
  */
 export type GameSigner = Pick<
   PavedWriter,
@@ -39,7 +39,7 @@ export type GameSigner = Pick<
 
 /**
  * The purchases of one signer (P7b): a Challenge game (`EconomyWriter.purchase`: the approve and `Challenge.spawn`) and a
- * pack of Cobbles (`PackBuyer.buy`: the approve and `Setup.buy_pack`). Each reads its price and quote again before sending
+ * pack of Cobbles (`PackBuyer.buy`: the approve and `Account.buy_pack`). Each reads its price and quote again before sending
  * and refuses, with a typed error, an amount the player did not confirm.
  */
 export interface Purchases {
@@ -48,7 +48,7 @@ export interface Purchases {
   /**
    * The referrer a purchase of `kind` sends for the link's `referrer`, or null when it would send none: one the writers
    * refuse (the payer, the Challenge, the Economy) is dropped rather than refusing the purchase, and so is one
-   * `Economy.pay` ignores (`Setup`, the Vault, the router read now; `packReferrer`, the same rule for a game and a pack).
+   * `Economy.pay` ignores (`Account`, the Vault, the router read now; `packReferrer`, the same rule for a game and a pack).
    */
   referrer(kind: "game" | "pack", referrer: string): Promise<string | null>;
   /**

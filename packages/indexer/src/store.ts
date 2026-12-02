@@ -38,7 +38,8 @@ export class SchemaMismatch extends Error {}
 /** What a database was built for; a database is never reused for another configuration. */
 export type Config = {
   challenge: string;
-  setup: string;
+  account: string;
+  missions: string;
   economy: string;
   /** Undefined for a deployment before E5b: no mint is read and no game has a token id. */
   collection: string | undefined;
@@ -57,19 +58,20 @@ export type Config = {
 export type Applied = { raw: RawEvent; event: Decoded };
 
 /** The layout of the tables. A database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated. */
-export const SCHEMA_VERSION = "21";
+export const SCHEMA_VERSION = "22";
 
 /**
- * The sha256 of the addresses (canonical, in a fixed order: Challenge, Setup, Economy, then Collection, Arena, Vault and
- * Avatar, each when there is one): the identity of a deployment. Account left it in schema 9 (D-25 (E)); Daily is named
- * Challenge since schema 11 (D-23b); the Vault joined it in schema 20 (D-31), Avatar in schema 21 (PLAYER-RENAME).
+ * The sha256 of the addresses (canonical, in a fixed order: Challenge, Account, Missions, Economy, then Collection, Arena,
+ * Vault and Avatar, each when there is one): the identity of a deployment. Account left it in schema 9 (D-25 (E)); Daily is
+ * named Challenge since schema 11 (D-23b); the Vault joined it in schema 20 (D-31), Avatar in schema 21 (PLAYER-RENAME);
+ * Setup became Account and Missions in schema 22 (#1182).
  */
 export function deploymentHash(
-  config: Pick<Config, "challenge" | "setup" | "economy" | "collection" | "arena" | "vault" | "avatar">,
+  config: Pick<Config, "challenge" | "account" | "missions" | "economy" | "collection" | "arena" | "vault" | "avatar">,
 ): string {
   return createHash("sha256")
     .update(
-      [config.challenge, config.setup, config.economy, config.collection, config.arena, config.vault, config.avatar]
+      [config.challenge, config.account, config.missions, config.economy, config.collection, config.arena, config.vault, config.avatar]
         .filter((address): address is string => address !== undefined)
         .map((address) => canonical(address))
         .join(","),
@@ -78,6 +80,8 @@ export function deploymentHash(
 }
 
 const DAY_SECONDS = 86400;
+/** `'SKIN'`, the reason of a skin's `CobblesSpent` (`skin.cairo`, `SKIN_REASON`), as stored. */
+const SKIN_REASON = padded(0x534b494en);
 /**
  * What a `CobblesClaimed` of each kind pays for: 1 a quest, 2 an achievement, 3 a star of a Story level, 4 a league's
  * bonus, 5 a season's reward (#644), 6 a village reward taken as Cobbles (#642).
@@ -262,7 +266,7 @@ const SCHEMA = `
     UNIQUE (player_id, theme, plan)
   );
   CREATE INDEX IF NOT EXISTS skin_purchases_player ON skin_purchases (player_id, block, tx, idx);
-  -- CobblesSpent (#639, schema 17): cobbles a system Setup allows spent for a player (the matchmaker's "Next"); balance the
+  -- CobblesSpent (#639, schema 17): cobbles a system Account allows spent for a player (the matchmaker's "Next"); balance the
   -- player's cobbles after it, in the same running ledger as cobble_claims, pack_purchases and skin_purchases.
   CREATE TABLE IF NOT EXISTS cobble_spends (
     block INTEGER NOT NULL, tx INTEGER NOT NULL, idx INTEGER NOT NULL,
@@ -348,7 +352,8 @@ function schemaOf(db: DatabaseSync): string | undefined {
 function normalize(config: Config): Config {
   return {
     challenge: canonical(config.challenge),
-    setup: canonical(config.setup),
+    account: canonical(config.account),
+    missions: canonical(config.missions),
     economy: canonical(config.economy),
     collection: config.collection === undefined ? undefined : canonical(config.collection),
     arena: config.arena === undefined ? undefined : canonical(config.arena),
@@ -367,7 +372,8 @@ function metaOf(config: Config): Record<string, string> {
     from_block: String(config.from),
     addresses: JSON.stringify({
       challenge: config.challenge,
-      setup: config.setup,
+      account: config.account,
+      missions: config.missions,
       economy: config.economy,
       collection: config.collection ?? null,
       ...(config.arena === undefined ? {} : { arena: config.arena }),
@@ -549,7 +555,7 @@ export class Store {
 
   /** The configuration the database was opened with (the addresses as stored). */
   contracts():
-    | { challenge: string; setup: string; economy: string; collection: string | null; arena?: string; vault?: string; avatar?: string }
+    | { challenge: string; account: string; missions: string; economy: string; collection: string | null; arena?: string; vault?: string; avatar?: string }
     | undefined {
     const text = this.meta("addresses");
     return text === undefined ? undefined : JSON.parse(text);
@@ -821,7 +827,7 @@ export class Store {
           case "CreditSpent": {
             const player = padded(event.playerId);
             const what = `CreditSpent of ${player} on game ${event.gameId} ${where}`;
-            // Challenge emits GameSpawned (price 0) before it calls Setup.spend_credit, in the same transaction.
+            // Challenge emits GameSpawned (price 0) before it calls Missions.spend_credit, in the same transaction.
             const game = this.sql.freeGame.get(event.gameId) as Row | undefined;
             if (!game) throw new Halt(`${what}: no free game spawned for it`);
             if (game.player_id !== player) throw new Halt(`${what}: another player than the one that spawned the game`);
@@ -858,7 +864,7 @@ export class Store {
           case "Sold": {
             const player = padded(event.playerId);
             const what = `Sold of ${player} ${where}`;
-            // Every Sold is followed by its PackBought in the same transaction (Setup.buy_pack): one still waiting is a pack the indexer did not see.
+            // Every Sold is followed by its PackBought in the same transaction (Account.buy_pack): one still waiting is a pack the indexer did not see.
             if (this.sql.pendingSale.get()) throw new Halt(`${what}: an earlier Sold has no PackBought`);
             this.sql.insertPlayer.run(player, at, block.timestamp);
             this.sql.insertSale.run({
@@ -941,8 +947,14 @@ export class Store {
             if (Number(price.cobbles) !== event.cobbles) {
               throw new Halt(`${what}: price ${event.cobbles}, the price in force is ${price.cobbles}`);
             }
-            // The running balance is the chain's own: claims, packs and skins all move it.
-            const expected = this.sql.cobbleBalance(player) - BigInt(event.cobbles);
+            // The running balance is the chain's own: claims, packs and skins all move it. Since #1182 Avatar spends through
+            // Account, whose `CobblesSpent` (reason 'SKIN') comes before it in its transaction and has moved the balance already;
+            // the past Setup spent without one.
+            const viaAccount = raw.source !== "setup";
+            if (viaAccount && !this.sql.skinSpend.get(player, at, raw.transactionIndex, raw.eventIndex, SKIN_REASON, event.cobbles)) {
+              throw new Halt(`${what}: no CobblesSpent 'SKIN' of its price before it in its transaction`);
+            }
+            const expected = this.sql.cobbleBalance(player) - (viaAccount ? 0n : BigInt(event.cobbles));
             if (expected !== event.balance) {
               throw new Halt(`${what}: balance ${event.balance}, the ledger before it gives ${expected}`);
             }
@@ -1189,27 +1201,27 @@ export class Store {
           }
           case "EconomySet":
           case "CollectionSet": {
-            // Setup's wiring (D-25 (E)) against the deployment file: the file alone names the contracts that are read.
+            // The wiring (#1182: Challenge's and Account's) against the deployment file: the file alone names the contracts that are read.
             const [what, set, filed] =
               event.name === "EconomySet"
                 ? (["Economy", event.economy, this.contracts()?.economy] as const)
                 : (["Collection", event.collection, this.contracts()?.collection] as const);
             if (filed === undefined || filed === null) {
               throw new Halt(
-                `${event.name} ${where}: Setup registers the ${what} ${padded(set)}, the deployment file has none`,
+                `${event.name} ${where}: ${raw.source} registers the ${what} ${padded(set)}, the deployment file has none`,
               );
             }
             if (BigInt(filed) !== set) {
               throw new Halt(
-                `${event.name} ${where}: Setup registers the ${what} ${padded(set)}, the deployment file has ${padded(filed)}`,
+                `${event.name} ${where}: ${raw.source} registers the ${what} ${padded(set)}, the deployment file has ${padded(filed)}`,
               );
             }
             break;
           }
         }
       }
-      // Sold and PackBought share a transaction (Setup.buy_pack), so a Sold of this block without its PackBought is a sale the
-      // contract does not make: Economy.sell is the seller's alone, and the seller is Setup.
+      // Sold and PackBought share a transaction (Account.buy_pack), so a Sold of this block without its PackBought is a sale the
+      // contract does not make: Economy.sell is the seller's alone, and the seller is Account.
       const unpaired = this.sql.unpairedSaleIn.get(at) as { tx: number; idx: number } | undefined;
       if (unpaired) {
         throw new Halt(`Sold in block ${at} (transaction ${unpaired.tx}, event ${unpaired.idx}) has no PackBought in its transaction`);
@@ -1565,6 +1577,10 @@ function statements(db: DatabaseSync) {
       "SELECT cobbles FROM skin_prices WHERE theme = ? AND plan = ? AND block <= ? ORDER BY block DESC, tx DESC, idx DESC LIMIT 1",
     ),
     skinOwned: db.prepare("SELECT 1 FROM skin_purchases WHERE player_id = ? AND theme = ? AND plan = ?"),
+    // Account's `CobblesSpent` of a skin (#1182): the player's, in block ? and transaction ?, before event ?, its reason and cobbles.
+    skinSpend: db.prepare(
+      "SELECT 1 FROM cobble_spends WHERE player_id = ? AND block = ? AND tx = ? AND idx < ? AND reason = ? AND cobbles = ?",
+    ),
     cobbleClaim: db.prepare("SELECT 1 FROM cobble_claims WHERE player_id = ? AND kind = ? AND id = ? AND period = ?"),
     creditClaim: db.prepare("SELECT 1 FROM credit_claims WHERE player_id = ? AND kind = ? AND period = ?"),
     creditSpend: db.prepare("SELECT 1 FROM credit_spends WHERE game_id = ?"),
