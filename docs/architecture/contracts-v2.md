@@ -434,33 +434,48 @@ A pull request that changes an entry point quotes its figure in both profiles (`
 
 | Contract | Components | Ports |
 |---|---|---|
-| `Account` | `PurseComponent` (the purse: cobbles and XP, one slot; the reporters who credit, the spenders who spend), `LevelComponent`, `PackComponent` | `Ledger`, `Purse`, `Access` local; `Economy` remote |
-| `Missions` | quiver's quests and achievements, `MissionsComponent` (definitions, reports, tallies, claims, free-game credits, league groups, and a player's `Record`: credits, lifetime counts, claimed achievements) | `Access` local; `Purse` (one call to `Account`) and `Rewards` remote |
+| `Account` | `PurseComponent` (the purse: a player's cobbles, one slot; the reporters who credit, the spenders who spend), `LevelComponent`, `PackComponent` | `Ledger`, `Purse`, `Access` local; `Economy` and `Experience` remote |
+| `Missions` | quiver's quests and achievements, `MissionsComponent` (definitions, reports, tallies, claims, free-game credits, league groups, and a player's `Record`: credits, lifetime counts, claimed achievements and the XP) | `Access` local; `Purse` (one call to `Account`) and `Rewards` remote; owner of `Experience` |
 | `Avatar` | the catalogue, the look, the name, and `SkinComponent` | `Access` local; `Purse` remote (a skin is spent like an item) |
 
-- **The account slot is split**: the purse (`cobbles` [0, 64), `xp` [64, 91)) in `Account`, the record (`credits`, `games`,
-  `forests`, `wonders`, `big`, `high`, `achievements_claimed`) in `Missions`. A claim writes its own slot and makes one call to
-  the purse, which credits the cobbles and the XP in one write (`IPurse::credit(player, cobbles, xp, source)`).
-- **The `Purse` port** replaces A3's `Ledger` for every feature outside `Account`: `credit` (a reporter of `Account`:
-  `Missions`) and `spend` (a spender: `Avatar`, `Matchmaker`, `Village`). Two allow-lists, so a contract that may only spend can
-  never raise a balance.
-- **Events** are their components' own now (`component!`, `#[flat]`): the selectors, keys and data are unchanged, the emitter is
-  the contract that hosts the feature (`public-interface.md`, "Breaking change #1182").
-- **`Challenge`** holds its own wiring (`economy`, `collection`, set once) and reads it in its storage; `Setup.wiring()`, one call
-  per spawn and game over, is gone. It reports to `Missions` and spends a free game's credit there.
+- **The account slot is split by who writes it**:
+  - The purse (`cobbles` [0, 64)) is in `Account`.
+  - The record is in `Missions`: `credits`, `games`, `forests`, `wonders`, `big`, `high`, `achievements_claimed`, and `xp`
+    [192, 219).
+  - The XP sits with the lifetime counts because a game over and a Story star write it together with them. A game over
+    then writes one slot and calls nothing, as under `Setup`.
+  - A claim writes its own slot and makes one call to the purse (`IPurse::credit(player, cobbles)`).
+- **The `Purse` port** replaces A3's `Ledger` for every feature outside `Account`:
+  - `credit`, for a reporter of `Account`: `Missions`;
+  - `spend`, for a spender: `Avatar`, `Matchmaker`, `Village`.
+
+  These are two allow-lists, so a contract that may only spend can never raise a balance.
+- **The `Experience` port** (`ports/experience.cairo`, `IExperience` on `Missions`) serves `Account`'s level. The level
+  reads the XP with a view; the XP of PvP (`credit_xp`, no caller yet) goes through one call, with `Account` a reporter of
+  `Missions`. Neither is on a game's path.
+- **Events** are their components' own now (`component!`, `#[flat]`):
+  - the selectors, keys and data are unchanged;
+  - the emitter is the contract that hosts the feature: `XpGained` is `Missions`' (`public-interface.md`, "Breaking change
+    #1182").
+- **`Challenge`** holds its own wiring (`economy` and `collection`, each set once) and reads it in its storage.
+  `Setup.wiring()`, one call per spawn and per game over, is gone. `Challenge` reports to `Missions` and spends a free
+  game's credit there.
 - **The skins' tier gate** (`Rewards.tier`) is removed with the plan's tiers.
-- **Allow-lists after the split** (who may credit, spend, report): `Account.reporters` (credit cobbles and XP, unbounded:
-  `Missions` only, as deployed); `Account.spenders` (lower any balance: `Avatar`, `Matchmaker`, `Village`); `Missions`' quiver
-  reporters (report, spend a credit, the bounded credits of Story, a season and a v1 reward: `Challenge`, `Story`, `Matchmaker`,
-  `Rewards`). `Missions.set_purse` is once and never zero, so the purse a claim credits cannot be re-pointed.
+- **Allow-lists after the split** (who may credit, spend, report):
+  - `Account.reporters` may credit cobbles without bound, and the XP of PvP. As deployed, only `Missions` is on it.
+  - `Account.spenders` may lower any balance: `Avatar`, `Matchmaker`, `Village`.
+  - `Missions`' quiver reporters may report, spend a credit, and make the bounded credits of Story, a season and a v1
+    reward: `Challenge`, `Story`, `Matchmaker`, `Rewards`. `Account` is on this list too, for the XP of PvP.
+  - `Missions.set_purse` and `Account.set_missions` can each be set once, and never to zero, so the purse a claim credits
+    and the XP a level reads cannot be re-pointed.
 
 ### Sizes (`scripts/class-sizes.sh`, release, CASM felts; base `70bea6d8a`)
 
 | Class | Before | After (two classes) | One class (measured, not merged) |
 |---|---:|---:|---:|
 | `Setup` | 50,998 | gone | gone |
-| `Account` | | 9,242 | `AccountMissions` 45,468 (55.5 %) |
-| `Missions` | | 37,690 | |
+| `Account` | | 9,291 | `AccountMissions` 45,796 (55.9 %) |
+| `Missions` | | 39,412 | |
 | `Avatar` | 18,854 | 23,225 | 23,225 |
 | `Challenge` | 69,494 | 70,526 | 70,526 |
 
@@ -471,33 +486,37 @@ Every class is under the 73,728 line.
 | Scenario | Before | Two classes | One class |
 |---|---:|---:|---:|
 | m, a paid spawn | 19,168,149 | 19,004,359 (-163,790) | 19,004,359 (-163,790) |
-| g, a game over in its day | 4,026,300 | 4,244,503 (+218,203) | 4,005,723 (-20,577) |
-| l, a game over on a build | 7,753,795 | 7,971,998 (+218,203) | 7,733,218 (-20,577) |
-| s, a game over on a discard | 4,568,121 | 4,786,324 (+218,203) | 4,547,544 (-20,577) |
-| z5, a free spawn | 8,511,247 | 8,329,937 (-181,310) | 8,331,737 (-179,510) |
-| z6, a free game over | 1,962,540 | 2,341,623 (+379,083) | 2,101,043 (+138,503) |
-| z1, a quest claim | 929,531 | 1,064,396 (+134,865) | 815,206 (-114,325) |
-| z2, an achievement claim | 571,573 | 958,256 (+386,683) | 709,066 (+137,493) |
+| g, a game over in its day | 4,026,300 | 3,853,550 (-172,750) | 3,857,750 (-168,550) |
+| l, a game over on a build | 7,753,795 | 7,581,045 (-172,750) | 7,585,245 (-168,550) |
+| s, a game over on a discard | 4,568,121 | 4,395,371 (-172,750) | 4,399,571 (-168,550) |
+| z5, a free spawn | 8,511,247 | 8,347,597 (-163,650) | 8,349,397 (-161,850) |
+| z6, a free game over | 1,962,540 | 1,950,670 (-11,870) | 1,953,070 (-9,470) |
+| z1, a quest claim | 929,531 | 1,023,086 (+93,555) | 793,526 (-136,005) |
+| z2, an achievement claim | 571,573 | 934,796 (+363,223) | 705,236 (+133,663) |
 | z20, an attack's settlement | 5,007,616 | 5,003,916 (-3,700) | 5,007,516 (-100) |
-| z32, a settlement at a season's end | 6,179,528 | 6,441,458 (+261,930) | 5,948,078 (-231,450) |
-| z11, a skin bought | 744,394 | 851,939 (+107,545) | 854,839 (+110,445) |
-| z7, a pack bought | 11,029,171 | 10,905,226 (-123,945) | 10,910,626 (-118,545) |
+| z32, a settlement at a season's end | 6,179,528 | 6,358,838 (+179,310) | 5,904,718 (-274,810) |
+| z11, a skin bought | 744,394 | 832,679 (+88,285) | 835,279 (+90,885) |
+| z7, a pack bought | 11,029,171 | 10,886,066 (-143,105) | 10,891,366 (-137,805) |
+| z22, the XP of PvP | 552,388 | 772,338 (+219,950) | 543,628 (-8,760) |
+| z23, the level view | 275,078 | 427,408 (+152,330) | 269,628 (-5,450) |
 
 The calls between the game's contracts:
 
-- **A paid spawn**: before, `Setup.wiring`, then `Economy` and `Collection`; after, `Economy` and `Collection` (the wiring read in place).
-- **A game over**:
-  - before: `Setup.report` and `Setup.wiring`, then `Economy.record`;
-  - two classes: `Missions.report` (which calls `Account.credit` for the XP), then `Economy.record`;
-  - one class: the report, then `Economy.record`.
+- **A paid spawn**: before, `Setup.wiring` + `Economy` + `Collection`; after, `Economy` + `Collection` (the wiring read in
+  place).
+- **A game over**: before, `Setup.report` + `Setup.wiring` + `Economy.record`; after, `Missions.report` (no call of its own)
+  + `Economy.record`, in both layouts.
 - **A claim**: before, none; two classes, one (`Account.credit`); one class, none.
-- **A settlement**: `Matchmaker`'s calls, plus in two classes one call to `Account` per season reward credited.
+- **A season's reward**: one more call per credit in two classes (`Missions` to `Account`).
 
-**Reading**: the paid spawn goes down in both layouts. The game over goes down in one class only: in two it pays the XP's call to
-the purse (+218,203, +5.4 % of g). The skin's call is the same in both (`Avatar` spends on the purse). What the slot split costs
-alone, without the call, shows in one class: a claim of an achievement and a free game over write two slots (the record and the
-purse) where `Setup` wrote one (+137,493, +138,503). Open point 7 of #1178 (one class or two) is the owner's: the default (two)
-is merged; the one-class system file is in the pull request, not merged.
+**Reading.**
+- The paid spawn and every game over, paid or free, go down in both layouts, as #1182 asks. The paid spawn no longer calls
+  for the wiring. The game over keeps one slot and no extra call, since the XP is the record's.
+- What two classes cost is the claims, the season's rewards, a skin, the level view and the XP of PvP: each makes one call
+  to the other contract, about 90,000 to 220,000 L2 gas. None is on a game's path.
+- An achievement claim writes two slots (the record and the purse) in both layouts.
+- Open point 7 of #1178 (one class or two) is the owner's. The default, two classes, is merged; the one-class system file is
+  in the pull request, not merged.
 
 ## How it was measured
 

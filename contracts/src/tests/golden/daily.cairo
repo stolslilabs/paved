@@ -134,7 +134,7 @@ fn test_golden_daily_city5_structures_agree() {
 }
 
 #[test]
-#[available_gas(l2_gas: 484183072)]
+#[available_gas(l2_gas: 489398379)]
 fn test_golden_daily_road6_structures_agree() {
     play_daily_checked(
         'daily_road6',
