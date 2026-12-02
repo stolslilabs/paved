@@ -330,19 +330,19 @@
   },
   {
     "type": "impl",
-    "name": "StorySetupImpl",
-    "interface_name": "paved::systems::story::IStorySetup"
+    "name": "StoryMissionsImpl",
+    "interface_name": "paved::systems::story::IStoryMissions"
   },
   {
     "type": "interface",
-    "name": "paved::systems::story::IStorySetup",
+    "name": "paved::systems::story::IStoryMissions",
     "items": [
       {
         "type": "function",
-        "name": "set_setup",
+        "name": "set_missions",
         "inputs": [
           {
-            "name": "setup",
+            "name": "missions",
             "type": "core::starknet::contract_address::ContractAddress"
           }
         ],
@@ -351,7 +351,7 @@
       },
       {
         "type": "function",
-        "name": "setup",
+        "name": "missions",
         "inputs": [],
         "outputs": [
           {
@@ -446,7 +446,7 @@
         "type": "core::starknet::contract_address::ContractAddress"
       },
       {
-        "name": "setup_address",
+        "name": "missions_address",
         "type": "core::starknet::contract_address::ContractAddress"
       }
     ]
@@ -772,11 +772,11 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::story::Story::SetupSet",
+    "name": "paved::systems::story::Story::MissionsSet",
     "kind": "struct",
     "members": [
       {
-        "name": "setup",
+        "name": "missions",
         "type": "core::starknet::contract_address::ContractAddress",
         "kind": "data"
       }
@@ -909,8 +909,8 @@
         "kind": "flat"
       },
       {
-        "name": "SetupSet",
-        "type": "paved::systems::story::Story::SetupSet",
+        "name": "MissionsSet",
+        "type": "paved::systems::story::Story::MissionsSet",
         "kind": "nested"
       },
       {

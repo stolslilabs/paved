@@ -39,8 +39,8 @@ use starknet::ContractAddress;
 /// A player's record (one slot, key `player_id`): the free-game credits, the lifetime counts of
 /// every reported game over (each saturating at `u16::MAX`) and the claimed achievements (bit `i`
 /// = achievement `i`). Layout: `credits` [0, 16) · `games` [16, 32) · `forests` [32, 48) ·
-/// `wonders` [48, 64) · `big` [64, 80) · `high` [80, 96) · `achievements_claimed` [128, 192). The
-/// cobbles and the XP are `Account`'s (`paved::systems::account::Purse`).
+/// `wonders` [48, 64) · `big` [64, 80) · `high` [80, 96) · `achievements_claimed` [128, 192).
+/// The cobbles and the XP are `Account`'s (`paved::systems::account::Purse`).
 #[derive(Copy, Drop, Debug, PartialEq, Serde, Default)]
 pub struct Record {
     pub credits: u16,
@@ -597,7 +597,9 @@ pub mod Missions {
             IPurseDispatcher { contract_address: purse }.credit(player_id, cobbles, xp, source)
         }
 
-        fn spend(ref self: ContractState, player_id: felt252, cobbles: u32, reason: felt252) -> u64 {
+        fn spend(
+            ref self: ContractState, player_id: felt252, cobbles: u32, reason: felt252,
+        ) -> u64 {
             let purse = self.purse.read();
             assert(purse.is_non_zero(), errors::NO_PURSE);
             IPurseDispatcher { contract_address: purse }.spend_cobbles(player_id, cobbles, reason)

@@ -106,8 +106,8 @@ pub mod PackComponent {
             account.cobbles += pack.cobbles.into();
             Ledger::set_account(ref contract, player_id, account);
 
-            // [Interaction] The price, from the player straight to Economy (`Account` holds no USDC),
-            // then the game's split (`Economy` port)
+            // [Interaction] The price, from the player straight to Economy (`Account` holds no
+            // USDC), then the game's split (`Economy` port)
             let price: u256 = pack.price.into();
             let referrer = Economy::sell(ref contract, economy, player, price, referrer, min_out);
             self

@@ -1,4 +1,5 @@
-//! Cobbles v1, part 1 (P-61, `docs/architecture/cobbles-v1.md`): the ledger of `Setup` on its own,
+//! Cobbles v1, part 1 (P-61, `docs/architecture/cobbles-v1.md`): the ledger of `Missions` and its
+//! `Account` (`Setup` until #1182) on their own,
 //! with a test reporter in place of `Challenge` (7.1, 7.4). The packing of every slot, the
 //! calendar, the owner's settings, the claims, the credits and their spend, and the audit
 //! properties of 7.5 that part 1 carries (A1, A2, A3, A5, A6), each in a test named after it. The
@@ -7,16 +8,21 @@
 
 use core::dict::{Felt252Dict, Felt252DictTrait};
 use core::num::traits::Bounded;
+use paved::components::missions::MissionsComponent;
 use paved::constants::TASK_LEAGUE_REACHED;
-use paved::systems::setup::{
-    Account, AccountPacking, AchievementCobbles, AchievementCobblesPacking, CLAIM_LEAGUE,
-    CLAIM_SEASON, DAILY, DAY, GAME_XP, ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait,
-    ISetupCobblesSafeDispatcher, ISetupCobblesSafeDispatcherTrait, ISetupDispatcher,
-    ISetupDispatcherTrait, ISetupLeagueDispatcher, ISetupLeagueDispatcherTrait,
-    ISetupLeagueSafeDispatcher, ISetupLeagueSafeDispatcherTrait, ISetupSafeDispatcherTrait, MAX_XP,
-    Progress, ProgressPacking, PvpProgress, PvpProgressPacking, QuestCobbles, QuestCobblesPacking,
-    QuestCobblesTrait, Setup, WEEK, WEEKLY, WEEK_START, list_ids, list_word, schedule_kind, week_of,
+use paved::systems::account::{
+    GAME_XP, IAccountDispatcher, IAccountDispatcherTrait, MAX_XP, Purse, PursePacking,
 };
+use paved::systems::missions::{
+    AchievementCobbles, AchievementCobblesPacking, CLAIM_LEAGUE, CLAIM_SEASON, DAILY, DAY,
+    IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait, IMissionsCobblesSafeDispatcher,
+    IMissionsCobblesSafeDispatcherTrait, IMissionsDispatcher, IMissionsDispatcherTrait,
+    IMissionsLeagueDispatcher, IMissionsLeagueDispatcherTrait, IMissionsLeagueSafeDispatcher,
+    IMissionsLeagueSafeDispatcherTrait, IMissionsSafeDispatcherTrait, Progress, ProgressPacking,
+    PvpProgress, PvpProgressPacking, QuestCobbles, QuestCobblesPacking, QuestCobblesTrait, Record,
+    RecordPacking, WEEK, WEEKLY, WEEK_START, list_ids, list_word, schedule_kind, week_of,
+};
+use paved::tests::ledger::{Account, account_of, deploy_ledger};
 use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER};
 use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
 use quiver_achievement::types::task::AchievementTask;
@@ -25,8 +31,8 @@ use quiver_quest::types::batch::TaskProgress as QuestProgress;
 use quiver_quest::types::schedule::QuestSchedule;
 use quiver_quest::types::task::QuestTask;
 use snforge_std::{
-    ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, spy_events,
-    start_cheat_block_timestamp_global, start_cheat_caller_address, stop_cheat_caller_address,
+    EventSpyAssertionsTrait, spy_events, start_cheat_block_timestamp_global,
+    start_cheat_caller_address, stop_cheat_caller_address,
 };
 use starknet::ContractAddress;
 
@@ -61,19 +67,24 @@ pub fn fresh_achievements() -> Array<(u32, u32, u32, u16)> {
     ]
 }
 
-/// A `Setup` alone, `REPORTER` allowed.
+/// A `Missions` alone with its `Account` (`paved::tests::ledger`), `REPORTER` allowed on both: the
+/// ledger `Setup` was until #1182.
 pub fn setup_alone() -> ContractAddress {
-    let class = declare("Setup").unwrap().contract_class();
-    let (address, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let (address, account) = deploy_ledger();
     start_cheat_caller_address(address, OWNER());
-    ISetupDispatcher { contract_address: address }.set_reporter(REPORTER(), true);
+    IMissionsDispatcher { contract_address: address }.set_reporter(REPORTER(), true);
     stop_cheat_caller_address(address);
+    // [Setup] `REPORTER` credits the XP of PvP on `Account` too (`credit_xp`, as `Setup`'s
+    // reporter)
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(REPORTER(), true);
+    stop_cheat_caller_address(account);
     address
 }
 
 /// Defines the fresh quests and achievements on `setup`, as its owner.
 pub fn define_fresh(setup: ContractAddress) {
-    let admin = ISetupDispatcher { contract_address: setup };
+    let admin = IMissionsDispatcher { contract_address: setup };
     start_cheat_caller_address(setup, OWNER());
     for (id, task, total, start, duration, interval, _) in fresh_quests() {
         let schedule = QuestSchedule { start, end: 0, duration, interval };
@@ -96,7 +107,7 @@ pub fn define_fresh(setup: ContractAddress) {
 
 /// Sets the cobbles of every fresh quest and achievement (but 9), as the owner.
 pub fn set_fresh_cobbles(setup: ContractAddress) {
-    let cobbles = ISetupCobblesDispatcher { contract_address: setup };
+    let cobbles = IMissionsCobblesDispatcher { contract_address: setup };
     start_cheat_caller_address(setup, OWNER());
     for (id, _, _, _, _, _, amount) in fresh_quests() {
         cobbles.set_quest_cobbles(id, amount);
@@ -136,7 +147,7 @@ pub fn report_at(
     }
     start_cheat_block_timestamp_global(time);
     start_cheat_caller_address(setup, REPORTER());
-    ISetupDispatcher { contract_address: setup }
+    IMissionsDispatcher { contract_address: setup }
         .report(player.into(), quest_entries.span(), achievement_entries.span());
     stop_cheat_caller_address(setup);
 }
@@ -160,12 +171,12 @@ pub fn paid_report(
     );
 }
 
-fn cobbles_of(setup: ContractAddress) -> ISetupCobblesDispatcher {
-    ISetupCobblesDispatcher { contract_address: setup }
+fn cobbles_of(setup: ContractAddress) -> IMissionsCobblesDispatcher {
+    IMissionsCobblesDispatcher { contract_address: setup }
 }
 
-fn safe(setup: ContractAddress) -> ISetupCobblesSafeDispatcher {
-    ISetupCobblesSafeDispatcher { contract_address: setup }
+fn safe(setup: ContractAddress) -> IMissionsCobblesSafeDispatcher {
+    IMissionsCobblesSafeDispatcher { contract_address: setup }
 }
 
 /// The first error of a refused safe call.
@@ -187,8 +198,20 @@ fn day_of_rotation(rotation: u64) -> u64 {
 
 // Packing (7.1)
 
+/// The account split in two slots since #1182: the purse (`Account`) and the record (`Missions`).
 fn round_trip_account(value: Account) {
-    assert_eq!(AccountPacking::unpack(AccountPacking::pack(value)), value);
+    let purse = Purse { cobbles: value.cobbles, xp: value.xp };
+    assert_eq!(PursePacking::unpack(PursePacking::pack(purse)), purse);
+    let record = Record {
+        credits: value.credits,
+        games: value.games,
+        forests: value.forests,
+        wonders: value.wonders,
+        big: value.big,
+        high: value.high,
+        achievements_claimed: value.achievements_claimed,
+    };
+    assert_eq!(RecordPacking::unpack(RecordPacking::pack(record)), record);
 }
 
 fn round_trip_progress(value: Progress) {
@@ -309,7 +332,7 @@ fn test_cobbles_counters_saturate() {
     assert_eq!(day.forests, 65535);
     assert_eq!(day.points, max);
     assert_eq!(cobbles_of(setup).week_progress(PLAYER().into(), 0), day);
-    let account = cobbles_of(setup).account(PLAYER().into());
+    let account = account_of(setup, PLAYER().into());
     assert_eq!(account.games, 65535);
     assert_eq!(account.forests, 65535);
     assert_eq!(account.wonders, 65535);
@@ -426,14 +449,18 @@ fn test_cobbles_set_quest_cobbles_lists_and_emits() {
             @array![
                 (
                     setup,
-                    Setup::Event::QuestCobblesSet(
-                        Setup::QuestCobblesSet { quest_id: 6, cobbles: 10, kind: DAILY },
+                    MissionsComponent::Event::QuestCobblesSet(
+                        MissionsComponent::QuestCobblesSet {
+                            quest_id: 6, cobbles: 10, kind: DAILY,
+                        },
                     ),
                 ),
                 (
                     setup,
-                    Setup::Event::QuestCobblesSet(
-                        Setup::QuestCobblesSet { quest_id: 14, cobbles: 15, kind: WEEKLY },
+                    MissionsComponent::Event::QuestCobblesSet(
+                        MissionsComponent::QuestCobblesSet {
+                            quest_id: 14, cobbles: 15, kind: WEEKLY,
+                        },
                     ),
                 ),
             ],
@@ -454,7 +481,7 @@ fn test_cobbles_set_quest_cobbles_lists_and_emits() {
 fn test_cobbles_set_quest_cobbles_refuses_every_bound() {
     let setup = setup_alone();
     define_fresh(setup);
-    let admin = ISetupDispatcher { contract_address: setup };
+    let admin = IMissionsDispatcher { contract_address: setup };
     as_caller(setup, OWNER());
     let schedule = QuestSchedule { start: 0, end: 0, duration: 86400, interval: 86400 };
     // [Setup] Quests that cannot carry cobbles: two tasks, a task the ledger does not sum, an end,
@@ -521,7 +548,7 @@ fn test_cobbles_set_quest_cobbles_refuses_every_bound() {
 fn test_cobbles_set_quest_cobbles_refuses_an_unreachable_total_and_conditions() {
     let setup = setup_alone();
     define_fresh(setup);
-    let admin = ISetupDispatcher { contract_address: setup };
+    let admin = IMissionsDispatcher { contract_address: setup };
     as_caller(setup, OWNER());
     let schedule = QuestSchedule { start: 0, end: 0, duration: 86400, interval: 86400 };
     let mut id: u32 = 30;
@@ -555,7 +582,7 @@ fn test_cobbles_set_quest_cobbles_refuses_an_unreachable_total_and_conditions() 
 fn test_cobbles_set_achievement_cobbles_refuses_every_bound() {
     let setup = setup_alone();
     define_fresh(setup);
-    let admin = ISetupDispatcher { contract_address: setup };
+    let admin = IMissionsDispatcher { contract_address: setup };
     as_caller(setup, OWNER());
     let always = AchievementWindow { start: 0, end: 0 };
     admin
@@ -627,8 +654,10 @@ fn test_cobbles_set_achievement_cobbles_copies_and_emits() {
             @array![
                 (
                     setup,
-                    Setup::Event::AchievementCobblesSet(
-                        Setup::AchievementCobblesSet { achievement_id: 16, cobbles: 80 },
+                    MissionsComponent::Event::AchievementCobblesSet(
+                        MissionsComponent::AchievementCobblesSet {
+                            achievement_id: 16, cobbles: 80,
+                        },
                     ),
                 ),
             ],
@@ -644,7 +673,7 @@ fn test_cobbles_set_achievement_cobbles_copies_and_emits() {
 #[feature("safe_dispatcher")]
 fn test_cobbles_retire_clears_the_cobbles() {
     let setup = fresh_setup();
-    let admin = ISetupDispatcher { contract_address: setup };
+    let admin = IMissionsDispatcher { contract_address: setup };
     paid_report(setup, PLAYER(), 12 * DAY, 4, 2000, 2);
     let mut spy = spy_events();
     as_caller(setup, OWNER());
@@ -655,14 +684,14 @@ fn test_cobbles_retire_clears_the_cobbles() {
             @array![
                 (
                     setup,
-                    Setup::Event::QuestCobblesSet(
-                        Setup::QuestCobblesSet { quest_id: 5, cobbles: 0, kind: DAILY },
+                    MissionsComponent::Event::QuestCobblesSet(
+                        MissionsComponent::QuestCobblesSet { quest_id: 5, cobbles: 0, kind: DAILY },
                     ),
                 ),
                 (
                     setup,
-                    Setup::Event::AchievementCobblesSet(
-                        Setup::AchievementCobblesSet { achievement_id: 2, cobbles: 0 },
+                    MissionsComponent::Event::AchievementCobblesSet(
+                        MissionsComponent::AchievementCobblesSet { achievement_id: 2, cobbles: 0 },
                     ),
                 ),
             ],
@@ -694,23 +723,23 @@ fn test_cobbles_claim_quest_credits_the_cobbles_once() {
             @array![
                 (
                     setup,
-                    Setup::Event::CobblesClaimed(
-                        Setup::CobblesClaimed {
+                    MissionsComponent::Event::CobblesClaimed(
+                        MissionsComponent::CobblesClaimed {
                             player_id: p, kind: 1, id: 6, period: 13, cobbles: 10, balance: 10,
                         },
                     ),
                 ),
                 (
                     setup,
-                    Setup::Event::CobblesClaimed(
-                        Setup::CobblesClaimed {
+                    MissionsComponent::Event::CobblesClaimed(
+                        MissionsComponent::CobblesClaimed {
                             player_id: p, kind: 1, id: 1, period: 13, cobbles: 5, balance: 15,
                         },
                     ),
                 ),
             ],
         );
-    assert_eq!(cobbles_of(setup).account(p).cobbles, 15);
+    assert_eq!(account_of(setup, p).cobbles, 15);
     let day = cobbles_of(setup).day_progress(p, 13);
     assert_eq!(day.claimed, 0x40 + 0x2);
     assert_eq!(day.structures, 8);
@@ -745,7 +774,7 @@ fn test_cobbles_claim_quest_refusals() {
 #[feature("safe_dispatcher")]
 fn test_cobbles_claim_weekly_quest() {
     let setup = fresh_setup();
-    let admin = ISetupDispatcher { contract_address: setup };
+    let admin = IMissionsDispatcher { contract_address: setup };
     as_caller(setup, OWNER());
     // [Setup] A weekly quest from week 2 on
     admin
@@ -770,7 +799,7 @@ fn test_cobbles_claim_weekly_quest() {
     assert_eq!(error_of(s.claim_quest(14, 1)), 'Setup: claimed');
     assert_eq!(error_of(s.claim_quest(14, 0)), 'Setup: not completed');
     assert_eq!(error_of(s.claim_quest(30, 1)), 'Setup: not live');
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).cobbles, 15);
+    assert_eq!(account_of(setup, PLAYER().into()).cobbles, 15);
     assert_eq!(cobbles_of(setup).week_progress(PLAYER().into(), 1).forests, 5);
 }
 
@@ -783,7 +812,7 @@ fn test_cobbles_claim_past_period_has_no_deadline() {
     start_cheat_block_timestamp_global(400 * DAY);
     as_caller(setup, PLAYER());
     cobbles_of(setup).claim_quest(1, 13);
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).cobbles, 5);
+    assert_eq!(account_of(setup, PLAYER().into()).cobbles, 5);
 }
 
 #[test]
@@ -810,7 +839,7 @@ fn test_cobbles_claim_achievement() {
     s.claim_achievement(13).unwrap();
     assert_eq!(error_of(s.claim_achievement(4)), 'Setup: not completed');
     assert_eq!(error_of(s.claim_achievement(14)), 'Setup: not completed');
-    let account = cobbles_of(setup).account(PLAYER().into());
+    let account = account_of(setup, PLAYER().into());
     assert_eq!(account.cobbles, 10 + 20 + 30 + 50);
     assert_eq!(account.achievements_claimed, 0x4 + 0x8 + 0x100 + 0x2000);
     spy
@@ -818,8 +847,8 @@ fn test_cobbles_claim_achievement() {
             @array![
                 (
                     setup,
-                    Setup::Event::CobblesClaimed(
-                        Setup::CobblesClaimed {
+                    MissionsComponent::Event::CobblesClaimed(
+                        MissionsComponent::CobblesClaimed {
                             player_id: PLAYER().into(),
                             kind: 2,
                             id: 13,
@@ -843,10 +872,10 @@ fn test_cobbles_first_stone_through_the_tutorial_claim() {
     as_caller(setup, PLAYER());
     let s = safe(setup);
     assert_eq!(error_of(s.claim_achievement(1)), 'Setup: not completed');
-    ISetupDispatcher { contract_address: setup }.claim_tutorial();
+    IMissionsDispatcher { contract_address: setup }.claim_tutorial();
     s.claim_achievement(1).unwrap();
     assert_eq!(error_of(s.claim_achievement(1)), 'Setup: claimed');
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).cobbles, 10);
+    assert_eq!(account_of(setup, PLAYER().into()).cobbles, 10);
 }
 
 // Credits (3.4, 7.1)
@@ -874,8 +903,8 @@ fn test_cobbles_daily_credit_on_every_rotation() {
                 @array![
                     (
                         setup,
-                        Setup::Event::CreditClaimed(
-                            Setup::CreditClaimed {
+                        MissionsComponent::Event::CreditClaimed(
+                            MissionsComponent::CreditClaimed {
                                 player_id: PLAYER().into(),
                                 kind: DAILY,
                                 period: day,
@@ -890,7 +919,7 @@ fn test_cobbles_daily_credit_on_every_rotation() {
         stop_cheat_caller_address(setup);
         r += 1;
     }
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).credits, 3);
+    assert_eq!(account_of(setup, PLAYER().into()).credits, 3);
     // [Info] The credit does not need the cobble claims, nor the reverse
     as_caller(setup, PLAYER());
     cobbles_of(setup).claim_quest(1, day_of_rotation(0));
@@ -958,8 +987,8 @@ fn test_cobbles_weekly_credit() {
             @array![
                 (
                     setup,
-                    Setup::Event::CreditClaimed(
-                        Setup::CreditClaimed {
+                    MissionsComponent::Event::CreditClaimed(
+                        MissionsComponent::CreditClaimed {
                             player_id: PLAYER().into(), kind: WEEKLY, period: 2, credits: 1,
                         },
                     ),
@@ -987,12 +1016,12 @@ fn test_cobbles_A1_no_cobble_minted_outside_a_claim() {
         array![],
         array![(1, 1000), (4, 100), (5, 100), (6, 100), (7, 100)],
     );
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).cobbles, 0);
+    assert_eq!(account_of(setup, PLAYER().into()).cobbles, 0);
     as_caller(setup, PLAYER());
     cobbles_of(setup).claim_quest(7, 14);
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).cobbles, 15);
+    assert_eq!(account_of(setup, PLAYER().into()).cobbles, 15);
     cobbles_of(setup).claim_achievement(16);
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).cobbles, 95);
+    assert_eq!(account_of(setup, PLAYER().into()).cobbles, 95);
 }
 
 /// A2: each claim sets its bit in the write that credits it, once per (player, quest, period),
@@ -1031,7 +1060,7 @@ fn test_cobbles_A2_no_double_claim() {
     as_caller(setup, ANYONE());
     s.claim_quest(1, 12).unwrap();
     s.claim_daily_credit(12).unwrap();
-    let account = cobbles_of(setup).account(PLAYER().into());
+    let account = account_of(setup, PLAYER().into());
     assert_eq!(account.cobbles, 5 + 5 + 10 + 15);
     assert_eq!(account.credits, 2);
 }
@@ -1054,9 +1083,9 @@ fn test_cobbles_A3_no_transfer_path() {
     as_caller(setup, PLAYER());
     s.claim_quest(1, 12).unwrap();
     s.claim_daily_credit(12).unwrap();
-    assert_eq!(cobbles_of(setup).account(ANYONE().into()), Default::default());
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).cobbles, 5);
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).credits, 1);
+    assert_eq!(account_of(setup, ANYONE().into()), Default::default());
+    assert_eq!(account_of(setup, PLAYER().into()).cobbles, 5);
+    assert_eq!(account_of(setup, PLAYER().into()).credits, 1);
 }
 
 /// A5: a credit falls only in `spend_credit`, by one, when positive, from an allowlisted reporter;
@@ -1084,24 +1113,24 @@ fn test_cobbles_A5_a_credit_is_spent_once() {
             @array![
                 (
                     setup,
-                    Setup::Event::CreditSpent(
-                        Setup::CreditSpent { player_id: p, game_id: 7, credits: 0 },
+                    MissionsComponent::Event::CreditSpent(
+                        MissionsComponent::CreditSpent { player_id: p, game_id: 7, credits: 0 },
                     ),
                 ),
             ],
         );
     assert_eq!(error_of(safe(setup).spend_credit(p, 8)), 'Setup: no credit');
-    assert_eq!(cobbles_of(setup).account(p).credits, 0);
+    assert_eq!(account_of(setup, p).credits, 0);
     // [Info] A revoked reporter spends nothing
     stop_cheat_caller_address(setup);
     complete_day(setup, PLAYER(), 15);
     as_caller(setup, PLAYER());
     cobbles_of(setup).claim_daily_credit(15);
     as_caller(setup, OWNER());
-    ISetupDispatcher { contract_address: setup }.set_reporter(REPORTER(), false);
+    IMissionsDispatcher { contract_address: setup }.set_reporter(REPORTER(), false);
     as_caller(setup, REPORTER());
     assert_eq!(error_of(safe(setup).spend_credit(p, 9)), 'Quest: not reporter');
-    assert_eq!(cobbles_of(setup).account(p).credits, 1);
+    assert_eq!(account_of(setup, p).credits, 1);
 }
 
 /// A6: every setter is the owner's; `report` and `spend_credit` are an allowlisted reporter's,
@@ -1113,7 +1142,7 @@ fn test_cobbles_A5_a_credit_is_spent_once() {
 fn test_cobbles_A6_access() {
     let setup = fresh_setup();
     let s = safe(setup);
-    let admin = paved::systems::setup::ISetupSafeDispatcher { contract_address: setup };
+    let admin = paved::systems::missions::IMissionsSafeDispatcher { contract_address: setup };
     as_caller(setup, PLAYER());
     assert_eq!(error_of(s.set_quest_cobbles(1, 5)), 'Ownable: caller is not owner');
     assert_eq!(error_of(s.set_achievement_cobbles(2, 10)), 'Ownable: caller is not owner');
@@ -1150,14 +1179,14 @@ fn test_cobbles_report_writes_the_ledger() {
         Progress { games: 1, structures: 3, forests: 2, points: 1200, claimed: 0, credit: false },
     );
     assert_eq!(cobbles_of(setup).week_progress(p, 3), day);
-    let account = cobbles_of(setup).account(p);
+    let account = account_of(setup, p);
     assert_eq!(account.games, 1);
     assert_eq!(account.forests, 2);
     // [Info] A free game's report: achievements only
     report_at(setup, PLAYER(), time, array![], array![(1, 1), (5, 1), (6, 2), (7, 1)]);
     assert_eq!(cobbles_of(setup).day_progress(p, time / DAY), day);
     assert_eq!(cobbles_of(setup).week_progress(p, 3), day);
-    let account = cobbles_of(setup).account(p);
+    let account = account_of(setup, p);
     assert_eq!(
         account,
         Account {
@@ -1320,7 +1349,7 @@ fn test_cobbles_fuzz_ledger(seed: u64) {
             assert!(s.claim_achievement(id).is_err());
         }
     }
-    let account = cobbles.account(PLAYER().into());
+    let account = account_of(cobbles.contract_address, PLAYER().into());
     assert_eq!(account.cobbles, expected_cobbles);
     assert_eq!(account.credits, expected_credits);
     assert_eq!(account.games.into(), games);
@@ -1333,12 +1362,12 @@ fn test_cobbles_fuzz_ledger(seed: u64) {
 fn pvp_report(setup: ContractAddress, player: ContractAddress, time: u64, stars: u8) {
     start_cheat_block_timestamp_global(time);
     start_cheat_caller_address(setup, REPORTER());
-    ISetupLeagueDispatcher { contract_address: setup }.report_pvp(player.into(), stars);
+    IMissionsLeagueDispatcher { contract_address: setup }.report_pvp(player.into(), stars);
     stop_cheat_caller_address(setup);
 }
 
 fn pvp_of(setup: ContractAddress, player: ContractAddress, kind: u8, period: u64) -> PvpProgress {
-    ISetupLeagueDispatcher { contract_address: setup }.pvp_progress(player.into(), kind, period)
+    IMissionsLeagueDispatcher { contract_address: setup }.pvp_progress(player.into(), kind, period)
 }
 
 #[test]
@@ -1346,7 +1375,7 @@ fn pvp_of(setup: ContractAddress, player: ContractAddress, kind: u8, period: u64
 #[feature("safe_dispatcher")]
 fn test_cobbles_pvp_missions_sum_and_pay_once() {
     let setup = fresh_setup();
-    let admin = ISetupDispatcher { contract_address: setup };
+    let admin = IMissionsDispatcher { contract_address: setup };
     let daily = QuestSchedule { start: 0, end: 0, duration: 86400, interval: 86400 };
     let weekly = QuestSchedule { start: WEEK_START, end: 0, duration: 604800, interval: 604800 };
     // Raider (3 attacks), Star Hunter (5 stars), Conqueror (5 three-star attacks, weekly)
@@ -1394,10 +1423,10 @@ fn test_cobbles_pvp_missions_sum_and_pay_once() {
     pvp_report(setup, PLAYER(), 13 * DAY, 3);
     as_caller(setup, PLAYER());
     safe(setup).claim_quest(52, 1).unwrap();
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).cobbles, 35);
+    assert_eq!(account_of(setup, PLAYER().into()).cobbles, 35);
     // A PvP report is no Challenge game: no lifetime count, no XP
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).games, 0);
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).xp, 0);
+    assert_eq!(account_of(setup, PLAYER().into()).games, 0);
+    assert_eq!(account_of(setup, PLAYER().into()).xp, 0);
 }
 
 #[test]
@@ -1407,7 +1436,7 @@ fn test_cobbles_pvp_missions_stay_out_of_the_free_game_credit() {
     let setup = fresh_setup();
     let daily = QuestSchedule { start: 0, end: 0, duration: 86400, interval: 86400 };
     as_caller(setup, OWNER());
-    ISetupDispatcher { contract_address: setup }
+    IMissionsDispatcher { contract_address: setup }
         .define_quest(
             50, daily, array![QuestTask { task_id: 19, total: 3 }].span(), array![].span(),
         );
@@ -1457,7 +1486,7 @@ fn test_cobbles_pvp_progress_packs_bit_for_bit() {
 #[feature("safe_dispatcher")]
 fn test_cobbles_report_pvp_by_a_reporter_only_and_saturates() {
     let setup = setup_alone();
-    let league = ISetupLeagueSafeDispatcher { contract_address: setup };
+    let league = IMissionsLeagueSafeDispatcher { contract_address: setup };
     as_caller(setup, ANYONE());
     assert_eq!(error_of(league.report_pvp(PLAYER().into(), 3)), 'Quest: not reporter');
     stop_cheat_caller_address(setup);
@@ -1505,7 +1534,7 @@ fn test_cobbles_report_pvp_by_a_reporter_only_and_saturates() {
 #[feature("safe_dispatcher")]
 fn test_cobbles_credit_league_by_a_reporter_only() {
     let setup = setup_alone();
-    let league = ISetupLeagueSafeDispatcher { contract_address: setup };
+    let league = IMissionsLeagueSafeDispatcher { contract_address: setup };
     // A stranger, a wrong kind (the retired league bonus included, #917), no cobbles
     as_caller(setup, ANYONE());
     assert_eq!(
@@ -1525,15 +1554,15 @@ fn test_cobbles_credit_league_by_a_reporter_only() {
     );
     // A season's reward
     let mut spy = spy_events();
-    let credit = ISetupLeagueDispatcher { contract_address: setup };
+    let credit = IMissionsLeagueDispatcher { contract_address: setup };
     assert_eq!(credit.credit_league(PLAYER().into(), CLAIM_SEASON, 22, 3, 250), 250);
     spy
         .assert_emitted(
             @array![
                 (
                     setup,
-                    Setup::Event::CobblesClaimed(
-                        Setup::CobblesClaimed {
+                    MissionsComponent::Event::CobblesClaimed(
+                        MissionsComponent::CobblesClaimed {
                             player_id: PLAYER().into(),
                             kind: CLAIM_SEASON,
                             id: 22,
@@ -1545,7 +1574,7 @@ fn test_cobbles_credit_league_by_a_reporter_only() {
                 ),
             ],
         );
-    assert_eq!(cobbles_of(setup).account(PLAYER().into()).cobbles, 250);
+    assert_eq!(account_of(setup, PLAYER().into()).cobbles, 250);
 }
 
 #[test]
@@ -1554,7 +1583,7 @@ fn test_cobbles_credit_league_by_a_reporter_only() {
 fn test_cobbles_league_missions_count_each_group_once() {
     // The lifetime league missions (#917): reach Iron (group 1), reach Gold (group 4)
     let setup = setup_alone();
-    let admin = ISetupDispatcher { contract_address: setup };
+    let admin = IMissionsDispatcher { contract_address: setup };
     as_caller(setup, OWNER());
     let always = AchievementWindow { start: 0, end: 0 };
     let iron = array![AchievementTask { task_id: TASK_LEAGUE_REACHED, total: 1 }];
@@ -1569,7 +1598,7 @@ fn test_cobbles_league_missions_count_each_group_once() {
     // No group past Grand Master's (8)
     assert_eq!(error_of(s.set_achievement_cobbles(32, 10)), 'Setup: total too high');
     stop_cheat_caller_address(setup);
-    let league = ISetupLeagueSafeDispatcher { contract_address: setup };
+    let league = IMissionsLeagueSafeDispatcher { contract_address: setup };
     // A reporter only, a league up to Legend
     as_caller(setup, ANYONE());
     assert_eq!(error_of(league.report_league(PLAYER().into(), 1)), 'Quest: not reporter');
@@ -1591,7 +1620,7 @@ fn test_cobbles_league_missions_count_each_group_once() {
     s.claim_achievement(30).unwrap();
     s.claim_achievement(31).unwrap();
     assert_eq!(error_of(s.claim_achievement(30)), 'Setup: claimed');
-    let account = cobbles_of(setup).account(PLAYER().into());
+    let account = account_of(setup, PLAYER().into());
     assert_eq!(account.cobbles, 50);
     assert_eq!(account.achievements_claimed, 0x40000000 + 0x80000000);
 }

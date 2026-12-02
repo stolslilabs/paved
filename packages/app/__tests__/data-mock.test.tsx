@@ -47,7 +47,7 @@ import { SEEDED_PLAYERS } from "../src/data/mock/players";
 import { useAvatarCatalogue, useAvatarWrites } from "../src/data/avatar-catalogue";
 import { AVATAR_ITEMS, AVATAR_PARTS_IN_USE, AVATAR_PRICE_BOUNDS, AVATAR_RENAME_PRICE } from "../src/mocks/avatar";
 import { FakeVillageWriter } from "./village-fakes";
-import { MOCK_SKIN_TIERS, MOCK_STARTING_REWARDS } from "../src/data/mock/ledger";
+import { MOCK_STARTING_REWARDS } from "../src/data/mock/ledger";
 import { useVillage, useVillageReward, useVillageWrites } from "../src/data/village";
 import { legalCells } from "../src/components/containers/village-rules";
 
@@ -134,7 +134,6 @@ function chainImplementation() {
   const avatar = new FakeAvatarWriter(views, PLAYER);
   const village = new FakeVillageWriter(views, PLAYER);
   views.villagePlayer(PLAYER).grants = { day: TODAY, today: 0, pending: MOCK_STARTING_REWARDS, opened: 0 };
-  for (const [theme, tiers] of MOCK_SKIN_TIERS) for (const [plan, tier] of Object.entries(tiers)) views.skinTierTable.set(`${theme}:${plan}`, tier);
   const signer = {
     address: PLAYER,
     claim: claimer.claim.bind(claimer),
@@ -250,8 +249,6 @@ describe.each(IMPLEMENTATIONS)("the shared interface on the %s implementation", 
     );
     await waitFor(() => expect(result.current.village.data?.founded).toBe(false));
     expect(result.current.reward.data).toEqual({ offer: null, pending: MOCK_STARTING_REWARDS });
-    // The mock reserves no skin to a tier any more.
-    expect(MOCK_SKIN_TIERS.size).toBe(0);
 
     await act(() => result.current.writes.found());
     await waitFor(() => expect(result.current.village.data?.founded).toBe(true));
@@ -283,7 +280,7 @@ describe.each(IMPLEMENTATIONS)("the shared interface on the %s implementation", 
     expect((twice as VillageRefusedError).reason).toBe("no-offer");
   });
 
-  it("a new player's ring is level 1 with 0 XP (Setup.player_level, #641)", async () => {
+  it("a new player's ring is level 1 with 0 XP (Account.player_level, #641)", async () => {
     const sources = make();
     expect(await dataOf(renderData(() => usePlayerProgress(PLAYER), sources).result)).toEqual({ level: 1, xp: 0, xpForNext: 100, total: 0 });
   });

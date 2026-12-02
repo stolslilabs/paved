@@ -1,10 +1,10 @@
 import type { Decoded } from "./codec";
 
-// The Cobbles of `Setup` (P-61, `docs/architecture/cobbles-v1.md`, part 1, CORE #440): the ledger's views, as the
-// client reads them. The claims are `PavedWriter`'s (`claimQuest`, `claimAchievement`, `claimDailyCredit`,
+// The Cobbles of `Account` and `Missions` (P-61, `docs/architecture/cobbles-v1.md`, part 1, CORE #440): the ledger's views,
+// as the client reads them. The claims are `PavedWriter`'s (`claimQuest`, `claimAchievement`, `claimDailyCredit`,
 // `claimWeeklyCredit`, `claim` for several in one multicall).
 
-/** The calendar of the ledger (`setup.cairo`): a day is `t / DAY`; week 0 runs from Monday 1970-01-05 (`WEEK_START`). */
+/** The calendar of the ledger (`missions.cairo`): a day is `t / DAY`; week 0 runs from Monday 1970-01-05 (`WEEK_START`). */
 export const COBBLE_DAY = 86_400;
 export const COBBLE_WEEK = 604_800;
 export const COBBLE_WEEK_START = 345_600;
@@ -18,7 +18,10 @@ export function weekOfDay(day: number): number | null {
 /** A quest's claim period: daily (a day number) or weekly (a week number). `QuestCobbles.kind` 1 and 2. */
 export type CobbleKind = "daily" | "weekly";
 
-/** `Setup.account(player_id)`: the Cobbles, the free-game credits, the lifetime counts and the claimed achievements. */
+/**
+ * A player's account: the Cobbles and the XP of `Account.purse(player_id)`, and the free-game credits, the lifetime counts
+ * and the claimed achievements of `Missions.record(player_id)` (one `Setup.account` view before #1182).
+ */
 export interface CobbleAccount {
   cobbles: number;
   /** Free Challenge games left, spent by `Challenge.spawn_free`. */
@@ -34,7 +37,7 @@ export interface CobbleAccount {
   xp: number;
 }
 
-/** `Setup.day_progress(player_id, day)` and `week_progress(player_id, week)`: the period's sums and its claims. */
+/** `Missions.day_progress(player_id, day)` and `week_progress(player_id, week)`: the period's sums and its claims. */
 export interface PeriodProgress {
   games: number;
   structures: number;
@@ -46,7 +49,7 @@ export interface PeriodProgress {
   credit: boolean;
 }
 
-/** `Setup.quest_cobbles(quest_id)`: `cobbles` 0 is a quest with none (`kind` null then). */
+/** `Missions.quest_cobbles(quest_id)`: `cobbles` 0 is a quest with none (`kind` null then). */
 export interface QuestCobbles {
   questId: number;
   cobbles: number;
@@ -57,7 +60,7 @@ export interface QuestCobbles {
   interval: number;
 }
 
-/** `Setup.achievement_cobbles(achievement_id)`: `cobbles` 0 is an achievement with none. */
+/** `Missions.achievement_cobbles(achievement_id)`: `cobbles` 0 is an achievement with none. */
 export interface AchievementCobbles {
   achievementId: number;
   cobbles: number;
@@ -65,17 +68,18 @@ export interface AchievementCobbles {
   total: number;
 }
 
-/** The struct fields of the four views, in ABI order (camelCased); a test checks them against `contracts/abis/Setup.json`. */
+/** The struct fields of the views, in ABI order (camelCased); a test checks them against `contracts/abis/Account.json` and `Missions.json`. */
 export const COBBLE_VIEW_FIELDS = {
-  "paved::systems::setup::Account": ["cobbles", "credits", "games", "forests", "wonders", "big", "high", "achievementsClaimed", "xp"],
-  "paved::systems::setup::Progress": ["games", "structures", "forests", "points", "claimed", "credit"],
-  "paved::systems::setup::QuestCobbles": ["cobbles", "kind", "task", "total", "start", "interval"],
-  "paved::systems::setup::AchievementCobbles": ["cobbles", "task", "total"],
+  "paved::systems::account::Purse": ["cobbles", "xp"],
+  "paved::systems::missions::Record": ["credits", "games", "forests", "wonders", "big", "high", "achievementsClaimed"],
+  "paved::systems::missions::Progress": ["games", "structures", "forests", "points", "claimed", "credit"],
+  "paved::systems::missions::QuestCobbles": ["cobbles", "kind", "task", "total", "start", "interval"],
+  "paved::systems::missions::AchievementCobbles": ["cobbles", "task", "total"],
 };
 
 /**
- * The reads of the Cobbles ledger on `Setup`. `RpcGameViews` implements them (a `not-configured` `ViewError` without a Setup
- * address) and `FakeGameViews` answers them in memory; `GameViews` does not require them, so a views double without Cobbles
+ * The reads of the Cobbles ledger on `Account` and `Missions`. `RpcGameViews` implements them (a `not-configured` `ViewError`
+ * without their address) and `FakeGameViews` answers them in memory; `GameViews` does not require them, so a views double without Cobbles
  * still satisfies it.
  */
 export interface CobbleViews {

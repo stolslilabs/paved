@@ -32,9 +32,9 @@ pub const PARCEL_COBBLES: u32 = 10;
 /// The cobbles of a chain day's first demolition; each one doubles the next (5, 10, 20, 40...),
 /// with no cap.
 pub const DEMOLITION_COBBLES: u128 = 5;
-/// The most cobbles one demolition can be paid: `Account.spend_cobbles` takes a `u32`. A price above
-/// it (from the 31st demolition of a day, `5 x 2^30`) is refused (`'Village: price too high'`),
-/// never charged lower: the price keeps doubling.
+/// The most cobbles one demolition can be paid: `Account.spend_cobbles` takes a `u32`. A price
+/// above it (from the 31st demolition of a day, `5 x 2^30`) is refused (`'Village: price too
+/// high'`), never charged lower: the price keeps doubling.
 pub const MAX_DEMOLITION_PRICE: u128 = 0xffffffff;
 /// The reasons of `Village`'s `CobblesSpent` on `Account`.
 pub const PARCEL_REASON: felt252 = 'VILLAGE_PARCEL';
@@ -131,7 +131,8 @@ pub trait IVillage<TContractState> {
 /// The wiring of `Village`, set by the owner.
 #[starknet::interface]
 pub trait IVillageAdmin<TContractState> {
-    /// Sets the purse (`Account`) whose ledger is debited: the owner only, never zero. Emits `PurseSet`.
+    /// Sets the purse (`Account`) whose ledger is debited: the owner only, never zero. Emits
+    /// `PurseSet`.
     fn set_purse(ref self: TContractState, purse: starknet::ContractAddress);
     /// Sets the most cells a territory may hold, the 9 of the start included: the owner only,
     /// `START_CELLS` to `MAX_CELLS_LIMIT` (`'Village: invalid max cells'`). A village already
@@ -260,7 +261,8 @@ pub mod Village {
         ownable: OwnableComponent::Storage,
         #[substorage(v0)]
         upgradeable: UpgradeableComponent::Storage,
-        /// The purse (`Account`) whose ledger is debited; written by the constructor and `set_purse`.
+        /// The purse (`Account`) whose ledger is debited; written by the constructor and
+        /// `set_purse`.
         purse: ContractAddress,
         /// The placers the owner allows (`set_placer`).
         placers: Map<ContractAddress, bool>,

@@ -1,14 +1,14 @@
 //! `Rewards`, the village rewards and the tiers (#642, part of #637;
 //! `docs/architecture/village-rewards.md`).
 //!
-//! A game's end grants a reward: `Missions` hears it (a Challenge game over, a Story run that gains a
-//! star, a PvP attack settled) and calls `grant`, an allowlisted granter's call, under the owner's
-//! daily cap. A reward has no tiles until the player opens it (`open_reward`): Cartridge's VRF
-//! (`DrawableComponent`, #638) draws its 3 tiles from the base deck's distribution, one draw per
-//! transaction. The player then claims it in one gesture (`claim_reward`): the tile placed in its
-//! village (`Village.place`, `Rewards` an allowlisted placer, #640), added as a copy of its plan,
-//! or the Cobbles taken (`Missions.credit_reward`, `Rewards` an allowlisted reporter). There is no
-//! inventory: the offer is gone after the claim.
+//! A game's end grants a reward: `Missions` hears it (a Challenge game over, a Story run that gains
+//! a star, a PvP attack settled) and calls `grant`, an allowlisted granter's call, under the
+//! owner's daily cap. A reward has no tiles until the player opens it (`open_reward`): Cartridge's
+//! VRF (`DrawableComponent`, #638) draws its 3 tiles from the base deck's distribution, one draw
+//! per transaction. The player then claims it in one gesture (`claim_reward`): the tile placed in
+//! its village (`Village.place`, `Rewards` an allowlisted placer, #640), added as a copy of its
+//! plan, or the Cobbles taken (`Missions.credit_reward`, `Rewards` an allowlisted reporter). There
+//! is no inventory: the offer is gone after the claim.
 //!
 //! Copies are counted per plan, for the account (19 counters); a plan's tier is computed from its
 //! copies (`tier_of`, two of a tier make one of the next), never stored, so a new tier needs no
@@ -87,7 +87,8 @@ pub trait IRewards<TContractState> {
     /// Claims the caller's open offer (`'Rewards: no offer'`) in one gesture: `CHOICE_PLACE` builds
     /// tile `slot` (0 to 2) turned to `orientation` at `(x, y)` in its village (every rule of
     /// `Village.place`), `CHOICE_MERGE` adds it as a copy of its plan, `CHOICE_COBBLES` credits
-    /// `REWARD_COBBLES` on `Missions` (`slot` ignored). The offer is cleared. Emits `RewardClaimed`;
+    /// `REWARD_COBBLES` on `Missions` (`slot` ignored). The offer is cleared. Emits
+    /// `RewardClaimed`;
     /// returns the plan's copies after it (0 for the Cobbles).
     fn claim_reward(
         ref self: TContractState, choice: u8, slot: u8, orientation: u8, x: u32, y: u32,

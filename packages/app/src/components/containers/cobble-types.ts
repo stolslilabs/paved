@@ -1,11 +1,11 @@
 import type { AchievementCobbles as AchievementCobblesView, CobbleKind, PackView, PeriodProgress, QuestCobbles as QuestCobblesView } from "@paved/chain";
 
 /**
- * The Cobbles of P-61 as the scenes read them. The ledger's types are `@paved/chain`'s (`Setup`'s views of cobbles v1, part 1,
+ * The Cobbles of P-61 as the scenes read them. The ledger's types are `@paved/chain`'s (`Account`'s and `Missions`' views of cobbles v1, part 1,
  * CORE #440: `CobbleAccount`, `PeriodProgress`, `QuestCobbles`, `AchievementCobbles`); the scenes take the part they show.
  * Types and pure helpers only; nothing here reads the chain.
  *
- * `Pack` is `Setup.pack`'s (part 2, CORE #453; P7b). The skins are `Setup`'s
+ * `Pack` is `Account.pack`'s (part 2, CORE #453; P7b). The skins are `Avatar`'s
  * (part 3, CORE #463; P11b): `skin_price`, `skins` and `active_skins`, read by `data/skins.ts`.
  */
 
@@ -23,7 +23,7 @@ export type QuestCobbles = Pick<QuestCobblesView, "questId" | "cobbles"> & { kin
 /** The Cobbles an achievement gives (its points; On the Podium none in v1); one without Cobbles is not listed. */
 export type AchievementCobbles = Pick<AchievementCobblesView, "achievementId" | "cobbles">;
 
-/** `Setup.pack(pack_id)` (2.1): `price` in USDC base units (6 decimals); `cobbles` 0 is an id never set. */
+/** `Account.pack(pack_id)` (2.1): `price` in USDC base units (6 decimals); `cobbles` 0 is an id never set. */
 export type Pack = PackView;
 
 /** The packs that can be bought: on sale, with Cobbles and a price (a pack's price per Cobble and its discount divide by them). */

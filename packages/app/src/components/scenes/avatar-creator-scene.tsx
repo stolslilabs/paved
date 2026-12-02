@@ -34,7 +34,7 @@ export interface AvatarCreator {
   unsaved?: boolean;
   /** The look being made: Save writes it. */
   draft: TraitIds;
-  /** `Setup.account(player_id).cobbles`. */
+  /** `Account.purse(player_id).cobbles`. */
   balance: number;
   offers: AvatarOffers;
   /** The block time now, in seconds: a seasonal item's end is read against it. */

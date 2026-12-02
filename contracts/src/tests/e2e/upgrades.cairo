@@ -1,5 +1,5 @@
-//! Upgrades (D-17, P-42, P-56, `docs/architecture/upgrades.md`): `Daily`, `Setup`, `Economy`,
-//! `Collection` and `Vault` (vPAVED) replace their class through OpenZeppelin's
+//! Upgrades (D-17, P-42, P-56, `docs/architecture/upgrades.md`): `Daily`, `Missions`, `Account`,
+//! `Economy`, `Collection` and `Vault` (vPAVED) replace their class through OpenZeppelin's
 //! `UpgradeableComponent`, gated by the two-step owner; `PavedToken` has no `upgrade` at all. Since
 //! D-24 `Daily` runs no `Lobby` class: its `set_lobby_class` is gone (`e2e/cold_paths_audit.cairo`
 //! pins the dead `lobby_class` slot).
@@ -14,23 +14,28 @@ use openzeppelin_interfaces::upgrades::{
 use openzeppelin_interfaces::votes::{IVotesDispatcher, IVotesDispatcherTrait};
 use openzeppelin_upgrades::UpgradeableComponent;
 use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
+use paved::systems::account::{
+    IAccountDispatcher, IAccountDispatcherTrait, IAccountPacksDispatcher,
+    IAccountPacksDispatcherTrait, PackPacking, PursePacking,
+};
+use paved::systems::avatar::{IAvatarSkinsDispatcher, IAvatarSkinsDispatcherTrait};
 use paved::systems::economy::IEconomyDispatcherTrait;
-use paved::systems::setup::{
-    AccountPacking, AchievementCobblesPacking, DAILY, DAY, ISetupCobblesDispatcher,
-    ISetupCobblesDispatcherTrait, ISetupDispatcher, ISetupDispatcherTrait, ISetupLeagueDispatcher,
-    ISetupLeagueDispatcherTrait, ISetupPacksDispatcher, ISetupPacksDispatcherTrait,
-    ISetupRewardsDispatcher, ISetupRewardsDispatcherTrait, ISetupSkinsDispatcher,
-    ISetupSkinsDispatcherTrait, ISetupSpendDispatcher, ISetupSpendDispatcherTrait, PackPacking,
-    ProgressPacking, PvpProgressPacking, QuestCobblesPacking, WEEKLY, WEEK_START,
+use paved::systems::missions::{
+    AchievementCobblesPacking, DAILY, DAY, IMissionsCobblesDispatcher,
+    IMissionsCobblesDispatcherTrait, IMissionsDispatcher, IMissionsDispatcherTrait,
+    IMissionsLeagueDispatcher, IMissionsLeagueDispatcherTrait, IMissionsRewardsDispatcher,
+    IMissionsRewardsDispatcherTrait, ProgressPacking, PvpProgressPacking, QuestCobblesPacking,
+    RecordPacking, WEEKLY, WEEK_START,
 };
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
 use paved::tests::e2e::cobbles_ledger::{REPORTER, fresh_setup, paid_report};
+use paved::tests::ledger::purse_of;
 use paved::tests::setup::setup;
 use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER};
 use paved::types::mode::Mode;
 use snforge_std::{
-    DeclareResultTrait, EventSpyAssertionsTrait, declare, load, map_entry_address, spy_events,
-    start_cheat_caller_address, stop_cheat_caller_address,
+    ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, load,
+    map_entry_address, spy_events, start_cheat_caller_address, stop_cheat_caller_address,
 };
 use starknet::{ClassHash, ContractAddress};
 
@@ -78,11 +83,16 @@ fn upgradables(systems: @setup::Systems) -> Array<(ContractAddress, felt252, fel
     array![
         (
             *systems.challenge.contract_address,
-            selector!("setup"),
-            (*systems.setup.contract_address).into(),
+            selector!("missions"),
+            (*systems.missions.contract_address).into(),
         ),
         (
-            *systems.setup.contract_address,
+            *systems.account.contract_address,
+            selector!("economy"),
+            (*systems.economy.contract_address).into(),
+        ),
+        (
+            *systems.missions.contract_address,
             map_entry_address(selector!("Quest_reporters"), array![challenge].span()),
             1,
         ),
@@ -251,7 +261,7 @@ fn test_upgrade_of_the_vault_keeps_the_shares_the_rate_and_the_votes() {
     assert(ONE * (assets + 1) / (supply + 1) == rate, 'Vault: rate kept');
 }
 
-// Storage layout: the key variables of `Setup`'s wiring and of `Economy`, pinned by name
+// Storage layout: the key variables of the wiring and of `Economy`, pinned by name
 
 /// The raw slot of a map entry.
 fn raw_entry(contract: ContractAddress, map: felt252, key: Array<felt252>) -> felt252 {
@@ -310,29 +320,37 @@ fn test_upgrade_layout_pins_the_vault_by_name() {
 }
 
 /// An upgrade keeps the storage only if the new class finds every variable at its slot, and the
-/// slot is the name (`docs/architecture/upgrades.md`). These are the variables of `Setup` (its
-/// ownable and the wiring it holds since D-25 E; `Account` left the systems) and of `Economy` that
-/// hold their wiring and their money terms, read at the raw address of their name
-/// after a paid spawn. A rename or a retype fails here; whoever adds one adds it here.
+/// slot is the name (`docs/architecture/upgrades.md`). These are the wiring of `Challenge` (held by
+/// `Setup` from D-25 E to #1182), of `Missions` and `Account` with their ownables, and the
+/// variables of `Economy` that hold its wiring and its money terms, read at the raw address of
+/// their name after a paid spawn. A rename or a retype fails here; whoever adds one adds it here.
 #[test]
 fn test_upgrade_layout_pins_setup_and_economy_by_name() {
     let (_, systems, context) = setup::spawn_game(Mode::Challenge);
-    let wiring = systems.setup.contract_address;
+    let wiring = systems.challenge.contract_address;
+    let missions = systems.missions.contract_address;
+    let account = systems.account.contract_address;
     let economy = systems.economy.contract_address;
     let addresses = systems.economy.addresses();
     let (pool_key, _) = systems.economy.pool();
 
-    // [Setup] the ownable, the two addresses set once
-    start_cheat_caller_address(wiring, OWNER());
-    IOwnableDispatcher { contract_address: wiring }.transfer_ownership(ANYONE());
-    stop_cheat_caller_address(wiring);
-    assert(raw(wiring, selector!("owner")) == OWNER().into(), 'Pin: setup owner');
-    assert(raw(wiring, selector!("pending_owner")) == ANYONE().into(), 'Pin: setup pending');
-    assert(raw(wiring, selector!("economy")) == economy.into(), 'Pin: setup economy');
+    // [Challenge] its wiring: `Missions`, the two addresses set once
+    assert(raw(wiring, selector!("missions")) == missions.into(), 'Pin: challenge missions');
+    assert(raw(wiring, selector!("economy")) == economy.into(), 'Pin: challenge economy');
     assert(
         raw(wiring, selector!("collection")) == systems.collection.contract_address.into(),
-        'Pin: setup collection',
+        'Pin: challenge collection',
     );
+    // [Missions] the ownable, the purse
+    start_cheat_caller_address(missions, OWNER());
+    IOwnableDispatcher { contract_address: missions }.transfer_ownership(ANYONE());
+    stop_cheat_caller_address(missions);
+    assert(raw(missions, selector!("owner")) == OWNER().into(), 'Pin: missions owner');
+    assert(raw(missions, selector!("pending_owner")) == ANYONE().into(), 'Pin: missions pending');
+    assert(raw(missions, selector!("purse")) == account.into(), 'Pin: missions purse');
+    // [Account] the ownable, the economy of the packs
+    assert(raw(account, selector!("owner")) == OWNER().into(), 'Pin: account owner');
+    assert(raw(account, selector!("economy")) == economy.into(), 'Pin: account economy');
 
     // [Economy] the ownable, the addresses, the pool, the packed records, the purchase's maps
     assert(raw(economy, selector!("owner")) == OWNER().into(), 'Pin: economy owner');
@@ -358,62 +376,74 @@ fn test_upgrade_layout_pins_setup_and_economy_by_name() {
     assert(raw_entry(economy, selector!("terms"), array![game]) != 0, 'Pin: economy terms');
 }
 
-/// `Setup`'s members that moved into its components (#1181: `PurseComponent`, `PackComponent`,
-/// `SkinComponent`, `MissionsComponent`, all `#[substorage(v0)]`), read at the raw address of their
-/// names after a write through the entry points: a rename, a retype or a non-flat substorage fails
-/// here. Each packed record is compared with its view, packed.
+/// The members of the components of `Missions`, `Account` and `Avatar` (#1181 moved them into
+/// `PurseComponent`, `PackComponent`, `SkinComponent` and `MissionsComponent`; #1182 split them
+/// across the three contracts, all `#[substorage(v0)]`), read at the raw address of their names
+/// after a write through the entry points: a rename, a retype or a non-flat substorage fails here.
+/// Each packed record is compared with its view, packed.
 #[test]
 fn test_upgrade_layout_pins_setup_components_by_name() {
-    // [Setup] a `Setup` alone with the fresh quests and achievements and their cobbles
+    // [Setup] `Missions` and its `Account` with the fresh quests and achievements and their
+    // cobbles, and an `Avatar` spending on that `Account`
     let setup = fresh_setup();
+    let account = purse_of(setup);
+    let class = declare("Avatar").unwrap().contract_class();
+    let (avatar, _) = class.deploy(@array![OWNER().into(), account.into()]).unwrap();
     let player: felt252 = PLAYER().into();
     let time = WEEK_START + DAY;
     let day = time / DAY;
-    // A paid game over (the day, the week, the account), the PvP and league tallies, cobbles
+    // A paid game over (the day, the week, the record), the PvP and league tallies, cobbles
     paid_report(setup, PLAYER(), time, 1, 10, 1);
     start_cheat_caller_address(setup, REPORTER());
-    let league = ISetupLeagueDispatcher { contract_address: setup };
+    let league = IMissionsLeagueDispatcher { contract_address: setup };
     league.report_pvp(player, 3);
     league.report_league(player, 1);
-    ISetupRewardsDispatcher { contract_address: setup }.credit_reward(player, 1, 100);
+    IMissionsRewardsDispatcher { contract_address: setup }.credit_reward(player, 1, 100);
     stop_cheat_caller_address(setup);
-    // The owner's settings: a spender, a pack, a skin's price
-    let spend = ISetupSpendDispatcher { contract_address: setup };
-    let packs = ISetupPacksDispatcher { contract_address: setup };
-    let skins = ISetupSkinsDispatcher { contract_address: setup };
-    start_cheat_caller_address(setup, OWNER());
-    spend.set_spender(ANYONE(), true);
+    // The owner's settings: the spenders, a pack, a skin's price
+    let admin = IAccountDispatcher { contract_address: account };
+    let packs = IAccountPacksDispatcher { contract_address: account };
+    let skins = IAvatarSkinsDispatcher { contract_address: avatar };
+    start_cheat_caller_address(account, OWNER());
+    admin.set_spender(ANYONE(), true);
+    admin.set_spender(avatar, true);
     packs.set_pack(1, 100, 1_000_000, true);
+    stop_cheat_caller_address(account);
+    start_cheat_caller_address(avatar, OWNER());
     skins.set_skin_price(1, 1, 50);
-    stop_cheat_caller_address(setup);
-    // The player's tutorial, skin and active skins, then the skin's tier
+    stop_cheat_caller_address(avatar);
+    // The player's tutorial, skin and active skins
     start_cheat_caller_address(setup, PLAYER());
-    ISetupDispatcher { contract_address: setup }.claim_tutorial();
+    IMissionsDispatcher { contract_address: setup }.claim_tutorial();
+    stop_cheat_caller_address(setup);
+    start_cheat_caller_address(avatar, PLAYER());
     skins.buy_skin(1, 1);
     skins.set_skins(array![(1, 1)].span());
-    stop_cheat_caller_address(setup);
-    start_cheat_caller_address(setup, OWNER());
-    skins.set_skin_tier(1, 1, 1);
-    stop_cheat_caller_address(setup);
+    stop_cheat_caller_address(avatar);
 
-    // [Purse] the account slot, the spenders
-    let cobbles = ISetupCobblesDispatcher { contract_address: setup };
-    let account = AccountPacking::pack(cobbles.account(player));
-    assert(account != 0, 'Pin: account written');
-    assert(raw_entry(setup, selector!("accounts"), array![player]) == account, 'Pin: accounts');
-    assert(raw_entry(setup, selector!("spenders"), array![ANYONE().into()]) == 1, 'Pin: spenders');
-    // [Pack] the packs
+    // [Purse] the account slot, the spenders, the reporters (`Account`)
+    let purse = PursePacking::pack(admin.purse(player));
+    assert(purse != 0, 'Pin: purse written');
+    assert(raw_entry(account, selector!("accounts"), array![player]) == purse, 'Pin: accounts');
     assert(
-        raw_entry(setup, selector!("packs"), array![1]) == PackPacking::pack(packs.pack(1)),
+        raw_entry(account, selector!("spenders"), array![ANYONE().into()]) == 1, 'Pin: spenders',
+    );
+    assert(raw_entry(account, selector!("reporters"), array![setup.into()]) == 1, 'Pin: reporters');
+    // [Pack] the packs (`Account`)
+    assert(
+        raw_entry(account, selector!("packs"), array![1]) == PackPacking::pack(packs.pack(1)),
         'Pin: packs',
     );
-    // [Skin] the prices, the owned skins, the active skins, the tiers
-    assert(raw_entry(setup, selector!("skin_prices"), array![1, 1]) == 50, 'Pin: skin_prices');
-    assert(raw_entry(setup, selector!("skins"), array![player, 1]) == 0x2, 'Pin: skins');
-    assert(raw_entry(setup, selector!("active_skins"), array![player]) == 1, 'Pin: active_skins');
-    assert(raw_entry(setup, selector!("skin_tiers"), array![1, 1]) == 1, 'Pin: skin_tiers');
-    // [Missions] the tutorial, the days and weeks, the cobbles of the quests and achievements,
-    // the PvP days and weeks, the league groups
+    // [Skin] the prices, the owned skins, the active skins (`Avatar`)
+    assert(raw_entry(avatar, selector!("skin_prices"), array![1, 1]) == 50, 'Pin: skin_prices');
+    assert(raw_entry(avatar, selector!("skins"), array![player, 1]) == 0x2, 'Pin: skins');
+    assert(raw_entry(avatar, selector!("active_skins"), array![player]) == 1, 'Pin: active_skins');
+    // [Missions] the record, the tutorial, the days and weeks, the cobbles of the quests and
+    // achievements, the PvP days and weeks, the league groups (`Missions`)
+    let cobbles = IMissionsCobblesDispatcher { contract_address: setup };
+    let record = RecordPacking::pack(cobbles.record(player));
+    assert(record != 0, 'Pin: record written');
+    assert(raw_entry(setup, selector!("records"), array![player]) == record, 'Pin: records');
     assert(
         raw_entry(setup, selector!("tutorial_claims"), array![player]) == 1, 'Pin: tutorial_claims',
     );
@@ -448,4 +478,5 @@ fn test_upgrade_layout_pins_setup_components_by_name() {
         raw_entry(setup, selector!("pvp_weeks"), array![player, 0]) == pvp_week, 'Pin: pvp_weeks',
     );
     assert(raw_entry(setup, selector!("league_groups"), array![player]) == 1, 'Pin: league_groups');
+    assert(raw(setup, selector!("purse")) == account.into(), 'Pin: purse');
 }

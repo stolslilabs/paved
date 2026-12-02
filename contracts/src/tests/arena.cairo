@@ -35,6 +35,7 @@ use paved::helpers::random_deck::draw_from_bitmap;
 use paved::matchmaker::crowns::{cost_of, offer_of, prize_of, settle};
 use paved::matchmaker::stars::stars_of;
 use paved::mocks::vrf::MockVrfProvider::MOCK_TAG;
+use paved::systems::account::{IAccountDispatcher, IAccountDispatcherTrait, level_floor};
 use paved::systems::arena::Arena::{
     AttackFinished, AttackOpened, AttackSkipped, Event as ArenaEvent,
 };
@@ -49,19 +50,20 @@ use paved::systems::matchmaker::{
     IMatchmakerDispatcherTrait, IMatchmakerSafeDispatcher, IMatchmakerSafeDispatcherTrait,
     Matchmaker,
 };
+use paved::systems::missions::{
+    IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsRewardsDispatcher,
+    IMissionsRewardsDispatcherTrait,
+};
 use paved::systems::rewards::{
     DAILY_CAP, IRewardsAdminDispatcher, IRewardsAdminDispatcherTrait, IRewardsDispatcher,
     IRewardsDispatcherTrait,
-};
-use paved::systems::setup::{
-    ISetupDispatcher, ISetupDispatcherTrait, ISetupRewardsDispatcher, ISetupRewardsDispatcherTrait,
-    ISetupSpendDispatcher, ISetupSpendDispatcherTrait, level_floor,
 };
 use paved::systems::story::{IStoryDispatcher, IStoryDispatcherTrait, StoryTile};
 use paved::systems::village::{
     IVillageAdminDispatcher, IVillageAdminDispatcherTrait, IVillageDispatcher,
     IVillageDispatcherTrait,
 };
+use paved::tests::ledger::deploy_ledger;
 use paved::vrf::draw_salt;
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, load,
@@ -119,6 +121,8 @@ struct World {
     story: IStoryDispatcher,
     rewards: IRewardsDispatcher,
     setup: ContractAddress,
+    /// The purse of `setup` (`Missions`), where the villages and "Next" spend (#1182).
+    account: ContractAddress,
     provider: ContractAddress,
 }
 
@@ -129,15 +133,17 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
 }
 
 /// Every system an attack touches, wired as the deployment will: `Arena` an operator of
-/// `Matchmaker`, `Matchmaker` a spender and a reporter of `Setup`, `Rewards` granted by `Setup`,
-/// `Village` a spender of `Setup` with `PLACER` placing; `OPERATOR` joins the villages. No
-/// village yet.
+/// `Matchmaker`, `Matchmaker` a reporter of `Missions` and a spender of `Account` (`Setup` until
+/// #1182), `Rewards` granted by `Missions`, `Village` a spender of `Account` with `PLACER` placing;
+/// `OPERATOR` joins the villages. No village yet.
 fn world() -> World {
     start_cheat_block_timestamp_global(START);
-    let setup = deploy("Setup", array![OWNER().into()]);
+    let (setup, account) = deploy_ledger();
     let provider = deploy("MockVrfProvider", array![]);
-    let village = deploy("Village", array![OWNER().into(), setup.into(), CAP.into()]);
-    let matchmaker = deploy("Matchmaker", array![OWNER().into(), setup.into(), provider.into()]);
+    let village = deploy("Village", array![OWNER().into(), account.into(), CAP.into()]);
+    let matchmaker = deploy(
+        "Matchmaker", array![OWNER().into(), setup.into(), account.into(), provider.into()],
+    );
     let story = deploy("Story", array![OWNER().into(), setup.into()]);
     let arena = deploy(
         "Arena",
@@ -156,6 +162,7 @@ fn world() -> World {
         story: IStoryDispatcher { contract_address: story },
         rewards: IRewardsDispatcher { contract_address: rewards },
         setup,
+        account,
         provider,
     };
     start_cheat_caller_address(matchmaker, OWNER());
@@ -164,13 +171,15 @@ fn world() -> World {
     mm_admin.set_operator(arena, true);
     stop_cheat_caller_address(matchmaker);
     start_cheat_caller_address(setup, OWNER());
-    let setup_admin = ISetupDispatcher { contract_address: setup };
+    let setup_admin = IMissionsDispatcher { contract_address: setup };
     setup_admin.set_reporter(matchmaker, true);
     setup_admin.set_reporter(rewards, true);
-    ISetupSpendDispatcher { contract_address: setup }.set_spender(matchmaker, true);
-    ISetupSpendDispatcher { contract_address: setup }.set_spender(village, true);
-    ISetupRewardsDispatcher { contract_address: setup }.set_rewards(rewards);
+    IMissionsRewardsDispatcher { contract_address: setup }.set_rewards(rewards);
     stop_cheat_caller_address(setup);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_spender(matchmaker, true);
+    IAccountDispatcher { contract_address: account }.set_spender(village, true);
+    stop_cheat_caller_address(account);
     start_cheat_caller_address(rewards, OWNER());
     IRewardsAdminDispatcher { contract_address: rewards }.set_granter(setup, true);
     stop_cheat_caller_address(rewards);
@@ -201,14 +210,14 @@ fn place(world: World, player: ContractAddress, plan: u8, orientation: u8, x: i3
     stop_cheat_caller_address(world.village.contract_address);
 }
 
-/// The unit of the XP in `Setup`'s account slot: its bits [224, 251).
-const XP_UNIT: felt252 = 0x100000000000000000000000000000000000000000000000000000000;
+/// The unit of the XP in `Account`'s account slot: its bits [64, 91) (#1182).
+const XP_UNIT: felt252 = 0x10000000000000000;
 
-/// Writes `who`'s account on `Setup`: `cobbles` and the XP of `level`'s floor (#641).
+/// Writes `who`'s account on `Account`: `cobbles` and the XP of `level`'s floor (#641).
 fn fund(world: World, who: ContractAddress, cobbles: u64, level: u16) {
     let slot = map_entry_address(selector!("accounts"), array![who.into()].span());
     let xp: felt252 = level_floor(level).into();
-    store(world.setup, slot, array![cobbles.into() + xp * XP_UNIT].span());
+    store(world.account, slot, array![cobbles.into() + xp * XP_UNIT].span());
 }
 
 fn buy(world: World, player: ContractAddress, x: i32, y: i32) {
@@ -523,7 +532,7 @@ fn test_arena_attack_finishes_settles_and_rewards() {
     assert_eq!(world.crowns.crowns(ALICE()), 1000 + prize);
     assert_eq!(world.crowns.crowns(BOB()), 1000 - prize);
     assert_eq!(world.crowns.held(ALICE()), 0);
-    // The village reward of the attack (#642), granted through `Setup.report_pvp`
+    // The village reward of the attack (#642), granted through `Missions.report_pvp`
     assert_eq!(world.rewards.grants(ALICE().into()).pending, 1);
     // The replay's source
     let moves = IRecordableDispatcher { contract_address: world.arena.contract_address }
@@ -1169,7 +1178,7 @@ fn test_arena_gas_start_and_play() {
 }
 
 /// The last move of a 38-tile attack: its check, the replay of the 38 moves, the stars and the
-/// settlement in `Matchmaker` (with `Setup`'s report and the reward's grant).
+/// settlement in `Matchmaker` (with `Missions`' report and the reward's grant).
 #[test]
 fn test_arena_gas_finish_38() {
     let world = big_duel();

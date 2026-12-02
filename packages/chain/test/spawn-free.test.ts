@@ -8,7 +8,7 @@ import { PavedClient, type PavedRpc } from "../src/paved-client";
 import { FakeGameViews } from "../src/views";
 
 const PLAYER = "0x5";
-const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3" } } });
+const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Missions: "0x3" } } });
 const SPAWNED = hash.getSelectorFromName("GameSpawned");
 
 type Receipt = { execution_status?: string; revert_reason?: string; events?: unknown[] };

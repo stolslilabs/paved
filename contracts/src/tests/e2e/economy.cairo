@@ -202,7 +202,7 @@ fn test_economy_records_a_game_over_on_surrender() {
     assert_recorded(store, @systems, context.game_id);
 }
 
-/// A `Daily` whose `Setup` has no economy yet: a spawn reverts and leaves no game (without a
+/// A `Daily` whose wiring has no economy yet: a spawn reverts and leaves no game (without a
 /// collection: `tests::e2e::mint`).
 #[test]
 #[feature("safe_dispatcher")]
@@ -213,7 +213,7 @@ fn test_economy_spawn_reverts_before_set_economy() {
         snforge_std::DeclareResultTrait::contract_class(@usdc), @array![],
     )
         .unwrap();
-    let wiring = snforge_std::declare("Setup").unwrap();
+    let wiring = snforge_std::declare("Missions").unwrap();
     let (wiring, _) = snforge_std::ContractClassTrait::deploy(
         snforge_std::DeclareResultTrait::contract_class(@wiring), @array![owner],
     )

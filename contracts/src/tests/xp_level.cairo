@@ -1,18 +1,22 @@
 //! The player's XP and level (#641, `docs/architecture/xp-level.md`): the curve, the credits of a
 //! game over (`report`), of Story stars (`credit_story`) and of PvP (`credit_xp`), who may credit,
-//! the ceiling, the layout of the account slot and the view. `Setup` alone, with a test reporter in
+//! the ceiling, the layout of the account slot and the view. `Missions` and `Account` alone
+//! (`Setup`
+//! until #1182), with a test reporter in
 //! place of `Challenge`, `Story` and #643; the path through the real `Challenge` is `e2e::cobbles`.
 
 use core::num::traits::Bounded;
-use paved::systems::setup::Setup::{Event as SetupEvent, XpGained};
-use paved::systems::setup::{
-    Account, AccountPacking, GAME_XP, ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait,
-    ISetupLevelDispatcher, ISetupLevelDispatcherTrait, ISetupLevelSafeDispatcher,
-    ISetupLevelSafeDispatcherTrait, ISetupStoryDispatcher, ISetupStoryDispatcherTrait,
-    MAX_CREDIT_XP, MAX_XP, PlayerLevel, STAR_XP, XP_ATTACK, XP_CHALLENGE, XP_DEFENCE, XP_STORY,
-    level_floor, level_of,
+use paved::components::purse::PurseComponent::{Event as PurseEvent, XpGained};
+use paved::systems::account::{
+    GAME_XP, IAccountLevelDispatcher, IAccountLevelDispatcherTrait, IAccountLevelSafeDispatcher,
+    IAccountLevelSafeDispatcherTrait, MAX_CREDIT_XP, MAX_XP, PlayerLevel, Purse, PursePacking,
+    STAR_XP, XP_ATTACK, XP_CHALLENGE, XP_DEFENCE, XP_STORY, level_floor, level_of,
+};
+use paved::systems::missions::{
+    IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait, Record, RecordPacking,
 };
 use paved::tests::e2e::cobbles_ledger::{REPORTER, paid_report, report_at, setup_alone};
+use paved::tests::ledger::{Account, account_of, purse_of};
 use paved::tests::setup::setup::{ANYONE, PLAYER};
 use snforge_std::{
     EventSpyAssertionsTrait, load, map_entry_address, spy_events, start_cheat_caller_address,
@@ -20,15 +24,17 @@ use snforge_std::{
 };
 use starknet::ContractAddress;
 
-fn level_of_setup(setup: ContractAddress) -> ISetupLevelDispatcher {
-    ISetupLevelDispatcher { contract_address: setup }
+/// The level of the `Account` that `setup` (a `Missions`, #1182) credits.
+fn level_of_setup(setup: ContractAddress) -> IAccountLevelDispatcher {
+    IAccountLevelDispatcher { contract_address: purse_of(setup) }
 }
 
-/// `credit_xp` as `REPORTER`.
+/// `credit_xp` as `REPORTER`, on the `Account`.
 fn credit(setup: ContractAddress, player: ContractAddress, source: u8, xp: u32) {
-    start_cheat_caller_address(setup, REPORTER());
+    let account = purse_of(setup);
+    start_cheat_caller_address(account, REPORTER());
     level_of_setup(setup).credit_xp(player.into(), source, xp);
-    stop_cheat_caller_address(setup);
+    stop_cheat_caller_address(account);
 }
 
 /// The first error of a refused safe call.
@@ -39,8 +45,8 @@ fn error_of<T, +Drop<T>>(result: Result<T, Array<felt252>>) -> felt252 {
     }
 }
 
-fn xp_gained(player: ContractAddress, source: u8, xp: u32, total: u32) -> SetupEvent {
-    SetupEvent::XpGained(
+fn xp_gained(player: ContractAddress, source: u8, xp: u32, total: u32) -> PurseEvent {
+    PurseEvent::XpGained(
         XpGained { player_id: player.into(), source, xp, total, level: level_of(total) },
     )
 }
@@ -53,10 +59,23 @@ fn next(ref state: u64, bound: u64) -> u64 {
     (state / 65536) % bound
 }
 
-/// Writes `player`'s account slot as it is stored.
+/// Writes `player`'s account slots as they are stored: the purse on `Account`, the record on
+/// `Missions` (one slot of `Setup` until #1182).
 fn store_account(setup: ContractAddress, player: ContractAddress, account: Account) {
+    let purse = Purse { cobbles: account.cobbles, xp: account.xp };
     let slot = map_entry_address(selector!("accounts"), array![player.into()].span());
-    store(setup, slot, array![AccountPacking::pack(account)].span());
+    store(purse_of(setup), slot, array![PursePacking::pack(purse)].span());
+    let record = Record {
+        credits: account.credits,
+        games: account.games,
+        forests: account.forests,
+        wonders: account.wonders,
+        big: account.big,
+        high: account.high,
+        achievements_claimed: account.achievements_claimed,
+    };
+    let slot = map_entry_address(selector!("records"), array![player.into()].span());
+    store(setup, slot, array![RecordPacking::pack(record)].span());
 }
 
 // The curve
@@ -114,14 +133,14 @@ fn test_xp_report_credits_each_game_over() {
     // A paid game over, then a free one (achievements only): 20 XP each
     paid_report(setup, PLAYER(), 1000, 3, 500, 1);
     report_at(setup, PLAYER(), 2000, array![], array![(1, 1), (5, 1)]);
-    let account = ISetupCobblesDispatcher { contract_address: setup }.account(PLAYER().into());
+    let account = account_of(setup, PLAYER().into());
     assert_eq!(account.xp, 2 * GAME_XP);
     assert_eq!(account.games, 2);
     spy
         .assert_emitted(
             @array![
-                (setup, xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, GAME_XP)),
-                (setup, xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, 2 * GAME_XP)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, GAME_XP)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, 2 * GAME_XP)),
             ],
         );
     assert_eq!(
@@ -138,13 +157,16 @@ fn test_xp_report_without_a_game_credits_nothing() {
     report_at(setup, PLAYER(), 1000, array![(2, 1)], array![(5, 1)]);
     report_at(setup, PLAYER(), 1000, array![(1, 1)], array![]);
     assert_eq!(level_of_setup(setup).player_level(PLAYER().into()).xp, 0);
-    spy.assert_not_emitted(@array![(setup, xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, GAME_XP))]);
+    spy
+        .assert_not_emitted(
+            @array![(purse_of(setup), xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, GAME_XP))],
+        );
 }
 
 #[test]
 fn test_xp_story_credits_each_new_star() {
     let setup = setup_alone();
-    let story = ISetupStoryDispatcher { contract_address: setup };
+    let story = IMissionsStoryDispatcher { contract_address: setup };
     let mut spy = spy_events();
     start_cheat_caller_address(setup, REPORTER());
     // Two stars, then the third: one event per credit, 10 XP per star
@@ -154,11 +176,11 @@ fn test_xp_story_credits_each_new_star() {
     spy
         .assert_emitted(
             @array![
-                (setup, xp_gained(PLAYER(), XP_STORY, 2 * STAR_XP, 2 * STAR_XP)),
-                (setup, xp_gained(PLAYER(), XP_STORY, STAR_XP, 3 * STAR_XP)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_STORY, 2 * STAR_XP, 2 * STAR_XP)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_STORY, STAR_XP, 3 * STAR_XP)),
             ],
         );
-    let account = ISetupCobblesDispatcher { contract_address: setup }.account(PLAYER().into());
+    let account = account_of(setup, PLAYER().into());
     assert_eq!(account.xp, 3 * STAR_XP);
     assert_eq!(account.cobbles, 30);
 }
@@ -172,8 +194,8 @@ fn test_xp_credit_pvp_attack_and_defence() {
     spy
         .assert_emitted(
             @array![
-                (setup, xp_gained(PLAYER(), XP_ATTACK, 25, 25)),
-                (setup, xp_gained(PLAYER(), XP_DEFENCE, MAX_CREDIT_XP, 125)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_ATTACK, 25, 25)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_DEFENCE, MAX_CREDIT_XP, 125)),
             ],
         );
     assert_eq!(
@@ -187,7 +209,7 @@ fn test_xp_credit_pvp_attack_and_defence() {
 #[feature("safe_dispatcher")]
 fn test_xp_credit_refusals() {
     let setup = setup_alone();
-    let safe = ISetupLevelSafeDispatcher { contract_address: setup };
+    let safe = IAccountLevelSafeDispatcher { contract_address: setup };
     // [Check] A reporter only: a player cannot credit itself
     start_cheat_caller_address(setup, PLAYER());
     assert_eq!(error_of(safe.credit_xp(PLAYER().into(), XP_ATTACK, 10)), 'Quest: not reporter');
@@ -227,11 +249,11 @@ fn test_xp_saturates_at_its_ceiling() {
     spy
         .assert_emitted(
             @array![
-                (setup, xp_gained(PLAYER(), XP_ATTACK, 1, MAX_XP)),
-                (setup, xp_gained(PLAYER(), XP_CHALLENGE, 0, MAX_XP)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_ATTACK, 1, MAX_XP)),
+                (purse_of(setup), xp_gained(PLAYER(), XP_CHALLENGE, 0, MAX_XP)),
             ],
         );
-    let after = ISetupCobblesDispatcher { contract_address: setup }.account(PLAYER().into());
+    let after = account_of(setup, PLAYER().into());
     assert_eq!(after, Account { xp: MAX_XP, ..before });
     assert_eq!(level_of_setup(setup).player_level(PLAYER().into()).level, 1638);
 }
@@ -240,24 +262,19 @@ fn test_xp_saturates_at_its_ceiling() {
 
 #[test]
 fn test_xp_account_slot_written_before_the_xp_reads_zero() {
-    // [Info] An account packed by the layout before #641 (bits 224 and up zero) reads XP 0, every
-    // other field as it was: the upgrade needs no migration
-    let m16: u128 = 0xffff;
+    // [Info] A purse packed with its cobbles alone reads XP 0, the cobbles as they were (#1182:
+    // the purse is `Account`'s slot, cobbles [0, 64) and XP [64, 91))
     let m64: u128 = 0xffffffffffffffff;
-    let low: u128 = Bounded::<u128>::MAX;
-    let high: u128 = m16 + m16 * 0x10000 + m64 * 0x100000000;
-    let old: felt252 = u256 { low, high }.try_into().unwrap();
-    let account = AccountPacking::unpack(old);
-    assert_eq!(account.xp, 0);
-    assert_eq!(account.achievements_claimed, Bounded::<u64>::MAX);
-    assert_eq!(account.high, Bounded::<u16>::MAX);
-    assert_eq!(account.cobbles, Bounded::<u64>::MAX);
-    // [Info] And the XP sits at bits [224, 251) of the stored word
+    let old: felt252 = m64.into();
+    let purse = PursePacking::unpack(old);
+    assert_eq!(purse.xp, 0);
+    assert_eq!(purse.cobbles, Bounded::<u64>::MAX);
+    // [Info] And the XP sits at bits [64, 91) of the stored word
     let setup = setup_alone();
     credit(setup, PLAYER(), XP_ATTACK, 3);
     let slot = map_entry_address(selector!("accounts"), array![PLAYER().into()].span());
-    let word: u256 = (*load(setup, slot, 1).at(0)).into();
-    assert_eq!(word.high, 3 * 0x1000000000000000000000000);
+    let word: u256 = (*load(purse_of(setup), slot, 1).at(0)).into();
+    assert_eq!(word.low, 3 * 0x10000000000000000);
 }
 
 /// Any sequence of credits leaves the XP at the sum of the `XpGained` amounts, never above the
@@ -284,13 +301,13 @@ fn test_fuzz_xp_credits_sum_and_touch_nothing_else(seed: u64) {
             expected += amount;
         } else {
             start_cheat_caller_address(setup, REPORTER());
-            ISetupStoryDispatcher { contract_address: setup }
+            IMissionsStoryDispatcher { contract_address: setup }
                 .credit_story(PLAYER().into(), 2, 1, 0, 1);
             stop_cheat_caller_address(setup);
             expected += STAR_XP;
         }
     }
-    let after = ISetupCobblesDispatcher { contract_address: setup }.account(PLAYER().into());
+    let after = account_of(setup, PLAYER().into());
     assert_eq!(after.xp, expected);
     assert_eq!(after.credits, before.credits);
     assert_eq!(after.achievements_claimed, before.achievements_claimed);

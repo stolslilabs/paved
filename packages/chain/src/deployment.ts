@@ -9,7 +9,7 @@ export interface DeploymentFile {
   /** The symbol is for the record only: the app labels the token `PAVED` whatever it says (D-10, which replaces D-2's old label); reading it waits for P8's token. */
   token?: { address?: string; class_hash?: string; decimals?: number; symbol?: string };
   /** `MockVrfProvider`: the devnet's VRF provider (#638), read by `vrfProvider`. */
-  contracts?: Partial<Record<ContractName | "Faucet" | "Collection" | "MockVrfProvider", { address?: string; class_hash?: string }>>;
+  contracts?: Partial<Record<ContractName | "Setup" | "Faucet" | "Collection" | "MockVrfProvider", { address?: string; class_hash?: string }>>;
 }
 
 /** Values from the environment; each one set overrides the file. */
@@ -29,7 +29,7 @@ export interface Deployment {
   deployedBlock: number;
   /** From the deployment file only; null when it is missing or not an integer 0..77: amounts are then not shown. */
   tokenDecimals: number | null;
-  /** Addresses of the contracts; an empty string when unknown. `Setup`, `Avatar`, `Village`, `Rewards`, `Matchmaker` and `Arena` are optional: not part of `configured`. */
+  /** Addresses of the contracts; an empty string when unknown. `Account`, `Missions`, `Avatar`, `Village`, `Rewards`, `Matchmaker` and `Arena` are optional: not part of `configured`. */
   addresses: Record<ContractName, string>;
   /** The `Faucet`, the faucet's token, on devnet and Sepolia; an empty string where there is none (mainnet, any other network). Not part of `configured`. */
   faucet: string;
@@ -42,7 +42,6 @@ export interface Deployment {
   vrfProvider: string;
   /**
    * True when the RPC URL and the required address (Challenge) are known: the only case where writes are offered.
-   * `Account` is not one since D-25 (E): it left the deployment, and a file that still names it is read without it.
    */
   configured: boolean;
   /** What is missing when not configured, for the "not connected" state. */
@@ -111,10 +110,14 @@ export function resolveDeployment(input: {
     if (!addresses[name]) missing.push(`${name} address`);
   }
 
-  // `Setup` (D-24) holds the quests and the tutorial claim. A deployment from before step D has none: it stays configured,
-  // and only the claim is refused (`PavedWriter.claimTutorial`).
-  const setup = env.addresses?.Setup || file.contracts?.Setup?.address;
-  addresses.Setup = isAddress(setup) ? setup : "";
+  // `Account` and `Missions` (#1182) hold the Cobbles, the XP, the packs, the quests and the tutorial claim. A deployment without
+  // them stays configured, and only their reads and writes are refused. A file written before #1182 names the one `Setup` that
+  // served both roles: its address is then read as both, unless the file or the env names either.
+  const setup = file.contracts?.Account?.address || file.contracts?.Missions?.address ? undefined : file.contracts?.Setup?.address;
+  for (const name of ["Account", "Missions"] as const) {
+    const value = env.addresses?.[name] || file.contracts?.[name]?.address || setup;
+    addresses[name] = isAddress(value) ? value : "";
+  }
   // `Avatar` (#627) holds the avatar items and each player's avatar. A deployment without it stays configured: the avatar
   // reads are `not-configured` and its writes refused.
   const avatar = env.addresses?.Avatar || file.contracts?.Avatar?.address;

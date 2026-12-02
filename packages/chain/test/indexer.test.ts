@@ -15,7 +15,7 @@ describe("endpoints", () => {
   test("/v1/head", async () => {
     const { data, head } = await client.head();
     expect(head).toEqual(FIXTURE_HEAD);
-    expect(data).toEqual({ state: "ok", chainId: "0x534e5f5345504f4c4941", fromBlock: 12, contracts: { account: "0x1", challenge: "0x2", setup: "0x3" } });
+    expect(data).toEqual({ state: "ok", chainId: "0x534e5f5345504f4c4941", fromBlock: 12, contracts: { account: "0x1", challenge: "0x2", missions: "0x3" } });
     expect(data.contracts.challenge).toBe("0x2");
     expect(fixture.requests).toEqual(["/v1/head"]);
   });

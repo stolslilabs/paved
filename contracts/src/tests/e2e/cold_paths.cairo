@@ -10,9 +10,11 @@ use paved::constants;
 use paved::models::game::GameImpl;
 use paved::models::tile::CENTER;
 use paved::quests::{achievement_entries, quest_entries, tally};
-use paved::systems::challenge::{IChallengeSafeDispatcher, IChallengeSafeDispatcherTrait};
+use paved::systems::challenge::{
+    IChallengeSafeDispatcher, IChallengeSafeDispatcherTrait, IChallengeWiringDispatcher,
+    IChallengeWiringDispatcherTrait,
+};
 use paved::systems::collection::{ICollectionDispatcher, ICollectionDispatcherTrait};
-use paved::systems::setup::Wiring;
 use paved::tests::setup::setup::{
     ANYONE, IChallengeDispatcherTrait, OWNER, PLAYER, TestChallenge, TestStore, TestStoreTrait,
     set_mock_vrf,
@@ -218,13 +220,11 @@ pub mod SpyEconomy {
     }
 }
 
-/// A `Setup` that records each `report`: how many, who called, for whom, and the Poseidon of the
-/// entries (`entries_hash`). It accepts any caller. It serves the wiring it is given (`wire`), as
-/// `Setup.wiring` does.
+/// A `Missions` (`Setup` until #1182) that records each `report`: how many, who called, for whom,
+/// and the Poseidon of the entries (`entries_hash`). It accepts any caller. The wiring is
+/// `Challenge`'s own since #1182.
 #[starknet::interface]
 pub trait ISpySetup<TContractState> {
-    fn wire(ref self: TContractState, economy: ContractAddress, collection: ContractAddress);
-    fn wiring(self: @TContractState) -> Wiring;
     fn report(
         ref self: TContractState,
         player_id: felt252,
@@ -251,12 +251,10 @@ pub mod SpySetup {
     use quiver_quest::types::batch::TaskProgress as QuestProgress;
     use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
     use starknet::{ContractAddress, get_caller_address};
-    use super::{ISpySetup, Wiring, entries_hash};
+    use super::{ISpySetup, entries_hash};
 
     #[storage]
     struct Storage {
-        economy: ContractAddress,
-        collection: ContractAddress,
         count: u32,
         caller: ContractAddress,
         player_id: felt252,
@@ -265,15 +263,6 @@ pub mod SpySetup {
 
     #[abi(embed_v0)]
     impl SpySetupImpl of ISpySetup<ContractState> {
-        fn wire(ref self: ContractState, economy: ContractAddress, collection: ContractAddress) {
-            self.economy.write(economy);
-            self.collection.write(collection);
-        }
-
-        fn wiring(self: @ContractState) -> Wiring {
-            Wiring { economy: self.economy.read(), collection: self.collection.read() }
-        }
-
         fn report(
             ref self: ContractState,
             player_id: felt252,
@@ -299,7 +288,7 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
 }
 
 /// `Daily` with its spies: paid in the spy token into the spy `Economy`, reporting to the spy
-/// `Setup` (which serves the wiring), with PLAYER calling `Daily`.
+/// `Missions`, its wiring set by the owner, with PLAYER calling `Daily`.
 #[derive(Copy, Drop)]
 pub struct Spied {
     pub challenge: TestChallenge,
@@ -334,7 +323,11 @@ pub fn daily_paid_in(
     set_mock_vrf(challenge);
     ISpyEconomyDispatcher { contract_address: economy }.watch_setup(setup);
     let collection = deploy("Collection", array![owner]);
-    ISpySetupDispatcher { contract_address: setup }.wire(economy, collection);
+    start_cheat_caller_address(challenge, OWNER());
+    let wiring = IChallengeWiringDispatcher { contract_address: challenge };
+    wiring.set_economy(economy);
+    wiring.set_collection(collection);
+    stop_cheat_caller_address(challenge);
     start_cheat_caller_address(collection, OWNER());
     ICollectionDispatcher { contract_address: collection }.set_minters(challenge, Zero::zero());
     stop_cheat_caller_address(collection);
@@ -566,8 +559,9 @@ fn test_cold_paths_a_move_by_another_player_reverts_before_any_report() {
 }
 
 /// A game over uses only the economy of the wiring (review note 1 and security note 2 of #350): a
-/// game in flight still ends and is recorded when its `Setup`'s collection reads zero (reachable
-/// only through a re-point, `set_setup`); a spawn needs both and reverts.
+/// game in flight still ends and is recorded when the collection reads zero (since #1182 the
+/// wiring is `Challenge`'s, set once, so only a zero slot, as after an in-place upgrade, reads
+/// zero); a spawn needs both and reverts.
 #[test]
 #[available_gas(l2_gas: 50407568)]
 #[feature("safe_dispatcher")]
@@ -575,7 +569,7 @@ fn test_cold_paths_game_over_needs_only_the_economy() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
     almost_over(@spied, game_id);
-    spied.setup.wire(spied.economy.contract_address, Zero::zero());
+    snforge_std::store(spied.challenge.contract_address, selector!("collection"), array![0].span());
     let error = IChallengeSafeDispatcher { contract_address: spied.challenge.contract_address }
         .spawn(1, Zero::zero(), 0)
         .unwrap_err();
@@ -587,11 +581,11 @@ fn test_cold_paths_game_over_needs_only_the_economy() {
     assert_reported_once(@spied, game_id);
 }
 
-/// A `Daily` with no `Setup` (its `setup` slot zero, as after an in-place upgrade before
-/// `set_setup`): since D-25 E the wiring is `Setup`'s, so nothing can be paid, minted or recorded.
-/// A spawn reverts (`'Challenge: setup is zero'`) and leaves no game; a game over by build, by
-/// discard and by surrender reverts too, and the game stays live, unrecorded and unreported, until
-/// the owner sets the `Setup`; then the same move ends it.
+/// A `Daily` with no `Missions` (its `missions` slot zero, as after an in-place upgrade before
+/// `set_missions`): nothing can be reported. A free spawn reverts (`'Challenge: missions is
+/// zero'`); a game over by build, by discard and by surrender reverts too, and the game stays live,
+/// unrecorded and unreported, until the owner sets the `Missions`; then the same move ends it. (A
+/// paid spawn needs no `Missions` since #1182: its wiring is `Challenge`'s own.)
 #[test]
 #[available_gas(l2_gas: 117117680)]
 #[feature("safe_dispatcher")]
@@ -610,18 +604,18 @@ fn test_cold_paths_without_a_setup_spawn_and_game_over_revert() {
     }
     hold(@spied, *games.at(0), Plan::RFFFRFFFR);
     let setup = spied.setup.contract_address;
-    snforge_std::store(address, selector!("setup"), array![0].span());
-    // [Spawn] reverts, no game left
-    let error = safe.spawn(1, Zero::zero(), 0).unwrap_err();
-    assert(*error.at(0) == 'Challenge: setup is zero', 'No setup: spawn');
+    snforge_std::store(address, selector!("missions"), array![0].span());
+    // [Spawn] a free one reverts, no game left
+    let error = safe.spawn_free().unwrap_err();
+    assert(*error.at(0) == 'Challenge: missions is zero', 'No setup: spawn');
     assert(spied.store.game(4).player_id == 0, 'No setup: a game was left');
     // [Game over] each way reverts, the game stays live
     let error = safe.build(*games.at(0), Orientation::North, CENTER + 1, CENTER).unwrap_err();
-    assert(*error.at(0) == 'Challenge: setup is zero', 'No setup: build');
+    assert(*error.at(0) == 'Challenge: missions is zero', 'No setup: build');
     let error = safe.discard(*games.at(1)).unwrap_err();
-    assert(*error.at(0) == 'Challenge: setup is zero', 'No setup: discard');
+    assert(*error.at(0) == 'Challenge: missions is zero', 'No setup: discard');
     let error = safe.surrender(*games.at(2)).unwrap_err();
-    assert(*error.at(0) == 'Challenge: setup is zero', 'No setup: surrender');
+    assert(*error.at(0) == 'Challenge: missions is zero', 'No setup: surrender');
     for game_id in games.span() {
         assert(!spied.store.game(*game_id).over, 'No setup: over');
     }
@@ -631,9 +625,7 @@ fn test_cold_paths_without_a_setup_spawn_and_game_over_revert() {
     assert(reports == 0, 'No setup: reported');
     // [Set] the owner sets the `Setup` back: the same moves end the games
     start_cheat_caller_address(address, OWNER());
-    paved::systems::challenge::IChallengeSetupDispatcherTrait::set_setup(
-        paved::systems::challenge::IChallengeSetupDispatcher { contract_address: address }, setup,
-    );
+    IChallengeWiringDispatcher { contract_address: address }.set_missions(setup);
     start_cheat_caller_address(address, PLAYER());
     spied.challenge.build(*games.at(0), Orientation::North, CENTER + 1, CENTER);
     spied.challenge.discard(*games.at(1));

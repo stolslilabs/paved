@@ -592,9 +592,9 @@ pub mod Challenge {
         }
 
         /// The `Missions` of the reports and the credits. With none (a zero slot: an in-place
-        /// upgrade before `set_missions`) the call reverts (`'Challenge: missions is zero'`): a free
-        /// spawn spawns nothing, and a move that ends a game reverts and leaves the game live until
-        /// the owner sets it.
+        /// upgrade before `set_missions`) the call reverts (`'Challenge: missions is zero'`): a
+        /// free spawn spawns nothing, and a move that ends a game reverts and leaves the game live
+        /// until the owner sets it.
         fn missions_dispatcher(self: @ContractState) -> IMissionsDispatcher {
             let missions = self.missions.read();
             assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);

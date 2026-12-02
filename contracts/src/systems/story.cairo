@@ -99,8 +99,8 @@ pub trait IStory<TContractState> {
     /// The caller's whole run of level `level_index` (its `level_id`, from 1) of a campaign, one
     /// move per drawn tile: replayed on the level's deck (`'Tile: cannot place'`, `'Tile: no
     /// neighbors'`, `'Tile: already exists'` on an illegal move), scored, and its stars kept if
-    /// better; the stars newly gained are paid in cobbles by `Missions`. A level is locked until the
-    /// one before it is finished (1 star); the first level of a campaign, until the caller has
+    /// better; the stars newly gained are paid in cobbles by `Missions`. A level is locked until
+    /// the one before it is finished (1 star); the first level of a campaign, until the caller has
     /// finished it, until the caller holds `unlock_average` stars per level over the levels the
     /// campaigns before it have now. Emits `RunSubmitted`; returns the run's stars.
     fn submit_run(

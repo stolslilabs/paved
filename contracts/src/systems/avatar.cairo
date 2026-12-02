@@ -17,8 +17,8 @@
 //! letters and digits of any script with single spaces and hyphens between them, unique whatever
 //! its case (one player per key, the case of Latin, Greek and Cyrillic folded). The player renames
 //! itself (`rename`): its first change is free, every later one costs the owner's rename price in
-//! cobbles, debited on `Account`'s ledger in the same call. Without a name set here a player is shown
-//! by its Cartridge username (the indexer's, N1); a name set here wins over it.
+//! cobbles, debited on `Account`'s ledger in the same call. Without a name set here a player is
+//! shown by its Cartridge username (the indexer's, N1); a name set here wins over it.
 
 use paved::avatar::item::AvatarItem;
 
@@ -50,9 +50,9 @@ pub trait IAvatar<TContractState> {
     /// is owned stays owned. Emits `AvatarItemListed`.
     fn withdraw_item(ref self: TContractState, part: u8, id: u8);
     /// The caller buys a listed paid item for itself, once, for its price in cobbles (debited by
-    /// `Account`), refused when that price is above `max_cobbles`, the price the player confirmed (an
-    /// owner's change between the player's read and the purchase never charges more). Buying does
-    /// not set the avatar. Emits `AvatarItemBought`.
+    /// `Account`), refused when that price is above `max_cobbles`, the price the player confirmed
+    /// (an owner's change between the player's read and the purchase never charges more). Buying
+    /// does not set the avatar. Emits `AvatarItemBought`.
     fn buy_avatar_item(ref self: TContractState, part: u8, id: u8, max_cobbles: u16);
     /// The caller sets its avatar: `look` 0 clears it; any other must be of the format's version,
     /// hold no byte past the parts in use, and each of its items be listed and free, or owned.
@@ -316,7 +316,9 @@ pub mod Avatar {
             // [Check] Not above the price the player confirmed (the whole call reverts otherwise)
             assert(item.cobbles <= max_cobbles, errors::PRICE_ABOVE_MAX);
             // [Interaction] The cobbles debited on `Account`'s ledger (reverts on a short balance)
-            let balance = PurseRemote::spend(ref self, player_id, item.cobbles.into(), AVATAR_REASON);
+            let balance = PurseRemote::spend(
+                ref self, player_id, item.cobbles.into(), AVATAR_REASON,
+            );
             self
                 .emit(
                     AvatarItemBought {
@@ -454,8 +456,8 @@ pub mod Avatar {
             self.names.write(player_id, name.clone());
             let count = count + 1;
             self.renames.write(player_id, count);
-            // [Interaction] A paid change's cobbles debited on `Account`'s ledger (reverts on a short
-            // balance, and the whole rename with it)
+            // [Interaction] A paid change's cobbles debited on `Account`'s ledger (reverts on a
+            // short balance, and the whole rename with it)
             if cobbles != 0 {
                 PurseRemote::spend(ref self, player_id, cobbles.into(), RENAME_REASON);
             }
@@ -521,7 +523,9 @@ pub mod Avatar {
                 .credit(player_id, cobbles, xp, source)
         }
 
-        fn spend(ref self: ContractState, player_id: felt252, cobbles: u32, reason: felt252) -> u64 {
+        fn spend(
+            ref self: ContractState, player_id: felt252, cobbles: u32, reason: felt252,
+        ) -> u64 {
             let purse = self.purse.read();
             assert(purse.is_non_zero(), errors::ZERO_PURSE_ADDRESS);
             IPurseDispatcher { contract_address: purse }.spend_cobbles(player_id, cobbles, reason)

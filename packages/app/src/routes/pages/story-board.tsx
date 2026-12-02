@@ -350,7 +350,7 @@ function StoryBoard({ campaign, level }: { campaign: StoryCampaign; level: Story
 }
 
 /**
- * First Stone (D-21), at the end of Tutorial level 1: one `Setup.claim_tutorial()`, which needs the account (NO-GUEST: made at
+ * First Stone (D-21), at the end of Tutorial level 1: one `Missions.claim_tutorial()`, which needs the account (NO-GUEST: made at
  * start, none is asked to connect; until it is in, the line waits); a claim made before is read first (`tutorial_claimed`), so it needs no transaction. Nothing on chain checks
  * that the level was played (P-49).
  */

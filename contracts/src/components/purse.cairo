@@ -175,7 +175,10 @@ pub mod PurseComponent {
             account.cobbles -= cobbles.into();
             self.accounts.write(player_id, account);
             let spender = get_caller_address();
-            self.emit(CobblesSpent { player_id, spender, reason, cobbles, balance: account.cobbles });
+            self
+                .emit(
+                    CobblesSpent { player_id, spender, reason, cobbles, balance: account.cobbles },
+                );
             account.cobbles
         }
 

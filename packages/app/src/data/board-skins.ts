@@ -6,7 +6,7 @@ import { useDataSources } from "./sources";
 import type { BoardViewportProps } from "../components/containers/board-viewport";
 import type { TileViewProps } from "../components/containers/tile-view";
 
-// The board's skins (SKIN-RENDER): the active set of the player whose tiles the board draws, read from `Setup`'s
+// The board's skins (SKIN-RENDER): the active set of the player whose tiles the board draws, read from `Avatar`'s
 // `active_skins` (the theme page's read, same key, so a save there moves the board too), as the renderer's per-plan map.
 // The board never waits for it: the base models until it answers, and for good when it fails.
 

@@ -8,16 +8,21 @@ use paved::components::ownable::{
 use paved::constants;
 use paved::mocks::account::{IMockAccountDispatcher, IMockAccountDispatcherTrait};
 use paved::models::tile::CENTER;
+use paved::systems::account::{
+    IAccountDispatcher, IAccountDispatcherTrait, IAccountSafeDispatcher,
+    IAccountSafeDispatcherTrait,
+};
 use paved::systems::challenge::{
-    IChallengeSafeDispatcher, IChallengeSafeDispatcherTrait, IChallengeSetupDispatcher,
-    IChallengeSetupDispatcherTrait,
+    Challenge, CollectionSet, EconomySet, IChallengeSafeDispatcher, IChallengeSafeDispatcherTrait,
+    IChallengeWiringDispatcher, IChallengeWiringDispatcherTrait, Wiring,
 };
 use paved::systems::collection::{IERC721SoulboundDispatcher, IERC721SoulboundDispatcherTrait};
-use paved::systems::economy::{
-    DAY, IEconomyDispatcher, IEconomyDispatcherTrait, IEconomySafeDispatcher,
-    IEconomySafeDispatcherTrait,
+use paved::systems::economy::IEconomyDispatcherTrait;
+use paved::systems::missions::{
+    IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsSafeDispatcher,
+    IMissionsSafeDispatcherTrait,
 };
-use paved::systems::setup::{ISetupDispatcher, ISetupDispatcherTrait, Setup, Wiring};
+use paved::tests::ledger::{deploy_ledger, wire};
 use paved::tests::setup::setup;
 use paved::tests::setup::setup::{
     ANYONE, IChallengeDispatcherTrait, IERC20DispatcherTrait, NOONE, OWNER, PLAYER, SOMEONE,
@@ -27,14 +32,15 @@ use paved::types::mode::Mode;
 use paved::types::orientation::Orientation;
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, spy_events,
-    start_cheat_block_timestamp_global, start_cheat_caller_address, stop_cheat_caller_address,
+    start_cheat_caller_address, stop_cheat_caller_address,
 };
 use starknet::ContractAddress;
 
 fn ownables(systems: @setup::Systems) -> Array<IOwnableDispatcher> {
     array![
         IOwnableDispatcher { contract_address: *systems.challenge.contract_address },
-        IOwnableDispatcher { contract_address: *systems.setup.contract_address },
+        IOwnableDispatcher { contract_address: *systems.missions.contract_address },
+        IOwnableDispatcher { contract_address: *systems.account.contract_address },
         IOwnableDispatcher { contract_address: *systems.economy.contract_address },
         IOwnableDispatcher { contract_address: *systems.collection.contract_address },
         IOwnableDispatcher { contract_address: systems.economy.addresses().vault },
@@ -101,7 +107,7 @@ fn test_access_pending_owner_accepts_ownership() {
 #[available_gas(l2_gas: 64957977)]
 fn test_access_new_owner_holds_the_power() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let ownable = IOwnableDispatcher { contract_address: systems.setup.contract_address };
+    let ownable = IOwnableDispatcher { contract_address: systems.missions.contract_address };
     propose(ownable, OWNER(), ANYONE());
     accept(ownable, ANYONE());
     // The new owner proposes in turn.
@@ -113,7 +119,7 @@ fn test_access_new_owner_holds_the_power() {
 #[should_panic(expected: 'Ownable: caller is not owner')]
 fn test_access_old_owner_cannot_transfer_after_accept() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let ownable = IOwnableDispatcher { contract_address: systems.setup.contract_address };
+    let ownable = IOwnableDispatcher { contract_address: systems.missions.contract_address };
     propose(ownable, OWNER(), ANYONE());
     accept(ownable, ANYONE());
     propose(ownable, OWNER(), NOONE());
@@ -141,7 +147,7 @@ fn test_access_accept_ownership_reverts_for_the_owner_itself() {
 #[should_panic(expected: 'Ownable: caller not pending')]
 fn test_access_accept_ownership_reverts_without_proposal() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let ownable = IOwnableDispatcher { contract_address: systems.setup.contract_address };
+    let ownable = IOwnableDispatcher { contract_address: systems.missions.contract_address };
     accept(ownable, ANYONE());
 }
 
@@ -149,7 +155,7 @@ fn test_access_accept_ownership_reverts_without_proposal() {
 #[should_panic(expected: 'Ownable: caller not pending')]
 fn test_access_accept_ownership_twice_reverts() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let ownable = IOwnableDispatcher { contract_address: systems.setup.contract_address };
+    let ownable = IOwnableDispatcher { contract_address: systems.missions.contract_address };
     propose(ownable, OWNER(), ANYONE());
     accept(ownable, ANYONE());
     // The pending owner was cleared by the first accept.
@@ -160,7 +166,7 @@ fn test_access_accept_ownership_twice_reverts() {
 #[should_panic(expected: 'Ownable: caller not pending')]
 fn test_access_new_proposal_overwrites_the_pending_owner() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let ownable = IOwnableDispatcher { contract_address: systems.setup.contract_address };
+    let ownable = IOwnableDispatcher { contract_address: systems.missions.contract_address };
     propose(ownable, OWNER(), ANYONE());
     propose(ownable, OWNER(), NOONE());
     assert(ownable.pending_owner() == NOONE(), 'Access: pending overwritten');
@@ -172,7 +178,7 @@ fn test_access_new_proposal_overwrites_the_pending_owner() {
 #[available_gas(l2_gas: 64535877)]
 fn test_access_overwriting_proposal_lets_the_second_candidate_accept() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let ownable = IOwnableDispatcher { contract_address: systems.setup.contract_address };
+    let ownable = IOwnableDispatcher { contract_address: systems.missions.contract_address };
     propose(ownable, OWNER(), ANYONE());
     propose(ownable, OWNER(), NOONE());
     accept(ownable, NOONE());
@@ -183,7 +189,7 @@ fn test_access_overwriting_proposal_lets_the_second_candidate_accept() {
 #[should_panic(expected: 'Ownable: new owner is zero')]
 fn test_access_transfer_ownership_reverts_to_zero() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let ownable = IOwnableDispatcher { contract_address: systems.setup.contract_address };
+    let ownable = IOwnableDispatcher { contract_address: systems.missions.contract_address };
     start_cheat_caller_address(ownable.contract_address, OWNER());
     ownable.transfer_ownership(0.try_into().unwrap());
 }
@@ -267,8 +273,8 @@ fn test_access_daily_surrender_reverts_on_another_players_game() {
 }
 
 
-/// A non-zero address for the constructor checks, which do not call `Setup`.
-const SETUP: felt252 = 'setup';
+/// A non-zero address for the constructor checks, which do not call `Missions`.
+const MISSIONS: felt252 = 'missions';
 
 /// The first felt of the panic raised by the constructor of `name` deployed with `calldata`.
 fn constructor_panic(name: ByteArray, calldata: Array<felt252>) -> felt252 {
@@ -282,7 +288,7 @@ fn constructor_panic(name: ByteArray, calldata: Array<felt252>) -> felt252 {
 fn test_access_daily_constructor_reverts_on_zero_token() {
     let owner: felt252 = OWNER().into();
     assert(
-        constructor_panic("Challenge", array![owner, 0, SETUP]) == 'Challenge: token is zero',
+        constructor_panic("Challenge", array![owner, 0, MISSIONS]) == 'Challenge: token is zero',
         'Access: token',
     );
 }
@@ -293,31 +299,31 @@ fn test_access_daily_constructor_reverts_on_zero_setup() {
     let owner: felt252 = OWNER().into();
     let token: felt252 = ANYONE().into();
     assert(
-        constructor_panic("Challenge", array![owner, token, 0]) == 'Challenge: setup is zero',
-        'Access: challenge setup',
+        constructor_panic("Challenge", array![owner, token, 0]) == 'Challenge: missions is zero',
+        'Access: challenge missions',
     );
 }
 
-/// `Daily`'s `Setup` is the owner's to set (an upgrade in place does not run the constructor):
-/// never zero, and it emits `SetupSet`.
+/// `Daily`'s `Missions` is the owner's to set (an upgrade in place does not run the constructor):
+/// never zero, and it emits `MissionsSet`.
 #[test]
 fn test_access_daily_owner_sets_the_setup() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let challenge = systems.challenge.contract_address;
-    let admin = IChallengeSetupDispatcher { contract_address: challenge };
-    assert(admin.setup() == systems.setup.contract_address, 'Access: setup at deploy');
+    let admin = IChallengeWiringDispatcher { contract_address: challenge };
+    assert(admin.missions() == systems.missions.contract_address, 'Access: missions at deploy');
     let mut spy = spy_events();
     start_cheat_caller_address(challenge, OWNER());
-    admin.set_setup(SOMEONE());
+    admin.set_missions(SOMEONE());
     stop_cheat_caller_address(challenge);
-    assert(admin.setup() == SOMEONE(), 'Access: setup set');
+    assert(admin.missions() == SOMEONE(), 'Access: missions set');
     spy
         .assert_emitted(
             @array![
                 (
                     challenge,
-                    paved::systems::challenge::Challenge::Event::SetupSet(
-                        paved::systems::challenge::SetupSet { setup: SOMEONE() },
+                    paved::systems::challenge::Challenge::Event::MissionsSet(
+                        paved::systems::challenge::MissionsSet { missions: SOMEONE() },
                     ),
                 ),
             ],
@@ -330,30 +336,34 @@ fn test_access_daily_set_setup_reverts_for_a_player() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let challenge = systems.challenge.contract_address;
     start_cheat_caller_address(challenge, PLAYER());
-    IChallengeSetupDispatcher { contract_address: challenge }.set_setup(SOMEONE());
+    IChallengeWiringDispatcher { contract_address: challenge }.set_missions(SOMEONE());
 }
 
 #[test]
-#[should_panic(expected: 'Challenge: setup is zero')]
+#[should_panic(expected: 'Challenge: missions is zero')]
 fn test_access_daily_set_setup_reverts_on_zero() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let challenge = systems.challenge.contract_address;
     start_cheat_caller_address(challenge, OWNER());
-    IChallengeSetupDispatcher { contract_address: challenge }
-        .set_setup(core::num::traits::Zero::zero());
+    IChallengeWiringDispatcher { contract_address: challenge }
+        .set_missions(core::num::traits::Zero::zero());
 }
 
 
 #[test]
-#[available_gas(l2_gas: 877191)]
+#[available_gas(l2_gas: 1754382)]
 fn test_access_constructors_revert_on_zero_owner() {
     let token: felt252 = ANYONE().into();
     assert(
-        constructor_panic("Setup", array![0]) == 'Ownable: new owner is zero',
-        'Access: setup owner',
+        constructor_panic("Missions", array![0]) == 'Ownable: new owner is zero',
+        'Access: missions owner',
     );
     assert(
-        constructor_panic("Challenge", array![0, token, SETUP]) == 'Ownable: new owner is zero',
+        constructor_panic("Account", array![0]) == 'Ownable: new owner is zero',
+        'Access: account owner',
+    );
+    assert(
+        constructor_panic("Challenge", array![0, token, MISSIONS]) == 'Ownable: new owner is zero',
         'Access: challenge owner',
     );
 }
@@ -374,14 +384,16 @@ fn test_access_daily_player_zero_cannot_end_its_game() {
     systems.challenge.surrender(context.game_id);
 }
 
-// Setup's wiring (D-25 E): the owner sets each address once, never zero; `wiring` reads both
+// Challenge's wiring (D-25 E; `Setup`'s until #1182): the owner sets each address once, never
+// zero; `wiring` reads both
 
-/// A fresh `Setup` of `OWNER`, its wiring not set.
-fn fresh_setup() -> ISetupDispatcher {
-    let class = declare("Setup").unwrap().contract_class();
+/// A fresh `Challenge` of `OWNER`, its wiring not set.
+fn fresh_setup() -> IChallengeWiringDispatcher {
+    let class = declare("Challenge").unwrap().contract_class();
     let owner: felt252 = OWNER().into();
-    let (address, _) = class.deploy(@array![owner]).unwrap();
-    ISetupDispatcher { contract_address: address }
+    let token: felt252 = ANYONE().into();
+    let (address, _) = class.deploy(@array![owner, token, MISSIONS]).unwrap();
+    IChallengeWiringDispatcher { contract_address: address }
 }
 
 fn ECONOMY() -> ContractAddress {
@@ -405,7 +417,7 @@ fn test_access_setup_set_economy_reverts_for_non_owner() {
 }
 
 #[test]
-#[should_panic(expected: 'Setup: economy already set')]
+#[should_panic(expected: 'Challenge: economy already set')]
 fn test_access_setup_set_economy_reverts_twice() {
     let setup = fresh_setup();
     start_cheat_caller_address(setup.contract_address, OWNER());
@@ -414,7 +426,7 @@ fn test_access_setup_set_economy_reverts_twice() {
 }
 
 #[test]
-#[should_panic(expected: 'Setup: economy is zero')]
+#[should_panic(expected: 'Challenge: economy is zero')]
 fn test_access_setup_set_economy_reverts_on_zero() {
     let setup = fresh_setup();
     start_cheat_caller_address(setup.contract_address, OWNER());
@@ -424,19 +436,20 @@ fn test_access_setup_set_economy_reverts_on_zero() {
 #[test]
 fn test_access_setup_set_economy_emits_economy_set() {
     let setup = fresh_setup();
-    assert(setup.wiring() == Wiring { economy: zero(), collection: zero() }, 'Setup: before');
+    assert(setup.wiring() == Wiring { economy: zero(), collection: zero() }, 'Wiring: before');
     let mut spy = spy_events();
     start_cheat_caller_address(setup.contract_address, OWNER());
     setup.set_economy(ECONOMY());
     assert(
-        setup.wiring() == Wiring { economy: ECONOMY(), collection: zero() }, 'Setup: economy after',
+        setup.wiring() == Wiring { economy: ECONOMY(), collection: zero() },
+        'Wiring: economy after',
     );
     spy
         .assert_emitted(
             @array![
                 (
                     setup.contract_address,
-                    Setup::Event::EconomySet(Setup::EconomySet { economy: ECONOMY() }),
+                    Challenge::Event::EconomySet(EconomySet { economy: ECONOMY() }),
                 ),
             ],
         );
@@ -451,7 +464,7 @@ fn test_access_setup_set_collection_reverts_for_non_owner() {
 }
 
 #[test]
-#[should_panic(expected: 'Setup: collection already set')]
+#[should_panic(expected: 'Challenge: collection is set')]
 fn test_access_setup_set_collection_reverts_twice() {
     let setup = fresh_setup();
     start_cheat_caller_address(setup.contract_address, OWNER());
@@ -460,7 +473,7 @@ fn test_access_setup_set_collection_reverts_twice() {
 }
 
 #[test]
-#[should_panic(expected: 'Setup: collection is zero')]
+#[should_panic(expected: 'Challenge: collection is zero')]
 fn test_access_setup_set_collection_reverts_on_zero() {
     let setup = fresh_setup();
     start_cheat_caller_address(setup.contract_address, OWNER());
@@ -475,14 +488,14 @@ fn test_access_setup_set_collection_emits_collection_set() {
     setup.set_collection(COLLECTION());
     assert(
         setup.wiring() == Wiring { economy: zero(), collection: COLLECTION() },
-        'Setup: collection after',
+        'Wiring: collection after',
     );
     spy
         .assert_emitted(
             @array![
                 (
                     setup.contract_address,
-                    Setup::Event::CollectionSet(Setup::CollectionSet { collection: COLLECTION() }),
+                    Challenge::Event::CollectionSet(CollectionSet { collection: COLLECTION() }),
                 ),
             ],
         );
@@ -503,14 +516,50 @@ fn test_access_setup_wiring_reverts_for_the_pending_owner() {
 fn test_access_setup_wiring_of_the_deployment() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     assert(
-        systems
-            .setup
+        IChallengeWiringDispatcher { contract_address: systems.challenge.contract_address }
             .wiring() == Wiring {
                 economy: systems.economy.contract_address,
                 collection: systems.collection.contract_address,
             },
-        'Setup: deployment wiring',
+        'Wiring: deployment wiring',
     );
+}
+
+/// `Account`'s wiring (#1182): the `Economy` of the packs, the owner's, once, never zero.
+#[test]
+#[feature("safe_dispatcher")]
+fn test_access_account_set_economy_once_by_the_owner() {
+    let (_, account) = deploy_ledger();
+    let safe = IAccountSafeDispatcher { contract_address: account };
+    start_cheat_caller_address(account, ANYONE());
+    assert(
+        *safe.set_economy(ECONOMY()).unwrap_err().at(0) == 'Ownable: caller is not owner',
+        'Access: account not owner',
+    );
+    start_cheat_caller_address(account, OWNER());
+    assert(*safe.set_economy(zero()).unwrap_err().at(0) == 'Setup: economy is zero', 'zero');
+    safe.set_economy(ECONOMY()).unwrap();
+    assert(*safe.set_economy(ANYONE()).unwrap_err().at(0) == 'Setup: economy already set', 'set');
+    assert(IAccountDispatcher { contract_address: account }.economy() == ECONOMY(), 'economy');
+}
+
+/// `Missions`' wiring (#1182): the purse it credits, the owner's, once, never zero.
+#[test]
+#[feature("safe_dispatcher")]
+fn test_access_missions_set_purse_once_by_the_owner() {
+    let class = declare("Missions").unwrap().contract_class();
+    let (missions, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let safe = IMissionsSafeDispatcher { contract_address: missions };
+    start_cheat_caller_address(missions, ANYONE());
+    assert(
+        *safe.set_purse(ECONOMY()).unwrap_err().at(0) == 'Ownable: caller is not owner',
+        'Access: missions not owner',
+    );
+    start_cheat_caller_address(missions, OWNER());
+    assert(*safe.set_purse(zero()).unwrap_err().at(0) == 'Missions: purse is zero', 'zero');
+    safe.set_purse(ECONOMY()).unwrap();
+    assert(*safe.set_purse(ANYONE()).unwrap_err().at(0) == 'Missions: purse already set', 'set');
+    assert(IMissionsDispatcher { contract_address: missions }.purse() == ECONOMY(), 'purse');
 }
 
 /// The constructor's `OwnershipTransferred { previous_owner: 0, new_owner }` (the indexer reads it
@@ -520,7 +569,7 @@ fn test_access_constructor_emits_ownership_transferred() {
     let mut spy = spy_events();
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let ownables = ownables(@systems);
-    assert(ownables.len() == 5, 'Access: five ownables');
+    assert(ownables.len() == 6, 'Access: six ownables');
     for ownable in ownables {
         let event = OwnableComponent::Event::OwnershipTransferred(
             OwnableComponent::OwnershipTransferred { previous_owner: zero(), new_owner: OWNER() },
@@ -565,47 +614,36 @@ fn test_access_pending_owner_cannot_transfer() {
     }
 }
 
-/// Documented behaviour (the PM's ruling, 2026-10-14): `set_setup` is an owner power with no
-/// guard. A game bought on Economy A, then `set_setup` to a `Setup` wired to Economy B: the
-/// game's ending move reverts, since B never sold it. Without Challenge on S2's reporters the move
-/// reverts earlier, at the report (`'Quest: not reporter'`); with it, at `B.record`
-/// (`'Economy: unknown game'`). The game stays in flight, and A cannot settle it.
+/// Documented behaviour (the PM's ruling, 2026-10-14, for `set_setup`; #1182 for its successor):
+/// `set_missions` is an owner power with no guard. A game bought, then `set_missions` to a
+/// `Missions` M2: without Challenge on M2's reporters the game's ending move reverts at the report
+/// (`'Quest: not reporter'`) and the game stays in flight; with it, the game ends and is recorded
+/// on its own `Economy`, which `Challenge` sets once since #1182 (the economy can no longer be
+/// re-pointed under a game in flight).
 #[test]
 #[feature("safe_dispatcher")]
 fn test_set_setup_with_a_game_in_flight_blocks_its_ending() {
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
     let game_id = context.game_id;
     let challenge = systems.challenge.contract_address;
-    // [Setup] S2, wired to a second economy B that recognises Challenge as its game
-    let (economy_b, _) = setup::deploy_economy();
-    start_cheat_caller_address(economy_b, OWNER());
-    IEconomyDispatcher { contract_address: economy_b }.set_game(challenge);
-    stop_cheat_caller_address(economy_b);
-    let s2 = fresh_setup();
-    start_cheat_caller_address(s2.contract_address, OWNER());
-    s2.set_economy(economy_b);
-    s2.set_collection(systems.collection.contract_address);
-    stop_cheat_caller_address(s2.contract_address);
-    // [Owner] re-points Challenge to S2 with the game in flight
+    // [Setup] M2, wired to the same purse
+    let class = declare("Missions").unwrap().contract_class();
+    let (m2, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    wire(m2, systems.account.contract_address);
+    // [Owner] re-points Challenge to M2 with the game in flight
     start_cheat_caller_address(challenge, OWNER());
-    IChallengeSetupDispatcher { contract_address: challenge }.set_setup(s2.contract_address);
+    IChallengeWiringDispatcher { contract_address: challenge }.set_missions(m2);
     start_cheat_caller_address(challenge, PLAYER());
     let safe = IChallengeSafeDispatcher { contract_address: challenge };
-    // [S2 has not allowlisted Challenge] the report refuses
+    // [M2 has not allowlisted Challenge] the report refuses
     let reason = *safe.surrender(game_id).unwrap_err().at(0);
     assert(reason == 'Quest: not reporter', 'Access: not reporter');
-    // [Allowlisted] the report passes and B refuses the game it never sold
-    start_cheat_caller_address(s2.contract_address, OWNER());
-    s2.set_reporter(challenge, true);
-    stop_cheat_caller_address(s2.contract_address);
-    let reason = *safe.surrender(game_id).unwrap_err().at(0);
-    assert(reason == 'Economy: unknown game', 'Access: unknown game');
-    // [Effect] the game is still in flight, and A never recorded it
     assert(!store.game(game_id).over, 'Access: game ended');
-    let terms = systems.economy.terms(game_id);
-    assert(!terms.recorded, 'Access: recorded');
-    start_cheat_block_timestamp_global(2 * DAY);
-    let settle = IEconomySafeDispatcher { contract_address: systems.economy.contract_address }
-        .settle(array![game_id].span());
-    assert(*settle.unwrap_err().at(0) == 'Economy: not recorded', 'Access: settled');
+    // [Allowlisted] the report passes and the game's economy records it
+    start_cheat_caller_address(m2, OWNER());
+    IMissionsDispatcher { contract_address: m2 }.set_reporter(challenge, true);
+    stop_cheat_caller_address(m2);
+    safe.surrender(game_id).unwrap();
+    assert(store.game(game_id).over, 'Access: game not ended');
+    assert(systems.economy.terms(game_id).recorded, 'Access: not recorded');
 }

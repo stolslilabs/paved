@@ -62,7 +62,8 @@ fn test_daily_pins_its_storage_variables_by_name() {
         'Pin: token_address',
     );
     assert(
-        raw(challenge, selector!("setup")) == systems.setup.contract_address.into(), 'Pin: setup',
+        raw(challenge, selector!("setup")) == systems.missions.contract_address.into(),
+        'Pin: setup',
     );
     assert(raw(challenge, selector!("owner")) == OWNER().into(), 'Pin: owner');
     assert(raw(challenge, selector!("pending_owner")) == 0, 'Pin: pending_owner before');
@@ -208,7 +209,7 @@ fn test_daily_pins_the_dead_fields_by_name() {
 
     // [Effect] The accepted list on `Setup`, then a whole game of that day: spawn, build, discard,
     // surrender (the game over reports to `Setup`)
-    define_accepted_list(systems.setup.contract_address);
+    define_accepted_list(systems.missions.contract_address);
     start_cheat_caller_address(challenge, player);
     let game_id = systems.challenge.spawn(1, Zero::zero(), 0);
     let game = store.game(game_id);

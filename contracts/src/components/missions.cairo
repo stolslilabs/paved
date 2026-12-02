@@ -34,10 +34,10 @@ pub mod MissionsComponent {
     use paved::ports::purse::PursePort;
     use paved::ports::rewards::RewardsPort;
     use paved::purse::errors;
+    use paved::systems::missions::{AchievementCobbles, Progress, PvpProgress, QuestCobbles, Record};
     use paved::systems::rewards::{
         GRANTS_CHALLENGE, GRANTS_PVP, GRANTS_STORY, SOURCE_CHALLENGE, SOURCE_PVP, SOURCE_STORY,
     };
-    use paved::systems::missions::{AchievementCobbles, Progress, PvpProgress, QuestCobbles, Record};
     use quiver_achievement::component::AchievementComponent;
     use quiver_achievement::component::AchievementComponent::InternalTrait as AchievementInternalTrait;
     use quiver_achievement::store::AchievementTracking;
@@ -74,8 +74,8 @@ pub mod MissionsComponent {
         /// `retire_quest`.
         pub quest_lists: Map<u8, felt252>,
         /// The cobbles of an achievement, with its task copied
-        /// (`paved::systems::missions::AchievementCobbles`); written by `set_achievement_cobbles` and
-        /// `retire_achievement`.
+        /// (`paved::systems::missions::AchievementCobbles`); written by `set_achievement_cobbles`
+        /// and `retire_achievement`.
         pub achievement_cobbles: Map<u32, AchievementCobbles>,
         /// #644 (appended, P-42). The sums of a player's PvP settlements per day number, and its
         /// claimed PvP missions (`paved::systems::missions::PvpProgress`); written by `report_pvp`
@@ -615,7 +615,8 @@ pub mod MissionsComponent {
         // Story (`IMissionsStory`)
 
         /// Credits `player_id` the cobbles of the stars `paid + 1` to `stars` of a Story level,
-        /// and their XP, in one call to the purse: an allowlisted reporter only. Returns the cobbles.
+        /// and their XP, in one call to the purse: an allowlisted reporter only. Returns the
+        /// cobbles.
         #[inline(always)]
         fn credit_story(
             ref self: ComponentState<TContractState>,
@@ -689,12 +690,7 @@ pub mod MissionsComponent {
             self
                 .emit(
                     CobblesClaimed {
-                        player_id,
-                        kind,
-                        id: league.into(),
-                        period: season.into(),
-                        cobbles,
-                        balance,
+                        player_id, kind, id: league.into(), period: season.into(), cobbles, balance,
                     },
                 );
             balance

@@ -2,7 +2,7 @@ import type { AchievementDefinition, Definitions, QuestDefinition } from "@paved
 import type { GameTally } from "./challenge";
 
 // The quests and achievements of the mock's indexer (#927): the fresh deployment's definitions (quests.md "As built: v2a" and
-// "Four dailies a day", `FRESH_QUESTS` of scripts/deploy.sh), as `Setup` defines them, so the missions read no indexer. The
+// "Four dailies a day", `FRESH_QUESTS` of scripts/deploy.sh), as `Missions` defines them, so the missions read no indexer. The
 // fifth daily's family (#869) is added beside them by `withMockDailies` (`dailies.ts`), the Cobbles by the ledger's
 // `definitions`. Defined from the epoch: every day has its dailies.
 

@@ -1334,7 +1334,7 @@ if [[ -n "$real_node" && "$("$real_node" --version 2>/dev/null)" == v24.* && -d 
   # The real signer refuses a key that is not a felt: a hex marker, checked for leaks below as well.
   KEY_MARK=fedcba9876543210fedcba98
   mkdir -p "$est/bin" "$est/classes"
-  for name in Challenge Setup Faucet PavedToken MockRouter Vault Economy Collection Story Avatar; do
+  for name in Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar; do
     cp "$here/signer/test/fixtures/tiny.contract_class.json" "$est/classes/paved_$name.contract_class.json"
     cp "$here/signer/test/fixtures/tiny.compiled_contract_class.json" "$est/classes/paved_$name.compiled_contract_class.json"
   done
@@ -1383,7 +1383,7 @@ SH
     "$ADDR" "STARKNET_PRIVATE_KEY=0x$KEY_MARK" "$URL" "$root/scripts/deploy.sh" sepolia --estimate-only 2>&1)"
   rc=$?
   lines="$(grep -c '^   estimate [A-Za-z]*: spec 0.10.2, sierra .* declared unknown: ok, overall_fee 10000000128 FRI' <<<"$out")"
-  # D-21, D-24, D-25 E: a fresh run declares Setup, and neither Tutorial, Lobby nor Account, in deploy order.
+  # D-21, D-24, D-25 E, #1182: a fresh run declares Account and Missions, and neither Tutorial, Lobby nor Setup, in deploy order.
   order="$(sed -n 's/^   estimate \([A-Za-z]*\): .*/\1/p' <<<"$out" | tr '\n' ' ')"
   # sncast found nowhere: the funding check's class-hash call discards stderr, so the cause must be printed before it.
   main_node_log="$(<"$est/node.log")"; main_log="$(<"$log")"
@@ -1400,14 +1400,14 @@ SH
   else
     echo "ok: sepolia --estimate-only with no sncast prints the cause (sncast not found)"
   fi
-  if [[ "$order" != "Challenge Setup Faucet PavedToken MockRouter Vault Economy Collection Story Avatar " ]]; then
-    echo "FAIL: sepolia --estimate-only: the fresh run's classes are not Setup's list without Tutorial, Lobby and Account: $order"; fail=1
+  if [[ "$order" != "Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar " ]]; then
+    echo "FAIL: sepolia --estimate-only: the fresh run's classes are not the list of Account and Missions without Tutorial, Lobby and Setup: $order"; fail=1
   else
-    echo "ok: a fresh run declares Challenge Setup Faucet PavedToken MockRouter Vault Economy Collection Story Avatar (no Tutorial, no Lobby, no Account)"
+    echo "ok: a fresh run declares Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar (no Tutorial, no Lobby, no Setup)"
   fi
-  if [[ $rc -ne 0 || "$lines" != 10 || "$out" != *"== estimate only: each of the 10 classes estimated or already declared; nothing was sent"* ||
+  if [[ $rc -ne 0 || "$lines" != 11 || "$out" != *"== estimate only: each of the 11 classes estimated or already declared; nothing was sent"* ||
       "$out" != *"== funding: deployer STRK balance 1000.00 STRK"* ||
-      "$out" != *"== funding: 10 class(es) to declare, estimated at 0.00 STRK; need 1.25 x 0.00 STRK + 20 STRK margin = 20.00 STRK"* ||
+      "$out" != *"== funding: 11 class(es) to declare, estimated at 0.00 STRK; need 1.25 x 0.00 STRK + 20 STRK margin = 20.00 STRK"* ||
       "$out" != *"   deployer STRK balance 1000.00 STRK: covers the need of 20.00 STRK"* ]] ||
       leaks -q <<<"$out" || grep -qi "$KEY_MARK" <<<"$out"; then
     echo "FAIL: sepolia --estimate-only: expected exit 0 and 10 estimate lines, no value, got $rc and $lines:"
@@ -1419,7 +1419,7 @@ SH
   elif leaks -q "$log" "$est/node.log" || grep -qi "$KEY_MARK" "$log" "$est/node.log"; then
     echo "FAIL: sepolia --estimate-only: a value reached a child's argv or environment"; fail=1
   else
-    echo "ok: sepolia --estimate-only estimates 10 classes (spec on each line), asks no starknet_add* method, reads no block"
+    echo "ok: sepolia --estimate-only estimates 11 classes (spec on each line), asks no starknet_add* method, reads no block"
   fi
   # Funding (S-1c, S-1d): a real sepolia run estimates the classes the node does not have and needs 1.25 x their
   # estimates + the 20 STRK margin, or the 200 STRK floor when an estimate fails. Each case gives the deployer a balance
@@ -1435,19 +1435,19 @@ SH
   }
   hexname() { printf '0x%s\n' "$(printf '%s' "$1" | od -An -tx1 | tr -d ' \n')"; }
   touch "$est/bin/hashes"
-  # 1. Five of ten classes declared, 150 STRK (below the old 200 STRK floor): five estimates, need 20.00 STRK, passes
+  # 1. Six of eleven classes declared, 150 STRK (below the old 200 STRK floor): five estimates, need 20.00 STRK, passes
   #    and goes on to declare.
-  for name in Challenge Setup Faucet PavedToken MockRouter; do hexname "$name"; done >"$est/bin/declared"
+  for name in Challenge Account Missions Faucet PavedToken MockRouter; do hexname "$name"; done >"$est/bin/declared"
   out="$(real_run 150000000000000000000)"; rc=$?
   if [[ $rc -ne 1 || "$out" != *"== funding: 5 class(es) to declare, estimated at 0.00 STRK; need 1.25 x 0.00 STRK + 20 STRK margin = 20.00 STRK"* ||
       "$out" != *"   deployer STRK balance 150.00 STRK: covers the need of 20.00 STRK"* || "$out" != *"== declare"* ||
-      "$(grep -c '^   estimate [A-Za-z]*: declared already, nothing to send$' <<<"$out")" != 5 ||
+      "$(grep -c '^   estimate [A-Za-z]*: declared already, nothing to send$' <<<"$out")" != 6 ||
       "$(grep -c '^fake-node: asked starknet_estimateFee$' "$est/node.log")" -lt 5 ]] ||
       leaks -q <<<"$out" || grep -qi "$KEY_MARK" <<<"$out"; then
-    echo "FAIL: sepolia with 5 of 10 classes declared and 150 STRK: expected the funding check to pass and the declares to start, got $rc:"
+    echo "FAIL: sepolia with 6 of 11 classes declared and 150 STRK: expected the funding check to pass and the declares to start, got $rc:"
     sed "s/MARKER/<marker>/gI; s/$ADDR_MARK/<address>/gI; s/$KEY_MARK/<key>/gI" <<<"$out"; fail=1
   else
-    echo "ok: sepolia with 5 of 10 classes declared passes with 150 STRK (need 20.00 STRK: 5 estimates + margin)"
+    echo "ok: sepolia with 6 of 11 classes declared passes with 150 STRK (need 20.00 STRK: 5 estimates + margin)"
   fi
   # 2. Nothing declared, 10 STRK: short of the 20.00 STRK need, the run stops before its first declare; nothing sent.
   : >"$est/bin/declared"
@@ -1462,7 +1462,7 @@ SH
   fi
   # 2b. Two classes left at 30 STRK each, 110 STRK: the rule asks 1.25 x 60 + 20 = 95 STRK, but the second declare's
   #     bounds (2.3 x 30 after 1.25 x 30) + the margin ask 126.50 STRK: the run stops before sending.
-  for name in Challenge Setup Faucet PavedToken MockRouter Vault Economy Collection; do hexname "$name"; done >"$est/bin/declared"
+  for name in Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection; do hexname "$name"; done >"$est/bin/declared"
   printf '%s' 30000000000000000000 >"$est/fee"
   out="$(real_run 110000000000000000000)"; rc=$?
   rm -f "$est/fee"
@@ -1549,7 +1549,7 @@ SH
   new="$est/fresh-new.json"
   out="$(fresh_run 1000000000000000000000 --check-only --out "$new")"; rc=$?
   if [[ $rc -ne 0 || "$out" != *"== fresh: check only: every check passed; nothing was sent"* || "$out" == *"== declare"* ||
-      "$out" != *"no record: a run would declare 10 classes"* || "$out" != *"define quests 1 and 5 to 16 and achievements 1 to 16 on Setup (v1 and v2a)"* ]] || [[ -e "$new" ]] ||
+      "$out" != *"no record: a run would declare 11 classes"* || "$out" != *"define quests 1 and 5 to 16 and achievements 1 to 16 on Missions (v1 and v2a)"* ]] || [[ -e "$new" ]] ||
       grep -q '^fake-node: asked starknet_add' "$est/node.log" || leaks -q <<<"$out" || grep -qi "$KEY_MARK" <<<"$out"; then
     echo "FAIL: sepolia --check-only --out <new file>: expected exit 0, 'every check passed; nothing was sent', no file, no add*, got $rc:"
     sed "s/MARKER/<marker>/gI; s/$ADDR_MARK/<address>/gI; s/$KEY_MARK/<key>/gI" <<<"$out"; fail=1
@@ -1573,7 +1573,7 @@ SH
   python3 -I - "$new" <<'PY2'
 import json, sys
 keys = ["declare_tx", "Faucet.deploy_tx", "PavedToken.deploy_tx", "MockRouter.deploy_tx", "Vault.deploy_tx", "pool_tx",
-        "stake_tx", "Economy.deploy_tx", "minter_tx", "Setup.deploy_tx", "Challenge.deploy_tx", "Collection.deploy_tx",
+        "stake_tx", "Economy.deploy_tx", "minter_tx", "Account.deploy_tx", "Missions.deploy_tx", "Challenge.deploy_tx", "Collection.deploy_tx",
         "Story.deploy_tx", "Avatar.deploy_tx", "wiring_tx", "guardian_tx", "vrf_tx", "definitions_tx", "story_tx", "avatar_tx", "smoke.spawn_tx", "smoke.build_tx", "smoke.surrender_tx", "smoke.claim_tx",
         "smoke.pack_tx", "smoke.skin_tx", "smoke.settle_tx", "smoke.provider_tx"]
 fresh = {"salt": "0x1", "at": "unmerged-test"}
@@ -1608,7 +1608,7 @@ PY2
   fi
   # The definitions (v1 and v2a) are listed with the record's keys: quests 1 and 5 to 16, achievements 1 to 16, then the shop
   # (cobbles v1, part 2) and their cobbles (cobbles v1), in the same multicall.
-  if grep -q '^   definitions (definitions_tx): quests 1 and 5 to 16 and achievements 1 to 16 on Setup, v1 and v2a, then the shop (Economy.set_seller(Setup), set_pack x 4: 50 cobbles for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70), then the skin prices (set_skin_price x 19 for each of the theme(s) 1, the rarity table), then their cobbles (set_quest_cobbles x 13, set_achievement_cobbles x 15); a run sends the ones Setup lacks and reads each back as specified$' <<<"$out"; then
+  if grep -q '^   definitions (definitions_tx): quests 1 and 5 to 16 and achievements 1 to 16 on Missions, v1 and v2a, then the shop (Economy.set_seller(Account), set_pack x 4: 50 cobbles for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70), then the skin prices on Avatar (set_skin_price x 19 for each of the theme(s) 1, the rarity table), then their cobbles (set_quest_cobbles x 13, set_achievement_cobbles x 15); a run sends the ones Missions lacks and reads each back as specified$' <<<"$out"; then
     echo "ok: sepolia --check-only over a record lists the definitions: quests 1 and 5 to 16 and achievements 1 to 16, v1 and v2a, then the shop (set_seller, set_pack x 4), then the skin prices of theme 1 (set_skin_price x 19), then their cobbles"
   else
     echo "FAIL: sepolia --check-only over a record does not list the v1 and v2a definitions:"; sed "s/MARKER/<marker>/gI; s/$ADDR_MARK/<address>/gI" <<<"$out"; fail=1
@@ -1828,9 +1828,9 @@ out="$(dd_run step)"; rc=$?
 if [[ $rc -ne 0 || "$(wc -l <"$rp/bin/sent.log")" != 1 || "$(dd_calls define_quest)" != 13 || "$(dd_calls define_achievement)" != 16 ||
     "$(dd_calls set_quest_cobbles)" != 13 || "$(dd_calls set_achievement_cobbles)" != 15 || "$(dd_calls set_seller)" != 1 || "$(dd_calls set_pack)" != 4 ||
     "$(dd_calls set_skin_price)" != 19 ||
-    "$out" != *"81 definition, shop and cobbles call(s) to send"* || "$out" != *"the shop: Economy.seller() is Setup; Setup holds packs 1 to 4"* ||
-    "$out" != *"skins: theme(s) 1 priced for the 19 plans by the rarity table (view skin_price)"* ||
-    "$out" != *"Setup holds quests 1 and 5 to 16 and achievements 1 to 16, v1 and v2a, each as specified"* || "$(dd_tx)" != 0x5eed0001 ]] || ! fg_clean "$out"; then
+    "$out" != *"81 definition, shop and cobbles call(s) to send"* || "$out" != *"the shop: Economy.seller() is Account; Account holds packs 1 to 4"* ||
+    "$out" != *"skins on Avatar: theme(s) 1 priced for the 19 plans by the rarity table (view skin_price)"* ||
+    "$out" != *"Missions holds quests 1 and 5 to 16 and achievements 1 to 16, v1 and v2a, each as specified"* || "$(dd_tx)" != 0x5eed0001 ]] || ! fg_clean "$out"; then
   dd_fail "an empty Setup: expected exit 0, one multicall of 13 define_quest, 16 define_achievement, set_seller, 4 set_pack and the cobbles, its hash recorded, each read back, got $rc" "$out"
 else
   echo "ok: the fresh path's definitions step on an empty Setup sends one multicall of 13 quests (1 and 5 to 16), 16 achievements, the shop and the cobbles, records definitions_tx and reads each back as specified"
@@ -1938,7 +1938,7 @@ dd_edit v1only
 out="$(dd_run step)"; rc=$?
 if [[ $rc -ne 0 || "$(wc -l <"$rp/bin/sent.log")" != 1 || "$out" != *"38 definition, shop and cobbles call(s) to send"* || "$(dd_calls define_quest)" != 12 ||
     "$(dd_calls define_achievement)" != 7 || "$(dd_sent_v1 && echo sent)" == sent ||
-    "$out" != *"Setup holds quests 1 and 5 to 16 and achievements 1 to 16"* ]]; then
+    "$out" != *"Missions holds quests 1 and 5 to 16 and achievements 1 to 16"* ]]; then
   dd_fail "Setup holding v1 only: expected exit 0, one multicall of the 12 quests and 7 achievements of v2a, got $rc" "$out"
 else
   echo "ok: the fresh path's definitions step on a Setup holding v1 sends the 12 quests and 7 achievements of v2a, and no v1 one"
@@ -1947,7 +1947,7 @@ fi
 # smoke fails naming them, sending nothing.
 dd_case; dd_run step >/dev/null; : >"$rp/bin/cobbles"
 out="$(dd_run smoke)"; rc=$?
-if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"Setup lacks a definition: "*"set_quest_cobbles 1"*"set_achievement_cobbles 16"* ]] || ! fg_clean "$out"; then
+if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"Missions lacks a definition: "*"set_quest_cobbles 1"*"set_achievement_cobbles 16"* ]] || ! fg_clean "$out"; then
   dd_fail "the smoke without the cobbles: expected a non-zero exit, the cobbles calls named, nothing sent, got $rc" "$out"
 else
   echo "ok: the fresh smoke fails when Setup holds no cobbles, naming the set_*_cobbles calls"
@@ -1993,7 +1993,7 @@ fi
 # calls, sending nothing; the step sends set_seller and the four packs alone.
 dd_case; dd_run step >/dev/null; : >"$rp/bin/shop"
 out="$(dd_run smoke)"; rc=$?
-if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"Setup lacks a definition: "*"set_seller"*"set_pack"* ]] || ! fg_clean "$out"; then
+if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"Missions lacks a definition: "*"set_seller"*"set_pack"* ]] || ! fg_clean "$out"; then
   dd_fail "the smoke without the shop: expected a non-zero exit, set_seller and set_pack named, nothing sent, got $rc" "$out"
 else
   echo "ok: the fresh smoke fails when Economy has no seller and Setup no pack, naming set_seller and set_pack"
@@ -2019,7 +2019,7 @@ done
 # set_skin_price, nothing sent; the step sends the 19 alone; on a complete record it sends nothing.
 dd_case; dd_run step >/dev/null; : >"$rp/bin/skins"
 out="$(dd_run smoke)"; rc=$?
-if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"Setup lacks a definition: "*"set_skin_price"* ]] || ! fg_clean "$out"; then
+if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"Missions lacks a definition: "*"set_skin_price"* ]] || ! fg_clean "$out"; then
   dd_fail "the smoke without skin prices: expected a non-zero exit, set_skin_price named, nothing sent, got $rc" "$out"
 else
   echo "ok: the fresh smoke fails when Setup has no skin price, naming set_skin_price"
@@ -2080,7 +2080,7 @@ done
 for mode in step smoke; do
   dd_case; dd_run step >/dev/null; echo "seller 0x999" >>"$rp/bin/shop"
   out="$(dd_run "$mode")"; rc=$?
-  if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"Economy.seller() is another address than Setup: the seller is set once, not sent over; nothing more was sent"* ]] || ! fg_clean "$out"; then
+  if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"Economy.seller() is another address than Account: the seller is set once, not sent over; nothing more was sent"* ]] || ! fg_clean "$out"; then
     dd_fail "Economy's seller another address, $mode: expected a non-zero exit, nothing sent, the message, got $rc" "$out"
   else
     echo "ok: the fresh path's definitions $mode stops when Economy's seller is another address than Setup, nothing sent"
@@ -2136,7 +2136,7 @@ fi
 # The smoke fails on a missing definition (the weekly quests), naming them, sending nothing.
 dd_case; dd_run step >/dev/null; dd_edit drop-weekly
 out="$(dd_run smoke)"; rc=$?
-if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"Setup lacks a definition: "*"define_quest 14"*"define_quest 15"*"define_quest 16"* ]] || ! fg_clean "$out"; then
+if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"Missions lacks a definition: "*"define_quest 14"*"define_quest 15"*"define_quest 16"* ]] || ! fg_clean "$out"; then
   dd_fail "the smoke without the weekly quests: expected a non-zero exit, the three named, nothing sent, got $rc" "$out"
 else
   echo "ok: the fresh smoke fails when Setup lacks the weekly quests, naming quests 14, 15 and 16"

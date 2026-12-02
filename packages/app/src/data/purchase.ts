@@ -37,14 +37,14 @@ import { useDataSources, type Purchases } from "./sources";
 import { clearTimedOutPurchase, currentRecord, newSendId, recordOwnSend, restorePurchase, useUnknownPurchase, writeUnknownPurchase, type PurchaseKind } from "./unknown-purchase";
 
 // The purchase page's data and writes (P7b, section 6.4): the game's stake (`EconomyWriter.purchase`: the approve and
-// `Challenge.spawn(stake, referrer, min_out)`) and the packs of Cobbles (`PackBuyer.buy`: the approve and `Setup.buy_pack`).
-// The packs are read from the chain's `Setup.pack`, not the indexer's `/v1/packs`: `buy_pack` charges the contract's price,
+// `Challenge.spawn(stake, referrer, min_out)`) and the packs of Cobbles (`PackBuyer.buy`: the approve and `Account.buy_pack`).
+// The packs are read from the chain's `Account.pack`, not the indexer's `/v1/packs`: `buy_pack` charges the contract's price,
 // which the buyer reads again at send, and the chain has a change of price before the indexer does. After a receipt its
 // events go into the cache, then one invalidation reconciles; nothing polls.
 
 /** The keys of the packs' read, `[domain, read]` as `keys.ts`'s. */
 export const packKeys = {
-  /** `Setup.pack` of ids 1 to 8, the packs on sale. */
+  /** `Account.pack` of ids 1 to 8, the packs on sale. */
   packs: () => ["chain", "packs"] as const,
 };
 
@@ -54,7 +54,7 @@ export function packViews(views: GameViews): PackViews | null {
   return typeof v.pack === "function" ? (v as PackViews) : null;
 }
 
-/** The packs on sale, cheapest first (`Setup.pack`); null without the pack view. */
+/** The packs on sale, cheapest first (`Account.pack`); null without the pack view. */
 export function usePacks(): UseQueryResult<readonly PackView[] | null> {
   const { views } = useDataSources();
   const packs = packViews(views);

@@ -13,7 +13,7 @@ export const FIRST_LEVEL: PlayerProgress = { level: 1, xp: 0, xpForNext: 100, to
 
 /**
  * The ring's share of a level: the XP made in the current level, out of the level's span, and the whole XP, on which a gain
- * across levels is measured (`Setup.player_level`, #641).
+ * across levels is measured (`Account.player_level`, #641).
  */
 export function progressOf({ level, xp, floor, next }: PlayerLevel): PlayerProgress {
   return { level, xp: xp - floor, xpForNext: next - floor, total: xp };
@@ -26,7 +26,7 @@ export function levelViews(views: GameViews): LevelViews | null {
 }
 
 /**
- * The player's level and XP for the ring around their avatar (#625): `Setup.player_level` (#641), the XP the reporters credit
+ * The player's level and XP for the ring around their avatar (#625): `Account.player_level` (#641), the XP the reporters credit
  * (a Challenge game over, Story stars, PvP), mapped to the ring's share of the current level. The mock data source answers
  * it where the network's class lacks the view (XP 0). Undefined while it is read; null without a player (a guest has no ring).
  */

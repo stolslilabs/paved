@@ -1,8 +1,8 @@
 //! `Account`, what a player owns (#1182, Contracts v2 A4; `docs/architecture/contracts-v2.md`): the
 //! Cobbles ledger and the XP (cobbles v1, P-61, `docs/architecture/cobbles-v1.md`; #641), and the
-//! cobble packs. Split from `Setup` with `Missions` (the quests and achievements); the skins went to
-//! `Avatar`. Later issues add the inventory, the Town Hall, the chests and the tile shop here, so a
-//! purchase or a chest never leaves it.
+//! cobble packs. Split from `Setup` with `Missions` (the quests and achievements); the skins went
+//! to `Avatar`. Later issues add the inventory, the Town Hall, the chests and the tile shop here,
+//! so a purchase or a chest never leaves it.
 //!
 //! This file holds the assembly only (`contracts-v2.md`, section 6): the records and the
 //! interfaces its ABI names, the components, the storage and the events, the constructor, the
@@ -23,13 +23,16 @@ pub use paved::level::curve::{
     XP_STORY, level_floor, level_of,
 };
 pub use paved::packs::packing::{MAX_PACK_ID, PackPacking};
-pub use paved::ports::purse::{IPurse, IPurseDispatcher, IPurseDispatcherTrait};
+pub use paved::ports::purse::{
+    IPurse, IPurseDispatcher, IPurseDispatcherTrait, IPurseSafeDispatcher,
+    IPurseSafeDispatcherTrait,
+};
 pub use paved::purse::packing::{PurseImpl, PursePacking, PurseTrait};
 use starknet::ContractAddress;
 
 /// A player's purse (one slot, key `player_id`): its cobbles and its XP (#641, saturating at
-/// `MAX_XP`). Layout: `cobbles` [0, 64) · `xp` [64, 91). The lifetime counts, the free-game credits
-/// and the claimed achievements are `Missions`' (`paved::systems::missions::Record`).
+/// `MAX_XP`). Layout: `cobbles` [0, 64) · `xp` [64, 91). The lifetime counts, the free-game
+/// credits and the claimed achievements are `Missions`' (`paved::systems::missions::Record`).
 #[derive(Copy, Drop, Debug, PartialEq, Serde, Default)]
 pub struct Purse {
     pub cobbles: u64,
@@ -314,7 +317,9 @@ pub mod Account {
         }
 
         #[inline(always)]
-        fn spend(ref self: ContractState, player_id: felt252, cobbles: u32, reason: felt252) -> u64 {
+        fn spend(
+            ref self: ContractState, player_id: felt252, cobbles: u32, reason: felt252,
+        ) -> u64 {
             self.purse.spend(player_id, cobbles, reason)
         }
     }

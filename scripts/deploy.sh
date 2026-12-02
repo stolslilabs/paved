@@ -54,27 +54,29 @@
 # names a new output path with --out <file>; a file with a `fresh` record for this network and chain is resumed. After
 # the build: a resumed record's classes are the ones built. Then the funding check (the declares still to send, as
 # below). In order, each step skipped when what it would send has landed (read from the chain):
-#   1. declare the 10 classes; 2. deploy Faucet, PavedToken, MockRouter, Vault (vPAVED), then the pool (one multicall)
+#   1. declare the 11 classes; 2. deploy Faucet, PavedToken, MockRouter, Vault (vPAVED), then the pool (one multicall)
 #   and the owner's stake, the Vault's first shares (one multicall, D-31: no dead shares), Economy (its router, pool key and the P-46 configuration in its constructor),
-#   PavedToken.set_minter(Economy), Setup, Challenge(owner, USDC, Setup), Collection, Story(owner, Setup), Avatar(owner, Setup); 3. wire, one multicall of what is
-#   missing: Setup.set_reporter(Challenge), Setup.set_reporter(Story), Setup.set_spender(Avatar), Economy.set_game(Challenge), Setup.set_economy, Setup.set_collection,
+#   PavedToken.set_minter(Economy), Account, Missions, Challenge(owner, USDC, Missions), Collection, Story(owner, Missions), Avatar(owner, Account) (#1182: Setup
+#   split into Account and Missions); 3. wire, one multicall of what is missing: Missions.set_reporter(Challenge),
+#   Missions.set_reporter(Story), Missions.set_purse(Account), Account.set_reporter(Missions), Account.set_spender(Avatar),
+#   Account.set_economy, Economy.set_game(Challenge), Challenge.set_economy, Challenge.set_collection,
 #   Collection.set_minters(Challenge, 0), then read back with Economy's router, pool, config and mean; 4. define the
-#   quests.md v1 and v2a sets on Setup (quests 1 and 5 to 16, achievements 1 to 16), one multicall of the definitions Setup does not
+#   quests.md v1 and v2a sets on Missions (quests 1 and 5 to 16, achievements 1 to 16), one multicall of the definitions Missions does not
 #   hold (FRESH_QUESTS, FRESH_ACHIEVEMENTS), each one read back as specified, followed in the same multicall by the shop
-#   (cobbles v1, part 2: Economy.set_seller(Setup) and Setup.set_pack x 4, FRESH_PACKS), the skin prices (part 3:
-#   Setup.set_skin_price for the 19 plans of each theme of FRESH_SKIN_THEMES, today theme 1, Forest) and the cobbles (set_quest_cobbles x 13,
+#   (cobbles v1, part 2: Economy.set_seller(Account) and Account.set_pack x 4, FRESH_PACKS), the skin prices (part 3:
+#   Avatar.set_skin_price for the 19 plans of each theme of FRESH_SKIN_THEMES, today theme 1, Forest) and the cobbles (set_quest_cobbles x 13,
 #   set_achievement_cobbles x 15, FRESH_QUEST_COBBLES and FRESH_ACHIEVEMENT_COBBLES) that are not there yet, read back through
 #   the views seller, pack, skin_price, quest_cobbles and achievement_cobbles; then Story's campaigns and levels
 #   (FRESH_STORY_CAMPAIGNS, FRESH_STORY_LEVELS: set_campaign, set_level), one multicall of what Story lacks, read back
 #   through its views campaign and level (docs/architecture/story-mode.md, 8); then Avatar's defaults (FRESH_AVATAR_*: set_parts,
 #   set_price_bounds, set_rename_price, set_item for the free base set), one multicall of what Avatar lacks, read back through its
 #   views parts, price_bounds, rename_price and item (docs/architecture/avatar-chain.md);
-#   5. write the deployment file: `contracts` (Faucet, Challenge, Setup, Collection, Economy, PavedToken, Vault,
+#   5. write the deployment file: `contracts` (Faucet, Challenge, Account, Missions, Collection, Economy, PavedToken, Vault,
 #   MockRouter, Story, Avatar) and `token` appear only now, after the definitions (claim_tutorial is one-shot: #346's audit); 6. smoke:
-#   owner() on Economy, Challenge, Setup, Collection, Vault, Story and Avatar, Story's Setup, reporter and levels, Avatar's Setup,
-#   spender and defaults, the Vault's exit fee, Setup.wiring(), every definition
+#   owner() on Economy, Challenge, Account, Missions, Collection, Vault, Story and Avatar, Story's Missions, reporter and levels,
+#   Avatar's purse, spender and defaults, the Vault's exit fee, Challenge.wiring(), Missions.purse(), every definition
 #   held, a paid spawn at stake 1 (the Vault's USDC grows by its margin, D-31),
-#   one D-18 build next to the starter, the surrender (a game over reported to Setup: 2 events or more), the token,
+#   one D-18 build next to the starter, the surrender (a game over reported to Missions: 2 events or more), the token,
 #   claim_tutorial once, pack 1 bought (buy_pack: its USDC through Economy's game split, its cobbles credited); the
 #   rehearsal settles the game at (D + 2) x 86400 too.
 # The guardian (PM, 2026-10-14): the fresh path sets the deployer as Challenge's guardian in the same run, by default
@@ -2252,7 +2254,7 @@ fr_get() { if ((FRESH_RECORD)); then rp_get "$1"; fi; }
 fr_set() { if ((FRESH_RECORD)); then rp_set "$@"; fi; }
 fr_settled() { ((FRESH_RECORD)) || return 1; repoint_settled "$1"; }
 
-# The quests.md set, as Setup-owner calls: v1 (P-22, "The list"; of its four dailies only Daily Run, quest 1, is defined: the
+# The quests.md set, as Missions-owner calls (Setup's until #1182): v1 (P-22, "The list"; of its four dailies only Daily Run, quest 1, is defined: the
 # PM's ruling of 2026-10-14 is four dailies a day, Daily Run plus the three rotating ones, so quests 2 to 4 stay unused ids;
 # their tasks (STRUCTURE_SCORED, FOREST_SCORED, POINTS) are the three families of the rotation, which does not change)
 # and v2a (quests-v2.md, "Catalogue additions", class (A):
@@ -2260,7 +2262,7 @@ fr_settled() { ((FRESH_RECORD)) || return 1; repoint_settled "$1"; }
 # `id task total points`, no window (start = end = 0). Seconds: DAY 86,400; the rotating dailies (5 to 13) last a day in
 # a 3-day interval (259,200), their start offset 0, 1 or 2 days (the day number mod 3 picks the live one); the weekly
 # quests (14 to 16) last 604,800 in an interval of 604,800, from 345,600 (Monday 1970-01-05 00:00 UTC), so a week runs
-# Monday to Sunday UTC. Setup needs `start % 86400 == 0` for a recurring quest. Tasks (constants.cairo): 1 GAME_FINISHED,
+# Monday to Sunday UTC. Missions needs `start % 86400 == 0` for a recurring quest. Tasks (constants.cairo): 1 GAME_FINISHED,
 # 2 STRUCTURE_SCORED, 3 POINTS, 4 FOREST_SCORED, 5 WONDER_SCORED, 6 BIG_STRUCTURE, 7 HIGH_SCORE, 8 PODIUM (reported by the
 # indexer), 10 TUTORIAL_FINISHED (claim_tutorial). Task 9 (WIN) has no definition: Champion is not in the list; 11 to 18 are
 # reserved, none is defined. Every target is a first guess "to be calibrated" (quests.md, Q-4).
@@ -2278,13 +2280,13 @@ FRESH_ACHIEVEMENTS=(
 )
 # Cobbles v1, part 1 (P-61, docs/architecture/cobbles-v1.md, 3.1 and 6.4): the cobbles of each quest, in FRESH_QUESTS' order (5, 10
 # or 15 by the family's target, Daily Run 5, the weeklies 15), and of each achievement, in FRESH_ACHIEVEMENTS' order (its
-# points; On the Podium, 9, has none in v1: 0, no call). Set by Setup's owner (set_quest_cobbles, set_achievement_cobbles) in the
+# points; On the Podium, 9, has none in v1: 0, no call). Set by Missions' owner (set_quest_cobbles, set_achievement_cobbles) in the
 # definitions' multicall, after them, and read back through the views quest_cobbles and achievement_cobbles.
 FRESH_QUEST_COBBLES=(5 5 10 15 5 10 15 5 10 15 15 15 15)
 FRESH_ACHIEVEMENT_COBBLES=(10 10 20 40 20 20 30 30 0 40 50 40 50 80 60 80)
 # Cobbles v1, part 2 (P-61, cobbles-v1.md 2.1 and 6.4): the owner's four packs, `id cobbles price` (USDC base units, 6
-# decimals), all active: 50 cobbles for $5, 100 for $9, 500 for $40, 1,000 for $70. Set by Setup's owner (set_pack) in the
-# definitions' multicall, after Economy.set_seller(Setup), and read back through the views pack and seller.
+# decimals), all active: 50 cobbles for $5, 100 for $9, 500 for $40, 1,000 for $70. Set by Account's owner (set_pack) in the
+# definitions' multicall, after Economy.set_seller(Account), and read back through the views pack and seller.
 FRESH_PACKS=("1 50 5000000" "2 100 9000000" "3 500 40000000" "4 1000 70000000")
 # Story mode (#546, #548, docs/architecture/story-mode.md): the campaigns and levels set on Story by its owner (set_campaign,
 # set_level) after the wiring, one multicall of what Story lacks, and read back through its views campaign and level.
@@ -2334,14 +2336,14 @@ FRESH_AVATAR_RENAME_PRICE=50
 # stay unpriced until their art ships (the owner's set_skin_price). Add a theme id to this one list to price it too.
 FRESH_SKIN_THEMES=(1)
 # The price in cobbles of the skin of each plan, by Plan code 1 to 19: 50 + 50 x (9 - c) / 8 rounded to 5, c the plan's
-# count among the 72 tiles (cobbles-v1.md 5.2: a whole theme is 1,580). Set by Setup's owner (set_skin_price), read back
+# count among the 72 tiles (cobbles-v1.md 5.2: a whole theme is 1,580). Set by Avatar's owner (set_skin_price), read back
 # through the view skin_price.
 FRESH_SKIN_PRICES=(100 80 90 90 90 95 75 75 80 55 75 90 50 90 90 80 100 80 95)
-# Slots A and B of each definition in Setup's storage (quiver 0.2.0: `Quest_definitions`, `Quest_tasks` and
-# `Achievement_definitions`, maps of u32 to a packed felt, flat in Setup): pedersen(sn_keccak(name), id) mod 2^251 - 256,
+# Slots A and B of each definition in Missions' storage (quiver 0.2.0: `Quest_definitions`, `Quest_tasks` and
+# `Achievement_definitions`, maps of u32 to a packed felt, flat in Missions): pedersen(sn_keccak(name), id) mod 2^251 - 256,
 # as starknet.js's hash.starknetKeccak and hash.computePedersenHash compute it. A quest's slot A holds its schedule, its
 # task count and the `defined` bit (bit 197), slot B its task and total; an achievement's slot A holds all of it, its
-# window, its task, total and points, and the `defined` bit (bit 130). Both are zero until defined. No view of Setup reads a
+# window, its task, total and points, and the `defined` bit (bit 130). Both are zero until defined. No view of Missions reads a
 # definition, so the tool reads the storage, as tests::e2e::quests does, and compares each slot with the packing of the
 # table above (fresh_expected_slots).
 FRESH_QUEST_SLOTS=(
@@ -2374,7 +2376,7 @@ FRESH_QUEST_TASK_SLOTS=(
   0x6254f8c26a90e19026cc006711c658f454133d21573c4afa30b7144a4ceecdf
   0x19bc7b582692c130d4e5272fb0af08c8c44a1ea1ba5fe1e6907e472341f8e11
 )
-# Slot A of quests 2, 3 and 4, which this set leaves undefined: "id slot". A Setup that holds one (a run started with the
+# Slot A of quests 2, 3 and 4, which this set leaves undefined: "id slot". A Missions that holds one (a run started with the
 # earlier script, which defined them, and resumed with this one) would show seven dailies, so the read-back fails on it.
 FRESH_UNDEFINED_QUEST_SLOTS=(
   "2 0x14f2ac8d624f3f4cfa315541e6dfc1a43598189563e8a70ad92709f431075c9"
@@ -2439,8 +2441,8 @@ fresh_slot_matches() {
   return 1
 }
 
-# fresh_definition_calls: the definitions Setup does not hold yet (slot A zero), one call spec per line, quests then
-# achievements, then the cobbles (cobbles v1) Setup does not hold yet; nothing when it holds them all, each as specified. Fails
+# fresh_definition_calls: the definitions Missions does not hold yet (slot A zero), one call spec per line, quests then
+# achievements, then the cobbles (cobbles v1) Missions does not hold yet; nothing when it holds them all, each as specified. Fails
 # when a read fails (through `v`, so a lost read never reads as "defined") and when a defined slot is not the table's
 # (quiver refuses to define an id twice, so a wrong one stays: the run dies, never sends over it).
 # The cobbles of a quest or achievement (cobbles v1): none (0) -> its set_*_cobbles call, after the definitions (the same multicall,
@@ -2448,7 +2450,7 @@ fresh_slot_matches() {
 # (set_*_cobbles(id, 0)) and is kept like any other; the table's -> nothing; another non-zero amount -> the owner's
 # setting since on a complete record (kept, never sent over: cobbles are calibrated by the owner, cobbles-v1.md 3.1), a stop
 # otherwise. A retired one has none and gets none (set_*_cobbles refuses a retired id; retire_* clears the cobbles).
-# The shop (cobbles v1, part 2), before the cobbles: Economy's seller none -> Economy.set_seller(Setup); Setup -> nothing;
+# The shop (cobbles v1, part 2), before the cobbles: Economy's seller none -> Economy.set_seller(Account); Account -> nothing;
 # another address -> a stop (set once). Each pack of FRESH_PACKS: never set (0 cobbles) -> its set_pack call, but on a
 # complete record; the table's, active -> nothing; anything else (another amount or price, or stopped) -> the owner's
 # setting since on a complete record (kept), a stop otherwise. The skin prices (part 3), after the packs: each plan of each theme
@@ -2461,65 +2463,65 @@ fresh_definition_calls() {
   # Quests 2 to 4 stay undefined (four dailies a day): one that is defined and not retired makes seven dailies live.
   for entry in "${FRESH_UNDEFINED_QUEST_SLOTS[@]}"; do
     read -r id slot <<<"$entry"
-    slot="$(fresh_storage "$SETUP" "$slot")" || return 1
+    slot="$(fresh_storage "$MISSIONS" "$slot")" || return 1
     if [[ "$(python3 -I -c 'import sys;n=int(sys.argv[1],16);print(1 if (n >> 197) & 1 and not (n >> 198) & 1 else 0)' "$slot")" == 1 ]]; then
-      echo "deploy.sh: quest $id is defined on Setup, but this set leaves quests 2 to 4 undefined (four dailies a day): it would show seven dailies; nothing more was sent" >&2
+      echo "deploy.sh: quest $id is defined on Missions, but this set leaves quests 2 to 4 undefined (four dailies a day): it would show seven dailies; nothing more was sent" >&2
       return 1
     fi
   done
   for i in "${!FRESH_QUESTS[@]}"; do
     read -r id task total start duration interval <<<"${FRESH_QUESTS[i]}"
-    slot="$(fresh_storage "$SETUP" "${FRESH_QUEST_SLOTS[i]}")" || return 1
+    slot="$(fresh_storage "$MISSIONS" "${FRESH_QUEST_SLOTS[i]}")" || return 1
     cobbles="${FRESH_QUEST_COBBLES[i]}"
     if [[ "$(hex_int "$slot")" == 0 ]]; then
-      echo "$SETUP define_quest $id $start 0 $duration $interval 1 $task $total 0"
-      cobble_calls+=("$SETUP set_quest_cobbles $id $cobbles")
+      echo "$MISSIONS define_quest $id $start 0 $duration $interval 1 $task $total 0"
+      cobble_calls+=("$MISSIONS set_quest_cobbles $id $cobbles")
       continue
     fi
     retired="$(python3 -I -c 'import sys;print((int(sys.argv[1],16) >> 198) & 1)' "$slot")"
     # shellcheck disable=SC2086 # the table entry is split into its fields
     want="$(fresh_expected_slots quest ${FRESH_QUESTS[i]})" || return 1
     fresh_slot_matches "quest $id" "$slot" "$(sed -n 1p <<<"$want")" 198 || return 1
-    slot="$(fresh_storage "$SETUP" "${FRESH_QUEST_TASK_SLOTS[i]}")" || return 1
+    slot="$(fresh_storage "$MISSIONS" "${FRESH_QUEST_TASK_SLOTS[i]}")" || return 1
     fresh_slot_matches "quest $id (its task)" "$slot" "$(sed -n 2p <<<"$want")" || return 1
     [[ "$retired" == 0 ]] || continue
-    have="$(call "$SETUP" quest_cobbles "$id")" || return 1
+    have="$(call "$MISSIONS" quest_cobbles "$id")" || return 1
     have="$(hex_int "$(cut -d' ' -f1 <<<"$have")")"
     fresh_cobbles_match "quest $id" "$have" "$cobbles" || return 1
-    [[ "$have" != 0 ]] || ((FRESH_COMPLETE)) || cobble_calls+=("$SETUP set_quest_cobbles $id $cobbles")
+    [[ "$have" != 0 ]] || ((FRESH_COMPLETE)) || cobble_calls+=("$MISSIONS set_quest_cobbles $id $cobbles")
   done
   for i in "${!FRESH_ACHIEVEMENTS[@]}"; do
     read -r id task total points <<<"${FRESH_ACHIEVEMENTS[i]}"
-    slot="$(fresh_storage "$SETUP" "${FRESH_ACHIEVEMENT_SLOTS[i]}")" || return 1
+    slot="$(fresh_storage "$MISSIONS" "${FRESH_ACHIEVEMENT_SLOTS[i]}")" || return 1
     cobbles="${FRESH_ACHIEVEMENT_COBBLES[i]}"
     if [[ "$(hex_int "$slot")" == 0 ]]; then
-      echo "$SETUP define_achievement $id 0 0 1 $task $total $points"
-      [[ "$cobbles" == 0 ]] || cobble_calls+=("$SETUP set_achievement_cobbles $id $cobbles")
+      echo "$MISSIONS define_achievement $id 0 0 1 $task $total $points"
+      [[ "$cobbles" == 0 ]] || cobble_calls+=("$MISSIONS set_achievement_cobbles $id $cobbles")
       continue
     fi
     # shellcheck disable=SC2086
     want="$(fresh_expected_slots achievement ${FRESH_ACHIEVEMENTS[i]})" || return 1
     fresh_slot_matches "achievement $id" "$slot" "$want" 131 || return 1
     [[ "$cobbles" != 0 && "$(python3 -I -c 'import sys;print((int(sys.argv[1],16) >> 131) & 1)' "$slot")" == 0 ]] || continue
-    have="$(call "$SETUP" achievement_cobbles "$id")" || return 1
+    have="$(call "$MISSIONS" achievement_cobbles "$id")" || return 1
     have="$(hex_int "$(cut -d' ' -f1 <<<"$have")")"
     fresh_cobbles_match "achievement $id" "$have" "$cobbles" || return 1
-    [[ "$have" != 0 ]] || ((FRESH_COMPLETE)) || cobble_calls+=("$SETUP set_achievement_cobbles $id $cobbles")
+    [[ "$have" != 0 ]] || ((FRESH_COMPLETE)) || cobble_calls+=("$MISSIONS set_achievement_cobbles $id $cobbles")
   done
   raw="$(call "$ECONOMY" seller)" || return 1
   if [[ "$(hex_int "$raw")" == 0 ]]; then
-    ((FRESH_COMPLETE)) || shop_calls+=("$ECONOMY set_seller $SETUP")
-  elif ! felt_eq "$raw" "$SETUP"; then
-    echo "deploy.sh: Economy.seller() is another address than Setup: the seller is set once, not sent over; nothing more was sent" >&2
+    ((FRESH_COMPLETE)) || shop_calls+=("$ECONOMY set_seller $ACCOUNT")
+  elif ! felt_eq "$raw" "$ACCOUNT"; then
+    echo "deploy.sh: Economy.seller() is another address than Account: the seller is set once, not sent over; nothing more was sent" >&2
     return 1
   fi
   for entry in "${FRESH_PACKS[@]}"; do
     read -r id cobbles price <<<"$entry"
-    raw="$(call "$SETUP" pack "$id")" || return 1
+    raw="$(call "$ACCOUNT" pack "$id")" || return 1
     read -r -a held <<<"$raw"
     have="$(hex_int "${held[0]:-0x0}")"
     if [[ "$have" == 0 ]]; then
-      ((FRESH_COMPLETE)) || shop_calls+=("$SETUP set_pack $id $cobbles $price 1")
+      ((FRESH_COMPLETE)) || shop_calls+=("$ACCOUNT set_pack $id $cobbles $price 1")
     elif [[ "$have" != "$cobbles" || "$(hex_int "${held[1]:-0x0}")" != "$price" || "$(hex_int "${held[2]:-0x0}")" != 1 ]]; then
       ((FRESH_COMPLETE)) && continue
       echo "deploy.sh: pack $id is $have cobbles for $(hex_int "${held[1]:-0x0}") (active $(hex_int "${held[2]:-0x0}")), not the table's $cobbles for $price, active: not sent over; nothing more was sent" >&2
@@ -2529,10 +2531,10 @@ fresh_definition_calls() {
   for theme in "${FRESH_SKIN_THEMES[@]}"; do
     for plan in $(seq 1 19); do
       cobbles="${FRESH_SKIN_PRICES[plan - 1]}"
-      raw="$(call "$SETUP" skin_price "$theme" "$plan")" || return 1
+      raw="$(call "$AVATAR" skin_price "$theme" "$plan")" || return 1
       have="$(hex_int "$raw")"
       if [[ "$have" == 0 ]]; then
-        ((FRESH_COMPLETE)) || skin_calls+=("$SETUP set_skin_price $theme $plan $cobbles")
+        ((FRESH_COMPLETE)) || skin_calls+=("$AVATAR set_skin_price $theme $plan $cobbles")
       else
         fresh_cobbles_match "the skin of plan $plan in theme $theme" "$have" "$cobbles" || return 1
       fi
@@ -2552,23 +2554,30 @@ fresh_cobbles_match() {
   return 1
 }
 
-# fresh_wiring_calls: the wiring calls still missing, one spec per line: Setup's reporter (Challenge), Economy's game,
-# Setup's economy and collection, Collection's minter. Fails when a read fails.
+# fresh_wiring_calls: the wiring calls still missing, one spec per line (#1182): Missions' reporters (Challenge, Story) and
+# purse (Account), Account's reporter (Missions, who credits), spender (Avatar), and economy (the packs), Economy's game,
+# Challenge's economy and collection, Collection's minter. Fails when a read fails.
 fresh_wiring_calls() {
   local raw w
-  raw="$(call "$SETUP" is_reporter "$CHALLENGE")" || return 1
-  [[ "$(hex_int "$raw")" == 1 ]] || echo "$SETUP set_reporter $CHALLENGE 1"
-  raw="$(call "$SETUP" is_reporter "$STORY")" || return 1
-  [[ "$(hex_int "$raw")" == 1 ]] || echo "$SETUP set_reporter $STORY 1"
-  raw="$(call "$SETUP" is_spender "$AVATAR")" || return 1
-  [[ "$(hex_int "$raw")" == 1 ]] || echo "$SETUP set_spender $AVATAR 1"
+  raw="$(call "$MISSIONS" is_reporter "$CHALLENGE")" || return 1
+  [[ "$(hex_int "$raw")" == 1 ]] || echo "$MISSIONS set_reporter $CHALLENGE 1"
+  raw="$(call "$MISSIONS" is_reporter "$STORY")" || return 1
+  [[ "$(hex_int "$raw")" == 1 ]] || echo "$MISSIONS set_reporter $STORY 1"
+  raw="$(call "$MISSIONS" purse)" || return 1
+  felt_eq "$raw" "$ACCOUNT" || echo "$MISSIONS set_purse $ACCOUNT"
+  raw="$(call "$ACCOUNT" is_reporter "$MISSIONS")" || return 1
+  [[ "$(hex_int "$raw")" == 1 ]] || echo "$ACCOUNT set_reporter $MISSIONS 1"
+  raw="$(call "$ACCOUNT" is_spender "$AVATAR")" || return 1
+  [[ "$(hex_int "$raw")" == 1 ]] || echo "$ACCOUNT set_spender $AVATAR 1"
+  raw="$(call "$ACCOUNT" economy)" || return 1
+  felt_eq "$raw" "$ECONOMY" || echo "$ACCOUNT set_economy $ECONOMY"
   raw="$(call "$ECONOMY" addresses)" || return 1
   read -r -a w <<<"$raw"
   felt_eq "${w[4]:-}" "$CHALLENGE" || echo "$ECONOMY set_game $CHALLENGE"
-  raw="$(call "$SETUP" wiring)" || return 1
+  raw="$(call "$CHALLENGE" wiring)" || return 1
   read -r -a w <<<"$raw"
-  felt_eq "${w[0]:-}" "$ECONOMY" || echo "$SETUP set_economy $ECONOMY"
-  felt_eq "${w[1]:-}" "$COLLECTION" || echo "$SETUP set_collection $COLLECTION"
+  felt_eq "${w[0]:-}" "$ECONOMY" || echo "$CHALLENGE set_economy $ECONOMY"
+  felt_eq "${w[1]:-}" "$COLLECTION" || echo "$CHALLENGE set_collection $COLLECTION"
   raw="$(call "$COLLECTION" challenge)" || return 1
   felt_eq "$raw" "$CHALLENGE" || echo "$COLLECTION set_minters $CHALLENGE 0"
 }
@@ -2631,14 +2640,14 @@ fresh_story_step() {
   fresh_story_smoke
 }
 
-# fresh_story_smoke: Story's Setup is Setup, Setup allows it as a reporter (it pays the stars), and every campaign and level
+# fresh_story_smoke: Story's Missions is Missions, Missions allows it as a reporter (it pays the stars), and every campaign and level
 # reads back as specified. Read on a complete record too: the owner corrects a level through the table, not by hand.
 fresh_story_smoke() {
-  [[ "$(hex_int "$(call "$STORY" setup)")" == "$(hex_int "$SETUP")" ]] || die "Story.setup() is not Setup"
-  [[ "$(hex_int "$(call "$SETUP" is_reporter "$STORY")")" == 1 ]] || die "Setup does not allow Story as a reporter"
+  [[ "$(hex_int "$(call "$STORY" missions)")" == "$(hex_int "$MISSIONS")" ]] || die "Story.missions() is not Missions"
+  [[ "$(hex_int "$(call "$MISSIONS" is_reporter "$STORY")")" == 1 ]] || die "Missions does not allow Story as a reporter"
   v STORY_RAW fresh_story_calls
   [[ -z "$STORY_RAW" ]] || die "Story lacks: $(cut -d' ' -f2,3,4 <<<"$STORY_RAW" | tr '\n' ' ')"
-  echo "   Story: setup() is Setup, a reporter of Setup; campaign(s) ${FRESH_STORY_CAMPAIGNS[*]%% *} and ${#FRESH_STORY_LEVELS[@]} level(s) as specified (views campaign and level)"
+  echo "   Story: missions() is Missions, a reporter of Missions; campaign(s) ${FRESH_STORY_CAMPAIGNS[*]%% *} and ${#FRESH_STORY_LEVELS[@]} level(s) as specified (views campaign and level)"
 }
 
 # fresh_avatar_calls: the Avatar calls still missing, one spec per line: the parts when the view is below FRESH_AVATAR_PARTS
@@ -2683,14 +2692,14 @@ fresh_avatar_step() {
   fresh_avatar_smoke
 }
 
-# fresh_avatar_smoke: Avatar's Setup is Setup, Setup allows it as a spender (it spends the Cobbles of an item and of a paid
-# rename), and the parts, the bounds, the rename price and the free items read back as set. Read on a complete record too.
+# fresh_avatar_smoke: Avatar's purse is Account, Account allows it as a spender (it spends the Cobbles of an item, of a paid
+# rename and of a skin), and the parts, the bounds, the rename price and the free items read back as set. Read on a complete record too.
 fresh_avatar_smoke() {
-  [[ "$(hex_int "$(call "$AVATAR" setup)")" == "$(hex_int "$SETUP")" ]] || die "Avatar.setup() is not Setup"
-  [[ "$(hex_int "$(call "$SETUP" is_spender "$AVATAR")")" == 1 ]] || die "Setup does not allow Avatar as a spender"
+  [[ "$(hex_int "$(call "$AVATAR" purse)")" == "$(hex_int "$ACCOUNT")" ]] || die "Avatar.purse() is not Account"
+  [[ "$(hex_int "$(call "$ACCOUNT" is_spender "$AVATAR")")" == 1 ]] || die "Account does not allow Avatar as a spender"
   v AVATAR_RAW fresh_avatar_calls
   [[ -z "$AVATAR_RAW" ]] || die "Avatar lacks: $(cut -d' ' -f2,3,4 <<<"$AVATAR_RAW" | tr '\n' ' ')"
-  echo "   Avatar: setup() is Setup, a spender of Setup; $FRESH_AVATAR_PARTS parts, bounds set, a rename price set, the first ${FRESH_AVATAR_FREE[*]} items of each part listed free (views parts, price_bounds, rename_price and item)"
+  echo "   Avatar: purse() is Account, a spender of Account; $FRESH_AVATAR_PARTS parts, bounds set, a rename price set, the first ${FRESH_AVATAR_FREE[*]} items of each part listed free (views parts, price_bounds, rename_price and item)"
 }
 
 # fresh_guardian_step: Challenge's guardian is the deployer (PM, 2026-10-14), set in the run that deploys it, with the
@@ -2778,8 +2787,8 @@ fresh_guardian_smoke() {
   echo "   Challenge.guardian(): the deployer; spawn_paused(): false"
 }
 
-# fresh_definitions_step: the quests.md v1 and v2a sets on Setup, as its owner (D-24), in one multicall. Each definition is
-# read from Setup's storage first: a defined one is not sent again (quiver refuses an id defined twice), so a rerun sends
+# fresh_definitions_step: the quests.md v1 and v2a sets on Missions, as its owner (D-24), in one multicall. Each definition is
+# read from Missions' storage first: a defined one is not sent again (quiver refuses an id defined twice), so a rerun sends
 # only what is missing and a complete record sends nothing; one defined otherwise than specified stops the run
 # (fresh_definition_calls). The multicall's hash is recorded as definitions_tx.
 fresh_definitions_step() {
@@ -2797,17 +2806,17 @@ fresh_definitions_step() {
     RECORD_SENDING=""
   fi
   v DEFINE_RAW fresh_definition_calls
-  [[ -z "$DEFINE_RAW" ]] || die "after the definitions, Setup still lacks: $(cut -d' ' -f2,3 <<<"$DEFINE_RAW" | tr '\n' ' ')"
-  echo "   Setup holds quests $FRESH_QUEST_IDS and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]}, v1 and v2a, each as specified (slots read from its storage), with their cobbles (13 quests, 15 achievements; views quest_cobbles and achievement_cobbles)"
-  echo "   the shop: Economy.seller() is Setup; Setup holds packs 1 to ${#FRESH_PACKS[@]} (50 for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70; view pack); skins: theme(s) ${FRESH_SKIN_THEMES[*]} priced for the 19 plans by the rarity table (view skin_price)"
+  [[ -z "$DEFINE_RAW" ]] || die "after the definitions, Missions still lacks: $(cut -d' ' -f2,3 <<<"$DEFINE_RAW" | tr '\n' ' ')"
+  echo "   Missions holds quests $FRESH_QUEST_IDS and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]}, v1 and v2a, each as specified (slots read from its storage), with their cobbles (13 quests, 15 achievements; views quest_cobbles and achievement_cobbles)"
+  echo "   the shop: Economy.seller() is Account; Account holds packs 1 to ${#FRESH_PACKS[@]} (50 for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70; view pack); skins on Avatar: theme(s) ${FRESH_SKIN_THEMES[*]} priced for the 19 plans by the rarity table (view skin_price)"
 }
 
-# fresh_definitions_smoke: the smoke reads every definition back from Setup's storage and fails on one that is missing or
+# fresh_definitions_smoke: the smoke reads every definition back from Missions' storage and fails on one that is missing or
 # is not as specified. Read on a complete record too (a definition cannot be edited; a retirement is not a change of it).
 fresh_definitions_smoke() {
   v DEFINE_RAW fresh_definition_calls
-  [[ -z "$DEFINE_RAW" ]] || die "Setup lacks a definition: $(cut -d' ' -f2,3 <<<"$DEFINE_RAW" | tr '\n' ' ')"
-  echo "   Setup holds every definition, each as specified: quests $FRESH_QUEST_IDS, achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} (v1 and v2a), and their cobbles; Economy's seller is Setup, packs 1 to ${#FRESH_PACKS[@]} and the skin prices of theme(s) ${FRESH_SKIN_THEMES[*]} as specified"
+  [[ -z "$DEFINE_RAW" ]] || die "Missions lacks a definition: $(cut -d' ' -f2,3 <<<"$DEFINE_RAW" | tr '\n' ' ')"
+  echo "   Missions holds every definition, each as specified: quests $FRESH_QUEST_IDS, achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} (v1 and v2a), and their cobbles; Economy's seller is Account, packs 1 to ${#FRESH_PACKS[@]} and the skin prices of theme(s) ${FRESH_SKIN_THEMES[*]} as specified"
 }
 
 # fresh_deployed_address <tx> <class>: the contract of that class a deploy transaction created, from its receipt (the
@@ -2925,7 +2934,7 @@ PY
 fresh_classes_check() {
   local name recorded built
   [[ -e "$OUT" ]] || return 0
-  for name in Challenge Setup Faucet PavedToken MockRouter Vault Economy Collection Story Avatar; do
+  for name in Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar; do
     recorded="$(fr_get "classes.$name")"
     [[ -n "$recorded" ]] || continue
     built="$(sc sncast utils class-hash --contract-name "$name" | pyj 'd["class_hash"]')" || die "class-hash $name failed"
@@ -2939,17 +2948,17 @@ fresh_check_only() {
   local name key tx
   echo "== fresh: check only (nothing is sent, the file is not written)"
   if [[ ! -e "$OUT" ]]; then
-    echo "   no record: a run would declare 10 classes, deploy Faucet, PavedToken, MockRouter, Vault, Economy, Setup,"
-    echo "   Challenge, Collection, Story, Avatar and the smoke's VRF mock, seed the pool, stake, wire, define quests $FRESH_QUEST_IDS and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} on Setup (v1 and v2a) with the shop"
-    echo "   (Economy.set_seller(Setup), set_pack x 4), the skin prices of theme(s) ${FRESH_SKIN_THEMES[*]} (set_skin_price x 19 each) and their cobbles, write ${OUT#"$ROOT/"}, then smoke (a paid spawn, a build, a"
-    echo "   surrender reported to Setup, claim_tutorial once, pack 1 bought, a skin bought, all drawing from the mock), then set"
+    echo "   no record: a run would declare 11 classes, deploy Faucet, PavedToken, MockRouter, Vault, Economy, Account, Missions,"
+    echo "   Challenge, Collection, Story, Avatar and the smoke's VRF mock, seed the pool, stake, wire, define quests $FRESH_QUEST_IDS and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} on Missions (v1 and v2a) with the shop"
+    echo "   (Economy.set_seller(Account), set_pack x 4), the skin prices of theme(s) ${FRESH_SKIN_THEMES[*]} on Avatar (set_skin_price x 19 each) and their cobbles, write ${OUT#"$ROOT/"}, then smoke (a paid spawn, a build, a"
+    echo "   surrender reported to Missions, claim_tutorial once, pack 1 bought, a skin bought, all drawing from the mock), then set"
     echo "   Challenge's VRF provider to Cartridge's"
   else
-    echo "   definitions (definitions_tx): quests $FRESH_QUEST_IDS and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} on Setup, v1 and v2a, then the shop (Economy.set_seller(Setup), set_pack x 4: 50 cobbles for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70), then the skin prices (set_skin_price x 19 for each of the theme(s) ${FRESH_SKIN_THEMES[*]}, the rarity table), then their cobbles (set_quest_cobbles x 13, set_achievement_cobbles x 15); a run sends the ones Setup lacks and reads each back as specified"
+    echo "   definitions (definitions_tx): quests $FRESH_QUEST_IDS and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} on Missions, v1 and v2a, then the shop (Economy.set_seller(Account), set_pack x 4: 50 cobbles for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70), then the skin prices on Avatar (set_skin_price x 19 for each of the theme(s) ${FRESH_SKIN_THEMES[*]}, the rarity table), then their cobbles (set_quest_cobbles x 13, set_achievement_cobbles x 15); a run sends the ones Missions lacks and reads each back as specified"
     echo "   story (story_tx): campaign(s) ${FRESH_STORY_CAMPAIGNS[*]%% *} and ${#FRESH_STORY_LEVELS[@]} level(s) on Story (set_campaign, set_level); a run sends the ones Story lacks and reads each back"
     echo "   avatar (avatar_tx): the parts ($FRESH_AVATAR_PARTS), the price bounds $FRESH_AVATAR_PRICE_MIN to $FRESH_AVATAR_PRICE_MAX, the rename price ($FRESH_AVATAR_RENAME_PRICE Cobbles after the first change) and the first ${FRESH_AVATAR_FREE[*]} items of each part free on Avatar; a run sends what Avatar lacks and reads it back"
     for key in declare_tx Faucet.deploy_tx PavedToken.deploy_tx MockRouter.deploy_tx Vault.deploy_tx pool_tx stake_tx \
-        Economy.deploy_tx minter_tx Setup.deploy_tx Challenge.deploy_tx Collection.deploy_tx Story.deploy_tx Avatar.deploy_tx wiring_tx guardian_tx \
+        Economy.deploy_tx minter_tx Account.deploy_tx Missions.deploy_tx Challenge.deploy_tx Collection.deploy_tx Story.deploy_tx Avatar.deploy_tx wiring_tx guardian_tx \
         vrf_tx definitions_tx story_tx avatar_tx \
         smoke.spawn_tx smoke.build_tx smoke.surrender_tx smoke.claim_tx smoke.pack_tx smoke.skin_tx smoke.settle_tx smoke.provider_tx; do
       tx="$(fr_get "$key")"
@@ -3052,7 +3061,10 @@ if [[ -n "$FRESH_GUARDIAN_HOOK" ]]; then
   exit 0
 fi
 if [[ -n "$FRESH_DEFINITIONS_HOOK" ]]; then
-  SETUP="$FRESH_DEFINITIONS_SETUP"
+  # One address stands for the three contracts the definitions reach (Missions, Account, Avatar): the hook's node is fake.
+  MISSIONS="$FRESH_DEFINITIONS_SETUP"
+  ACCOUNT="$FRESH_DEFINITIONS_SETUP"
+  AVATAR="$FRESH_DEFINITIONS_SETUP"
   ECONOMY="$FRESH_DEFINITIONS_ECONOMY"
   "fresh_definitions_$FRESH_DEFINITIONS_HOOK"
   exit 0
@@ -3086,7 +3098,7 @@ ESTIMATE_DIR="$RELEASE_DIR"
 if [[ "$ESTIMATE_ONLY" == 1 && -n "${ESTIMATE_RELEASE_DIR:-}" ]]; then ESTIMATE_DIR="$ESTIMATE_RELEASE_DIR"; fi
 # The classes a run declares, in deploy order; --repoint declares the E-9 MockRouter and Economy only, --d18 the D-18
 # Account, Daily, Tutorial and Lobby, --upgrade-challenge the new Challenge.
-FUNDING_CLASSES=(Challenge Setup Faucet PavedToken MockRouter Vault Economy Collection Story Avatar)
+FUNDING_CLASSES=(Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar)
 ((REPOINT)) && FUNDING_CLASSES=(MockRouter Economy)
 ((D18)) && FUNDING_CLASSES=(Account Daily Tutorial Lobby)
 ((UPGRADE_CHALLENGE)) && FUNDING_CLASSES=(Challenge)
@@ -3246,7 +3258,8 @@ echo "== declare"
 fr_settled declare_tx || true
 RECORD_SENDING=declare_tx
 CHALLENGE_CLASS="$(declare_class Challenge)"
-SETUP_CLASS="$(declare_class Setup)"
+ACCOUNT_CLASS="$(declare_class Account)"
+MISSIONS_CLASS="$(declare_class Missions)"
 USDC_CLASS="$(declare_class Faucet)"
 PAVED_CLASS="$(declare_class PavedToken)"
 ROUTER_CLASS="$(declare_class MockRouter)"
@@ -3260,7 +3273,8 @@ VRF_CLASS=""
 if [[ "$NETWORK" == "devnet" || "$NETWORK" == "sepolia" ]]; then VRF_CLASS="$(declare_class MockVrfProvider)"; fi
 AVATAR_CLASS="$(declare_class Avatar)"
 RECORD_SENDING=""
-fr_set "classes.Challenge=$(felt64 "$CHALLENGE_CLASS")" "classes.Setup=$(felt64 "$SETUP_CLASS")" \
+fr_set "classes.Challenge=$(felt64 "$CHALLENGE_CLASS")" "classes.Account=$(felt64 "$ACCOUNT_CLASS")" \
+  "classes.Missions=$(felt64 "$MISSIONS_CLASS")" \
   "classes.Faucet=$(felt64 "$USDC_CLASS")" "classes.PavedToken=$(felt64 "$PAVED_CLASS")" \
   "classes.MockRouter=$(felt64 "$ROUTER_CLASS")" "classes.Vault=$(felt64 "$VAULT_CLASS")" \
   "classes.Economy=$(felt64 "$ECONOMY_CLASS")" "classes.Collection=$(felt64 "$COLLECTION_CLASS")" \
@@ -3405,21 +3419,25 @@ if ((FRESH_COMPLETE == 0)); then
   echo "   Vault: owner's stake $((200000 - 1000 * ${#TEST_ACCOUNTS[@]})) vPAVED, its only shares; reward token USDC"
 fi
 
-# The quests and achievements (D-24): Challenge reports each game over to Setup, which accepts reporters only.
-SETUP="$(fresh_deploy Setup "$SETUP_CLASS" "$DEPLOYER_ARG")"
-CHALLENGE="$(fresh_deploy Challenge "$CHALLENGE_CLASS" "$DEPLOYER_ARG" "$USDC" "$SETUP")"
+# What a player owns (#1182): the Cobbles ledger, the XP and the packs.
+ACCOUNT="$(fresh_deploy Account "$ACCOUNT_CLASS" "$DEPLOYER_ARG")"
+# The quests and achievements (D-24, #1182): Challenge reports each game over to Missions, which accepts reporters only
+# and credits the Cobbles and XP on Account.
+MISSIONS="$(fresh_deploy Missions "$MISSIONS_CLASS" "$DEPLOYER_ARG")"
+CHALLENGE="$(fresh_deploy Challenge "$CHALLENGE_CLASS" "$DEPLOYER_ARG" "$USDC" "$MISSIONS")"
 # The game NFT: without it every spawn reverts ('Challenge: collection not set'), so it is wired before the smoke.
 COLLECTION="$(fresh_deploy Collection "$COLLECTION_CLASS" "$DEPLOYER_ARG")"
-# Story mode (docs/architecture/story-mode.md): the levels and the runs; Setup pays its stars, so it is a reporter.
-STORY="$(fresh_deploy Story "$STORY_CLASS" "$DEPLOYER_ARG" "$SETUP")"
-# The avatar (docs/architecture/avatar-chain.md): the items and the avatars; Setup debits the Cobbles of an item for it,
-# so it is a spender (ISetupSpend).
-AVATAR="$(fresh_deploy Avatar "$AVATAR_CLASS" "$DEPLOYER_ARG" "$SETUP")"
+# Story mode (docs/architecture/story-mode.md): the levels and the runs; Missions pays its stars, so it is a reporter.
+STORY="$(fresh_deploy Story "$STORY_CLASS" "$DEPLOYER_ARG" "$MISSIONS")"
+# The avatar (docs/architecture/avatar-chain.md): the items, the avatars and the skins (#1182); Account debits the Cobbles
+# of an item or a skin for it, so it is a spender (IPurse).
+AVATAR="$(fresh_deploy Avatar "$AVATAR_CLASS" "$DEPLOYER_ARG" "$ACCOUNT")"
 
 echo "== wire"
-# Setup's reporter (Challenge), Economy's game (after the stake), Setup's wiring (D-25 E: Economy and Collection, read by
-# Challenge in one call at spawn and at game over), Collection's minter (Challenge; no Tutorial minter since D-21). One
-# multicall through the signer of what is still missing, one invoke each on devnet.
+# Missions' reporters (Challenge, Story) and purse (Account), Account's reporter (Missions), spender (Avatar) and economy,
+# Economy's game (after the stake), Challenge's wiring (Economy and Collection, its own since #1182, read in its storage at
+# spawn and at game over), Collection's minter (Challenge; no Tutorial minter since D-21). One multicall through the
+# signer of what is still missing, one invoke each on devnet.
 fr_settled wiring_tx || true
 WIRING_CALLS=()
 v WIRING_RAW fresh_wiring_calls
@@ -3433,9 +3451,10 @@ else
 fi
 v WIRING_RAW fresh_wiring_calls
 [[ -z "$WIRING_RAW" ]] || die "after the wiring, still missing: $(cut -d' ' -f2 <<<"$WIRING_RAW" | tr '\n' ' ')"
-[[ "$(hex_int "$(call "$CHALLENGE" setup)")" == "$(hex_int "$SETUP")" ]] || die "Challenge.setup() is not Setup"
-echo "   Setup: its reporters Challenge (game overs) and Story (the stars of the levels), its spender Avatar (the items' Cobbles); Challenge.setup() is Setup"
-echo "   Setup: wiring Economy and Collection; Collection: minter Challenge; Economy: game Challenge"
+[[ "$(hex_int "$(call "$CHALLENGE" missions)")" == "$(hex_int "$MISSIONS")" ]] || die "Challenge.missions() is not Missions"
+echo "   Missions: its reporters Challenge (game overs) and Story (the stars of the levels), its purse Account; Challenge.missions() is Missions"
+echo "   Account: its reporter Missions (the credits), its spender Avatar (the items' and skins' Cobbles), its economy Economy (the packs)"
+echo "   Challenge: wiring Economy and Collection; Collection: minter Challenge; Economy: game Challenge"
 # Challenge's guardian (PM, 2026-10-14): the deployer, set in this run (fresh_guardian_step).
 fresh_guardian_step
 # Challenge's VRF provider (#645): the mock, on devnet and for the Sepolia smoke (fresh_vrf_step; Cartridge's after it).
@@ -3467,8 +3486,8 @@ echo "   Economy: router MockRouter, pool its key with the limit 0, config burn 
 fi
 
 echo "== definitions"
-# The quests.md v1 and v2a sets on Setup, as its owner (D-24), in one multicall, before Setup's address reaches the deployment file's `contracts`
-# (claim_tutorial is one-shot: #346's audit). Each definition is read from Setup's storage first: a defined one is
+# The quests.md v1 and v2a sets on Missions, as its owner (D-24), in one multicall, before Missions' address reaches the deployment file's `contracts`
+# (claim_tutorial is one-shot: #346's audit). Each definition is read from Missions' storage first: a defined one is
 # not sent again (a definition cannot be sent twice: quiver refuses an id already defined).
 fresh_definitions_step
 
@@ -3498,7 +3517,8 @@ mkdir -p "$(dirname "$OUT")"
 python3 -I - "$OUT" "$NETWORK" "$CHAIN_ID" "$RPC_LABEL" "$DEPLOYED_AT" "$DEPLOYED_BLOCK" \
   "$DECIMALS" "$SYMBOL" "Faucet=$USDC=$USDC_CLASS" \
   "PavedToken=$PAVED=$PAVED_CLASS" "MockRouter=$ROUTER=$ROUTER_CLASS" "Vault=$VAULT=$VAULT_CLASS" \
-  "Economy=$ECONOMY=$ECONOMY_CLASS" "Challenge=$CHALLENGE=$CHALLENGE_CLASS" "Setup=$SETUP=$SETUP_CLASS" \
+  "Economy=$ECONOMY=$ECONOMY_CLASS" "Challenge=$CHALLENGE=$CHALLENGE_CLASS" "Account=$ACCOUNT=$ACCOUNT_CLASS" \
+  "Missions=$MISSIONS=$MISSIONS_CLASS" \
   "Collection=$COLLECTION=$COLLECTION_CLASS" "Story=$STORY=$STORY_CLASS" "MockVrfProvider=$VRF_FILE=$VRF_CLASS" \
   "Avatar=$AVATAR=$AVATAR_CLASS" \
   "test_paved=$TEST_PAVED" "${TEST_ACCOUNTS[@]}" <<'PY'
@@ -3514,7 +3534,7 @@ for item in items:
         # O-19: `0x` and 64 hex digits.
         c[name] = {"address": "0x%064x" % int(address, 16), "class_hash": "0x%064x" % int(class_hash, 16)}
 # One key per contract (F): devnet and Sepolia both run the Faucet and MockRouter (P-39); no old mock Token since F.
-names = ["Challenge", "Setup", "Collection", "Economy", "PavedToken", "Vault", "Faucet", "MockRouter", "Story", "Avatar"]
+names = ["Challenge", "Account", "Missions", "Collection", "Economy", "PavedToken", "Vault", "Faucet", "MockRouter", "Story", "Avatar"]
 # The VRF mock (#638): devnet only, so only when deployed.
 names += [k for k in ["MockVrfProvider"] if k in c]
 doc = {
@@ -3578,12 +3598,12 @@ print("   token", sys.argv[2], "owner the player, token_uri", json.dumps(attrs, 
 
 echo "== smoke"
 # Each transaction of the smoke is sent once: through the signer it is recorded (`fresh.smoke`), and a rerun reads what
-# landed (the game, its tiles, Economy's terms, Setup's flag) and cites it instead of sending again.
+# landed (the game, its tiles, Economy's terms, Missions' flag) and cites it instead of sending again.
 # P-42, P-56: the upgrade owner of every ownable contract is the deployer. PavedToken has no owner.
-for entry in "Economy=$ECONOMY" "Challenge=$CHALLENGE" "Setup=$SETUP" "Collection=$COLLECTION" "Vault=$VAULT" "Story=$STORY" "Avatar=$AVATAR"; do
+for entry in "Economy=$ECONOMY" "Challenge=$CHALLENGE" "Account=$ACCOUNT" "Missions=$MISSIONS" "Collection=$COLLECTION" "Vault=$VAULT" "Story=$STORY" "Avatar=$AVATAR"; do
   [[ "$(hex_int "$(call "${entry#*=}" owner)")" == "$DEPLOYER_INT" ]] || die "${entry%%=*}.owner() is not the deployer"
 done
-echo "   owner() of Economy, Challenge, Setup, Collection, Vault, Story and Avatar: the deployer"
+echo "   owner() of Economy, Challenge, Account, Missions, Collection, Vault, Story and Avatar: the deployer"
 # The VRF mock (#638, devnet only): no consume counted outside a transaction, and a salt's consume is not 0.
 if [[ "$NETWORK" == "devnet" ]]; then
   [[ "$(hex_int "$(call "$VRF" get_consume_count)")" == 0 ]] || die "MockVrfProvider.get_consume_count() is not 0"
@@ -3602,10 +3622,13 @@ else
   [[ "$VAULT_FEE" == "$EXIT_FEE" ]] || die "Vault.exit_fee() is $VAULT_FEE bps, not the default $EXIT_FEE"
 fi
 echo "   Vault: exit fee $VAULT_FEE bps"
-read -r WIRED_ECONOMY WIRED_COLLECTION <<<"$(call "$SETUP" wiring)"
+read -r WIRED_ECONOMY WIRED_COLLECTION <<<"$(call "$CHALLENGE" wiring)"
 [[ "$(hex_int "$WIRED_ECONOMY")" == "$(hex_int "$ECONOMY")" && "$(hex_int "$WIRED_COLLECTION")" == "$(hex_int "$COLLECTION")" ]] ||
-  die "Setup.wiring() is not (Economy, Collection)"
-echo "   Setup.wiring(): Economy and Collection"
+  die "Challenge.wiring() is not (Economy, Collection)"
+echo "   Challenge.wiring(): Economy and Collection"
+[[ "$(hex_int "$(call "$MISSIONS" purse)")" == "$(hex_int "$ACCOUNT")" ]] || die "Missions.purse() is not Account"
+[[ "$(hex_int "$(call "$ACCOUNT" economy)")" == "$(hex_int "$ECONOMY")" ]] || die "Account.economy() is not Economy"
+echo "   Missions.purse(): Account; Account.economy(): Economy"
 fresh_definitions_smoke
 read -r PRICE_TOKEN PRICE_LOW PRICE_HIGH <<<"$(call "$CHALLENGE" entry_price)"
 [[ "$(hex_int "$PRICE_TOKEN")" == "$(hex_int "$USDC")" ]] || die "entry_price token $PRICE_TOKEN is not the Faucet"
@@ -3719,7 +3742,7 @@ read -r -a BUILDER <<<"$(call "$CHALLENGE" builder "$PAID_ID" "$DEPLOYER_ARG")"
   die "Challenge.builder($PAID_ID) is not the four D-18 fields of the game and the player"
 echo "   game $PAID_ID: score $(hex_int "${GAME[4]}"), placed_count $(hex_int "${GAME[7]}"); builder(): the player, tile $(hex_int "${BUILDER[2]}"), plan $(hex_int "${BUILDER[3]}")"
 
-# The game over, reported to Setup: its QuestProgressed and AchievementProgressed (task 1, the game finished).
+# The game over, reported to Missions: its QuestProgressed and AchievementProgressed (task 1, the game finished).
 fr_settled smoke.surrender_tx || true
 read -r T_PLAYER T_RECORDED T_SETTLED T_REWARD <<<"$(terms "$PAID_ID")"
 if [[ "$T_RECORDED" == 1 ]]; then
@@ -3738,34 +3761,34 @@ REPORTED="$(rpc starknet_getTransactionReceipt "[\"$SURRENDER_TX\"]" | python3 -
 import sys, json
 d = json.load(sys.stdin)["result"]
 setup = int(sys.argv[1], 16)
-print(sum(1 for e in d["events"] if int(e["from_address"], 16) == setup))' "$SETUP")" ||
+print(sum(1 for e in d["events"] if int(e["from_address"], 16) == setup))' "$MISSIONS")" ||
   die "no receipt for the surrender of game $PAID_ID"
-[[ "$REPORTED" -ge 2 ]] || die "the surrender of game $PAID_ID emitted $REPORTED events from Setup, expected 2 or more"
-echo "   challenge game $PAID_ID surrendered, recorded by Economy, reported to Setup ($REPORTED events), tx $SURRENDER_TX"
+[[ "$REPORTED" -ge 2 ]] || die "the surrender of game $PAID_ID emitted $REPORTED events from Missions, expected 2 or more"
+echo "   challenge game $PAID_ID surrendered, recorded by Economy, reported to Missions ($REPORTED events), tx $SURRENDER_TX"
 check_token "$PAID_ID" true
 
-# The tutorial is off chain (D-21): its achievement is claimed on Setup, once per player. A claimed flag is not claimed
+# The tutorial is off chain (D-21): its achievement is claimed on Missions, once per player. A claimed flag is not claimed
 # again; devnet claims a second time, which does nothing (one flag).
 fr_settled smoke.claim_tx || true
-if [[ "$(hex_int "$(call "$SETUP" tutorial_claimed "$DEPLOYER_ARG")")" == 1 ]]; then
+if [[ "$(hex_int "$(call "$MISSIONS" tutorial_claimed "$DEPLOYER_ARG")")" == 1 ]]; then
   echo "   tutorial claimed already$( [[ -n "$(fr_get smoke.claim_tx)" ]] && echo ", tx $(fr_get smoke.claim_tx)"); not sent again"
 else
   RECORD_SENDING=smoke.claim_tx
-  CLAIM_TX="$(invoke "$SETUP" claim_tutorial)"
+  CLAIM_TX="$(invoke "$MISSIONS" claim_tutorial)"
   RECORD_SENDING=""
   fr_set "smoke.claim_tx=$CLAIM_TX"
-  [[ "$(hex_int "$(call "$SETUP" tutorial_claimed "$DEPLOYER_ARG")")" == 1 ]] || die "Setup.tutorial_claimed(player) is not true"
+  [[ "$(hex_int "$(call "$MISSIONS" tutorial_claimed "$DEPLOYER_ARG")")" == 1 ]] || die "Missions.tutorial_claimed(player) is not true"
   if [[ "$NETWORK" == "devnet" ]]; then
-    invoke "$SETUP" claim_tutorial >/dev/null
-    echo "   tutorial claimed on Setup, twice: one flag"
+    invoke "$MISSIONS" claim_tutorial >/dev/null
+    echo "   tutorial claimed on Missions, twice: one flag"
   else
-    echo "   tutorial claimed on Setup once, tx $CLAIM_TX"
+    echo "   tutorial claimed on Missions once, tx $CLAIM_TX"
   fi
 fi
 
 # A pack (cobbles v1, part 2, cobbles-v1.md 2.3): pack 1 bought by the player for itself, with the client's min_out (the
-# pool's quote of the whole price, less 1 %; no referrer). Setup pulls the price into Economy, whose `sell` runs the game's
-# split (Sold beside PackBought in the receipt), and credits the cobbles; Setup holds no USDC after it, Economy no PAVED.
+# pool's quote of the whole price, less 1 %; no referrer). Account pulls the price into Economy, whose `sell` runs the game's
+# split (Sold beside PackBought in the receipt), and credits the cobbles; Account holds no USDC after it, Economy no PAVED.
 # The USDC comes from the faucet unless the deployer holds it. Recorded as smoke.pack_tx; a rerun cites it. A complete
 # record without one (a record from before part 2) sends nothing.
 fr_settled smoke.pack_tx || true
@@ -3774,47 +3797,47 @@ if [[ -n "$(fr_get smoke.pack_tx)" ]]; then
 elif ((FRESH_COMPLETE)); then
   echo "   no pack bought in this record (complete: a rerun sends nothing)"
 else
-  read -r -a PACK <<<"$(call "$SETUP" pack 1)"
+  read -r -a PACK <<<"$(call "$ACCOUNT" pack 1)"
   PACK_COBBLES="$(hex_int "${PACK[0]}")"
   PACK_PRICE="$(hex_int "${PACK[1]}")"
   [[ "$PACK_COBBLES" == 50 && "$PACK_PRICE" == 5000000 && "$(hex_int "${PACK[2]}")" == 1 ]] ||
-    die "Setup.pack(1) is $PACK_COBBLES cobbles for $PACK_PRICE, not the table's 50 for 5000000, active"
+    die "Account.pack(1) is $PACK_COBBLES cobbles for $PACK_PRICE, not the table's 50 for 5000000, active"
   read -r HELD_LOW HELD_HIGH <<<"$(call "$USDC" balance_of "$DEPLOYER_ARG")"
   if python3 -I -c 'import sys;sys.exit(0 if int(sys.argv[1],16)+(int(sys.argv[2],16)<<128)<int(sys.argv[3]) else 1)' "$HELD_LOW" "$HELD_HIGH" "$PACK_PRICE"; then
     invoke "$USDC" mint "$DEPLOYER_ARG" $(u256 "$PACK_PRICE") >/dev/null
   fi
-  invoke "$USDC" approve "$SETUP" $(u256 "$PACK_PRICE") >/dev/null
+  invoke "$USDC" approve "$ACCOUNT" $(u256 "$PACK_PRICE") >/dev/null
   # The pack's swap is its burn quote only (D-31): burn_bps of the price, rounded down as Economy's split
   BURN_BPS="$(hex_int "$(call "$ECONOMY" split_bps | cut -d' ' -f1)")"
   PACK_QUOTE=$((PACK_PRICE * BURN_BPS / 10000))
   read -r SWAP_LOW _ <<<"$(call "$ECONOMY" quote_swap $(u256 "$PACK_QUOTE"))"
   MIN_OUT="$(python3 -I -c 'import sys;print(int(sys.argv[1],16)*99//100)' "$SWAP_LOW")"
-  COBBLES_BEFORE="$(hex_int "$(call "$SETUP" account "$DEPLOYER_ARG" | cut -d' ' -f1)")"
+  COBBLES_BEFORE="$(hex_int "$(call "$ACCOUNT" purse "$DEPLOYER_ARG" | cut -d' ' -f1)")"
   USDC_BEFORE="$(hex_int "$(call "$USDC" balance_of "$DEPLOYER_ARG" | cut -d' ' -f1)")"
   VAULT_BEFORE="$(hex_int "$(call "$USDC" balance_of "$VAULT" | cut -d' ' -f1)")"
   RECORD_SENDING=smoke.pack_tx
-  PACK_TX="$(invoke "$SETUP" buy_pack 1 0 $(u256 "$MIN_OUT"))"
+  PACK_TX="$(invoke "$ACCOUNT" buy_pack 1 0 $(u256 "$MIN_OUT"))"
   RECORD_SENDING=""
   fr_set "smoke.pack_tx=$PACK_TX"
   USDC_AFTER="$(hex_int "$(call "$USDC" balance_of "$DEPLOYER_ARG" | cut -d' ' -f1)")"
   [[ $((USDC_BEFORE - USDC_AFTER)) == "$PACK_PRICE" ]] || die "buy_pack moved $((USDC_BEFORE - USDC_AFTER)) USDC base units, expected $PACK_PRICE"
-  COBBLES_AFTER="$(hex_int "$(call "$SETUP" account "$DEPLOYER_ARG" | cut -d' ' -f1)")"
+  COBBLES_AFTER="$(hex_int "$(call "$ACCOUNT" purse "$DEPLOYER_ARG" | cut -d' ' -f1)")"
   [[ $((COBBLES_AFTER - COBBLES_BEFORE)) == "$PACK_COBBLES" ]] || die "buy_pack credited $((COBBLES_AFTER - COBBLES_BEFORE)) cobbles, expected $PACK_COBBLES"
-  [[ "$(hex_int "$(call "$USDC" balance_of "$SETUP" | cut -d' ' -f1)")" == 0 ]] || die "Setup holds USDC after buy_pack"
+  [[ "$(hex_int "$(call "$USDC" balance_of "$ACCOUNT" | cut -d' ' -f1)")" == 0 ]] || die "Account holds USDC after buy_pack"
   [[ "$(hex_int "$(call "$PAVED" balance_of "$ECONOMY" | cut -d' ' -f1)")" == 0 ]] || die "Economy holds PAVED after buy_pack"
   VAULT_AFTER="$(hex_int "$(call "$USDC" balance_of "$VAULT" | cut -d' ' -f1)")"
   gt "$VAULT_AFTER" "$VAULT_BEFORE" || die "buy_pack paid no USDC to the Vault"
-  # PackBought from Setup and Sold from Economy, in the same receipt
+  # PackBought from Account and Sold from Economy, in the same receipt
   SHOP_EVENTS="$(rpc starknet_getTransactionReceipt "[\"$PACK_TX\"]" | python3 -I -c '
 import sys, json
 d = json.load(sys.stdin)["result"]
 setup, economy = int(sys.argv[1], 16), int(sys.argv[2], 16)
-print(sum(1 for e in d["events"] if int(e["from_address"], 16) == setup), sum(1 for e in d["events"] if int(e["from_address"], 16) == economy))' "$SETUP" "$ECONOMY")" ||
+print(sum(1 for e in d["events"] if int(e["from_address"], 16) == setup), sum(1 for e in d["events"] if int(e["from_address"], 16) == economy))' "$ACCOUNT" "$ECONOMY")" ||
     die "no receipt for buy_pack"
   read -r SETUP_EVENTS ECONOMY_EVENTS <<<"$SHOP_EVENTS"
-  [[ "$SETUP_EVENTS" -ge 1 && "$ECONOMY_EVENTS" -ge 1 ]] || die "buy_pack emitted $SETUP_EVENTS events from Setup and $ECONOMY_EVENTS from Economy, expected 1 or more of each"
+  [[ "$SETUP_EVENTS" -ge 1 && "$ECONOMY_EVENTS" -ge 1 ]] || die "buy_pack emitted $SETUP_EVENTS events from Account and $ECONOMY_EVENTS from Economy, expected 1 or more of each"
   echo "   pack 1 bought (min_out $MIN_OUT), tx $PACK_TX: $PACK_PRICE USDC base units through Economy's split, $PACK_COBBLES cobbles"
-  echo "   credited ($COBBLES_BEFORE -> $COBBLES_AFTER), the Vault's PAVED grew by $((VAULT_AFTER - VAULT_BEFORE)) base units; Setup holds no USDC, Economy no PAVED"
+  echo "   credited ($COBBLES_BEFORE -> $COBBLES_AFTER), the Vault's PAVED grew by $((VAULT_AFTER - VAULT_BEFORE)) base units; Account holds no USDC, Economy no PAVED"
 fi
 
 # A skin (cobbles v1, part 3, cobbles-v1.md 5.3): the plan of theme 1 priced 50 (plan 13, the commonest) bought with the pack's
@@ -3828,17 +3851,17 @@ if [[ -n "$(fr_get smoke.skin_tx)" ]]; then
 elif ((FRESH_COMPLETE)); then
   echo "   no skin bought in this record (complete: a rerun sends nothing)"
 else
-  SKIN_PRICE="$(hex_int "$(call "$SETUP" skin_price "$SKIN_THEME" "$SKIN_PLAN")")"
-  [[ "$SKIN_PRICE" == "${FRESH_SKIN_PRICES[SKIN_PLAN - 1]}" ]] || die "Setup.skin_price($SKIN_THEME, $SKIN_PLAN) is $SKIN_PRICE, not the table's ${FRESH_SKIN_PRICES[SKIN_PLAN - 1]}"
-  COBBLES_BEFORE="$(hex_int "$(call "$SETUP" account "$DEPLOYER_ARG" | cut -d' ' -f1)")"
+  SKIN_PRICE="$(hex_int "$(call "$AVATAR" skin_price "$SKIN_THEME" "$SKIN_PLAN")")"
+  [[ "$SKIN_PRICE" == "${FRESH_SKIN_PRICES[SKIN_PLAN - 1]}" ]] || die "Avatar.skin_price($SKIN_THEME, $SKIN_PLAN) is $SKIN_PRICE, not the table's ${FRESH_SKIN_PRICES[SKIN_PLAN - 1]}"
+  COBBLES_BEFORE="$(hex_int "$(call "$ACCOUNT" purse "$DEPLOYER_ARG" | cut -d' ' -f1)")"
   [[ "$COBBLES_BEFORE" -ge "$SKIN_PRICE" ]] || die "the deployer holds $COBBLES_BEFORE cobbles, under the skin's $SKIN_PRICE"
   RECORD_SENDING=smoke.skin_tx
-  SKIN_TX="$(invoke "$SETUP" buy_skin "$SKIN_THEME" "$SKIN_PLAN")"
+  SKIN_TX="$(invoke "$AVATAR" buy_skin "$SKIN_THEME" "$SKIN_PLAN")"
   RECORD_SENDING=""
   fr_set "smoke.skin_tx=$SKIN_TX"
-  COBBLES_AFTER="$(hex_int "$(call "$SETUP" account "$DEPLOYER_ARG" | cut -d' ' -f1)")"
+  COBBLES_AFTER="$(hex_int "$(call "$ACCOUNT" purse "$DEPLOYER_ARG" | cut -d' ' -f1)")"
   [[ $((COBBLES_BEFORE - COBBLES_AFTER)) == "$SKIN_PRICE" ]] || die "buy_skin spent $((COBBLES_BEFORE - COBBLES_AFTER)) cobbles, expected $SKIN_PRICE"
-  [[ "$(hex_int "$(call "$SETUP" skins "$DEPLOYER_ARG" "$SKIN_THEME")")" == $((1 << SKIN_PLAN)) ]] || die "Setup.skins(deployer, $SKIN_THEME) is not the bit of plan $SKIN_PLAN"
+  [[ "$(hex_int "$(call "$AVATAR" skins "$DEPLOYER_ARG" "$SKIN_THEME")")" == $((1 << SKIN_PLAN)) ]] || die "Avatar.skins(deployer, $SKIN_THEME) is not the bit of plan $SKIN_PLAN"
   echo "   skin of plan $SKIN_PLAN in theme $SKIN_THEME bought, tx $SKIN_TX: $SKIN_PRICE cobbles ($COBBLES_BEFORE -> $COBBLES_AFTER), not activated"
 fi
 

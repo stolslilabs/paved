@@ -1,8 +1,8 @@
 [
   {
     "type": "impl",
-    "name": "SetupImpl",
-    "interface_name": "paved::systems::setup::ISetup"
+    "name": "MissionsImpl",
+    "interface_name": "paved::systems::missions::IMissions"
   },
   {
     "type": "struct",
@@ -161,22 +161,8 @@
     ]
   },
   {
-    "type": "struct",
-    "name": "paved::systems::setup::Wiring",
-    "members": [
-      {
-        "name": "economy",
-        "type": "core::starknet::contract_address::ContractAddress"
-      },
-      {
-        "name": "collection",
-        "type": "core::starknet::contract_address::ContractAddress"
-      }
-    ]
-  },
-  {
     "type": "interface",
-    "name": "paved::systems::setup::ISetup",
+    "name": "paved::systems::missions::IMissions",
     "items": [
       {
         "type": "function",
@@ -327,10 +313,10 @@
       },
       {
         "type": "function",
-        "name": "set_economy",
+        "name": "set_purse",
         "inputs": [
           {
-            "name": "economy",
+            "name": "purse",
             "type": "core::starknet::contract_address::ContractAddress"
           }
         ],
@@ -339,23 +325,11 @@
       },
       {
         "type": "function",
-        "name": "set_collection",
-        "inputs": [
-          {
-            "name": "collection",
-            "type": "core::starknet::contract_address::ContractAddress"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "wiring",
+        "name": "purse",
         "inputs": [],
         "outputs": [
           {
-            "type": "paved::systems::setup::Wiring"
+            "type": "core::starknet::contract_address::ContractAddress"
           }
         ],
         "state_mutability": "view"
@@ -364,17 +338,13 @@
   },
   {
     "type": "impl",
-    "name": "SetupCobblesImpl",
-    "interface_name": "paved::systems::setup::ISetupCobbles"
+    "name": "MissionsCobblesImpl",
+    "interface_name": "paved::systems::missions::IMissionsCobbles"
   },
   {
     "type": "struct",
-    "name": "paved::systems::setup::Account",
+    "name": "paved::systems::missions::Record",
     "members": [
-      {
-        "name": "cobbles",
-        "type": "core::integer::u64"
-      },
       {
         "name": "credits",
         "type": "core::integer::u16"
@@ -402,16 +372,12 @@
       {
         "name": "achievements_claimed",
         "type": "core::integer::u64"
-      },
-      {
-        "name": "xp",
-        "type": "core::integer::u32"
       }
     ]
   },
   {
     "type": "struct",
-    "name": "paved::systems::setup::Progress",
+    "name": "paved::systems::missions::Progress",
     "members": [
       {
         "name": "games",
@@ -441,7 +407,7 @@
   },
   {
     "type": "struct",
-    "name": "paved::systems::setup::QuestCobbles",
+    "name": "paved::systems::missions::QuestCobbles",
     "members": [
       {
         "name": "cobbles",
@@ -471,7 +437,7 @@
   },
   {
     "type": "struct",
-    "name": "paved::systems::setup::AchievementCobbles",
+    "name": "paved::systems::missions::AchievementCobbles",
     "members": [
       {
         "name": "cobbles",
@@ -489,7 +455,7 @@
   },
   {
     "type": "interface",
-    "name": "paved::systems::setup::ISetupCobbles",
+    "name": "paved::systems::missions::IMissionsCobbles",
     "items": [
       {
         "type": "function",
@@ -593,7 +559,7 @@
       },
       {
         "type": "function",
-        "name": "account",
+        "name": "record",
         "inputs": [
           {
             "name": "player_id",
@@ -602,7 +568,7 @@
         ],
         "outputs": [
           {
-            "type": "paved::systems::setup::Account"
+            "type": "paved::systems::missions::Record"
           }
         ],
         "state_mutability": "view"
@@ -622,7 +588,7 @@
         ],
         "outputs": [
           {
-            "type": "paved::systems::setup::Progress"
+            "type": "paved::systems::missions::Progress"
           }
         ],
         "state_mutability": "view"
@@ -642,7 +608,7 @@
         ],
         "outputs": [
           {
-            "type": "paved::systems::setup::Progress"
+            "type": "paved::systems::missions::Progress"
           }
         ],
         "state_mutability": "view"
@@ -658,7 +624,7 @@
         ],
         "outputs": [
           {
-            "type": "paved::systems::setup::QuestCobbles"
+            "type": "paved::systems::missions::QuestCobbles"
           }
         ],
         "state_mutability": "view"
@@ -674,7 +640,7 @@
         ],
         "outputs": [
           {
-            "type": "paved::systems::setup::AchievementCobbles"
+            "type": "paved::systems::missions::AchievementCobbles"
           }
         ],
         "state_mutability": "view"
@@ -683,12 +649,12 @@
   },
   {
     "type": "impl",
-    "name": "SetupStoryImpl",
-    "interface_name": "paved::systems::setup::ISetupStory"
+    "name": "MissionsStoryImpl",
+    "interface_name": "paved::systems::missions::IMissionsStory"
   },
   {
     "type": "interface",
-    "name": "paved::systems::setup::ISetupStory",
+    "name": "paved::systems::missions::IMissionsStory",
     "items": [
       {
         "type": "function",
@@ -726,12 +692,12 @@
   },
   {
     "type": "impl",
-    "name": "SetupLeagueImpl",
-    "interface_name": "paved::systems::setup::ISetupLeague"
+    "name": "MissionsLeagueImpl",
+    "interface_name": "paved::systems::missions::IMissionsLeague"
   },
   {
     "type": "struct",
-    "name": "paved::systems::setup::PvpProgress",
+    "name": "paved::systems::missions::PvpProgress",
     "members": [
       {
         "name": "attacks",
@@ -757,7 +723,7 @@
   },
   {
     "type": "interface",
-    "name": "paved::systems::setup::ISetupLeague",
+    "name": "paved::systems::missions::IMissionsLeague",
     "items": [
       {
         "type": "function",
@@ -858,7 +824,7 @@
         ],
         "outputs": [
           {
-            "type": "paved::systems::setup::PvpProgress"
+            "type": "paved::systems::missions::PvpProgress"
           }
         ],
         "state_mutability": "view"
@@ -867,349 +833,12 @@
   },
   {
     "type": "impl",
-    "name": "SetupLevelImpl",
-    "interface_name": "paved::systems::setup::ISetupLevel"
-  },
-  {
-    "type": "struct",
-    "name": "paved::systems::setup::PlayerLevel",
-    "members": [
-      {
-        "name": "xp",
-        "type": "core::integer::u32"
-      },
-      {
-        "name": "level",
-        "type": "core::integer::u16"
-      },
-      {
-        "name": "floor",
-        "type": "core::integer::u32"
-      },
-      {
-        "name": "next",
-        "type": "core::integer::u32"
-      }
-    ]
+    "name": "MissionsRewardsImpl",
+    "interface_name": "paved::systems::missions::IMissionsRewards"
   },
   {
     "type": "interface",
-    "name": "paved::systems::setup::ISetupLevel",
-    "items": [
-      {
-        "type": "function",
-        "name": "credit_xp",
-        "inputs": [
-          {
-            "name": "player_id",
-            "type": "core::felt252"
-          },
-          {
-            "name": "source",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "xp",
-            "type": "core::integer::u32"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "player_level",
-        "inputs": [
-          {
-            "name": "player_id",
-            "type": "core::felt252"
-          }
-        ],
-        "outputs": [
-          {
-            "type": "paved::systems::setup::PlayerLevel"
-          }
-        ],
-        "state_mutability": "view"
-      }
-    ]
-  },
-  {
-    "type": "impl",
-    "name": "SetupPacksImpl",
-    "interface_name": "paved::systems::setup::ISetupPacks"
-  },
-  {
-    "type": "struct",
-    "name": "core::integer::u256",
-    "members": [
-      {
-        "name": "low",
-        "type": "core::integer::u128"
-      },
-      {
-        "name": "high",
-        "type": "core::integer::u128"
-      }
-    ]
-  },
-  {
-    "type": "struct",
-    "name": "paved::systems::setup::Pack",
-    "members": [
-      {
-        "name": "cobbles",
-        "type": "core::integer::u32"
-      },
-      {
-        "name": "price",
-        "type": "core::integer::u128"
-      },
-      {
-        "name": "active",
-        "type": "core::bool"
-      }
-    ]
-  },
-  {
-    "type": "interface",
-    "name": "paved::systems::setup::ISetupPacks",
-    "items": [
-      {
-        "type": "function",
-        "name": "set_pack",
-        "inputs": [
-          {
-            "name": "pack_id",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "cobbles",
-            "type": "core::integer::u32"
-          },
-          {
-            "name": "price",
-            "type": "core::integer::u128"
-          },
-          {
-            "name": "active",
-            "type": "core::bool"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "buy_pack",
-        "inputs": [
-          {
-            "name": "pack_id",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "referrer",
-            "type": "core::starknet::contract_address::ContractAddress"
-          },
-          {
-            "name": "min_out",
-            "type": "core::integer::u256"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "pack",
-        "inputs": [
-          {
-            "name": "pack_id",
-            "type": "core::integer::u8"
-          }
-        ],
-        "outputs": [
-          {
-            "type": "paved::systems::setup::Pack"
-          }
-        ],
-        "state_mutability": "view"
-      }
-    ]
-  },
-  {
-    "type": "impl",
-    "name": "SetupSkinsImpl",
-    "interface_name": "paved::systems::setup::ISetupSkins"
-  },
-  {
-    "type": "struct",
-    "name": "core::array::Span::<(core::integer::u8, core::integer::u8)>",
-    "members": [
-      {
-        "name": "snapshot",
-        "type": "@core::array::Array::<(core::integer::u8, core::integer::u8)>"
-      }
-    ]
-  },
-  {
-    "type": "interface",
-    "name": "paved::systems::setup::ISetupSkins",
-    "items": [
-      {
-        "type": "function",
-        "name": "set_skin_price",
-        "inputs": [
-          {
-            "name": "theme",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "plan",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "cobbles",
-            "type": "core::integer::u8"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "buy_skin",
-        "inputs": [
-          {
-            "name": "theme",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "plan",
-            "type": "core::integer::u8"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "set_skins",
-        "inputs": [
-          {
-            "name": "changes",
-            "type": "core::array::Span::<(core::integer::u8, core::integer::u8)>"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "skin_price",
-        "inputs": [
-          {
-            "name": "theme",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "plan",
-            "type": "core::integer::u8"
-          }
-        ],
-        "outputs": [
-          {
-            "type": "core::integer::u8"
-          }
-        ],
-        "state_mutability": "view"
-      },
-      {
-        "type": "function",
-        "name": "skins",
-        "inputs": [
-          {
-            "name": "player_id",
-            "type": "core::felt252"
-          },
-          {
-            "name": "theme",
-            "type": "core::integer::u8"
-          }
-        ],
-        "outputs": [
-          {
-            "type": "core::integer::u32"
-          }
-        ],
-        "state_mutability": "view"
-      },
-      {
-        "type": "function",
-        "name": "active_skins",
-        "inputs": [
-          {
-            "name": "player_id",
-            "type": "core::felt252"
-          }
-        ],
-        "outputs": [
-          {
-            "type": "core::array::Array::<core::integer::u8>"
-          }
-        ],
-        "state_mutability": "view"
-      },
-      {
-        "type": "function",
-        "name": "set_skin_tier",
-        "inputs": [
-          {
-            "name": "theme",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "plan",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "min_tier",
-            "type": "core::integer::u8"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "skin_tier",
-        "inputs": [
-          {
-            "name": "theme",
-            "type": "core::integer::u8"
-          },
-          {
-            "name": "plan",
-            "type": "core::integer::u8"
-          }
-        ],
-        "outputs": [
-          {
-            "type": "core::integer::u8"
-          }
-        ],
-        "state_mutability": "view"
-      }
-    ]
-  },
-  {
-    "type": "impl",
-    "name": "SetupRewardsImpl",
-    "interface_name": "paved::systems::setup::ISetupRewards"
-  },
-  {
-    "type": "interface",
-    "name": "paved::systems::setup::ISetupRewards",
+    "name": "paved::systems::missions::IMissionsRewards",
     "items": [
       {
         "type": "function",
@@ -1249,73 +878,6 @@
           {
             "name": "cobbles",
             "type": "core::integer::u8"
-          }
-        ],
-        "outputs": [
-          {
-            "type": "core::integer::u64"
-          }
-        ],
-        "state_mutability": "external"
-      }
-    ]
-  },
-  {
-    "type": "impl",
-    "name": "SetupSpendImpl",
-    "interface_name": "paved::systems::setup::ISetupSpend"
-  },
-  {
-    "type": "interface",
-    "name": "paved::systems::setup::ISetupSpend",
-    "items": [
-      {
-        "type": "function",
-        "name": "set_spender",
-        "inputs": [
-          {
-            "name": "spender",
-            "type": "core::starknet::contract_address::ContractAddress"
-          },
-          {
-            "name": "allowed",
-            "type": "core::bool"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "is_spender",
-        "inputs": [
-          {
-            "name": "spender",
-            "type": "core::starknet::contract_address::ContractAddress"
-          }
-        ],
-        "outputs": [
-          {
-            "type": "core::bool"
-          }
-        ],
-        "state_mutability": "view"
-      },
-      {
-        "type": "function",
-        "name": "spend_cobbles",
-        "inputs": [
-          {
-            "name": "player_id",
-            "type": "core::felt252"
-          },
-          {
-            "name": "cobbles",
-            "type": "core::integer::u32"
-          },
-          {
-            "name": "reason",
-            "type": "core::felt252"
           }
         ],
         "outputs": [
@@ -1753,31 +1315,7 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::setup::Setup::EconomySet",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "economy",
-        "type": "core::starknet::contract_address::ContractAddress",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::systems::setup::Setup::CollectionSet",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "collection",
-        "type": "core::starknet::contract_address::ContractAddress",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::systems::setup::Setup::QuestCobblesSet",
+    "name": "paved::components::missions::MissionsComponent::QuestCobblesSet",
     "kind": "struct",
     "members": [
       {
@@ -1799,7 +1337,7 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::setup::Setup::AchievementCobblesSet",
+    "name": "paved::components::missions::MissionsComponent::AchievementCobblesSet",
     "kind": "struct",
     "members": [
       {
@@ -1816,7 +1354,7 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::setup::Setup::CobblesClaimed",
+    "name": "paved::components::missions::MissionsComponent::CobblesClaimed",
     "kind": "struct",
     "members": [
       {
@@ -1853,7 +1391,7 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::setup::Setup::CreditClaimed",
+    "name": "paved::components::missions::MissionsComponent::CreditClaimed",
     "kind": "struct",
     "members": [
       {
@@ -1880,7 +1418,7 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::setup::Setup::CreditSpent",
+    "name": "paved::components::missions::MissionsComponent::CreditSpent",
     "kind": "struct",
     "members": [
       {
@@ -1902,223 +1440,51 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::setup::Setup::PackSet",
-    "kind": "struct",
-    "members": [
+    "name": "paved::components::missions::MissionsComponent::Event",
+    "kind": "enum",
+    "variants": [
       {
-        "name": "pack_id",
-        "type": "core::integer::u8",
-        "kind": "key"
+        "name": "QuestCobblesSet",
+        "type": "paved::components::missions::MissionsComponent::QuestCobblesSet",
+        "kind": "nested"
       },
       {
-        "name": "cobbles",
-        "type": "core::integer::u32",
-        "kind": "data"
+        "name": "AchievementCobblesSet",
+        "type": "paved::components::missions::MissionsComponent::AchievementCobblesSet",
+        "kind": "nested"
       },
       {
-        "name": "price",
-        "type": "core::integer::u128",
-        "kind": "data"
+        "name": "CobblesClaimed",
+        "type": "paved::components::missions::MissionsComponent::CobblesClaimed",
+        "kind": "nested"
       },
       {
-        "name": "active",
-        "type": "core::bool",
-        "kind": "data"
+        "name": "CreditClaimed",
+        "type": "paved::components::missions::MissionsComponent::CreditClaimed",
+        "kind": "nested"
+      },
+      {
+        "name": "CreditSpent",
+        "type": "paved::components::missions::MissionsComponent::CreditSpent",
+        "kind": "nested"
       }
     ]
   },
   {
     "type": "event",
-    "name": "paved::systems::setup::Setup::PackBought",
+    "name": "paved::systems::missions::Missions::PurseSet",
     "kind": "struct",
     "members": [
       {
-        "name": "player_id",
-        "type": "core::felt252",
-        "kind": "key"
-      },
-      {
-        "name": "pack_id",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "cobbles",
-        "type": "core::integer::u32",
-        "kind": "data"
-      },
-      {
-        "name": "price",
-        "type": "core::integer::u128",
-        "kind": "data"
-      },
-      {
-        "name": "referrer",
+        "name": "purse",
         "type": "core::starknet::contract_address::ContractAddress",
         "kind": "data"
-      },
-      {
-        "name": "balance",
-        "type": "core::integer::u64",
-        "kind": "data"
       }
     ]
   },
   {
     "type": "event",
-    "name": "paved::systems::setup::Setup::SkinPriced",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "theme",
-        "type": "core::integer::u8",
-        "kind": "key"
-      },
-      {
-        "name": "plan",
-        "type": "core::integer::u8",
-        "kind": "key"
-      },
-      {
-        "name": "cobbles",
-        "type": "core::integer::u8",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::systems::setup::Setup::SkinBought",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "player_id",
-        "type": "core::felt252",
-        "kind": "key"
-      },
-      {
-        "name": "theme",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "plan",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "cobbles",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "balance",
-        "type": "core::integer::u64",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::systems::setup::Setup::SkinsActivated",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "player_id",
-        "type": "core::felt252",
-        "kind": "key"
-      },
-      {
-        "name": "active",
-        "type": "core::felt252",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::systems::setup::Setup::XpGained",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "player_id",
-        "type": "core::felt252",
-        "kind": "key"
-      },
-      {
-        "name": "source",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "xp",
-        "type": "core::integer::u32",
-        "kind": "data"
-      },
-      {
-        "name": "total",
-        "type": "core::integer::u32",
-        "kind": "data"
-      },
-      {
-        "name": "level",
-        "type": "core::integer::u16",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::systems::setup::Setup::SpenderSet",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "spender",
-        "type": "core::starknet::contract_address::ContractAddress",
-        "kind": "key"
-      },
-      {
-        "name": "allowed",
-        "type": "core::bool",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::systems::setup::Setup::CobblesSpent",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "player_id",
-        "type": "core::felt252",
-        "kind": "key"
-      },
-      {
-        "name": "spender",
-        "type": "core::starknet::contract_address::ContractAddress",
-        "kind": "data"
-      },
-      {
-        "name": "reason",
-        "type": "core::felt252",
-        "kind": "data"
-      },
-      {
-        "name": "cobbles",
-        "type": "core::integer::u32",
-        "kind": "data"
-      },
-      {
-        "name": "balance",
-        "type": "core::integer::u64",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::systems::setup::Setup::RewardsSet",
+    "name": "paved::systems::missions::Missions::RewardsSet",
     "kind": "struct",
     "members": [
       {
@@ -2130,29 +1496,7 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::setup::Setup::SkinTierSet",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "theme",
-        "type": "core::integer::u8",
-        "kind": "key"
-      },
-      {
-        "name": "plan",
-        "type": "core::integer::u8",
-        "kind": "key"
-      },
-      {
-        "name": "min_tier",
-        "type": "core::integer::u8",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::systems::setup::Setup::Event",
+    "name": "paved::systems::missions::Missions::Event",
     "kind": "enum",
     "variants": [
       {
@@ -2176,88 +1520,18 @@
         "kind": "flat"
       },
       {
-        "name": "EconomySet",
-        "type": "paved::systems::setup::Setup::EconomySet",
-        "kind": "nested"
+        "name": "MissionsEvent",
+        "type": "paved::components::missions::MissionsComponent::Event",
+        "kind": "flat"
       },
       {
-        "name": "CollectionSet",
-        "type": "paved::systems::setup::Setup::CollectionSet",
-        "kind": "nested"
-      },
-      {
-        "name": "QuestCobblesSet",
-        "type": "paved::systems::setup::Setup::QuestCobblesSet",
-        "kind": "nested"
-      },
-      {
-        "name": "AchievementCobblesSet",
-        "type": "paved::systems::setup::Setup::AchievementCobblesSet",
-        "kind": "nested"
-      },
-      {
-        "name": "CobblesClaimed",
-        "type": "paved::systems::setup::Setup::CobblesClaimed",
-        "kind": "nested"
-      },
-      {
-        "name": "CreditClaimed",
-        "type": "paved::systems::setup::Setup::CreditClaimed",
-        "kind": "nested"
-      },
-      {
-        "name": "CreditSpent",
-        "type": "paved::systems::setup::Setup::CreditSpent",
-        "kind": "nested"
-      },
-      {
-        "name": "PackSet",
-        "type": "paved::systems::setup::Setup::PackSet",
-        "kind": "nested"
-      },
-      {
-        "name": "PackBought",
-        "type": "paved::systems::setup::Setup::PackBought",
-        "kind": "nested"
-      },
-      {
-        "name": "SkinPriced",
-        "type": "paved::systems::setup::Setup::SkinPriced",
-        "kind": "nested"
-      },
-      {
-        "name": "SkinBought",
-        "type": "paved::systems::setup::Setup::SkinBought",
-        "kind": "nested"
-      },
-      {
-        "name": "SkinsActivated",
-        "type": "paved::systems::setup::Setup::SkinsActivated",
-        "kind": "nested"
-      },
-      {
-        "name": "XpGained",
-        "type": "paved::systems::setup::Setup::XpGained",
-        "kind": "nested"
-      },
-      {
-        "name": "SpenderSet",
-        "type": "paved::systems::setup::Setup::SpenderSet",
-        "kind": "nested"
-      },
-      {
-        "name": "CobblesSpent",
-        "type": "paved::systems::setup::Setup::CobblesSpent",
+        "name": "PurseSet",
+        "type": "paved::systems::missions::Missions::PurseSet",
         "kind": "nested"
       },
       {
         "name": "RewardsSet",
-        "type": "paved::systems::setup::Setup::RewardsSet",
-        "kind": "nested"
-      },
-      {
-        "name": "SkinTierSet",
-        "type": "paved::systems::setup::Setup::SkinTierSet",
+        "type": "paved::systems::missions::Missions::RewardsSet",
         "kind": "nested"
       }
     ]

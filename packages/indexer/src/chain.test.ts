@@ -2,9 +2,9 @@ import { describe, expect, test } from "vitest";
 import { BadAnswer, CHUNK_SIZE, Chain, RpcError, httpRpc, parseRpcUrl, redact, sameBlock } from "./chain.ts";
 import { RateLimited, retryAfterMs } from "./throttle.ts";
 import { SELECTORS } from "./events.ts";
-import { COLLECTION, ECONOMY, CHALLENGE, FakeNode, SETUP, VAULT, ev } from "./testing/fake-node.ts";
+import { COLLECTION, ECONOMY, CHALLENGE, FakeNode, ACCOUNT, MISSIONS, VAULT, ev } from "./testing/fake-node.ts";
 
-const chainOf = (node: FakeNode) => new Chain(node.rpc, { challenge: CHALLENGE, setup: SETUP, economy: ECONOMY, collection: COLLECTION });
+const chainOf = (node: FakeNode) => new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, collection: COLLECTION });
 
 describe("the URL", () => {
   test("only http(s) is accepted, and a log never holds any part of it", () => {
@@ -59,14 +59,14 @@ describe("the reader", () => {
     const events = await chain.events((await chain.header(1))!);
     expect(events).toHaveLength(CHUNK_SIZE + 5 + 1 + 2 + 3);
     expect(events.slice(CHUNK_SIZE + 5).map((e) => [e.source, e.transactionIndex, e.eventIndex])).toEqual([
-      ["setup", 1, 0],
-      ["setup", 2, 0],
-      ["setup", 2, 1],
+      ["challenge", 1, 0],
+      ["missions", 2, 0],
+      ["missions", 2, 1],
       ["challenge", 3, 0],
       ["economy", 3, 1],
       ["collection", 3, 2],
     ]);
-    expect(node.calls.filter((call) => call === "starknet_getEvents").length).toBe(2 + 1 + 1 + 1); // Challenge's two pages, then one per other contract
+    expect(node.calls.filter((call) => call === "starknet_getEvents").length).toBe(2 + 1 + 1 + 1 + 1); // Challenge's two pages, then one per other contract
   });
 
   test("an event of another block, of another contract, or without its position is a BadAnswer", async () => {
@@ -101,7 +101,7 @@ describe("the reader", () => {
     node.beforeCall = (method, params) => {
       if (method === "starknet_getEvents") filters.push((params as { filter: (typeof filters)[number] }).filter);
     };
-    const chain = new Chain(node.rpc, { challenge: CHALLENGE, setup: SETUP, economy: ECONOMY, collection: COLLECTION, vault: VAULT });
+    const chain = new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, collection: COLLECTION, vault: VAULT });
     const vaultOf = (events: { source: string; keys: string[]; transactionIndex: number; eventIndex: number }[]) =>
       events.filter((e) => e.source === "vault").map((e) => [e.keys[0], e.transactionIndex, e.eventIndex]);
     // The positions are the node's: the events the filter left out still count in the transaction.
@@ -120,13 +120,13 @@ describe("the reader", () => {
       else expect(filter, filter.address).not.toHaveProperty("keys");
     }
     expect(filters.filter((f) => BigInt(f.address) === BigInt(VAULT))).toHaveLength(2);
-    expect(filters).toHaveLength(2 * 5);
+    expect(filters).toHaveLength(2 * 6);
   });
 
   test("a node that does not honour the Vault's keys is a BadAnswer", async () => {
     const node = new FakeNode();
     node.mine([ev.vaultClaimed(0xa1, 1n)]);
-    const chain = new Chain(node.rpc, { challenge: CHALLENGE, setup: SETUP, economy: ECONOMY, vault: VAULT });
+    const chain = new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, vault: VAULT });
     const block = (await chain.header(1))!;
     // The node answers the Vault's other events too (here a `Paid`), or one with no key at all.
     for (const keys of [[ev.vaultPaid(1, 1n).keys[0]!, "0x1"], [ev.vaultTransfer(1, 2, 1n).keys[0]!, "0x1", "0x2"], []]) {

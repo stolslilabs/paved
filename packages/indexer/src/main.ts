@@ -109,7 +109,8 @@ const depth: Depth =
     : integer(values.depth, "depth", undefined, 1);
 const config = {
   challenge: deployment.challenge,
-  setup: deployment.setup,
+  account: deployment.account,
+  missions: deployment.missions,
   economy: deployment.economy,
   collection: deployment.collection,
   arena: deployment.arena,
@@ -221,7 +222,8 @@ const server = serve(indexer, {
     fromBlock: config.from,
     contracts: {
       challenge: config.challenge,
-      setup: config.setup,
+      account: config.account,
+      missions: config.missions,
       economy: config.economy,
       collection: config.collection ?? null,
       // Appended only with an Arena: a client from before #647 reads no null it does not know.

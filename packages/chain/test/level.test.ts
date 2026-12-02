@@ -1,4 +1,4 @@
-/** The player's XP and level (#641, `docs/architecture/xp-level.md`): `Setup.player_level`, the curve, the fake. */
+/** The player's XP and level (#641, `docs/architecture/xp-level.md`): `Account.player_level`, the curve, the fake. */
 import { describe, expect, test } from "vitest";
 import { createCodecs } from "../src/abis";
 import { resolveDeployment } from "../src/deployment";
@@ -6,11 +6,11 @@ import { LEVEL_STEP, MAX_XP, PLAYER_LEVEL_FIELDS, levelFloor, levelOf, playerLev
 import { FAKE_ROUTER_FILE } from "../src/testing";
 import { FakeGameViews, RpcGameViews, type CallProvider } from "../src/views";
 
-const ADDR = { Challenge: "0x2", Setup: "0x3" };
+const ADDR = { Challenge: "0x2", Account: "0x3" };
 const PLAYER = "0x5";
 const base = resolveDeployment({ network: "devnet", file: FAKE_ROUTER_FILE, env: { rpcUrl: "http://x", addresses: ADDR } });
 
-describe("the curve mirrors Setup's level_of and level_floor", () => {
+describe("the curve mirrors Account's level_of and level_floor", () => {
   test("level L starts at 50 L (L - 1) XP", () => {
     expect(LEVEL_STEP).toBe(100);
     const table: [number, number][] = [[1, 0], [2, 100], [3, 300], [4, 600], [5, 1000], [10, 4500], [20, 19000], [30, 43500]];
@@ -35,12 +35,12 @@ describe("the curve mirrors Setup's level_of and level_floor", () => {
   });
 });
 
-describe("Setup.player_level", () => {
-  test("PlayerLevel has the ABI's fields, in order; Setup has player_level and credit_xp", () => {
+describe("Account.player_level", () => {
+  test("PlayerLevel has the ABI's fields, in order; Account has player_level and credit_xp", () => {
     const codecs = createCodecs();
-    expect(codecs.Setup.structFields("paved::systems::setup::PlayerLevel")).toEqual(PLAYER_LEVEL_FIELDS);
-    expect(codecs.Setup.hasFunction("player_level")).toBe(true);
-    expect(codecs.Setup.hasFunction("credit_xp")).toBe(true);
+    expect(codecs.Account.structFields("paved::systems::account::PlayerLevel")).toEqual(PLAYER_LEVEL_FIELDS);
+    expect(codecs.Account.hasFunction("player_level")).toBe(true);
+    expect(codecs.Account.hasFunction("credit_xp")).toBe(true);
   });
 
   test("the RPC view decodes the XP, the level and its floors", async () => {
@@ -48,7 +48,7 @@ describe("Setup.player_level", () => {
     const provider: CallProvider = { callContract: async (call) => (calls.push(call), ["0x7d", "0x2", "0x64", "0x12c"]) };
     const views = new RpcGameViews(provider, base, createCodecs());
     expect(await views.playerLevel(PLAYER)).toEqual({ xp: 125, level: 2, floor: 100, next: 300 });
-    expect(calls).toEqual([expect.objectContaining({ contractAddress: ADDR.Setup, entrypoint: "player_level", calldata: ["0x5"] })]);
+    expect(calls).toEqual([expect.objectContaining({ contractAddress: ADDR.Account, entrypoint: "player_level", calldata: ["0x5"] })]);
   });
 
   test("the fake answers from the Cobbles account's XP; a player with none is level 1", async () => {

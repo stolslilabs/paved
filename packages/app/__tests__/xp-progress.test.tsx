@@ -17,7 +17,7 @@ const wrap = (ui: ReactNode, reduced: "never" | "always" = "never") => (
 );
 
 describe("usePlayerProgress (#625, #641)", () => {
-  it("reads Setup.player_level: the XP made in the level, out of the level's span; nothing for a guest", async () => {
+  it("reads Account.player_level: the XP made in the level, out of the level's span; nothing for a guest", async () => {
     const fakes = fakeSources();
     expect(await dataOf(renderData(() => usePlayerProgress(PLAYER_ID), fakes.sources).result)).toEqual(FIRST_LEVEL);
     fakes.views.cobblePlayer(PLAYER_ID).account.xp = 125;

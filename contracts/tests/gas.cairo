@@ -40,8 +40,13 @@ use paved::constants::{self, CENTER};
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
 use paved::seed::SeedSource;
+use paved::systems::account::{
+    IAccountDispatcher, IAccountDispatcherTrait, IAccountLevelDispatcher,
+    IAccountLevelDispatcherTrait, IAccountPacksDispatcher, IAccountPacksDispatcherTrait, XP_ATTACK,
+};
 use paved::systems::avatar::{
     IAvatarDispatcher, IAvatarDispatcherTrait, IAvatarNameDispatcher, IAvatarNameDispatcherTrait,
+    IAvatarSkinsDispatcher, IAvatarSkinsDispatcherTrait,
 };
 use paved::systems::challenge::Challenge::InternalTrait;
 use paved::systems::challenge::{
@@ -53,13 +58,10 @@ use paved::systems::matchmaker::{
     IMatchmakerAdminDispatcher, IMatchmakerAdminDispatcherTrait, IMatchmakerDispatcher,
     IMatchmakerDispatcherTrait,
 };
-use paved::systems::setup::{
-    CLAIM_SEASON, DAY, ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupDispatcher,
-    ISetupDispatcherTrait, ISetupLeagueDispatcher, ISetupLeagueDispatcherTrait,
-    ISetupLevelDispatcher, ISetupLevelDispatcherTrait, ISetupPacksDispatcher,
-    ISetupPacksDispatcherTrait, ISetupSkinsDispatcher, ISetupSkinsDispatcherTrait,
-    ISetupSpendDispatcher, ISetupSpendDispatcherTrait, ISetupStoryDispatcher,
-    ISetupStoryDispatcherTrait, XP_ATTACK,
+use paved::systems::missions::{
+    CLAIM_SEASON, DAY, IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait,
+    IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsLeagueDispatcher,
+    IMissionsLeagueDispatcherTrait, IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait,
 };
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
 use paved::types::mode::Mode;
@@ -656,8 +658,8 @@ const COBBLES_WEEK: u64 = 1;
 /// The fresh quests (`id task total start duration interval cobbles`) and achievements (`id task
 /// total points`; cobbles = points, none for 9).
 fn define_fresh_cobbles(systems: @Systems) {
-    let setup = *systems.setup.contract_address;
-    let cobbles = ISetupCobblesDispatcher { contract_address: setup };
+    let setup = *systems.missions.contract_address;
+    let cobbles = IMissionsCobblesDispatcher { contract_address: setup };
     start_cheat_caller_address(setup, OWNER());
     let quests: Array<(u32, u32, u32, u64, u32, u32, u8)> = array![
         (1, 1, 1, 0, 86400, 86400, 5), (5, 2, 4, 0, 86400, 259200, 5),
@@ -670,7 +672,7 @@ fn define_fresh_cobbles(systems: @Systems) {
     ];
     for (id, task, total, start, duration, interval, amount) in quests {
         systems
-            .setup
+            .missions
             .define_quest(
                 id,
                 QuestSchedule { start, end: 0, duration, interval },
@@ -687,7 +689,7 @@ fn define_fresh_cobbles(systems: @Systems) {
     ];
     for (id, task, total, points) in achievements {
         systems
-            .setup
+            .missions
             .define_achievement(
                 id,
                 AchievementWindow { start: 0, end: 0 },
@@ -703,7 +705,7 @@ fn define_fresh_cobbles(systems: @Systems) {
 
 /// `PLAYER`'s paid game on `COBBLES_TIME`, the fresh cobbles set, and the game ended on its last
 /// discard with every daily and weekly target met (30 structures, 5 forests, 20,000 points).
-fn cobbles_scenario() -> (Systems, TestStore, ISetupCobblesDispatcher) {
+fn cobbles_scenario() -> (Systems, TestStore, IMissionsCobblesDispatcher) {
     start_cheat_block_timestamp_global(COBBLES_TIME);
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
     define_fresh_cobbles(@systems);
@@ -713,8 +715,10 @@ fn cobbles_scenario() -> (Systems, TestStore, ISetupCobblesDispatcher) {
     game.tile_limit = game.tile_count.try_into().unwrap();
     store.set_game(game);
     systems.challenge.discard(context.game_id);
-    let cobbles = ISetupCobblesDispatcher { contract_address: systems.setup.contract_address };
-    start_cheat_caller_address(systems.setup.contract_address, PLAYER());
+    let cobbles = IMissionsCobblesDispatcher {
+        contract_address: systems.missions.contract_address,
+    };
+    start_cheat_caller_address(systems.missions.contract_address, PLAYER());
     (systems, store, cobbles)
 }
 
@@ -765,7 +769,7 @@ fn test_gas_z4_claim_weekly_credit() {
 fn test_gas_z5_spawn_free() {
     let (systems, _, cobbles) = cobbles_scenario();
     cobbles.claim_daily_credit(COBBLES_DAY);
-    stop_cheat_caller_address(systems.setup.contract_address);
+    stop_cheat_caller_address(systems.missions.contract_address);
     // [Info] A transaction of its own (`setup::next_tx`), outside the measure
     next_tx();
     let before = get_available_gas();
@@ -780,7 +784,7 @@ fn test_gas_z5_spawn_free() {
 fn test_gas_z6_free_game_over() {
     let (systems, _, cobbles) = cobbles_scenario();
     cobbles.claim_daily_credit(COBBLES_DAY);
-    stop_cheat_caller_address(systems.setup.contract_address);
+    stop_cheat_caller_address(systems.missions.contract_address);
     let game_id = systems.challenge.spawn_free();
     // [Info] A transaction of its own (`setup::next_tx`), outside the measure
     next_tx();
@@ -793,13 +797,13 @@ fn test_gas_z6_free_game_over() {
 /// `PLAYER`'s paid game spawned (the day's prior and the guard written, as for m), `Economy`'s
 /// seller `Setup`, the fresh deployment's four packs, and 70 USDC approved for `Setup` by `PLAYER`,
 /// the caller of `Setup`.
-fn packs_scenario() -> (Systems, ISetupPacksDispatcher) {
+fn packs_scenario() -> (Systems, IAccountPacksDispatcher) {
     let (_, systems, context) = setup::spawn_game(Mode::Challenge);
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.account.contract_address;
     start_cheat_caller_address(systems.economy.contract_address, OWNER());
     systems.economy.set_seller(setup_address);
     stop_cheat_caller_address(systems.economy.contract_address);
-    let packs = ISetupPacksDispatcher { contract_address: setup_address };
+    let packs = IAccountPacksDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     packs.set_pack(1, 50, 5_000_000, true);
     packs.set_pack(2, 100, 9_000_000, true);
@@ -839,7 +843,7 @@ fn test_gas_z8_buy_pack_referred() {
 #[test]
 fn test_gas_z9_set_pack() {
     let (systems, packs) = packs_scenario();
-    start_cheat_caller_address(systems.setup.contract_address, OWNER());
+    start_cheat_caller_address(systems.account.contract_address, OWNER());
     let before = get_available_gas();
     packs.set_pack(5, 2000, 130_000_000, true);
     let after = get_available_gas();
@@ -861,15 +865,25 @@ fn test_gas_z10_buy_pack_first_sale_of_a_block() {
 
 /// `PLAYER` holds the 1,000 cobbles of pack 4, theme 1 is priced 50 for the 19 plans, and `Setup`
 /// is called by `PLAYER`.
-fn skins_scenario() -> (Systems, ISetupSkinsDispatcher) {
+fn skins_scenario() -> (Systems, IAvatarSkinsDispatcher) {
     let (systems, packs) = packs_scenario();
     packs.buy_pack(4, Zero::zero(), 0);
-    let skins = ISetupSkinsDispatcher { contract_address: systems.setup.contract_address };
-    start_cheat_caller_address(systems.setup.contract_address, OWNER());
+    // [Setup] `Avatar`, the skins' shop since #1182, an allowlisted spender of `Account`
+    let account = systems.account.contract_address;
+    let (avatar, _) = declare("Avatar")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![OWNER().into(), account.into()])
+        .unwrap();
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_spender(avatar, true);
+    stop_cheat_caller_address(account);
+    let skins = IAvatarSkinsDispatcher { contract_address: avatar };
+    start_cheat_caller_address(avatar, OWNER());
     for plan in 1..20_u8 {
         skins.set_skin_price(1, plan, 50);
     }
-    start_cheat_caller_address(systems.setup.contract_address, PLAYER());
+    start_cheat_caller_address(avatar, PLAYER());
     (systems, skins)
 }
 
@@ -915,7 +929,7 @@ fn test_gas_z13_set_skins_19() {
 #[test]
 fn test_gas_z14_set_skin_price() {
     let (systems, skins) = skins_scenario();
-    start_cheat_caller_address(systems.setup.contract_address, OWNER());
+    start_cheat_caller_address(systems.missions.contract_address, OWNER());
     let before = get_available_gas();
     skins.set_skin_price(2, 7, 75);
     let after = get_available_gas();
@@ -948,15 +962,33 @@ fn test_gas_z15_vrf_draw() {
 
 // The matchmaker (#639)
 
-/// `Setup`, the VRF mock and `Matchmaker` at `START_MM`: `OWNER` its operator, `Matchmaker` a
-/// spender and a reporter of `Setup` (#644), `PLAYER` 30 cobbles; NPC 1 at 0 crowns, NPC 2 at 150.
-fn matchmaker() -> IMatchmakerDispatcher {
-    start_cheat_block_timestamp_global(START_MM);
-    let (setup, _) = declare("Setup")
+/// `Missions` and its `Account` (`ledger`), wired as deployed: `Missions` credits the purse.
+fn ledger() -> (ContractAddress, ContractAddress) {
+    let (account, _) = declare("Account")
         .unwrap()
         .contract_class()
         .deploy(@array![OWNER().into()])
         .unwrap();
+    let (missions, _) = declare("Missions")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![OWNER().into()])
+        .unwrap();
+    start_cheat_caller_address(missions, OWNER());
+    IMissionsDispatcher { contract_address: missions }.set_purse(account);
+    stop_cheat_caller_address(missions);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(missions, true);
+    stop_cheat_caller_address(account);
+    (missions, account)
+}
+
+/// `Missions` and `Account` (`Setup` until #1182), the VRF mock and `Matchmaker` at `START_MM`:
+/// `OWNER` its operator, `Matchmaker` a spender of `Account` and a reporter of `Missions` (#644),
+/// `PLAYER` 30 cobbles; NPC 1 at 0 crowns, NPC 2 at 150.
+fn matchmaker() -> IMatchmakerDispatcher {
+    start_cheat_block_timestamp_global(START_MM);
+    let (setup, account) = ledger();
     let (provider, _) = declare("MockVrfProvider")
         .unwrap()
         .contract_class()
@@ -965,14 +997,16 @@ fn matchmaker() -> IMatchmakerDispatcher {
     let (matchmaker, _) = declare("Matchmaker")
         .unwrap()
         .contract_class()
-        .deploy(@array![OWNER().into(), setup.into(), provider.into()])
+        .deploy(@array![OWNER().into(), setup.into(), account.into(), provider.into()])
         .unwrap();
     start_cheat_caller_address(setup, OWNER());
-    ISetupDispatcher { contract_address: setup }.set_reporter(OWNER(), true);
-    ISetupDispatcher { contract_address: setup }.set_reporter(matchmaker, true);
-    ISetupSpendDispatcher { contract_address: setup }.set_spender(matchmaker, true);
-    ISetupStoryDispatcher { contract_address: setup }.credit_story(PLAYER().into(), 1, 1, 0, 3);
+    IMissionsDispatcher { contract_address: setup }.set_reporter(OWNER(), true);
+    IMissionsDispatcher { contract_address: setup }.set_reporter(matchmaker, true);
+    IMissionsStoryDispatcher { contract_address: setup }.credit_story(PLAYER().into(), 1, 1, 0, 3);
     stop_cheat_caller_address(setup);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_spender(matchmaker, true);
+    stop_cheat_caller_address(account);
     start_cheat_caller_address(matchmaker, OWNER());
     let admin = IMatchmakerAdminDispatcher { contract_address: matchmaker };
     admin.set_operator(OWNER(), true);
@@ -1123,9 +1157,12 @@ fn test_gas_z21_matchmaker_release_shields() {
 #[test]
 fn test_gas_z22_credit_xp() {
     let (systems, _, _) = cobbles_scenario();
-    let setup = systems.setup.contract_address;
+    // [Setup] `Challenge` allowed to credit on `Account`, as `Setup`'s reporter credited the XP
+    let setup = systems.account.contract_address;
+    start_cheat_caller_address(setup, OWNER());
+    systems.account.set_reporter(systems.challenge.contract_address, true);
     start_cheat_caller_address(setup, systems.challenge.contract_address);
-    let level = ISetupLevelDispatcher { contract_address: setup };
+    let level = IAccountLevelDispatcher { contract_address: setup };
     let before = get_available_gas();
     level.credit_xp(PLAYER().into(), XP_ATTACK, 25);
     let after = get_available_gas();
@@ -1136,7 +1173,7 @@ fn test_gas_z22_credit_xp() {
 #[test]
 fn test_gas_z23_player_level() {
     let (systems, _, _) = cobbles_scenario();
-    let level = ISetupLevelDispatcher { contract_address: systems.setup.contract_address };
+    let level = IAccountLevelDispatcher { contract_address: systems.account.contract_address };
     let before = get_available_gas();
     let progress = level.player_level(PLAYER().into());
     let after = get_available_gas();
@@ -1184,16 +1221,16 @@ fn test_gas_z26_set_vrf_provider() {
     report("z26_set_vrf_provider", before - after, CEILING_SET_VRF_PROVIDER);
 }
 
-/// `Setup` and `Avatar` (an allowlisted spender), ten parts in use, bounds 20 to 100, in every part
-/// items 0 to 3 free (the owner's base set) and item 4 at 50; `PLAYER` holds 500 cobbles, and owns
-/// item 4 of every part when `owned`.
+/// `Account` (`Setup` until #1182) and `Avatar` (an allowlisted spender), ten parts in use, bounds
+/// 20 to 100, in every part items 0 to 3 free (the owner's base set) and item 4 at 50; `PLAYER`
+/// holds 500 cobbles, and owns item 4 of every part when `owned`.
 fn avatar_scenario(owned: bool) -> IAvatarDispatcher {
-    let setup_class = declare("Setup").unwrap().contract_class();
+    let setup_class = declare("Account").unwrap().contract_class();
     let (setup, _) = setup_class.deploy(@array![OWNER().into()]).unwrap();
     let avatar_class = declare("Avatar").unwrap().contract_class();
     let (address, _) = avatar_class.deploy(@array![OWNER().into(), setup.into()]).unwrap();
     start_cheat_caller_address(setup, OWNER());
-    ISetupSpendDispatcher { contract_address: setup }.set_spender(address, true);
+    IAccountDispatcher { contract_address: setup }.set_spender(address, true);
     stop_cheat_caller_address(setup);
     let avatar = IAvatarDispatcher { contract_address: address };
     start_cheat_caller_address(address, OWNER());
@@ -1209,7 +1246,7 @@ fn avatar_scenario(owned: bool) -> IAvatarDispatcher {
         }
     }
     stop_cheat_caller_address(address);
-    // `PLAYER`'s whole account on `Setup`: 500 cobbles (its low 64 bits)
+    // `PLAYER`'s whole account on `Account`: 500 cobbles (its low 64 bits)
     store_felts(
         setup,
         map_entry_address(selector!("accounts"), array![PLAYER().into()].span()),
@@ -1452,17 +1489,14 @@ fn test_gas_z38_matchmaker_league() {
     report("z38_matchmaker_league", before - after, CEILING_MM_LEAGUE);
 }
 
-/// `Setup` alone at `START_MM`, `OWNER` a reporter; `PLAYER` holds 30 cobbles.
+/// `Missions` and its `Account` alone at `START_MM`, `OWNER` a reporter of `Missions`; `PLAYER`
+/// holds 30 cobbles.
 fn setup_for_leagues() -> ContractAddress {
     start_cheat_block_timestamp_global(START_MM);
-    let (setup, _) = declare("Setup")
-        .unwrap()
-        .contract_class()
-        .deploy(@array![OWNER().into()])
-        .unwrap();
+    let (setup, _) = ledger();
     start_cheat_caller_address(setup, OWNER());
-    ISetupDispatcher { contract_address: setup }.set_reporter(OWNER(), true);
-    ISetupStoryDispatcher { contract_address: setup }.credit_story(PLAYER().into(), 1, 1, 0, 3);
+    IMissionsDispatcher { contract_address: setup }.set_reporter(OWNER(), true);
+    IMissionsStoryDispatcher { contract_address: setup }.credit_story(PLAYER().into(), 1, 1, 0, 3);
     setup
 }
 
@@ -1471,7 +1505,7 @@ fn setup_for_leagues() -> ContractAddress {
 #[test]
 fn test_gas_z39_credit_league() {
     let setup = setup_for_leagues();
-    let league = ISetupLeagueDispatcher { contract_address: setup };
+    let league = IMissionsLeagueDispatcher { contract_address: setup };
     let before = get_available_gas();
     league.credit_league(PLAYER().into(), CLAIM_SEASON, 22, 1, 250);
     let after = get_available_gas();
@@ -1483,7 +1517,7 @@ fn test_gas_z39_credit_league() {
 #[test]
 fn test_gas_z40_report_pvp() {
     let setup = setup_for_leagues();
-    let league = ISetupLeagueDispatcher { contract_address: setup };
+    let league = IMissionsLeagueDispatcher { contract_address: setup };
     let before = get_available_gas();
     league.report_pvp(PLAYER().into(), 3);
     let after = get_available_gas();
@@ -1494,7 +1528,7 @@ fn test_gas_z40_report_pvp() {
 #[test]
 fn test_gas_z41_pvp_progress() {
     let setup = setup_for_leagues();
-    let league = ISetupLeagueDispatcher { contract_address: setup };
+    let league = IMissionsLeagueDispatcher { contract_address: setup };
     league.report_pvp(PLAYER().into(), 3);
     let before = get_available_gas();
     let day = league.pvp_progress(PLAYER().into(), 1, START_MM / DAY);
@@ -1509,13 +1543,13 @@ fn test_gas_z41_pvp_progress() {
 fn test_gas_z42_claim_pvp_quest() {
     let setup = setup_for_leagues();
     let daily = QuestSchedule { start: 0, end: 0, duration: 86400, interval: 86400 };
-    ISetupDispatcher { contract_address: setup }
+    IMissionsDispatcher { contract_address: setup }
         .define_quest(
             50, daily, array![QuestTask { task_id: 19, total: 1 }].span(), array![].span(),
         );
-    let cobbles = ISetupCobblesDispatcher { contract_address: setup };
+    let cobbles = IMissionsCobblesDispatcher { contract_address: setup };
     cobbles.set_quest_cobbles(50, 10);
-    ISetupLeagueDispatcher { contract_address: setup }.report_pvp(PLAYER().into(), 3);
+    IMissionsLeagueDispatcher { contract_address: setup }.report_pvp(PLAYER().into(), 3);
     start_cheat_caller_address(setup, PLAYER());
     let before = get_available_gas();
     cobbles.claim_quest(50, START_MM / DAY);

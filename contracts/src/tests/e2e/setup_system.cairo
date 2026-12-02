@@ -1,10 +1,14 @@
-//! `Setup` alone (D-24, P-51 ruling 3): the owner-only allowlist of reporters, the report a
-//! reporter makes for any player, and the tutorial claim (D-21, P-49 ruling 2). The definitions are
-//! tested in `e2e/quests.cairo`, and the report a game over makes in `e2e/cold_paths.cairo`.
+//! `Missions` with its `Account` (`Setup` until #1182; D-24, P-51 ruling 3): the owner-only
+//! allowlist of reporters, the report a reporter makes for any player, and the tutorial claim
+//! (D-21, P-49 ruling 2). The definitions are tested in `e2e/quests.cairo`, and the report a game
+//! over makes in `e2e/cold_paths.cairo`.
 
 use openzeppelin_interfaces::upgrades::{IUpgradeableDispatcher, IUpgradeableDispatcherTrait};
+use paved::components::purse::PurseComponent;
 use paved::constants;
-use paved::systems::setup::{GAME_XP, ISetupDispatcher, ISetupDispatcherTrait, Setup, XP_CHALLENGE};
+use paved::systems::account::{GAME_XP, XP_CHALLENGE};
+use paved::systems::missions::{IMissionsDispatcher, IMissionsDispatcherTrait, Missions};
+use paved::tests::ledger::{deploy_ledger, purse_of};
 use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER, SOMEONE};
 use quiver_achievement::component::AchievementComponent;
 use quiver_achievement::events::index::{AchievementProgressed, AchievementReporterSet};
@@ -13,19 +17,19 @@ use quiver_quest::component::QuestComponent;
 use quiver_quest::events::index::{QuestProgressed, QuestReporterSet};
 use quiver_quest::types::batch::TaskProgress as QuestProgress;
 use snforge_std::{
-    ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, EventSpyTrait, declare,
-    spy_events, start_cheat_caller_address, stop_cheat_caller_address,
+    DeclareResultTrait, EventSpyAssertionsTrait, EventSpyTrait, declare, spy_events,
+    start_cheat_caller_address, stop_cheat_caller_address,
 };
 use starknet::ContractAddress;
 
-fn deploy_setup() -> ISetupDispatcher {
-    let class = declare("Setup").unwrap().contract_class();
-    let (address, _) = class.deploy(@array![OWNER().into()]).unwrap();
-    ISetupDispatcher { contract_address: address }
+/// `Missions` wired to its `Account` (`Setup` until #1182).
+fn deploy_setup() -> IMissionsDispatcher {
+    let (address, _) = deploy_ledger();
+    IMissionsDispatcher { contract_address: address }
 }
 
-/// `Setup` with `ANYONE` as its reporter.
-fn setup_with_reporter() -> ISetupDispatcher {
+/// `Missions` with `ANYONE` as its reporter.
+fn setup_with_reporter() -> IMissionsDispatcher {
     let system = deploy_setup();
     start_cheat_caller_address(system.contract_address, OWNER());
     system.set_reporter(ANYONE(), true);
@@ -33,28 +37,28 @@ fn setup_with_reporter() -> ISetupDispatcher {
     system
 }
 
-fn quest_progressed(player_id: felt252, task_id: u32, count: u32) -> Setup::Event {
-    Setup::Event::QuestEvent(
+fn quest_progressed(player_id: felt252, task_id: u32, count: u32) -> Missions::Event {
+    Missions::Event::QuestEvent(
         QuestComponent::Event::QuestProgressed(QuestProgressed { player_id, task_id, count }),
     )
 }
 
-fn achievement_progressed(player_id: felt252, task_id: u32, count: u32) -> Setup::Event {
-    Setup::Event::AchievementEvent(
+fn achievement_progressed(player_id: felt252, task_id: u32, count: u32) -> Missions::Event {
+    Missions::Event::AchievementEvent(
         AchievementComponent::Event::AchievementProgressed(
             AchievementProgressed { player_id, task_id, count },
         ),
     )
 }
 
-fn quest_set(allowed: bool) -> Setup::Event {
-    Setup::Event::QuestEvent(
+fn quest_set(allowed: bool) -> Missions::Event {
+    Missions::Event::QuestEvent(
         QuestComponent::Event::QuestReporterSet(QuestReporterSet { reporter: ANYONE(), allowed }),
     )
 }
 
-fn achievement_set(allowed: bool) -> Setup::Event {
-    Setup::Event::AchievementEvent(
+fn achievement_set(allowed: bool) -> Missions::Event {
+    Missions::Event::AchievementEvent(
         AchievementComponent::Event::AchievementReporterSet(
             AchievementReporterSet { reporter: ANYONE(), allowed },
         ),
@@ -165,10 +169,16 @@ fn test_setup_reporter_reports_every_entry() {
                 (address, achievement_progressed('PLAYER', 1, 1)),
                 (address, achievement_progressed('PLAYER', 4, 2)),
                 (address, achievement_progressed('PLAYER', 7, 1)),
+            ],
+        );
+    // [Info] The XP goes to the purse (`Account`, #1182)
+    spy
+        .assert_emitted(
+            @array![
                 (
-                    address,
-                    Setup::Event::XpGained(
-                        Setup::XpGained {
+                    purse_of(address),
+                    PurseComponent::Event::XpGained(
+                        PurseComponent::XpGained {
                             player_id: 'PLAYER',
                             source: XP_CHALLENGE,
                             xp: GAME_XP,
@@ -244,7 +254,7 @@ fn test_setup_claim_tutorial_is_the_callers() {
 #[should_panic(expected: 'Ownable: caller is not owner')]
 fn test_setup_upgrade_not_owner() {
     let system = deploy_setup();
-    let class = *declare("Setup").unwrap().contract_class().class_hash;
+    let class = *declare("Missions").unwrap().contract_class().class_hash;
     start_cheat_caller_address(system.contract_address, ANYONE());
     IUpgradeableDispatcher { contract_address: system.contract_address }.upgrade(class);
 }
@@ -257,7 +267,7 @@ fn test_setup_upgrade_keeps_the_storage() {
     let address: ContractAddress = system.contract_address;
     start_cheat_caller_address(address, PLAYER());
     system.claim_tutorial();
-    let class = *declare("Setup").unwrap().contract_class().class_hash;
+    let class = *declare("Missions").unwrap().contract_class().class_hash;
     start_cheat_caller_address(address, OWNER());
     IUpgradeableDispatcher { contract_address: address }.upgrade(class);
     stop_cheat_caller_address(address);

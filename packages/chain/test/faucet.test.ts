@@ -13,7 +13,7 @@ const CHALLENGE = "0x2";
 const deployment = resolveDeployment({
   network: "devnet",
   file: { contracts: { Faucet: { address: FAUCET_ADDR } } },
-  env: { rpcUrl: "http://x", addresses: { Challenge: CHALLENGE, Setup: "0x3" } },
+  env: { rpcUrl: "http://x", addresses: { Challenge: CHALLENGE, Missions: "0x3" } },
 });
 const codecs = createCodecs();
 const u256 = (value: bigint) => [`0x${(value & ((1n << 128n) - 1n)).toString(16)}`, `0x${(value >> 128n).toString(16)}`];
@@ -47,7 +47,7 @@ describe("the devnet faucet is Faucet.mint(self, N)", () => {
   });
 
   test("a deployment with no Faucet offers no faucet: nothing is sent", async () => {
-    const dep = resolveDeployment({ network: "mainnet", env: { rpcUrl: "http://x", addresses: { Challenge: CHALLENGE, Setup: "0x3", Token: "0x4" } } });
+    const dep = resolveDeployment({ network: "mainnet", env: { rpcUrl: "http://x", addresses: { Challenge: CHALLENGE, Missions: "0x3", Token: "0x4" } } });
     expect(dep.faucet).toBe("");
     const { writer, execute } = writerWith({ dep });
     await expect(writer.mint()).rejects.toThrow(WriteError);
@@ -56,7 +56,7 @@ describe("the devnet faucet is Faucet.mint(self, N)", () => {
 
   test("never on mainnet: a deployment with a Faucet in its file resolves none, and sends no mint", async () => {
     const file = { contracts: { Faucet: { address: "0x9" } } };
-    const env = { rpcUrl: "http://x", addresses: { Challenge: CHALLENGE, Setup: "0x3" } };
+    const env = { rpcUrl: "http://x", addresses: { Challenge: CHALLENGE, Missions: "0x3" } };
     for (const network of ["mainnet", "", "goerli", "Sepolia"]) {
       const dep = resolveDeployment({ network, file, env });
       expect(dep.faucet, network).toBe("");
@@ -68,7 +68,7 @@ describe("the devnet faucet is Faucet.mint(self, N)", () => {
 
   test("sepolia resolves the Faucet of its file, and mints 100 USDC, under both caps of the contract", async () => {
     const file = { contracts: { Faucet: { address: "0x9" } } };
-    const env = { rpcUrl: "http://x", addresses: { Challenge: CHALLENGE, Setup: "0x3" } };
+    const env = { rpcUrl: "http://x", addresses: { Challenge: CHALLENGE, Missions: "0x3" } };
     expect(resolveDeployment({ network: "sepolia", file, env }).faucet).toBe("0x9");
     const dep = resolveDeployment({ network: "sepolia", file, env });
     const { writer, execute } = writerWith({ dep });
@@ -119,7 +119,7 @@ describe("the devnet faucet is Faucet.mint(self, N)", () => {
 
   test("the address comes from the deployments file's contracts.Faucet and nothing else: an env faucet changes nothing", () => {
     const file = { contracts: { Faucet: { address: "0x9" } } };
-    const base = { network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: CHALLENGE, Setup: "0x3" } } };
+    const base = { network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: CHALLENGE, Missions: "0x3" } } };
     expect(resolveDeployment({ ...base, file }).faucet).toBe("0x9");
     for (const network of ["devnet", "sepolia"]) {
       const stray = { ...base.env, faucet: "0xa" } as typeof base.env; // an env faucet is not a setting any more

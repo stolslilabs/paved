@@ -191,6 +191,7 @@ pub mod tests {
     pub mod economy;
     pub mod golden;
     pub mod leagues;
+    pub mod ledger;
     pub mod legacy;
     pub mod legacy_d18;
     pub mod legacy_g1;

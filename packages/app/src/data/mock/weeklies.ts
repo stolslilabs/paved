@@ -2,9 +2,9 @@ import type { Definitions, PlayerQuests, QuestDefinition } from "@paved/chain";
 import { DAY_S, WEEK_START_S, questPeriod } from "../../lib/quest-window";
 
 // The fourth and fifth weeklies of the mock (#976, the owner's decisions of 2026-11-01, open point 1's default: two on the PvP).
-// The fresh `Setup` defines three weeklies on the Challenge; until the contracts define these two (#738), the mock's indexer
+// The fresh `Missions` defines three weeklies on the Challenge; until the contracts define these two (#738), the mock's indexer
 // (`indexer.ts`) adds them to its definitions (`definitions.ts`) and counts them from the player's settled PvP attacks, as
-// `Setup.report_pvp` reports each one (tasks 19 to 22, `constants.cairo`), by UTC week (Monday to Sunday). The ledger's
+// `Missions.report_pvp` reports each one (tasks 19 to 22, `constants.cairo`), by UTC week (Monday to Sunday). The ledger's
 // week's milestones count the weeklies done through the same indexer.
 
 const WEEK_S = 7 * DAY_S;
@@ -18,7 +18,7 @@ export const MOCK_PVP_WEEKLIES: readonly { questId: number; taskId: number; tota
   { questId: 21, taskId: PVP_TASK.stars, total: 15 },
 ];
 
-/** A settled attack's report to the quests (`Setup.report_pvp`): one attack, and with stars its stars and a win, and three a three-star. */
+/** A settled attack's report to the quests (`Missions.report_pvp`): one attack, and with stars its stars and a win, and three a three-star. */
 export function pvpCounts(stars: number): Partial<Record<number, number>> {
   return {
     [PVP_TASK.attack]: 1,

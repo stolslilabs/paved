@@ -14,7 +14,8 @@ use paved::systems::missions::{AchievementCobbles, Progress, PvpProgress, QuestC
 use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
 use quiver_quest::types::batch::TaskProgress as QuestProgress;
 
-/// Layout: `credits` [0, 16) · `games` [16, 32) · `forests` [32, 48) · `wonders` [48, 64) · `big`
+/// Layout: `credits` [0, 16) · `games` [16, 32) · `forests` [32, 48) · `wonders` [48, 64) ·
+/// `big`
 /// [64, 80) · `high` [80, 96) · `achievements_claimed` [128, 192).
 pub impl RecordPacking of starknet::storage_access::StorePacking<Record, felt252> {
     fn pack(value: Record) -> felt252 {

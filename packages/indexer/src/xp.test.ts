@@ -1,4 +1,4 @@
-// XP-LEVEL (#641, docs/architecture/xp-level.md): the XP credited by Setup, from the events to the API.
+// XP-LEVEL (#641, docs/architecture/xp-level.md): the XP credited by Account, from the events to the API.
 import { describe, expect, test } from "vitest";
 import { DecodeError, LEVEL_STEP, MAX_XP, SELECTORS, decode, levelFloor, levelOf, padded } from "./events.ts";
 import { Queries } from "./queries.ts";
@@ -29,7 +29,7 @@ const scenario = (node: FakeNode) => {
 };
 
 describe("the curve", () => {
-  test("levelOf mirrors Setup's level_of: level L starts at 50 L (L - 1) XP", () => {
+  test("levelOf mirrors Account's level_of: level L starts at 50 L (L - 1) XP", () => {
     expect(LEVEL_STEP).toBe(100);
     const table: [number, number][] = [[1, 0], [2, 100], [3, 300], [4, 600], [5, 1000], [10, 4500], [20, 19000], [30, 43500]];
     for (const [level, floor] of table) {

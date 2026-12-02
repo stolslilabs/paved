@@ -9,8 +9,9 @@ use paved::events::game_over;
 use paved::models::game::{GameImpl, GameTrait};
 use paved::models::tile::CENTER;
 use paved::systems::challenge::Challenge;
-use paved::systems::setup::{
-    ISetupDispatcher, ISetupDispatcherTrait, ISetupSafeDispatcher, ISetupSafeDispatcherTrait, Setup,
+use paved::systems::missions::{
+    IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsSafeDispatcher,
+    IMissionsSafeDispatcherTrait, Missions,
 };
 use paved::tests::setup::setup;
 use paved::tests::setup::setup::{IChallengeDispatcherTrait, OWNER, PLAYER, TestStoreTrait};
@@ -35,21 +36,21 @@ use starknet::ContractAddress;
 
 const DAY: u32 = 86400;
 
-fn quest_event(event: QuestComponent::Event) -> Setup::Event {
-    Setup::Event::QuestEvent(event)
+fn quest_event(event: QuestComponent::Event) -> Missions::Event {
+    Missions::Event::QuestEvent(event)
 }
 
-fn achievement_event(event: AchievementComponent::Event) -> Setup::Event {
-    Setup::Event::AchievementEvent(event)
+fn achievement_event(event: AchievementComponent::Event) -> Missions::Event {
+    Missions::Event::AchievementEvent(event)
 }
 
-fn quest_progressed(player_id: felt252, task_id: u32, count: u32) -> Setup::Event {
+fn quest_progressed(player_id: felt252, task_id: u32, count: u32) -> Missions::Event {
     quest_event(
         QuestComponent::Event::QuestProgressed(QuestProgressed { player_id, task_id, count }),
     )
 }
 
-fn achievement_progressed(player_id: felt252, task_id: u32, count: u32) -> Setup::Event {
+fn achievement_progressed(player_id: felt252, task_id: u32, count: u32) -> Missions::Event {
     achievement_event(
         AchievementComponent::Event::AchievementProgressed(
             AchievementProgressed { player_id, task_id, count },
@@ -66,7 +67,7 @@ fn daily_quest(id_task: u32, total: u32) -> (QuestSchedule, Array<QuestTask>) {
 
 /// Defines the accepted list (P-22) on `Setup`: 4 daily quests and 9 achievements, as the owner.
 pub fn define_accepted_list(setup_address: ContractAddress) {
-    let admin = ISetupDispatcher { contract_address: setup_address };
+    let admin = IMissionsDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     let (schedule, tasks) = daily_quest(constants::TASK_GAME_FINISHED, 1);
     admin.define_quest(1, schedule, tasks.span(), array![].span());
@@ -103,7 +104,7 @@ pub fn define_accepted_list(setup_address: ContractAddress) {
 #[available_gas(l2_gas: 79395026)]
 fn test_quests_definitions_live_in_setups_storage() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.missions.contract_address;
     let quest = map_entry_address(selector!("Quest_definitions"), array![1].span());
     let achievement = map_entry_address(selector!("Achievement_definitions"), array![9].span());
     assert(*load(setup_address, quest, 1).at(0) == 0, 'Quests: stored before');
@@ -117,7 +118,7 @@ fn test_quests_definitions_live_in_setups_storage() {
 #[available_gas(l2_gas: 80875631)]
 fn test_quests_owner_defines_the_accepted_list() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.missions.contract_address;
     let mut spy = spy_events();
     define_accepted_list(setup_address);
 
@@ -148,8 +149,8 @@ fn test_quests_owner_defines_the_accepted_list() {
 #[should_panic(expected: 'Ownable: caller is not owner')]
 fn test_quests_define_quest_not_owner() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let admin = ISetupDispatcher { contract_address: systems.setup.contract_address };
-    start_cheat_caller_address(systems.setup.contract_address, PLAYER());
+    let admin = IMissionsDispatcher { contract_address: systems.missions.contract_address };
+    start_cheat_caller_address(systems.missions.contract_address, PLAYER());
     let (schedule, tasks) = daily_quest(constants::TASK_GAME_FINISHED, 1);
     admin.define_quest(1, schedule, tasks.span(), array![].span());
 }
@@ -159,8 +160,8 @@ fn test_quests_define_quest_not_owner() {
 #[should_panic(expected: 'Ownable: caller is not owner')]
 fn test_quests_define_achievement_not_owner() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let admin = ISetupDispatcher { contract_address: systems.setup.contract_address };
-    start_cheat_caller_address(systems.setup.contract_address, PLAYER());
+    let admin = IMissionsDispatcher { contract_address: systems.missions.contract_address };
+    start_cheat_caller_address(systems.missions.contract_address, PLAYER());
     admin
         .define_achievement(
             1,
@@ -175,8 +176,8 @@ fn test_quests_define_achievement_not_owner() {
 #[should_panic(expected: 'Ownable: caller is not owner')]
 fn test_quests_retire_quest_not_owner() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
-    let admin = ISetupDispatcher { contract_address: setup_address };
+    let setup_address = systems.missions.contract_address;
+    let admin = IMissionsDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     let (schedule, tasks) = daily_quest(constants::TASK_GAME_FINISHED, 1);
     admin.define_quest(1, schedule, tasks.span(), array![].span());
@@ -189,8 +190,8 @@ fn test_quests_retire_quest_not_owner() {
 #[should_panic(expected: 'Ownable: caller is not owner')]
 fn test_quests_retire_achievement_not_owner() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let admin = ISetupDispatcher { contract_address: systems.setup.contract_address };
-    start_cheat_caller_address(systems.setup.contract_address, PLAYER());
+    let admin = IMissionsDispatcher { contract_address: systems.missions.contract_address };
+    start_cheat_caller_address(systems.missions.contract_address, PLAYER());
     admin.retire_achievement(1);
 }
 
@@ -199,8 +200,8 @@ fn test_quests_retire_achievement_not_owner() {
 #[feature("safe_dispatcher")]
 fn test_quests_owner_retires() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
-    let admin = ISetupDispatcher { contract_address: setup_address };
+    let setup_address = systems.missions.contract_address;
+    let admin = IMissionsDispatcher { contract_address: setup_address };
     define_accepted_list(setup_address);
     let mut spy = spy_events();
     start_cheat_caller_address(setup_address, OWNER());
@@ -227,7 +228,7 @@ fn test_quests_owner_retires() {
         );
 
     // [Assert] A retired id is retired once and cannot be defined again
-    let safe = ISetupSafeDispatcher { contract_address: setup_address };
+    let safe = IMissionsSafeDispatcher { contract_address: setup_address };
     assert(*safe.retire_quest(1).unwrap_err().at(0) == 'Quest: retired', 'Quests: retired twice');
     assert(
         *safe.retire_achievement(9).unwrap_err().at(0) == 'Achievement: retired',
@@ -249,8 +250,8 @@ fn test_quests_owner_retires() {
 #[should_panic(expected: 'Setup: quest not on UTC day')]
 fn test_quests_define_quest_misaligned() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
-    let admin = ISetupDispatcher { contract_address: setup_address };
+    let setup_address = systems.missions.contract_address;
+    let admin = IMissionsDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     let schedule = QuestSchedule { start: 3600, end: 0, duration: DAY, interval: DAY };
     admin
@@ -265,9 +266,9 @@ fn test_quests_define_quest_misaligned() {
 #[should_panic(expected: 'Quest: already defined')]
 fn test_quests_define_twice() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.missions.contract_address;
     define_accepted_list(setup_address);
-    let admin = ISetupDispatcher { contract_address: setup_address };
+    let admin = IMissionsDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     let (schedule, tasks) = daily_quest(constants::TASK_GAME_FINISHED, 1);
     admin.define_quest(1, schedule, tasks.span(), array![].span());
@@ -279,7 +280,7 @@ fn test_quests_define_twice() {
 fn test_quests_game_over_every_count_zero() {
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
     let challenge = systems.challenge.contract_address;
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.missions.contract_address;
     define_accepted_list(setup_address);
     let mut spy = spy_events();
     systems.challenge.surrender(context.game_id);
@@ -309,7 +310,7 @@ fn test_quests_game_over_every_counter_at_maximum() {
     start_cheat_block_timestamp_global(10 * 86400);
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
     let challenge = systems.challenge.contract_address;
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.missions.contract_address;
     define_accepted_list(setup_address);
     let mut game = store.game(context.game_id);
     game.score = 0xffffffff;
@@ -362,7 +363,7 @@ fn test_quests_game_over_every_counter_at_maximum() {
 #[available_gas(l2_gas: 102504182)]
 fn test_quests_game_over_after_its_day_reports_without_win() {
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.missions.contract_address;
     let mut game = store.game(context.game_id);
     game.score = 5000;
     store.set_game(game);
@@ -393,7 +394,7 @@ fn test_quests_game_over_first_of_its_day_reports_no_task_9() {
     start_cheat_block_timestamp_global(10 * 86400);
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
     let challenge = systems.challenge.contract_address;
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.missions.contract_address;
     let mut game = store.game(context.game_id);
     game.score = 5000;
     store.set_game(game);
@@ -502,7 +503,7 @@ pub fn almost_over_daily() -> (setup::TestStore, setup::Systems, setup::Context)
 pub fn assert_daily_report(
     systems: @setup::Systems, mut spy: snforge_std::EventSpy, p: felt252, score: u32,
 ) {
-    let setup_address = *systems.setup.contract_address;
+    let setup_address = *systems.missions.contract_address;
     assert_order(
         kinds(@spy.get_events().events, *systems.challenge.contract_address, setup_address), 4, 3,
     );
@@ -559,12 +560,12 @@ fn test_quests_daily_game_over_on_the_last_discard() {
 #[available_gas(l2_gas: 80959616)]
 fn test_quests_tutorial_claim_credits_first_stone_once() {
     let (_, systems, context) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.missions.contract_address;
     define_accepted_list(setup_address);
     let mut spy = spy_events();
     start_cheat_caller_address(setup_address, PLAYER());
-    systems.setup.claim_tutorial();
-    systems.setup.claim_tutorial();
+    systems.missions.claim_tutorial();
+    systems.missions.claim_tutorial();
     stop_cheat_caller_address(setup_address);
     let first_stone = achievement_progressed(
         context.player_id, constants::TASK_TUTORIAL_FINISHED, 1,
@@ -579,8 +580,8 @@ fn test_quests_tutorial_claim_credits_first_stone_once() {
 #[should_panic(expected: 'Setup: task total is zero')]
 fn test_quests_define_quest_total_zero() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
-    let admin = ISetupDispatcher { contract_address: setup_address };
+    let setup_address = systems.missions.contract_address;
+    let admin = IMissionsDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     let schedule = QuestSchedule { start: 0, end: 0, duration: DAY, interval: DAY };
     let tasks = array![QuestTask { task_id: 1, total: 1 }, QuestTask { task_id: 3, total: 0 }];
@@ -592,8 +593,8 @@ fn test_quests_define_quest_total_zero() {
 #[should_panic(expected: 'Setup: task total is zero')]
 fn test_quests_define_achievement_total_zero() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
-    let admin = ISetupDispatcher { contract_address: setup_address };
+    let setup_address = systems.missions.contract_address;
+    let admin = IMissionsDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     admin
         .define_achievement(
@@ -610,8 +611,8 @@ fn test_quests_define_achievement_total_zero() {
 #[should_panic(expected: 'Setup: task id repeated')]
 fn test_quests_define_quest_task_repeated() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
-    let admin = ISetupDispatcher { contract_address: setup_address };
+    let setup_address = systems.missions.contract_address;
+    let admin = IMissionsDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     let schedule = QuestSchedule { start: 0, end: 0, duration: DAY, interval: DAY };
     let tasks = array![
@@ -626,8 +627,8 @@ fn test_quests_define_quest_task_repeated() {
 #[should_panic(expected: 'Setup: task id repeated')]
 fn test_quests_define_achievement_task_repeated() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
-    let admin = ISetupDispatcher { contract_address: setup_address };
+    let setup_address = systems.missions.contract_address;
+    let admin = IMissionsDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     admin
         .define_achievement(

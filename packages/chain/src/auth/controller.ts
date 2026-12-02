@@ -15,7 +15,7 @@ export interface ControllerPolicy {
 /**
  * The client's writes signed in the session, by contract. No token `approve` is a policy, on any token (P-65): the
  * controller matches a session call on (target, method) alone, never on its spender or amount, so every approve prompts, in
- * the multicall of the write that needs it. Nor is a call that pulls a token (`Challenge.spawn`, `Setup.buy_pack`, the
+ * the multicall of the write that needs it. Nor is a call that pulls a token (`Challenge.spawn`, `Account.buy_pack`, the
  * Vault's `deposit`): each is sent with its approve, which prompts anyway, and in the session a bare one could spend a
  * standing allowance left by a connect from before P-65. `Faucet.mint` (the faucet, `PavedWriter.mint`) is left out here
  * too: it is a policy only where the deployment has a Faucet (Sepolia; `controllerPolicies`), never on mainnet.
@@ -25,13 +25,13 @@ export const CONTROLLER_ENTRY_POINTS = {
   // `spawn` pulls USDC: not a policy (P-65), it prompts with its approve.
   Challenge: ["spawn_free", "build", "discard", "surrender"],
   // The tutorial claim (D-21) and the Cobbles claims (cobbles v1, part 1: a quest's, an achievement's, a day's and a week's
-  // free game; Claim all is a multicall of them): policies only where the deployment has a Setup (`controllerPolicies`). A
-  // pack's purchase (`buy_pack`, cobbles v1, part 2) pulls USDC: not a policy (P-65), it prompts with its approve. The skins
-  // (cobbles v1, part 3): `buy_skin` spends Cobbles, which no token carries, and `set_skins` spends nothing.
-  Setup: ["claim_tutorial", "claim_quest", "claim_achievement", "claim_daily_credit", "claim_weekly_credit", "buy_skin", "set_skins"],
+  // free game; Claim all is a multicall of them): policies only where the deployment has Missions (`controllerPolicies`). A
+  // pack's purchase (`Account.buy_pack`, cobbles v1, part 2) pulls USDC: not a policy (P-65), it prompts with its approve.
+  Missions: ["claim_tutorial", "claim_quest", "claim_achievement", "claim_daily_credit", "claim_weekly_credit"],
   // The avatar (#627): `buy_avatar_item` spends Cobbles, which no token carries, and `set_avatar` spends nothing; `rename`
-  // (PLAYER-RENAME) spends Cobbles after the first change. Policies only where the deployment has an Avatar.
-  Avatar: ["buy_avatar_item", "set_avatar", "rename"],
+  // (PLAYER-RENAME) spends Cobbles after the first change. The skins (cobbles v1, part 3, on Avatar since #1182): `buy_skin`
+  // spends Cobbles, and `set_skins` spends nothing. Policies only where the deployment has an Avatar.
+  Avatar: ["buy_avatar_item", "set_avatar", "rename", "buy_skin", "set_skins"],
   // The village (#640): `found` spends nothing, `buy_parcel` spends Cobbles, which no token carries. Policies only where the
   // deployment has a Village. `demolish` is not offered by the client yet.
   Village: ["found", "buy_parcel"],
@@ -54,8 +54,8 @@ export const ECONOMY_ENTRY_POINT = "settle";
 /**
  * Session policies for the game's writes, on the deployment's addresses. No token `approve` and no call that pulls a token
  * (P-65, superseding P-56): a paid entry sends its approve and `spawn` in one multicall, which prompts once; a pack's approve
- * and `buy_pack`, and the Vault's approve and deposit, prompt the same way. `Setup.claim_tutorial`, the four Cobbles claims
- * and the two skin writes are policies when the deployment has a Setup. `Faucet.mint` is a policy when, and only when, the deployment
+ * and `buy_pack`, and the Vault's approve and deposit, prompt the same way. `Missions.claim_tutorial` and the four Cobbles
+ * claims are policies when the deployment has Missions, the two skin writes when it has an Avatar. `Faucet.mint` is a policy when, and only when, the deployment
  * resolves a Faucet (`deployment.faucet`: Sepolia, where the player signs with the controller; never mainnet).
  *
  * `economy` is the Economy's address (the economy deployment's, not the game's): with it, `Economy.settle` is a policy, the
@@ -96,7 +96,7 @@ function isAddress(value: string): boolean {
  */
 const TOKEN_WORD = /^(approv|allowance|transfer|deposit|pay|mint)/i;
 
-/** The paid entry points that pull USDC with their approve (`Challenge.spawn`, `Setup.buy_pack`), by their exact names. */
+/** The paid entry points that pull USDC with their approve (`Challenge.spawn`, `Account.buy_pack`), by their exact names. */
 const TOKEN_PULLS: readonly string[] = ["spawn", "buy_pack"];
 
 /** The guard before VALUE-POLISH, kept as a floor: any name holding these, in any case or position, is refused. */

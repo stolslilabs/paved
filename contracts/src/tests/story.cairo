@@ -11,17 +11,19 @@
 //! check of the two engines on long decks).
 
 use core::testing::get_available_gas;
+use paved::components::missions::MissionsComponent::{CobblesClaimed, Event as MissionsEvent};
 use paved::constants::CENTER;
-use paved::systems::setup::Setup::{CobblesClaimed, Event as SetupEvent};
-use paved::systems::setup::{
-    ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupDispatcher, ISetupDispatcherTrait,
-    ISetupStoryDispatcher, ISetupStoryDispatcherTrait,
+use paved::systems::missions::{
+    IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsStoryDispatcher,
+    IMissionsStoryDispatcherTrait,
 };
 use paved::systems::story::Story::{Event as StoryEvent, RunSubmitted};
 use paved::systems::story::{
-    IStoryDispatcher, IStoryDispatcherTrait, IStorySetupDispatcher, IStorySetupDispatcherTrait,
-    StoryCampaign, StoryMove, StoryTile, star_unit, stars_at, stars_of, stars_over,
+    IStoryDispatcher, IStoryDispatcherTrait, IStoryMissionsDispatcher,
+    IStoryMissionsDispatcherTrait, StoryCampaign, StoryMove, StoryTile, star_unit, stars_at,
+    stars_of, stars_over,
 };
+use paved::tests::ledger::{account_of, deploy_ledger};
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, spy_events,
     start_cheat_caller_address, stop_cheat_caller_address,
@@ -47,7 +49,7 @@ fn ANYONE() -> ContractAddress {
 #[derive(Copy, Drop)]
 struct World {
     story: IStoryDispatcher,
-    setup: ISetupDispatcher,
+    setup: IMissionsDispatcher,
 }
 
 fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
@@ -56,13 +58,14 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
     address
 }
 
-/// `Setup` and `Story`, `Story` allowlisted as a reporter; no campaign yet.
+/// `Missions` and its `Account` (`Setup` until #1182) and `Story`, `Story` allowlisted as a
+/// reporter of `Missions`; no campaign yet.
 fn world() -> World {
-    let setup = deploy("Setup", array![OWNER().into()]);
+    let (setup, _) = deploy_ledger();
     let story = deploy("Story", array![OWNER().into(), setup.into()]);
     let world = World {
         story: IStoryDispatcher { contract_address: story },
-        setup: ISetupDispatcher { contract_address: setup },
+        setup: IMissionsDispatcher { contract_address: setup },
     };
     start_cheat_caller_address(setup, OWNER());
     world.setup.set_reporter(story, true);
@@ -204,9 +207,7 @@ fn submit(
 }
 
 fn cobbles(world: World, player: ContractAddress) -> u64 {
-    ISetupCobblesDispatcher { contract_address: world.setup.contract_address }
-        .account(player.into())
-        .cobbles
+    account_of(world.setup.contract_address, player.into()).cobbles
 }
 
 fn set_target(world: World, target: u32) {
@@ -217,8 +218,8 @@ fn set_target(world: World, target: u32) {
 }
 
 /// The claim of star `star` of level 1 of campaign 1 (`id` 0x101).
-fn claim(player_id: felt252, star: u8, cobbles: u8, balance: u64) -> SetupEvent {
-    SetupEvent::CobblesClaimed(
+fn claim(player_id: felt252, star: u8, cobbles: u8, balance: u64) -> MissionsEvent {
+    MissionsEvent::CobblesClaimed(
         CobblesClaimed { player_id, kind: 3, id: 0x101, period: star.into(), cobbles, balance },
     )
 }
@@ -274,7 +275,7 @@ fn test_story_set_up() {
     // Several pages of plans read back in order
     assert(story.level(3, 1).plans == deck_72_plans(), 'Story: 72 plans');
     assert(story.level(2, 1).plans == deck_38_plans(), 'Story: 38 plans');
-    let setup = IStorySetupDispatcher { contract_address: story.contract_address }.setup();
+    let setup = IStoryMissionsDispatcher { contract_address: story.contract_address }.missions();
     assert(setup == world.setup.contract_address, 'Story: setup');
 }
 
@@ -728,7 +729,7 @@ fn test_story_level_corrected_old_run_refused() {
 fn test_story_credit_reporter_only() {
     let world = world();
     start_cheat_caller_address(world.setup.contract_address, ANYONE());
-    ISetupStoryDispatcher { contract_address: world.setup.contract_address }
+    IMissionsStoryDispatcher { contract_address: world.setup.contract_address }
         .credit_story(ANYONE().into(), 1, 1, 0, 3);
 }
 
@@ -737,7 +738,7 @@ fn test_story_credit_reporter_only() {
 fn test_story_credit_no_star() {
     let world = world();
     start_cheat_caller_address(world.setup.contract_address, world.story.contract_address);
-    ISetupStoryDispatcher { contract_address: world.setup.contract_address }
+    IMissionsStoryDispatcher { contract_address: world.setup.contract_address }
         .credit_story(ANYONE().into(), 1, 1, 2, 2);
 }
 
@@ -759,7 +760,8 @@ fn test_story_run_unpaid_without_the_reporter() {
 fn test_story_set_setup_owner_only() {
     let world = world();
     start_cheat_caller_address(world.story.contract_address, ANYONE());
-    IStorySetupDispatcher { contract_address: world.story.contract_address }.set_setup(ANYONE());
+    IStoryMissionsDispatcher { contract_address: world.story.contract_address }
+        .set_missions(ANYONE());
 }
 
 // Gas

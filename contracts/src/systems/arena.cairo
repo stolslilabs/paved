@@ -15,8 +15,8 @@
 //! - `play(discard, orientation, x, y)` records the move of the tile in hand, checked for the cell
 //!   and its fit against the tiles already there (no structure engine), and draws the next tile;
 //!   the last move finishes the attack: the moves are replayed once in a new game, scored, and
-//!   `Matchmaker.settle` gives the hold back, moves the crowns and reports the attack to `Missions`,
-//!   which grants the village reward (#642);
+//!   `Matchmaker.settle` gives the hold back, moves the crowns and reports the attack to
+//!   `Missions`, which grants the village reward (#642);
 //! - `surrender()` ends the open attack at 0 stars.
 //!
 //! The note's proposals for the owner (section 9) are each one switch point here: the stars'

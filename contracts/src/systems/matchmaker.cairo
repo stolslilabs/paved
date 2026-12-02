@@ -9,8 +9,8 @@
 //! pieces: `SeasonableComponent` (the season clock) and `LeagueableComponent` (each village's
 //! league record). Every call that moves a player's crowns first rolls it into the current season
 //! (its last season closed, its crowns reset); a settlement then records the leagues reached, pays
-//! the season rewards in Cobbles through `Missions` (a reporter), and reports the PvP missions' tasks
-//! and the groups reached (the lifetime league missions, #917) to `Missions`.
+//! the season rewards in Cobbles through `Missions` (a reporter), and reports the PvP missions'
+//! tasks and the groups reached (the lifetime league missions, #917) to `Missions`.
 //!
 //! Callers:
 //! - the player: `search` (free) and `next` (`NEXT_PRICE` Cobbles, spent in `Account`) draw an
@@ -19,7 +19,8 @@
 //!   `start_attack`, `settle`, and `set_crowns` (#644's season reset);
 //! - anyone: `release_shields`, which puts back expired shields (every attack start does it too),
 //!   and `close_season`, which rolls a village into the current season and pays it what it owes;
-//! - the owner: the operators, `Missions`, `Account`, the VRF provider, the NPC villages, the season clock,
+//! - the owner: the operators, `Missions`, `Account`, the VRF provider, the NPC villages, the
+//! season clock,
 //!   `upgrade`.
 //!
 //! The client puts `request_random(Matchmaker, Salt(vrfSalt(MATCH_KIND, attacker, draws)))` first
@@ -99,8 +100,8 @@ pub trait IMatchmaker<TContractState> {
     /// Draws an opponent for the caller, for free: the caller has joined and has no opponent drawn,
     /// or its drawn opponent left the pool (shielded by another attack). Emits `OpponentDrawn`.
     fn search(ref self: TContractState) -> ContractAddress;
-    /// Draws another opponent for the caller, for `NEXT_PRICE` Cobbles spent in `Account`; the caller
-    /// has an opponent drawn and no attack started. Emits `OpponentDrawn`.
+    /// Draws another opponent for the caller, for `NEXT_PRICE` Cobbles spent in `Account`; the
+    /// caller has an opponent drawn and no attack started. Emits `OpponentDrawn`.
     fn next(ref self: TContractState) -> ContractAddress;
     /// A new village joins at 0 crowns, behind its initial shield (`INITIAL_SHIELD`). An operator
     /// only.
@@ -190,8 +191,8 @@ pub mod Matchmaker {
         Village,
     };
 
-    /// A credit to pay in `Missions` once a call's effects are done: `kind` `CLAIM_SEASON` (a season's
-    /// reward), for `league` in `season`.
+    /// A credit to pay in `Missions` once a call's effects are done: `kind` `CLAIM_SEASON` (a
+    /// season's reward), for `league` in `season`.
     #[derive(Copy, Drop)]
     struct Credit {
         village: ContractAddress,
@@ -864,8 +865,8 @@ pub mod Matchmaker {
             }
         }
 
-        /// Reports each village's new peak in `groups` to `Missions` (`report_league`, `Matchmaker` a
-        /// reporter there), which counts the groups reached for the first time in a lifetime.
+        /// Reports each village's new peak in `groups` to `Missions` (`report_league`, `Matchmaker`
+        /// a reporter there), which counts the groups reached for the first time in a lifetime.
         fn report_groups(ref self: ContractState, groups: Array<(ContractAddress, u8)>) {
             if groups.len() == 0 {
                 return;
