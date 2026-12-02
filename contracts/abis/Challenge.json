@@ -1178,12 +1178,6 @@
   },
   {
     "type": "event",
-    "name": "paved::components::challenge::ChallengeComponent::Event",
-    "kind": "enum",
-    "variants": []
-  },
-  {
-    "type": "event",
     "name": "paved::systems::challenge::MissionsSet",
     "kind": "struct",
     "members": [
@@ -1250,6 +1244,43 @@
   },
   {
     "type": "event",
+    "name": "paved::components::challenge::ChallengeComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "MissionsSet",
+        "type": "paved::systems::challenge::MissionsSet",
+        "kind": "nested"
+      },
+      {
+        "name": "EconomySet",
+        "type": "paved::systems::challenge::EconomySet",
+        "kind": "nested"
+      },
+      {
+        "name": "CollectionSet",
+        "type": "paved::systems::challenge::CollectionSet",
+        "kind": "nested"
+      },
+      {
+        "name": "GuardianSet",
+        "type": "paved::systems::challenge::GuardianSet",
+        "kind": "nested"
+      },
+      {
+        "name": "SpawnPaused",
+        "type": "paved::systems::challenge::SpawnPaused",
+        "kind": "nested"
+      },
+      {
+        "name": "SpawnUnpaused",
+        "type": "paved::systems::challenge::SpawnUnpaused",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::systems::challenge::Challenge::Event",
     "kind": "enum",
     "variants": [
@@ -1297,36 +1328,6 @@
         "name": "ChallengeEvent",
         "type": "paved::components::challenge::ChallengeComponent::Event",
         "kind": "flat"
-      },
-      {
-        "name": "MissionsSet",
-        "type": "paved::systems::challenge::MissionsSet",
-        "kind": "nested"
-      },
-      {
-        "name": "EconomySet",
-        "type": "paved::systems::challenge::EconomySet",
-        "kind": "nested"
-      },
-      {
-        "name": "CollectionSet",
-        "type": "paved::systems::challenge::CollectionSet",
-        "kind": "nested"
-      },
-      {
-        "name": "GuardianSet",
-        "type": "paved::systems::challenge::GuardianSet",
-        "kind": "nested"
-      },
-      {
-        "name": "SpawnPaused",
-        "type": "paved::systems::challenge::SpawnPaused",
-        "kind": "nested"
-      },
-      {
-        "name": "SpawnUnpaused",
-        "type": "paved::systems::challenge::SpawnUnpaused",
-        "kind": "nested"
       }
     ]
   }

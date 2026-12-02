@@ -1,6 +1,9 @@
 //! Access control of the native contracts (phase P2): the owner set at deployment, and players who
 //! only act on their own game. Rules: `docs/architecture/native-storage.md`.
 
+// `Challenge`'s wiring and pause events are `ChallengeComponent`'s since #1211, emitted flat: same
+// names, keys and data
+use paved::components::challenge::ChallengeComponent::Event as ChallengeEvent;
 use paved::components::ownable::{
     IOwnableDispatcher, IOwnableDispatcherTrait, IOwnableSafeDispatcher,
     IOwnableSafeDispatcherTrait, OwnableComponent,
@@ -332,7 +335,7 @@ fn test_access_daily_owner_sets_the_setup() {
             @array![
                 (
                     challenge,
-                    paved::systems::challenge::Challenge::Event::MissionsSet(
+                    ChallengeEvent::MissionsSet(
                         paved::systems::challenge::MissionsSet { missions: SOMEONE() },
                     ),
                 ),
@@ -463,7 +466,7 @@ fn test_access_setup_set_economy_emits_economy_set() {
             @array![
                 (
                     setup.contract_address,
-                    Challenge::Event::EconomySet(EconomySet { economy: ECONOMY() }),
+                    ChallengeEvent::EconomySet(EconomySet { economy: ECONOMY() }),
                 ),
             ],
         );
@@ -509,7 +512,7 @@ fn test_access_setup_set_collection_emits_collection_set() {
             @array![
                 (
                     setup.contract_address,
-                    Challenge::Event::CollectionSet(CollectionSet { collection: COLLECTION() }),
+                    ChallengeEvent::CollectionSet(CollectionSet { collection: COLLECTION() }),
                 ),
             ],
         );

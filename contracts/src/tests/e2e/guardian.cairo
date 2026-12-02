@@ -3,7 +3,10 @@
 //! takes money; only the owner unpauses. A paused `Challenge` still lets every game already bought
 //! end, be reported to `Setup`, recorded and settled by `Economy`.
 
+// `Challenge`'s wiring and pause events are `ChallengeComponent`'s since #1211, emitted flat: same
+// names, keys and data
 use core::num::traits::Zero;
+use paved::components::challenge::ChallengeComponent::Event as ChallengeEvent;
 use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
 use paved::models::game::GameTrait;
 use paved::models::tile::CENTER;
@@ -92,8 +95,8 @@ fn test_guardian_owner_sets_and_clears_it() {
     spy
         .assert_emitted(
             @array![
-                (challenge, Challenge::Event::GuardianSet(GuardianSet { guardian: GUARDIAN() })),
-                (challenge, Challenge::Event::GuardianSet(GuardianSet { guardian: Zero::zero() })),
+                (challenge, ChallengeEvent::GuardianSet(GuardianSet { guardian: GUARDIAN() })),
+                (challenge, ChallengeEvent::GuardianSet(GuardianSet { guardian: Zero::zero() })),
             ],
         );
     assert(!guardian.spawn_paused(), 'Guardian: paused');
@@ -130,7 +133,7 @@ fn test_guardian_pauses_once() {
     assert(guardian.spawn_paused(), 'Guardian: not paused');
     spy
         .assert_emitted(
-            @array![(challenge, Challenge::Event::SpawnPaused(SpawnPaused { by: GUARDIAN() }))],
+            @array![(challenge, ChallengeEvent::SpawnPaused(SpawnPaused { by: GUARDIAN() }))],
         );
     let mut spy = spy_events();
     pause(guardian, GUARDIAN());
@@ -151,7 +154,7 @@ fn test_guardian_owner_pauses_without_a_guardian() {
     assert(guardian.spawn_paused(), 'Guardian: not paused');
     spy
         .assert_emitted(
-            @array![(challenge, Challenge::Event::SpawnPaused(SpawnPaused { by: OWNER() }))],
+            @array![(challenge, ChallengeEvent::SpawnPaused(SpawnPaused { by: OWNER() }))],
         );
 }
 
@@ -195,7 +198,7 @@ fn test_guardian_owner_unpauses_once() {
     let mut spy = spy_events();
     unpause(guardian, OWNER());
     assert(!guardian.spawn_paused(), 'Guardian: still paused');
-    spy.assert_emitted(@array![(challenge, Challenge::Event::SpawnUnpaused(SpawnUnpaused {}))]);
+    spy.assert_emitted(@array![(challenge, ChallengeEvent::SpawnUnpaused(SpawnUnpaused {}))]);
     let mut spy = spy_events();
     unpause(guardian, OWNER());
     assert(!guardian.spawn_paused(), 'Guardian: paused');
