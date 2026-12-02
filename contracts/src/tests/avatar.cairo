@@ -25,6 +25,10 @@ use paved::avatar::item::{
 };
 use paved::avatar::look::{MAX_PARTS, look_ids, look_of};
 use paved::avatar::name::{allowed, decode, fold, name_key};
+use paved::components::purse::PurseComponent::{CobblesSpent, Event as PurseEvent};
+use paved::systems::account::{
+    IAccountDispatcher, IAccountDispatcherTrait, IPurseSafeDispatcher, IPurseSafeDispatcherTrait,
+};
 use paved::systems::avatar::Avatar::{
     AvatarItemBought, AvatarSet, Event as AvatarEvent, PartsSet, RenamePriceSet, Renamed,
 };
@@ -32,11 +36,6 @@ use paved::systems::avatar::{
     AVATAR_REASON, IAvatarDispatcher, IAvatarDispatcherTrait, IAvatarNameDispatcher,
     IAvatarNameDispatcherTrait, IAvatarNameSafeDispatcher, IAvatarNameSafeDispatcherTrait,
     IAvatarSafeDispatcher, IAvatarSafeDispatcherTrait, PriceBounds, RENAME_REASON,
-};
-use paved::systems::setup::Setup::{CobblesSpent, Event as SetupEvent};
-use paved::systems::setup::{
-    ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupSpendDispatcher,
-    ISetupSpendDispatcherTrait, ISetupSpendSafeDispatcher, ISetupSpendSafeDispatcherTrait,
 };
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, map_entry_address,
@@ -72,12 +71,13 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
     address
 }
 
-/// `Setup` and `Avatar`, `Avatar` an allowlisted spender of `Setup`; no parts, bounds or item yet.
+/// `Account` and `Avatar`, `Avatar` an allowlisted spender of `Account`; no parts, bounds or item
+/// yet.
 fn bare() -> World {
-    let setup = deploy("Setup", array![OWNER().into()]);
+    let setup = deploy("Account", array![OWNER().into()]);
     let avatar = deploy("Avatar", array![OWNER().into(), setup.into()]);
     start_cheat_caller_address(setup, OWNER());
-    ISetupSpendDispatcher { contract_address: setup }.set_spender(avatar, true);
+    IAccountDispatcher { contract_address: setup }.set_spender(avatar, true);
     stop_cheat_caller_address(setup);
     World { avatar: IAvatarDispatcher { contract_address: avatar }, setup }
 }
@@ -116,7 +116,7 @@ fn safe(w: World) -> IAvatarSafeDispatcher {
     IAvatarSafeDispatcher { contract_address: w.avatar.contract_address }
 }
 
-/// Writes `cobbles` as the player's whole account (`Setup`'s `accounts`, cobbles in [0, 64)).
+/// Writes `cobbles` as the player's whole account (`Account`'s `accounts`, cobbles in [0, 64)).
 fn give(w: World, who: ContractAddress, cobbles: u64) {
     store(
         w.setup,
@@ -126,7 +126,7 @@ fn give(w: World, who: ContractAddress, cobbles: u64) {
 }
 
 fn cobbles_of(w: World, who: ContractAddress) -> u64 {
-    ISetupCobblesDispatcher { contract_address: w.setup }.account(who.into()).cobbles
+    IAccountDispatcher { contract_address: w.setup }.purse(who.into()).cobbles
 }
 
 fn buy(w: World, who: ContractAddress, part: u8, id: u8) {
@@ -238,7 +238,7 @@ fn test_the_owner_settings_are_owner_only() {
     assert_eq!(error_of(s.set_price_bounds(1, 2)), not_owner);
     assert_eq!(error_of(s.set_item(0, 3, 0, 0, 0)), not_owner);
     assert_eq!(error_of(s.withdraw_item(0, 2)), not_owner);
-    assert_eq!(error_of(s.set_setup(OTHER())), not_owner);
+    assert_eq!(error_of(s.set_purse(OTHER())), not_owner);
     stop(w);
 }
 
@@ -389,7 +389,7 @@ fn test_buy_spends_the_price_sets_the_bit_and_emits() {
             @array![
                 (
                     w.setup,
-                    SetupEvent::CobblesSpent(
+                    PurseEvent::CobblesSpent(
                         CobblesSpent {
                             player_id,
                             spender: w.avatar.contract_address,
@@ -543,7 +543,7 @@ fn test_the_limits_in_quantity_and_in_time() {
 fn test_only_an_allowlisted_spender_spends() {
     let w = world();
     give(w, PLAYER(), 100);
-    let spend = ISetupSpendSafeDispatcher { contract_address: w.setup };
+    let spend = IPurseSafeDispatcher { contract_address: w.setup };
     // The player, the owner and anyone else: refused
     for who in array![PLAYER(), OWNER(), OTHER(), Zero::zero()] {
         start_cheat_caller_address(w.setup, who);
@@ -554,8 +554,7 @@ fn test_only_an_allowlisted_spender_spends() {
     }
     // Avatar removed from the allowlist: it spends nothing, and nothing is recorded
     start_cheat_caller_address(w.setup, OWNER());
-    ISetupSpendDispatcher { contract_address: w.setup }
-        .set_spender(w.avatar.contract_address, false);
+    IAccountDispatcher { contract_address: w.setup }.set_spender(w.avatar.contract_address, false);
     stop_cheat_caller_address(w.setup);
     as_player(w, PLAYER());
     assert_eq!(error_of(safe(w).buy_avatar_item(1, 5, 0xffff)), 'Setup: not spender');
@@ -982,7 +981,7 @@ fn test_later_renames_cost_the_price_debited_by_setup() {
             @array![
                 (
                     w.setup,
-                    SetupEvent::CobblesSpent(
+                    PurseEvent::CobblesSpent(
                         CobblesSpent {
                             player_id,
                             spender: w.avatar.contract_address,

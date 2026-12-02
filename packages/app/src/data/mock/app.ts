@@ -132,10 +132,10 @@ let sources: MockAppSources | null = null;
 
 /**
  * The mock ledger of this device (#549), on `localStorage`: one for the app, shared by every source and the wallet. Its seller
- * is the deployment's `Setup`, as the fresh deployment sets it.
+ * is the deployment's `Account`, as the fresh deployment sets it.
  */
 export function appLedger(): MockLedger {
-  ledger ??= new MockLedger({ store: browserStore, seller: buildDeployment()?.addresses.Setup || "0x0" });
+  ledger ??= new MockLedger({ store: browserStore, seller: buildDeployment()?.addresses.Account || "0x0" });
   return ledger;
 }
 

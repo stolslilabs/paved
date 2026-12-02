@@ -56,7 +56,7 @@ test("a workspace package selects the stories that import it, by name or subpath
   assert.deepEqual(at(["packages/ui/src/icons.tsx"]), some("ui/button.stories.tsx"));
   // The renderer is imported by the preview (below); game-core reaches it as the renderer's dependency.
   assert.deepEqual(at(["packages/game-core/src/rules.ts"]), ALL);
-  assert.deepEqual(at(["contracts/abis/Setup.json"]), ALL);
+  assert.deepEqual(at(["contracts/abis/Account.json"]), ALL);
   const noRenderer = new Map(APP);
   noRenderer.set(`${A}/.storybook/preview.tsx`, 'import "../src/styles/theme.css";');
   assert.deepEqual(selectStories(["packages/renderer/src/core/TileRenderer.ts"], noRenderer, PKGS), some("board/board.stories.tsx"));

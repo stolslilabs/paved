@@ -13,6 +13,7 @@ import {
   areaAt,
   areaRow,
   categoryOf,
+  markOf,
   movesOf,
   recordAreas,
   toward,
@@ -35,6 +36,8 @@ interface StructureRecord {
   parent: number;
   size: number;
   open: number;
+  /** The areas of the structure that carry a mark (#1184, `record.cairo`'s `marks`). */
+  marks: number;
   tiles: Set<number>;
 }
 
@@ -138,7 +141,9 @@ export class Board {
         this.closeOne(record);
         if (!roots.includes(root)) roots.push(root);
       }
-      refs[area] = roots.length === 0 ? this.found(tile, area, open) : this.merge(tile, roots, open);
+      // A marked area counts in the structure it founds or joins
+      const marks = markOf(tile.plan, area) === 0 ? 0 : 1;
+      refs[area] = roots.length === 0 ? this.found(tile, area, open, marks) : this.merge(tile, roots, open, marks);
     }
 
     // [Effect] Every ref of the tile points at its final root
@@ -151,15 +156,15 @@ export class Board {
     return placed;
   }
 
-  private found(tile: Omit<BoardTile, "refs">, area: number, open: number): number {
+  private found(tile: Omit<BoardTile, "refs">, area: number, open: number, marks: number): number {
     const row = areaRow(tile.plan, area);
     const sid = tile.id * 16 + (row ? row.recordIndex : 0);
-    this.records.set(sid, { parent: 0, size: 1, open, tiles: new Set([tile.id]) });
+    this.records.set(sid, { parent: 0, size: 1, open, marks, tiles: new Set([tile.id]) });
     return sid;
   }
 
   /** Joins the roots into the largest (lowest id on a tie), with the new node: `state::merge`. */
-  private merge(tile: Omit<BoardTile, "refs">, roots: number[], open: number): number {
+  private merge(tile: Omit<BoardTile, "refs">, roots: number[], open: number, marks: number): number {
     let root = roots[0];
     let best = (this.records.get(root) as StructureRecord).size;
     for (const candidate of roots.slice(1)) {
@@ -172,16 +177,19 @@ export class Board {
     const kept = this.records.get(root) as StructureRecord;
     let size = 1;
     let opens = open;
+    let marked = marks;
     const tiles = new Set([tile.id]);
     for (const other of roots) {
       const record = this.records.get(other) as StructureRecord;
       size += record.size;
       opens += record.open;
+      marked += record.marks;
       for (const id of record.tiles) tiles.add(id);
       if (other !== root) record.parent = root;
     }
     kept.size = size;
     kept.open = opens;
+    kept.marks = marked;
     kept.tiles = tiles;
     return root;
   }

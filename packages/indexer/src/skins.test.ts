@@ -5,7 +5,7 @@ import { padded } from "./events.ts";
 import { Queries } from "./queries.ts";
 import { respond } from "./server.ts";
 import { FakeNode, ev, skinWord } from "./testing/fake-node.ts";
-import { indexerOf, settle } from "./testing/setup.ts";
+import { indexerWithAvatar, settle } from "./testing/setup.ts";
 
 const A = 0xa1n;
 const B = 0xb2n;
@@ -16,7 +16,7 @@ const DAY = 100;
 // The owner's prices in Forest (theme 1) and one plan of theme 2.
 const PRICES = [ev.skinPriced(1, 1, 50), ev.skinPriced(1, 2, 60), ev.skinPriced(1, 19, 100), ev.skinPriced(2, 1, 70)];
 
-/** `buy_pack` of 100 cobbles by A (Economy's Sold, then Setup's PackBought). */
+/** `buy_pack` of 100 cobbles by A (Economy's Sold, then Account's PackBought). */
 const pack = (player: bigint, balance: number) => [
   ev.sold(player, { price: 9_000_000n }),
   ev.packBought(player, 2, 100, 9_000_000n, 0n, balance),
@@ -25,7 +25,7 @@ const pack = (player: bigint, balance: number) => [
 async function open(build: (node: FakeNode) => void) {
   const node = new FakeNode();
   build(node);
-  const indexer = indexerOf(node);
+  const indexer = indexerWithAvatar(node);
   await settle(indexer);
   return { node, indexer, queries: new Queries(indexer.store), head: node.tip };
 }
@@ -44,8 +44,8 @@ const scenario = (node: FakeNode) => {
   node.mine([ev.packSet(2, 100, 9_000_000n), ...PRICES]);
   node.mine([ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)]);
   node.mine(pack(A, 200));
-  node.mine([ev.skinBought(A, 1, 1, 50, 150)]);
-  node.mine([ev.skinBought(A, 1, 19, 100, 50)]);
+  node.mine([...ev.skinPurchase(A, 1, 1, 50, 150)]);
+  node.mine([...ev.skinPurchase(A, 1, 19, 100, 50)]);
   node.mine([ev.cobblesClaimed(A, 1, 1, DAY + 1, 5, 55), ev.cobblesClaimed(B, 1, 1, DAY, 5, 5)]);
   node.mine([ev.skinsActivated(A, skinWord([[1, 1]]))]);
   node.mine([ev.skinsActivated(A, skinWord([[19, 1]]))]);
@@ -107,7 +107,7 @@ describe("buying a skin", () => {
     const { queries, head } = await open((node) => {
       scenario(node);
       node.mine([ev.cobblesClaimed(A, 1, 1, DAY + 2, 100, 155)]);
-      node.mine([ev.skinBought(A, 2, 1, 70, 85), ev.skinBought(A, 1, 2, 60, 25)]);
+      node.mine([...ev.skinPurchase(A, 2, 1, 70, 85), ...ev.skinPurchase(A, 1, 2, 60, 25)]);
     });
     expect(queries.playerSkins(head, PA).owned).toEqual([
       { theme: 1, plans: [1, 2, 19] },
@@ -120,7 +120,7 @@ describe("buying a skin", () => {
   test("a skin priced in the same block as its purchase is bought at that price", async () => {
     const { indexer } = await open((node) => {
       node.mine([ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)]);
-      node.mine([ev.skinPriced(1, 1, 50), ev.skinBought(A, 1, 1, 50, 50)]);
+      node.mine([ev.skinPriced(1, 1, 50), ...ev.skinPurchase(A, 1, 1, 50, 50)]);
     });
     expect(indexer.status).toBe("ok");
   });
@@ -139,36 +139,48 @@ describe("buying a skin", () => {
     await halts(
       (node) => {
         node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)]);
-        node.mine([ev.skinBought(A, 1, 1, 50, 50)]);
-        node.mine([ev.skinBought(A, 1, 1, 50, 0)]);
+        node.mine([...ev.skinPurchase(A, 1, 1, 50, 50)]);
+        node.mine([...ev.skinPurchase(A, 1, 1, 50, 0)]);
       },
       /already owned/,
     );
     await halts(
-      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinBought(A, 1, 2, 70, 30)]),
+      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [...ev.skinPurchase(A, 1, 2, 70, 30)]),
       /price 70, the price in force is 60/,
     );
     // the price in force is the last one: a repriced skin sells at the new price only
     await halts(
-      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinPriced(1, 2, 90)], [ev.skinBought(A, 1, 2, 60, 40)]),
+      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinPriced(1, 2, 90)], [...ev.skinPurchase(A, 1, 2, 60, 40)]),
       /price 60, the price in force is 90/,
     );
     await halts(
-      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinBought(A, 3, 1, 50, 50)]),
+      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [...ev.skinPurchase(A, 3, 1, 50, 50)]),
       /the skin is not on sale/,
     );
     await halts(
-      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinPriced(1, 1, 0)], [ev.skinBought(A, 1, 1, 50, 50)]),
+      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinPriced(1, 1, 0)], [...ev.skinPurchase(A, 1, 1, 50, 50)]),
       /the skin is not on sale/,
     );
     await halts(
-      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinBought(A, 1, 1, 50, 49)]),
+      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [...ev.skinPurchase(A, 1, 1, 50, 49)]),
       /balance 49, the ledger before it gives 50/,
     );
     // more cobbles than the player had: the balance cannot follow
     await halts(
-      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 5, 5)], [ev.skinBought(A, 1, 1, 50, 0)]),
+      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 5, 5)], [...ev.skinPurchase(A, 1, 1, 50, 0)]),
       /balance 0, the ledger before it gives -45/,
+    );
+  });
+
+  test("since #1182 a SkinBought follows Account's CobblesSpent 'SKIN' of its price, in its transaction", async () => {
+    await halts(
+      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinBought(A, 1, 1, 50, 50)]),
+      /no CobblesSpent 'SKIN' of its price before it/,
+    );
+    // the spend in another transaction does not pair
+    await halts(
+      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinPurchase(A, 1, 1, 50, 50)[0]!], [ev.skinBought(A, 1, 1, 50, 50)]),
+      /no CobblesSpent 'SKIN' of its price before it/,
     );
   });
 
@@ -176,7 +188,7 @@ describe("buying a skin", () => {
     await halts(
       (node) => {
         node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)]);
-        node.mine([ev.skinBought(A, 1, 1, 50, 50)]);
+        node.mine([...ev.skinPurchase(A, 1, 1, 50, 50)]);
         node.mine([ev.cobblesClaimed(A, 1, 1, DAY + 1, 5, 105)]); // 55 expected: the skin was not counted
       },
       /balance 105, the claims before it sum to 55/,
@@ -197,9 +209,9 @@ describe("the active set", () => {
   test("a batch sets several plans in one event; a later one replaces the whole word", async () => {
     const { queries, head } = await open((node) => {
       node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)]);
-      node.mine([ev.skinBought(A, 1, 1, 50, 50)]);
+      node.mine([...ev.skinPurchase(A, 1, 1, 50, 50)]);
       node.mine([ev.cobblesClaimed(A, 1, 1, DAY + 1, 100, 150)]);
-      node.mine([ev.skinBought(A, 1, 2, 60, 90)], [ev.skinBought(A, 2, 1, 70, 20)]);
+      node.mine([...ev.skinPurchase(A, 1, 2, 60, 90)], [...ev.skinPurchase(A, 2, 1, 70, 20)]);
       // two activations in one block: the second is the whole word, it replaces the first
       node.mine([ev.skinsActivated(A, skinWord([[1, 1]]))], [ev.skinsActivated(A, skinWord([[1, 2], [2, 1]]))]);
     });
@@ -209,7 +221,7 @@ describe("the active set", () => {
   test("a skin owned in two themes shows either", async () => {
     const { queries, head, indexer } = await open((node) => {
       node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 200, 200)]);
-      node.mine([ev.skinBought(A, 1, 1, 50, 150), ev.skinBought(A, 2, 1, 70, 80)]);
+      node.mine([...ev.skinPurchase(A, 1, 1, 50, 150), ...ev.skinPurchase(A, 2, 1, 70, 80)]);
       node.mine([ev.skinsActivated(A, skinWord([[1, 2]]))], [ev.skinsActivated(A, skinWord([[1, 1]]))]);
     });
     expect(indexer.status).toBe("ok");
@@ -235,7 +247,7 @@ describe("the active set", () => {
     await halts(
       (node) => {
         node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)]);
-        node.mine([ev.skinBought(A, 1, 1, 50, 50)]);
+        node.mine([...ev.skinPurchase(A, 1, 1, 50, 50)]);
         node.mine([ev.skinsActivated(A, skinWord([[2, 1]]))]);
       },
       /theme 1 for plan 2, which the player does not own/,
@@ -244,7 +256,7 @@ describe("the active set", () => {
     await halts(
       (node) => {
         node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)]);
-        node.mine([ev.skinBought(A, 1, 1, 50, 50)]);
+        node.mine([...ev.skinPurchase(A, 1, 1, 50, 50)]);
         node.mine([ev.skinsActivated(B, skinWord([[1, 1]]))]);
       },
       /theme 1 for plan 1, which the player does not own/,
@@ -253,14 +265,14 @@ describe("the active set", () => {
     await halts(
       (node) => {
         node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)]);
-        node.mine([ev.skinBought(A, 1, 1, 50, 50)]);
+        node.mine([...ev.skinPurchase(A, 1, 1, 50, 50)]);
         node.mine([ev.skinsActivated(A, skinWord([[1, 2]]))]);
       },
       /theme 2 for plan 1, which the player does not own/,
     );
     // a bought skin and the buy in the same block, in order: fine; the activation before the buy: halt
     await halts(
-      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinsActivated(A, skinWord([[1, 1]])), ev.skinBought(A, 1, 1, 50, 50)]),
+      (node) => node.mine([...PRICES, ev.cobblesClaimed(A, 1, 1, DAY, 100, 100)], [ev.skinsActivated(A, skinWord([[1, 1]])), ...ev.skinPurchase(A, 1, 1, 50, 50)]),
       /which the player does not own/,
     );
   });
@@ -279,13 +291,13 @@ describe("a reorg takes back the skins", () => {
     node.reorg(
       4,
       [
-        [[ev.skinBought(A, 1, 2, 60, 90)]],
+        [[...ev.skinPurchase(A, 1, 2, 60, 90)]],
         [[ev.cobblesClaimed(A, 1, 1, DAY + 1, 5, 95)]],
         [[ev.skinsActivated(A, skinWord([[2, 1]]))]],
       ],
     );
     await settle(indexer);
-    const fresh = indexerOf(node);
+    const fresh = indexerWithAvatar(node);
     await settle(fresh);
     expect(indexer.status).toBe("ok");
     expect(indexer.rewindCount).toBe(1);

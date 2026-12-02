@@ -80,8 +80,8 @@ describe("IndexerClient against the real indexer", () => {
     const { client } = await start();
     const { data, head, behind, freshness } = await client.head();
     expect(data).toMatchObject({ state: "ok", chainId: "0x534e5f5345504f4c4941", fromBlock: 1 });
-    expect(data.contracts).toMatchObject({ challenge: "0x1111", setup: "0x2222", economy: "0x4444" });
-    expect(data.contracts).not.toHaveProperty("account");
+    expect(data.contracts).toMatchObject({ challenge: "0x1111", account: "0x2222", missions: "0x3333", economy: "0x4444" });
+    expect(data.contracts).not.toHaveProperty("setup");
     expect(head.number).toBeGreaterThan(0);
     expect(behind).toBe(0);
     expect(freshness).toEqual({ kind: "ok", blocks: 0 });
@@ -267,7 +267,7 @@ describe("IndexerClient against the real indexer", () => {
     expect(data.achievements[1]).toMatchObject({ completedAt: null, retired: false });
   });
 
-  test("the tutorial claim (D-21): Setup's task 10 completes First Stone, read through the client", async () => {
+  test("the tutorial claim (D-21): Missions' task 10 completes First Stone, read through the client", async () => {
     const node = new FakeNode();
     node.mine([], [ev.achievementDefined(1, { tasks: [[10, 1]], points: 10 })]);
     node.mine([ev.tutorialClaimed(A)]);

@@ -52,7 +52,7 @@ fn raw(contract: ContractAddress, name: felt252) -> felt252 {
 /// The dead ones are pinned by `test_daily_pins_the_dead_fields_by_name`. `UpgradeableComponent`
 /// has no storage.
 #[test]
-#[available_gas(l2_gas: 96675533)]
+#[available_gas(l2_gas: 99028408)]
 fn test_daily_pins_its_storage_variables_by_name() {
     let (_, systems, context) = setup::spawn_game(Mode::None);
     let challenge = systems.challenge.contract_address;
@@ -62,7 +62,17 @@ fn test_daily_pins_its_storage_variables_by_name() {
         'Pin: token_address',
     );
     assert(
-        raw(challenge, selector!("setup")) == systems.setup.contract_address.into(), 'Pin: setup',
+        raw(challenge, selector!("missions")) == systems.missions.contract_address.into(),
+        'Pin: missions',
+    );
+    // #1182: the wiring `Setup` held, `Challenge`'s own
+    assert(
+        raw(challenge, selector!("economy")) == systems.economy.contract_address.into(),
+        'Pin: economy',
+    );
+    assert(
+        raw(challenge, selector!("collection")) == systems.collection.contract_address.into(),
+        'Pin: collection',
     );
     assert(raw(challenge, selector!("owner")) == OWNER().into(), 'Pin: owner');
     assert(raw(challenge, selector!("pending_owner")) == 0, 'Pin: pending_owner before');
@@ -208,7 +218,7 @@ fn test_daily_pins_the_dead_fields_by_name() {
 
     // [Effect] The accepted list on `Setup`, then a whole game of that day: spawn, build, discard,
     // surrender (the game over reports to `Setup`)
-    define_accepted_list(systems.setup.contract_address);
+    define_accepted_list(systems.missions.contract_address);
     start_cheat_caller_address(challenge, player);
     let game_id = systems.challenge.spawn(1, Zero::zero(), 0);
     let game = store.game(game_id);
@@ -278,7 +288,7 @@ fn test_daily_reentry_during_spawn_cannot_change_the_game_written() {
 /// `Daily.spawn` has no mode argument (it passes `Mode::Challenge`): the game it stores has that
 /// mode, for any caller.
 #[test]
-#[available_gas(l2_gas: 94052313)]
+#[available_gas(l2_gas: 96401272)]
 fn test_daily_spawn_mode_is_fixed_by_the_game_contract() {
     start_cheat_block_timestamp_global(100);
     let (_, systems, _) = setup::spawn_game(Mode::None);

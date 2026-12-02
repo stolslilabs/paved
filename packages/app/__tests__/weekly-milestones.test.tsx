@@ -84,7 +84,7 @@ describe("the PvP weeklies on the mock (#976)", () => {
     }
   });
 
-  it("report an attack, its stars, a win and three stars as `Setup.report_pvp` does", () => {
+  it("report an attack, its stars, a win and three stars as `Missions.report_pvp` does", () => {
     expect(pvpCounts(0)).toEqual({ 19: 1 });
     expect(pvpCounts(2)).toEqual({ 19: 1, 20: 2, 21: 1 });
     expect(pvpCounts(3)).toEqual({ 19: 1, 20: 3, 21: 1, 22: 1 });

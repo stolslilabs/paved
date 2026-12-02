@@ -23,7 +23,7 @@ export function ProfileHost({ children }: { children: ReactNode }) {
   const status = usePlayerStatus(address);
   // PLAYER-RENAME: the name set on chain wins over the Cartridge username, the indexer's and the wallet's.
   const chainName = usePlayerName(address);
-  // The level and XP of the ring (#625): `Setup.player_level` (#641).
+  // The level and XP of the ring (#625): `Account.player_level` (#641).
   const progress = usePlayerProgress(address);
   // The avatar the player saved on chain (#626): the same on every device. Drawn as a cached still, never a live canvas.
   const look = savedLook(useAvatar(address).data);

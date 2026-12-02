@@ -1,7 +1,7 @@
-/** The skins of `Setup` (cobbles v1, part 3): the views through the codec, `buy_skin` and `set_skins`, their typed refusals, the fakes. */
+/** The skins of `Avatar` (cobbles v1, part 3, on `Setup` before #1182): the views through the codec, `buy_skin` and `set_skins`, their typed refusals, the fakes. */
 import { shortString } from "starknet";
 import { describe, expect, test, vi } from "vitest";
-import setupAbi from "../../../contracts/abis/Setup.json";
+import avatarAbi from "../../../contracts/abis/Avatar.json";
 import { createCodecs } from "../src/abis";
 import { resolveDeployment } from "../src/deployment";
 import { PavedClient, type PavedRpc } from "../src/paved-client";
@@ -13,9 +13,9 @@ import { SkinPriceChangedError, SkinRefusedError, WriteError, type SkinRefusal }
 const PRICE = { skinPrice: async () => 75 };
 const buy = (theme: number, plan: number) => ({ theme, plan, confirmedPrice: 75 });
 
-const SETUP = "0x3";
+const AVATAR = "0x3";
 const PLAYER = "0x5";
-const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: SETUP } } });
+const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Avatar: AVATAR } } });
 const codecs = createCodecs();
 
 function views(answer: (entrypoint: string, calldata: string[]) => string[]) {
@@ -44,17 +44,17 @@ function writerWith(options: { receipt?: Receipt; execute?: () => Promise<{ tran
 
 const sent = (execute: ReturnType<typeof writerWith>["execute"]) => execute.mock.calls[0][0].map((c) => [BigInt(c.contractAddress), c.entrypoint, c.calldata.map(Number)]);
 
-/** A raw event of `Setup`: the selector, the keys, the data. */
-const raw = (name: string, keys: string[], data: string[]) => ({ from_address: SETUP, keys: [codecs.Setup.eventSelector(name), ...keys], data });
+/** A raw event of `Avatar`: the selector, the keys, the data. */
+const raw = (name: string, keys: string[], data: string[]) => ({ from_address: AVATAR, keys: [codecs.Avatar.eventSelector(name), ...keys], data });
 
-describe("the skins follow Setup.json", () => {
-  test("Setup has the two writes and the three views", () => {
-    for (const fn of ["buy_skin", "set_skins", "skin_price", "skins", "active_skins"]) expect(codecs.Setup.hasFunction(fn), fn).toBe(true);
+describe("the skins follow Avatar.json", () => {
+  test("Avatar has the two writes and the three views", () => {
+    for (const fn of ["buy_skin", "set_skins", "skin_price", "skins", "active_skins"]) expect(codecs.Avatar.hasFunction(fn), fn).toBe(true);
   });
 
   test("set_skins takes one Span<(u8, u8)>, the shape the writer encodes by hand", () => {
     type Entry = { type: string; name?: string; items?: Entry[]; inputs?: Array<{ name: string; type: string }> };
-    const fns = (setupAbi as Entry[]).flatMap((e) => (e.type === "interface" ? (e.items ?? []) : [e]));
+    const fns = (avatarAbi as Entry[]).flatMap((e) => (e.type === "interface" ? (e.items ?? []) : [e]));
     expect(fns.find((f) => f.name === "set_skins")?.inputs).toEqual([{ name: "changes", type: "core::array::Span::<(core::integer::u8, core::integer::u8)>" }]);
   });
 
@@ -79,7 +79,7 @@ describe("the skins follow Setup.json", () => {
     expect(calls.map((c) => c.calldata.map(Number))).toEqual(Array.from({ length: SKIN_PLANS }, (_, i) => [1, i + 1]));
   });
 
-  test("an active set that is not 19 themes is an abi-mismatch; without Setup, not-configured", async () => {
+  test("an active set that is not 19 themes is an abi-mismatch; without Avatar, not-configured", async () => {
     await expect(views(() => ["0x2", "0x1", "0x0"]).views.activeSkins(PLAYER)).rejects.toMatchObject({ kind: "abi-mismatch" });
     const none = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2" } } });
     await expect(new RpcGameViews({ callContract: async () => [] }, none, codecs).skinPrice(1, 1)).rejects.toMatchObject({ kind: "not-configured" });
@@ -106,7 +106,7 @@ describe("the skins follow Setup.json", () => {
 });
 
 describe("the writes", () => {
-  test("buy_skin is one call to Setup with the theme and the plan", async () => {
+  test("buy_skin is one call to Avatar with the theme and the plan", async () => {
     const { writer, execute } = writerWith();
     await writer.buySkin(buy(1, 19), PRICE);
     expect(sent(execute)).toEqual([[3n, "buy_skin", [1, 19]]]);
@@ -142,7 +142,7 @@ describe("the writes", () => {
     expect(sent(execute)).toEqual([[3n, "set_skins", [3, 7, 1, 13, 0, 19, 255]]]);
   });
 
-  test("nothing is sent for an empty batch, a plan twice, a plan or theme out of range, theme 0 bought, or without Setup", async () => {
+  test("nothing is sent for an empty batch, a plan twice, a plan or theme out of range, theme 0 bought, or without Avatar", async () => {
     const { writer, execute } = writerWith();
     await expect(writer.setSkins([])).rejects.toThrow(/No skin changed/);
     await expect(writer.setSkins([{ plan: 7, theme: 1 }, { plan: 7, theme: 0 }])).rejects.toThrow(/named twice/);
@@ -154,8 +154,8 @@ describe("the writes", () => {
     }
     const none = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2" } } });
     const other = writerWith({ dep: none });
-    await expect(other.writer.buySkin(buy(1, 7), PRICE)).rejects.toThrow(/No Setup/);
-    await expect(other.writer.setSkins([{ plan: 7, theme: 1 }])).rejects.toThrow(/No Setup/);
+    await expect(other.writer.buySkin(buy(1, 7), PRICE)).rejects.toThrow(/No Avatar/);
+    await expect(other.writer.setSkins([{ plan: 7, theme: 1 }])).rejects.toThrow(/No Avatar/);
     expect(execute).not.toHaveBeenCalled();
     expect(other.execute).not.toHaveBeenCalled();
   });
@@ -166,7 +166,6 @@ describe("the writes", () => {
     ["Setup: not enough cobbles", "not-enough-cobbles"],
     ["Setup: skin not owned", "not-owned"],
     ["Setup: invalid skin", "invalid-skin"],
-    ["Setup: tier too low", "tier-too-low"],
   ];
 
   test.each(REVERTS)("'%s' is a SkinRefusedError (%s), from the simulation, as text or as hex", async (reason, refusal) => {

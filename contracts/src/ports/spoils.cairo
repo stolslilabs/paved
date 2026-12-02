@@ -1,7 +1,8 @@
 //! The `Spoils` port (#1185, B1; `docs/architecture/contracts-v2.md`, section 3): what a game over
 //! gives a player, in one packed argument, so an attack's or a run's end makes one call to the
-//! ledger's contract. Owned by `LevelComponent`'s host (`Setup`, then `Account`): the remote side
-//! is `ISpoils::grant`. B1 builds the XP part; the chest (#1187, B3) and the cobbles (#1192, B8)
+//! `Account`. Owned by `LevelComponent`'s host, `Account`: the remote side is `ISpoils::grant`.
+//! The XP itself is `Missions`' (A4): `Account` forwards it through the `Experience` port, one
+//! call. B1 builds the XP part; the chest (#1187, B3) and the cobbles (#1192, B8)
 //! are refused until their issues read them.
 
 use paved::helpers::packing::{MASK_32, MASK_8};

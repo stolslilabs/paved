@@ -1,16 +1,92 @@
 //! The packing of the missions' records (moved from `systems/setup.cairo`, #1181): a player's day
 //! and week (`Progress`, `PvpProgress`), the cobbles of a quest and of an achievement, and the
-//! quest lists, with the sums the reports make in them. The records themselves stay in
-//! `paved::systems::setup`, whose ABI names them.
+//! quest lists, and a player's record (its XP, lifetime counts, credits and claimed achievements,
+//! #1182), with the sums the reports make in them. The records themselves are in
+//! `paved::systems::missions`, whose ABI names them.
 
 use paved::constants;
 use paved::helpers::packing::{
-    MASK_16, MASK_32, MASK_8, TWO_POW_16, TWO_POW_32, TWO_POW_40, TWO_POW_48, TWO_POW_8, TWO_POW_80,
-    add_u16, add_u32, field, halves, word,
+    MASK_16, MASK_32, MASK_8, TWO_POW_16, TWO_POW_32, TWO_POW_40, TWO_POW_48, TWO_POW_64,
+    TWO_POW_64_NZ, TWO_POW_8, TWO_POW_80, add_u16, add_u32, field, halves, word,
 };
 use paved::missions::rules::{DAY, MAX_LISTED, WEEK, WEEKLY, WEEK_START};
-use paved::systems::setup::{AchievementCobbles, Progress, PvpProgress, QuestCobbles};
+use paved::systems::missions::{AchievementCobbles, Progress, PvpProgress, QuestCobbles, Record};
+use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
 use quiver_quest::types::batch::TaskProgress as QuestProgress;
+
+/// Layout: `credits` [0, 16) · `games` [16, 32) · `forests` [32, 48) · `wonders` [48, 64) ·
+/// `big`
+/// [64, 80) · `high` [80, 96) · `achievements_claimed` [128, 192) · `xp` [192, 219).
+pub impl RecordPacking of starknet::storage_access::StorePacking<Record, felt252> {
+    fn pack(value: Record) -> felt252 {
+        let low: u128 = value.credits.into()
+            + value.games.into() * TWO_POW_16
+            + value.forests.into() * TWO_POW_32
+            + value.wonders.into() * TWO_POW_48
+            + value.big.into() * TWO_POW_64
+            + value.high.into() * TWO_POW_80;
+        word(low, value.achievements_claimed.into() + value.xp.into() * TWO_POW_64)
+    }
+
+    fn unpack(value: felt252) -> Record {
+        let (low, high) = halves(value);
+        let (xp, claimed) = DivRem::div_rem(high, TWO_POW_64_NZ);
+        Record {
+            credits: (low & MASK_16).try_into().unwrap(),
+            games: field(low, TWO_POW_16, MASK_16).try_into().unwrap(),
+            forests: field(low, TWO_POW_32, MASK_16).try_into().unwrap(),
+            wonders: field(low, TWO_POW_48, MASK_16).try_into().unwrap(),
+            big: field(low, TWO_POW_64, MASK_16).try_into().unwrap(),
+            high: field(low, TWO_POW_80, MASK_16).try_into().unwrap(),
+            achievements_claimed: claimed.try_into().unwrap(),
+            xp: xp.try_into().unwrap(),
+        }
+    }
+}
+
+#[generate_trait]
+pub impl RecordImpl of RecordTrait {
+    /// Adds the achievement entries of a game over to the lifetime counts (tasks 1, 4, 5, 6, 7).
+    fn add(ref self: Record, entries: Span<AchievementProgress>) {
+        for entry in entries {
+            let count = *entry.count;
+            match *entry.task_id {
+                0 => {},
+                1 => { self.games = add_u16(self.games, count); },
+                2 | 3 => {},
+                4 => { self.forests = add_u16(self.forests, count); },
+                5 => { self.wonders = add_u16(self.wonders, count); },
+                6 => { self.big = add_u16(self.big, count); },
+                7 => { self.high = add_u16(self.high, count); },
+                _ => {},
+            }
+        }
+    }
+
+    /// Adds `xp` to the XP, stopped at `XP_CAP` (`paved::level::curve::add_xp`); returns the XP
+    /// kept.
+    fn add_xp(ref self: Record, xp: u32) -> u32 {
+        let (total, kept) = paved::level::curve::add_xp(self.xp, xp);
+        self.xp = total;
+        kept
+    }
+
+    /// The lifetime count of an achievement task (1, 4, 5, 6 or 7); 0 for any other. Task 10 (the
+    /// tutorial) is read from `tutorial_claims`, task 23 (the groups reached) from `league_groups`,
+    /// by the claim.
+    fn count(self: @Record, task: u32) -> u32 {
+        match task {
+            0 => 0,
+            1 => (*self.games).into(),
+            2 | 3 => 0,
+            4 => (*self.forests).into(),
+            5 => (*self.wonders).into(),
+            6 => (*self.big).into(),
+            7 => (*self.high).into(),
+            _ => 0,
+        }
+    }
+}
 
 pub impl ProgressPacking of starknet::storage_access::StorePacking<Progress, felt252> {
     fn pack(value: Progress) -> felt252 {

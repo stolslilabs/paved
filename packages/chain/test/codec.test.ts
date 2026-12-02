@@ -13,30 +13,30 @@ describe("view types follow the ABIs of contracts/abis", () => {
     });
   }
 
-  test("Challenge exposes the game views and the day views (IChallengeView); Setup none of them", () => {
+  test("Challenge exposes the game views and the day views (IChallengeView); Account and Missions none of them", () => {
     for (const fn of ["game", "tiles", "builder", "current_day", "entry_price", "spawn_paused", "guardian"]) {
       expect(codecs.Challenge.hasFunction(fn)).toBe(true);
-      expect(codecs.Setup.hasFunction(fn)).toBe(false);
+      expect(codecs.Account.hasFunction(fn)).toBe(false);
+      expect(codecs.Missions.hasFunction(fn)).toBe(false);
     }
   });
 
-  test("Account left (D-25 (E)): no Account ABI, no player view, no registration", () => {
-    expect(Object.keys(ABIS)).not.toContain("Account");
+  test("the registration's Account left (D-25 (E)): no player view, no registration (the Account of #1182 is the purse)", () => {
     for (const codec of Object.values(codecs)) {
       for (const fn of ["create", "player"]) expect(codec.hasFunction(fn), fn).toBe(false);
     }
   });
 
-  test("the on-chain Tutorial left (D-21): no Tutorial or Lobby ABI, Setup holds the claim", () => {
-    expect(Object.keys(ABIS).sort()).toEqual(["Arena", "Avatar", "Challenge", "Matchmaker", "Rewards", "Setup", "Village"]);
-    expect(codecs.Setup.hasFunction("claim_tutorial")).toBe(true);
-    expect(codecs.Setup.encodeCall("claim_tutorial", [])).toEqual([]);
-    // The claim's state is a view of Setup (step D): read before any write.
-    expect(codecs.Setup.encodeCall("tutorial_claimed", ["0xabc"])).toEqual(["0xabc"]);
-    expect(codecs.Setup.decodeResult("tutorial_claimed", ["0x1"])).toBe(true);
-    // The quests and achievements moved from Challenge to Setup (D-24).
+  test("the on-chain Tutorial left (D-21): no Tutorial or Lobby ABI, Missions holds the claim", () => {
+    expect(Object.keys(ABIS).sort()).toEqual(["Account", "Arena", "Avatar", "Challenge", "Matchmaker", "Missions", "Rewards", "Village"]);
+    expect(codecs.Missions.hasFunction("claim_tutorial")).toBe(true);
+    expect(codecs.Missions.encodeCall("claim_tutorial", [])).toEqual([]);
+    // The claim's state is a view of Missions (step D, on Setup before #1182): read before any write.
+    expect(codecs.Missions.encodeCall("tutorial_claimed", ["0xabc"])).toEqual(["0xabc"]);
+    expect(codecs.Missions.decodeResult("tutorial_claimed", ["0x1"])).toBe(true);
+    // The quests and achievements moved from Challenge to Setup (D-24), then to Missions (#1182).
     for (const fn of ["define_quest", "define_achievement", "set_reporter", "report"]) {
-      expect(codecs.Setup.hasFunction(fn), fn).toBe(true);
+      expect(codecs.Missions.hasFunction(fn), fn).toBe(true);
       expect(codecs.Challenge.hasFunction(fn), fn).toBe(false);
     }
     for (const codec of Object.values(codecs)) {
@@ -44,16 +44,16 @@ describe("view types follow the ABIs of contracts/abis", () => {
     }
   });
 
-  test("Setup emits the achievement progress of the claim: player and task as keys, count as data", () => {
+  test("Missions emits the achievement progress of the claim: player and task as keys, count as data", () => {
     const selector = hash.getSelectorFromName("AchievementProgressed");
-    expect(codecs.Setup.eventSelector("AchievementProgressed")).toBe(selector);
-    const event = codecs.Setup.decodeEvent({ keys: [selector, "0xabc", "0xa"], data: ["0x1"], from_address: "0x5" });
+    expect(codecs.Missions.eventSelector("AchievementProgressed")).toBe(selector);
+    const event = codecs.Missions.decodeEvent({ keys: [selector, "0xabc", "0xa"], data: ["0x1"], from_address: "0x5" });
     expect(event?.name).toBe("AchievementProgressed");
     expect(event?.fields).toEqual({ playerId: "0xabc", taskId: 10, count: 1 });
   });
 
   test("the prize left (D-20): no claim, sponsor or tournament view, no TournamentView, no prize event", () => {
-    for (const codec of [codecs.Challenge, codecs.Setup]) {
+    for (const codec of [codecs.Challenge, codecs.Account, codecs.Missions]) {
       for (const fn of ["claim", "sponsor", "tournament", "current_tournament_id"]) expect(codec.hasFunction(fn), fn).toBe(false);
       expect(JSON.stringify(codec.abi)).not.toMatch(/TournamentView|ITournamentView|tournament_id|::Sponsored|::Claimed|::Reclaimed/);
     }
@@ -72,7 +72,7 @@ describe("view types follow the ABIs of contracts/abis", () => {
   });
 
   test("characters left the game (D-18): no view, no role or spot type in the ABIs", () => {
-    for (const codec of [codecs.Challenge, codecs.Setup]) {
+    for (const codec of [codecs.Challenge, codecs.Account, codecs.Missions]) {
       expect(codec.hasFunction("characters")).toBe(false);
       expect(JSON.stringify(codec.abi)).not.toMatch(/CharacterView|types::role|types::spot/);
     }

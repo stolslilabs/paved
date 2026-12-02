@@ -19,7 +19,7 @@ import { useBack, useAppNavigate } from "../ref";
 
 /**
  * `/missions` (P9, #832): one page, today only, on the indexer's clock (`useIndexerNow`). Today's quests (`usePlayerQuests`, with
- * each quest's schedule) and the player's achievements from the indexer, their Cobbles from `Setup`'s ledger (`useQuestRewards`,
+ * each quest's schedule) and the player's achievements from the indexer, their Cobbles from `Missions`' ledger (`useQuestRewards`,
  * `useAchievementRewards`), today's milestones (`useDailyMilestones`, #869) and the week's (`useWeeklyMilestones`, #976). A quest's,
  * an achievement's or a milestone's claim goes through the signer; after a receipt the cache follows its events (`useClaims`,
  * `useMilestoneClaims`, `useWeeklyMilestoneClaims`). No week's bonus since #976: the week pays at its milestones. The player is the signer's address: without one yet the page loads (NO-GUEST: every
@@ -61,7 +61,7 @@ export default function Page() {
     void client.invalidateQueries({ queryKey: cobbleKeys.all });
   };
 
-  // The ledger's failure (a deployment without Setup, a dropped RPC) leaves the missions shown, without their Cobbles.
+  // The ledger's failure (a deployment without Missions, a dropped RPC) leaves the missions shown, without their Cobbles.
   const error = clock.error ?? quests.error ?? achievements.error;
   const unavailable = [questRewards.error, achievementRewards.error].find((e) => e instanceof ViewError && e.kind === "not-available");
 

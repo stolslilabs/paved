@@ -1,4 +1,4 @@
-/** The packs of Cobbles (cobbles v1, part 2, CORE #453): `Setup.pack`, `PavedWriter.buyPack` and `PackBuyer`, on fakes. */
+/** The packs of Cobbles (cobbles v1, part 2, CORE #453): `Account.pack`, `PavedWriter.buyPack` and `PackBuyer`, on fakes. */
 import { describe, expect, test, vi } from "vitest";
 import { hash } from "starknet";
 import { createCodecs } from "../src/abis";
@@ -21,7 +21,7 @@ import {
 } from "../src/economy";
 import { FAKE_CHAIN_ID, FAKE_ROUTER_FILE, FakeEconomy, FakePoolQuoter } from "../src/testing";
 
-const ADDR = { Challenge: "0x2", Setup: "0x3" };
+const ADDR = { Challenge: "0x2", Account: "0x3" };
 const ECON = { economy: "0x10", pavedToken: "0x11", vault: "0x12", usdc: "0x13" };
 const PLAYER = "0x5";
 const REFERRER = "0x77";
@@ -38,9 +38,9 @@ const DEFAULT_PACKS = [
 
 const hex = (n: number | bigint) => `0x${n.toString(16)}`;
 
-/** `Setup`'s `PackBought` as a receipt holds it: the player id a key, then pack_id, cobbles, price, referrer, balance. */
+/** `Account`'s `PackBought` as a receipt holds it: the player id a key, then pack_id, cobbles, price, referrer, balance. */
 const packBought = (packId: number, cobbles: number, price: bigint, referrer: string, balance: number) => ({
-  from_address: ADDR.Setup,
+  from_address: ADDR.Account,
   keys: [hash.getSelectorFromName("PackBought"), PLAYER],
   data: [hex(packId), hex(cobbles), hex(price), referrer, hex(balance)],
 });
@@ -70,12 +70,12 @@ async function expectedMinOut(price: bigint): Promise<bigint> {
   return minOutFor(await new FakePoolQuoter().quoteSwap(packSwapInput(price, { burn: 7_000 })));
 }
 
-describe("Setup.pack", () => {
-  test("Pack has the ABI's fields, in order; Setup has buy_pack and pack", () => {
+describe("Account.pack", () => {
+  test("Pack has the ABI's fields, in order; Account has buy_pack and pack", () => {
     const codecs = createCodecs();
-    expect(codecs.Setup.structFields("paved::systems::setup::Pack")).toEqual(PACK_VIEW_FIELDS);
-    expect(codecs.Setup.hasFunction("buy_pack")).toBe(true);
-    expect(codecs.Setup.hasFunction("pack")).toBe(true);
+    expect(codecs.Account.structFields("paved::systems::account::Pack")).toEqual(PACK_VIEW_FIELDS);
+    expect(codecs.Account.hasFunction("buy_pack")).toBe(true);
+    expect(codecs.Account.hasFunction("pack")).toBe(true);
   });
 
   test("the RPC view decodes a pack: its Cobbles, its u128 price and whether it is on sale", async () => {
@@ -83,7 +83,7 @@ describe("Setup.pack", () => {
     const provider: CallProvider = { callContract: async (call) => (calls.push(call), ["0x3e8", "0x42c1d80", "0x1"]) };
     const views = new RpcGameViews(provider, base, createCodecs());
     expect(await views.pack(4)).toEqual({ packId: 4, cobbles: 1_000, price: 70_000_000n, active: true });
-    expect(calls).toEqual([expect.objectContaining({ contractAddress: ADDR.Setup, entrypoint: "pack", calldata: ["0x4"] })]);
+    expect(calls).toEqual([expect.objectContaining({ contractAddress: ADDR.Account, entrypoint: "pack", calldata: ["0x4"] })]);
   });
 
   test("readPacks reads ids 1 to 8 and keeps the packs on sale, cheapest first", async () => {
@@ -104,11 +104,11 @@ describe("Setup.pack", () => {
   });
 });
 
-describe("PavedWriter.buyPack: approve Setup for exactly the price, then Setup.buy_pack(pack_id, referrer, min_out)", () => {
+describe("PavedWriter.buyPack: approve Account for exactly the price, then Account.buy_pack(pack_id, referrer, min_out)", () => {
   test("buyPackArgs lists the entry point's arguments in ABI order (main's ABI, db6c6bc4)", () => {
     const request = { packId: 2, referrer: REFERRER, minOut: 123n, price: 9_000_000n };
     expect(buyPackArgs(request)).toEqual([2, REFERRER, 123n]);
-    expect(createCodecs().Setup.encodeCall("buy_pack", buyPackArgs(request))).toEqual(["0x2", REFERRER, "0x7b", "0x0"]);
+    expect(createCodecs().Account.encodeCall("buy_pack", buyPackArgs(request))).toEqual(["0x2", REFERRER, "0x7b", "0x0"]);
   });
 
   test("one multicall of two calls, and the receipt's PackBought", async () => {
@@ -116,22 +116,22 @@ describe("PavedWriter.buyPack: approve Setup for exactly the price, then Setup.b
     const result = await writer.buyPack({ packId: 2, referrer: "0x0", minOut: 5n, price: 9_000_000n }, ECON.usdc);
     expect(sent()).toEqual([
       [
-        { contractAddress: ECON.usdc, entrypoint: "approve", calldata: [ADDR.Setup, hex(9_000_000), "0x0"] },
-        { contractAddress: ADDR.Setup, entrypoint: "buy_pack", calldata: ["0x2", "0x0", "0x5", "0x0"] },
+        { contractAddress: ECON.usdc, entrypoint: "approve", calldata: [ADDR.Account, hex(9_000_000), "0x0"] },
+        { contractAddress: ADDR.Account, entrypoint: "buy_pack", calldata: ["0x2", "0x0", "0x5", "0x0"] },
       ],
     ]);
     expect(result.bought).toEqual({ playerId: PLAYER, packId: 2, cobbles: 100, price: 9_000_000n, referrer: "0x0", balance: 340 });
   });
 
-  test("refuses before sending: no Setup, no USDC, a bad id, a price or min_out of 0", async () => {
+  test("refuses before sending: no Account, no USDC, a bad id, a price or min_out of 0", async () => {
     const { writer, execute } = setup();
     const request = { packId: 2, referrer: "0x0", minOut: 5n, price: 9_000_000n };
     await expect(writer.buyPack(request, "")).rejects.toThrow(/No USDC/);
     await expect(writer.buyPack({ ...request, packId: 0 }, ECON.usdc)).rejects.toThrow(/Not a pack id/);
     await expect(writer.buyPack({ ...request, price: 0n }, ECON.usdc)).rejects.toThrow(/price must be above 0/);
     await expect(writer.buyPack({ ...request, minOut: 0n }, ECON.usdc)).rejects.toThrow(/No minimum PAVED/);
-    const noSetup = new PavedClient(resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2" } } }), {} as PavedRpc).writer({ address: PLAYER, execute });
-    await expect(noSetup.buyPack(request, ECON.usdc)).rejects.toThrow(/No Setup/);
+    const noAccount = new PavedClient(resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2" } } }), {} as PavedRpc).writer({ address: PLAYER, execute });
+    await expect(noAccount.buyPack(request, ECON.usdc)).rejects.toThrow(/No Account/);
     expect(execute).not.toHaveBeenCalled();
   });
 
@@ -189,8 +189,8 @@ describe("PackBuyer: the fresh reads and checks before buyPack", () => {
     expect(sent()[0][1].calldata).toEqual(["0x2", REFERRER, hex(minOut), "0x0"]);
   });
 
-  test("a referrer the contract ignores (Setup, the Vault, the router) is sent as 0x0; the payer, Challenge and Economy are refused", () => {
-    for (const ignored of [ADDR.Setup, ECON.vault, "0xd3de"]) expect(packReferrer(ignored, PLAYER, economyDeployment, { router: "0xd3de", seller: "0x0" })).toBe("0x0");
+  test("a referrer the contract ignores (Account, the Vault, the router) is sent as 0x0; the payer, Challenge and Economy are refused", () => {
+    for (const ignored of [ADDR.Account, ECON.vault, "0xd3de"]) expect(packReferrer(ignored, PLAYER, economyDeployment, { router: "0xd3de", seller: "0x0" })).toBe("0x0");
     for (const refused of [PLAYER, ADDR.Challenge, ECON.economy]) expect(() => packReferrer(refused, PLAYER, economyDeployment, { router: "0xd3de", seller: "0x0" })).toThrow(RefusedReferrerError);
     expect(packReferrer(null, PLAYER, economyDeployment, { router: "0xd3de", seller: "0x0" })).toBe("0x0");
     // The seller read from the chain (`Economy.seller()`) is ignored too, whatever the deployment names.

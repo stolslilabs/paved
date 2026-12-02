@@ -1,6 +1,6 @@
 //! The `Economy` port (#1181, A3): the sale of a pack through the game's `Economy`, implemented
-//! remotely in `Setup` (`EconomyRemote`): the price moves from the player to `Economy`, whose
-//! `sell` runs the game's split.
+//! remotely in `Account` (`EconomyRemote`, #1182): the price moves from the player to `Economy`,
+//! whose `sell` runs the game's split.
 
 use starknet::ContractAddress;
 

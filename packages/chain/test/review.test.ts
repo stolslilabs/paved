@@ -13,7 +13,7 @@ import { WriteError, type WriteAccount } from "../src/writer";
 const codecs = createCodecs();
 const deployment = resolveDeployment({
   network: "devnet",
-  env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3", Token: "0x4" } },
+  env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Missions: "0x3", Token: "0x4" } },
 });
 const off = resolveDeployment({ network: "devnet" });
 
@@ -113,7 +113,7 @@ describe("writer", () => {
   });
 });
 
-describe("the tutorial claim (D-21): one call to Setup.claim_tutorial()", () => {
+describe("the tutorial claim (D-21): one call to Missions.claim_tutorial()", () => {
   const rpc = {
     callContract: async () => [],
     getEvents: async () => ({ events: [] }),
@@ -123,7 +123,7 @@ describe("the tutorial claim (D-21): one call to Setup.claim_tutorial()", () => 
     }),
   } as unknown as PavedRpc;
 
-  test("sends `claim_tutorial()` alone, on Setup, and returns Setup's events of the receipt", async () => {
+  test("sends `claim_tutorial()` alone, on Missions, and returns Missions' events of the receipt", async () => {
     const execute = vi.fn(async () => ({ transaction_hash: "0x1" }));
     const writer = new PavedClient(deployment, rpc, codecs, new FakeGameViews()).writer({ address: "0x5", execute });
     const result = await writer.claimTutorial();
@@ -139,11 +139,11 @@ describe("the tutorial claim (D-21): one call to Setup.claim_tutorial()", () => 
     await expect(writer.claimTutorial()).resolves.toMatchObject({ transactionHash: "0x2", events: [] });
   });
 
-  test("a deployment without Setup sends nothing", async () => {
+  test("a deployment without Missions sends nothing", async () => {
     const execute = vi.fn(async () => ({ transaction_hash: "0x1" }));
     const before = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Token: "0x4" } } });
     const writer = new PavedClient(before, rpc, codecs, new FakeGameViews()).writer({ address: "0x5", execute });
-    await expect(writer.claimTutorial()).rejects.toThrow(/No Setup contract/);
+    await expect(writer.claimTutorial()).rejects.toThrow(/No Missions contract/);
     expect(execute).not.toHaveBeenCalled();
   });
 

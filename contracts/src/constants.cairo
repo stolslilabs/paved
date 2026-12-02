@@ -56,14 +56,14 @@ pub const TASK_RESERVED_FIRST: u32 = 11;
 pub const TASK_RESERVED_LAST: u32 = 18;
 /// The PvP tasks (#644, `docs/architecture/leagues.md`, section 7), reported by `Matchmaker` at
 /// each settlement for the attacker: an attack settled, its stars, a win (at least one star), three
-/// stars. `Setup` sums them by day and week for the PvP missions.
+/// stars. `Missions` sums them by day and week for the PvP missions.
 pub const TASK_PVP_ATTACK: u32 = 19;
 pub const TASK_PVP_STARS: u32 = 20;
 pub const TASK_PVP_WIN: u32 = 21;
 pub const TASK_PVP_THREE_STARS: u32 = 22;
 /// The lifetime league missions (#917, the owner's ruling of 2026-10-30, in place of the league
 /// bonus): the groups a player has reached in a lifetime, 1 (the app's Iron) to 8 (Grand Master),
-/// reported by `Matchmaker` when a settlement enters a group (`Setup`'s `report_league`). An
+/// reported by `Matchmaker` when a settlement enters a group (`Missions`' `report_league`). An
 /// achievement on this task with total `g` is "reach group `g`".
 pub const TASK_LEAGUE_REACHED: u32 = 23;
 

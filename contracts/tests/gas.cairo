@@ -35,14 +35,30 @@ use paved::components::bucketable::{IBucketableDispatcher, IBucketableDispatcher
 use paved::components::leagueable::{
     ILeagueableDispatcher, ILeagueableDispatcherTrait, LeagueRecord, LeagueRecordPacking,
 };
+use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
+use paved::components::schedulable::{
+    ISchedulableAdminDispatcher, ISchedulableAdminDispatcherTrait, ISchedulableDispatcher,
+    ISchedulableDispatcherTrait,
+};
 use paved::components::seasonable::{ISeasonableDispatcher, ISeasonableDispatcherTrait};
 use paved::constants::{self, CENTER};
+use paved::engine::{Board, BoardTile, MoveRandom, ReplayMove};
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
+use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
+use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
 use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsTrait};
+use paved::schedule::clock::{
+    KIND_EXPEDITION, Schedule, default_of, starts_at as schedule_starts_at,
+};
 use paved::seed::SeedSource;
+use paved::systems::account::{
+    IAccountDispatcher, IAccountDispatcherTrait, IAccountLevelDispatcher,
+    IAccountLevelDispatcherTrait, IAccountPacksDispatcher, IAccountPacksDispatcherTrait, XP_ATTACK,
+};
 use paved::systems::avatar::{
     IAvatarDispatcher, IAvatarDispatcherTrait, IAvatarNameDispatcher, IAvatarNameDispatcherTrait,
+    IAvatarSkinsDispatcher, IAvatarSkinsDispatcherTrait,
 };
 use paved::systems::challenge::Challenge::InternalTrait;
 use paved::systems::challenge::{
@@ -54,13 +70,10 @@ use paved::systems::matchmaker::{
     IMatchmakerAdminDispatcher, IMatchmakerAdminDispatcherTrait, IMatchmakerDispatcher,
     IMatchmakerDispatcherTrait,
 };
-use paved::systems::setup::{
-    CLAIM_SEASON, DAY, ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupDispatcher,
-    ISetupDispatcherTrait, ISetupLeagueDispatcher, ISetupLeagueDispatcherTrait,
-    ISetupLevelDispatcher, ISetupLevelDispatcherTrait, ISetupPacksDispatcher,
-    ISetupPacksDispatcherTrait, ISetupSkinsDispatcher, ISetupSkinsDispatcherTrait,
-    ISetupSpendDispatcher, ISetupSpendDispatcherTrait, ISetupStoryDispatcher,
-    ISetupStoryDispatcherTrait, XP_ATTACK,
+use paved::systems::missions::{
+    CLAIM_SEASON, DAY, IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait,
+    IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsLeagueDispatcher,
+    IMissionsLeagueDispatcherTrait, IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait,
 };
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
 use paved::types::mode::Mode;
@@ -138,8 +151,10 @@ pub const CEILING_VAULT_CLAIM: u128 = 2008713;
 // are g and k in a week (+940,298 on x); z1 to z6, the claims, the free spawn and a free game over.
 pub const CEILING_CLOSING_IN_A_WEEK: u128 = 4538712;
 pub const CEILING_FULL_REPORT_IN_A_WEEK: u128 = 4874485;
-pub const CEILING_CLAIM_QUEST: u128 = 949842;
-pub const CEILING_CLAIM_ACHIEVEMENT: u128 = 578407;
+// #1182 (A4): measured 1023086: the claim's call to the purse, or the level's to `Missions`.
+pub const CEILING_CLAIM_QUEST: u128 = 1074241;
+// #1182 (A4): measured 934796: the claim's call to the purse, or the level's to `Missions`.
+pub const CEILING_CLAIM_ACHIEVEMENT: u128 = 981536;
 pub const CEILING_CLAIM_DAILY_CREDIT: u128 = 2438641;
 pub const CEILING_CLAIM_WEEKLY_CREDIT: u128 = 1545317;
 pub const CEILING_SPAWN_FREE: u128 = 8937440;
@@ -153,7 +168,8 @@ pub const CEILING_SET_PACK: u128 = 327873;
 // z13 `set_skins` (1 and 19 changes), z14 `set_skin_price` (measured + 5 %,
 // `docs/measures/baseline.md`, "After cobbles v1, part 3").
 pub const CEILING_BUY_PACK_FIRST_OF_BLOCK: u128 = 11897824;
-pub const CEILING_BUY_SKIN: u128 = 787830;
+// #1182 (A4): measured 832679: the claim's call to the purse, or the level's to `Missions`.
+pub const CEILING_BUY_SKIN: u128 = 874313;
 pub const CEILING_SET_SKINS_1: u128 = 479549;
 pub const CEILING_SET_SKINS_19: u128 = 2789690;
 pub const CEILING_SET_SKIN_PRICE: u128 = 317636;
@@ -183,15 +199,19 @@ pub const CEILING_MM_RELEASE: u128 = 2091957;
 // account unpacks the XP too (+17,660 on z1, z3, z4, z7, z8, z10, z11). The ceilings that still
 // hold are kept; z6 is reset to measured + 5 %, and z5 too: a spawn's seed follows `Challenge`'s
 // address, which follows `Setup`'s class hash, so any change of `Setup` moves m, n and z5 (here
-// +416,653 on m and n, under their ceilings). z22, `credit_xp` of a PvP attack, and z23, the
-// `player_level` view, measured + 5 % (`docs/measures/baseline.md`, "After XP-LEVEL").
-// XP v2 (#1185): a Challenge game over gives no XP any more (g, i, l, s, x, z6, k and y lose their
+// +416,653 on m and n, under their ceilings). z22, `credit_xp` of a PvP attack (`grant` since
+// #1185), and z23, the `player_level` view, measured + 5 % (`docs/measures/baseline.md`, "After
+// XP-LEVEL").
+// #1182 (A4): measured 772338: the XP is `Missions`', one call from `Account` (PvP has no caller
+// yet).
+// XP v2 (#1185): a Challenge game over gives no XP (g, i, l, s, x, z6, k and y lose their
 // `XpGained`; their ceilings hold). z22 and z22b, `ISpoils::grant` of an attack's XP without and
-// with a level gained, measured + 5 %; z23 is measured after a grant (the player's games give no
-// XP).
-pub const CEILING_GRANT: u128 = 578433;
-pub const CEILING_GRANT_LEVEL_UP: u128 = 578433;
-pub const CEILING_PLAYER_LEVEL: u128 = 286837;
+// with a level gained (the call to `Missions` included), measured + 5 %; z23 is measured after a
+// grant (the player's games give no XP).
+pub const CEILING_GRANT: u128 = 810955;
+pub const CEILING_GRANT_LEVEL_UP: u128 = 810955;
+// #1182 (A4): measured 427408: the claim's call to the purse, or the level's to `Missions`.
+pub const CEILING_PLAYER_LEVEL: u128 = 448779;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4928868;
@@ -230,19 +250,51 @@ pub const CEILING_MM_LEAGUE_RECORD: u128 = 172165;
 // PVP-ATTACKS (#643, review 1): z38 measured again (1,145,056): the view reads the attacker's hold,
 // which the roll counts.
 pub const CEILING_MM_LEAGUE: u128 = 1202309;
-pub const CEILING_CREDIT_LEAGUE: u128 = 546177;
+// #1182 (A4): measured 610623: the claim's call to the purse, or the level's to `Missions`.
+pub const CEILING_CREDIT_LEAGUE: u128 = 641155;
 pub const CEILING_REPORT_PVP: u128 = 1121073;
 pub const CEILING_PVP_PROGRESS: u128 = 207493;
-pub const CEILING_CLAIM_PVP_QUEST: u128 = 1658340;
-pub const CEILING_MM_CLOSE_SEASON: u128 = 2068336;
+// #1182 (A4): measured 1670926: the claim's call to the purse, or the level's to `Missions`.
+pub const CEILING_CLAIM_PVP_QUEST: u128 = 1754473;
+// #1182 (A4): measured 2126388: the claim's call to the purse, or the level's to `Missions`.
+pub const CEILING_MM_CLOSE_SEASON: u128 = 2232708;
 // VILLAGE-REWARDS (#642, `docs/architecture/village-rewards.md`): every game over reads `Setup`'s
 // `rewards` to grant a village reward (none is set here: +48,580 on g, i and k, +48,980 on x), and
 // `buy_skin` reads the skin's minimum tier (+66,430 on z11). Measured on the VPS against main the
 // same way (snforge 0.64.0, test profile); those five ceilings are reset to measured + 5 %. The
 // calls of `Rewards` are measured in `src/tests/rewards.cairo` (`test_rewards_gas_*`).
+// SCHEDULABLE (#1183): the calendar's reads on a host that embeds the component, by a call (the
+// call's own cost included; `owner`, a call and one felt read, gives that base). Every read is one
+// felt; before the switch it decodes the schedule in force, after it the next one. Measured on the
+// VPS (snforge 0.64.0, test profile, 2026-12-02): s0 128,970, s1 255,270, s2 275,320, s3 255,270,
+// s4 838,530, s5 275,320, s6 135,620, s7 313,980; + 5 %, rounded up. Release profile: s0 103,110,
+// s1 150,310, s2 155,420, s3 150,310, s4 364,280, s5 155,420, s6 109,500, s7 159,770. The release
+// build of the whole package does not fit the VPS's 15 GB scope, so the release figures were
+// measured on a package of the same sources alone (`schedule/`, `Ownable`, `Schedulable`,
+// `ScheduleHost`, these tests); its test-profile figures are this file's less 5,800 on every read.
+// The alternative of the issue (one schedule a felt, a change refused while a period is open) is
+// compared in `docs/architecture/contracts-v2.md`, section 9.
+pub const CEILING_SCHEDULE_BASE: u128 = 135419;
+pub const CEILING_SCHEDULE_PERIOD_AT: u128 = 268034;
+pub const CEILING_SCHEDULE_PHASE_AT: u128 = 289086;
+pub const CEILING_SCHEDULE_PERIOD_AT_SWITCHED: u128 = 268034;
+pub const CEILING_SCHEDULE_PHASE_AT_SWITCHED: u128 = 289086;
+pub const CEILING_SCHEDULE_VIEW: u128 = 142401;
+pub const CEILING_SCHEDULE_CLOCK_AT: u128 = 329679;
+pub const CEILING_SCHEDULE_SET: u128 = 880457;
 /// Monday 1970-01-12 00:00 UTC: the start of week 1 of the cobbles' calendar.
 pub const WEEK_1: u64 = 950400;
 // p, q, r (sponsor, claim, reclaim) left with the prize (D-20).
+// A2 (#1180): the engine as one class, through the host of the tests (`EngineHostMock`), one
+// library call per entry point; the move draws in the engine (`MoveRandom::Drawn`). Measured on the
+// test profile + 5 %, rounded up; the release figures are in `docs/architecture/class-headroom.md`.
+pub const CEILING_ENGINE_START: u128 = 6976370;
+pub const CEILING_ENGINE_SIMPLE_MOVE: u128 = 6414933;
+pub const CEILING_ENGINE_DISCARD: u128 = 2559458;
+pub const CEILING_ENGINE_FINISH: u128 = 1158757;
+pub const CEILING_ENGINE_REPLAY_38: u128 = 168026127;
+pub const CEILING_ENGINE_REPLAY_ONE_MOVE: u128 = 5663296;
+
 // The scores of the forest scenarios after their last move, checked against the oracle's walks by
 // `src/tests/differential.cairo` (D-18b).
 pub const SCORE_E: u32 = 767;
@@ -662,8 +714,8 @@ const COBBLES_WEEK: u64 = 1;
 /// The fresh quests (`id task total start duration interval cobbles`) and achievements (`id task
 /// total points`; cobbles = points, none for 9).
 fn define_fresh_cobbles(systems: @Systems) {
-    let setup = *systems.setup.contract_address;
-    let cobbles = ISetupCobblesDispatcher { contract_address: setup };
+    let setup = *systems.missions.contract_address;
+    let cobbles = IMissionsCobblesDispatcher { contract_address: setup };
     start_cheat_caller_address(setup, OWNER());
     let quests: Array<(u32, u32, u32, u64, u32, u32, u8)> = array![
         (1, 1, 1, 0, 86400, 86400, 5), (5, 2, 4, 0, 86400, 259200, 5),
@@ -676,7 +728,7 @@ fn define_fresh_cobbles(systems: @Systems) {
     ];
     for (id, task, total, start, duration, interval, amount) in quests {
         systems
-            .setup
+            .missions
             .define_quest(
                 id,
                 QuestSchedule { start, end: 0, duration, interval },
@@ -693,7 +745,7 @@ fn define_fresh_cobbles(systems: @Systems) {
     ];
     for (id, task, total, points) in achievements {
         systems
-            .setup
+            .missions
             .define_achievement(
                 id,
                 AchievementWindow { start: 0, end: 0 },
@@ -709,7 +761,7 @@ fn define_fresh_cobbles(systems: @Systems) {
 
 /// `PLAYER`'s paid game on `COBBLES_TIME`, the fresh cobbles set, and the game ended on its last
 /// discard with every daily and weekly target met (30 structures, 5 forests, 20,000 points).
-fn cobbles_scenario() -> (Systems, TestStore, ISetupCobblesDispatcher) {
+fn cobbles_scenario() -> (Systems, TestStore, IMissionsCobblesDispatcher) {
     start_cheat_block_timestamp_global(COBBLES_TIME);
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
     define_fresh_cobbles(@systems);
@@ -719,8 +771,10 @@ fn cobbles_scenario() -> (Systems, TestStore, ISetupCobblesDispatcher) {
     game.tile_limit = game.tile_count.try_into().unwrap();
     store.set_game(game);
     systems.challenge.discard(context.game_id);
-    let cobbles = ISetupCobblesDispatcher { contract_address: systems.setup.contract_address };
-    start_cheat_caller_address(systems.setup.contract_address, PLAYER());
+    let cobbles = IMissionsCobblesDispatcher {
+        contract_address: systems.missions.contract_address,
+    };
+    start_cheat_caller_address(systems.missions.contract_address, PLAYER());
     (systems, store, cobbles)
 }
 
@@ -771,7 +825,7 @@ fn test_gas_z4_claim_weekly_credit() {
 fn test_gas_z5_spawn_free() {
     let (systems, _, cobbles) = cobbles_scenario();
     cobbles.claim_daily_credit(COBBLES_DAY);
-    stop_cheat_caller_address(systems.setup.contract_address);
+    stop_cheat_caller_address(systems.missions.contract_address);
     // [Info] A transaction of its own (`setup::next_tx`), outside the measure
     next_tx();
     let before = get_available_gas();
@@ -786,7 +840,7 @@ fn test_gas_z5_spawn_free() {
 fn test_gas_z6_free_game_over() {
     let (systems, _, cobbles) = cobbles_scenario();
     cobbles.claim_daily_credit(COBBLES_DAY);
-    stop_cheat_caller_address(systems.setup.contract_address);
+    stop_cheat_caller_address(systems.missions.contract_address);
     let game_id = systems.challenge.spawn_free();
     // [Info] A transaction of its own (`setup::next_tx`), outside the measure
     next_tx();
@@ -799,13 +853,13 @@ fn test_gas_z6_free_game_over() {
 /// `PLAYER`'s paid game spawned (the day's prior and the guard written, as for m), `Economy`'s
 /// seller `Setup`, the fresh deployment's four packs, and 70 USDC approved for `Setup` by `PLAYER`,
 /// the caller of `Setup`.
-fn packs_scenario() -> (Systems, ISetupPacksDispatcher) {
+fn packs_scenario() -> (Systems, IAccountPacksDispatcher) {
     let (_, systems, context) = setup::spawn_game(Mode::Challenge);
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.account.contract_address;
     start_cheat_caller_address(systems.economy.contract_address, OWNER());
     systems.economy.set_seller(setup_address);
     stop_cheat_caller_address(systems.economy.contract_address);
-    let packs = ISetupPacksDispatcher { contract_address: setup_address };
+    let packs = IAccountPacksDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     packs.set_pack(1, 50, 5_000_000, true);
     packs.set_pack(2, 100, 9_000_000, true);
@@ -845,7 +899,7 @@ fn test_gas_z8_buy_pack_referred() {
 #[test]
 fn test_gas_z9_set_pack() {
     let (systems, packs) = packs_scenario();
-    start_cheat_caller_address(systems.setup.contract_address, OWNER());
+    start_cheat_caller_address(systems.account.contract_address, OWNER());
     let before = get_available_gas();
     packs.set_pack(5, 2000, 130_000_000, true);
     let after = get_available_gas();
@@ -867,15 +921,25 @@ fn test_gas_z10_buy_pack_first_sale_of_a_block() {
 
 /// `PLAYER` holds the 1,000 cobbles of pack 4, theme 1 is priced 50 for the 19 plans, and `Setup`
 /// is called by `PLAYER`.
-fn skins_scenario() -> (Systems, ISetupSkinsDispatcher) {
+fn skins_scenario() -> (Systems, IAvatarSkinsDispatcher) {
     let (systems, packs) = packs_scenario();
     packs.buy_pack(4, Zero::zero(), 0);
-    let skins = ISetupSkinsDispatcher { contract_address: systems.setup.contract_address };
-    start_cheat_caller_address(systems.setup.contract_address, OWNER());
+    // [Setup] `Avatar`, the skins' shop since #1182, an allowlisted spender of `Account`
+    let account = systems.account.contract_address;
+    let (avatar, _) = declare("Avatar")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![OWNER().into(), account.into()])
+        .unwrap();
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_spender(avatar, true);
+    stop_cheat_caller_address(account);
+    let skins = IAvatarSkinsDispatcher { contract_address: avatar };
+    start_cheat_caller_address(avatar, OWNER());
     for plan in 1..20_u8 {
         skins.set_skin_price(1, plan, 50);
     }
-    start_cheat_caller_address(systems.setup.contract_address, PLAYER());
+    start_cheat_caller_address(avatar, PLAYER());
     (systems, skins)
 }
 
@@ -920,8 +984,8 @@ fn test_gas_z13_set_skins_19() {
 /// z14. `set_skin_price` by the owner, a new price: one write, one event.
 #[test]
 fn test_gas_z14_set_skin_price() {
-    let (systems, skins) = skins_scenario();
-    start_cheat_caller_address(systems.setup.contract_address, OWNER());
+    let (_, skins) = skins_scenario();
+    start_cheat_caller_address(skins.contract_address, OWNER());
     let before = get_available_gas();
     skins.set_skin_price(2, 7, 75);
     let after = get_available_gas();
@@ -954,15 +1018,33 @@ fn test_gas_z15_vrf_draw() {
 
 // The matchmaker (#639)
 
-/// `Setup`, the VRF mock and `Matchmaker` at `START_MM`: `OWNER` its operator, `Matchmaker` a
-/// spender and a reporter of `Setup` (#644), `PLAYER` 30 cobbles; NPC 1 at 0 crowns, NPC 2 at 150.
-fn matchmaker() -> IMatchmakerDispatcher {
-    start_cheat_block_timestamp_global(START_MM);
-    let (setup, _) = declare("Setup")
+/// `Missions` and its `Account` (`ledger`), wired as deployed: `Missions` credits the purse.
+fn ledger() -> (ContractAddress, ContractAddress) {
+    let (account, _) = declare("Account")
         .unwrap()
         .contract_class()
         .deploy(@array![OWNER().into()])
         .unwrap();
+    let (missions, _) = declare("Missions")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![OWNER().into()])
+        .unwrap();
+    start_cheat_caller_address(missions, OWNER());
+    IMissionsDispatcher { contract_address: missions }.set_purse(account);
+    stop_cheat_caller_address(missions);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(missions, true);
+    stop_cheat_caller_address(account);
+    (missions, account)
+}
+
+/// `Missions` and `Account` (`Setup` until #1182), the VRF mock and `Matchmaker` at `START_MM`:
+/// `OWNER` its operator, `Matchmaker` a spender of `Account` and a reporter of `Missions` (#644),
+/// `PLAYER` 30 cobbles; NPC 1 at 0 crowns, NPC 2 at 150.
+fn matchmaker() -> IMatchmakerDispatcher {
+    start_cheat_block_timestamp_global(START_MM);
+    let (setup, account) = ledger();
     let (provider, _) = declare("MockVrfProvider")
         .unwrap()
         .contract_class()
@@ -971,14 +1053,16 @@ fn matchmaker() -> IMatchmakerDispatcher {
     let (matchmaker, _) = declare("Matchmaker")
         .unwrap()
         .contract_class()
-        .deploy(@array![OWNER().into(), setup.into(), provider.into()])
+        .deploy(@array![OWNER().into(), setup.into(), account.into(), provider.into()])
         .unwrap();
     start_cheat_caller_address(setup, OWNER());
-    ISetupDispatcher { contract_address: setup }.set_reporter(OWNER(), true);
-    ISetupDispatcher { contract_address: setup }.set_reporter(matchmaker, true);
-    ISetupSpendDispatcher { contract_address: setup }.set_spender(matchmaker, true);
-    ISetupStoryDispatcher { contract_address: setup }.credit_story(PLAYER().into(), 1, 1, 0, 3);
+    IMissionsDispatcher { contract_address: setup }.set_reporter(OWNER(), true);
+    IMissionsDispatcher { contract_address: setup }.set_reporter(matchmaker, true);
+    IMissionsStoryDispatcher { contract_address: setup }.credit_story(PLAYER().into(), 1, 1, 0, 3);
     stop_cheat_caller_address(setup);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_spender(matchmaker, true);
+    stop_cheat_caller_address(account);
     start_cheat_caller_address(matchmaker, OWNER());
     let admin = IMatchmakerAdminDispatcher { contract_address: matchmaker };
     admin.set_operator(OWNER(), true);
@@ -1129,21 +1213,29 @@ fn attack_spoils(xp: u32) -> felt252 {
     Spoils { xp, source: XP_ATTACK, ..Default::default() }.pack()
 }
 
-/// z22. `ISpoils::grant` of a three-star attack's XP (#1185), by a reporter, to an account that has
-/// played, with no level gained: the account read and written, one `XpGained`.
+/// `systems`' `Challenge` allowed to grant on `Account` (as a game's end will be), and the caller
+/// of the next calls to `Account`.
+fn grant_as_a_game(systems: @Systems) -> ISpoilsDispatcher {
+    let account = *systems.account.contract_address;
+    // [Setup] The scenario's caller on `Missions` stopped: `Account` calls it for the XP (#1182)
+    stop_cheat_caller_address(*systems.missions.contract_address);
+    start_cheat_caller_address(account, OWNER());
+    (*systems.account).set_reporter(*systems.challenge.contract_address, true);
+    start_cheat_caller_address(account, *systems.challenge.contract_address);
+    ISpoilsDispatcher { contract_address: account }
+}
+
+/// z22. `ISpoils::grant` of a three-star attack's XP (#1185), to an account that has played, with
+/// no level gained: the call to `Missions`, its record read and written, one `XpGained`.
 #[test]
 fn test_gas_z22_grant() {
     let (systems, _, _) = cobbles_scenario();
-    let setup = systems.setup.contract_address;
-    start_cheat_caller_address(setup, systems.challenge.contract_address);
-    let spoils = ISpoilsDispatcher { contract_address: setup };
+    let spoils = grant_as_a_game(@systems);
     let before = get_available_gas();
     spoils.grant(PLAYER().into(), attack_spoils(20));
     let after = get_available_gas();
-    assert(
-        ISetupLevelDispatcher { contract_address: setup }.player_level(PLAYER().into()).level == 1,
-        'Gas: no level gained',
-    );
+    let level = IAccountLevelDispatcher { contract_address: systems.account.contract_address };
+    assert(level.player_level(PLAYER().into()).level == 1, 'Gas: no level gained');
     report("z22_grant", before - after, CEILING_GRANT);
 }
 
@@ -1151,29 +1243,24 @@ fn test_gas_z22_grant() {
 #[test]
 fn test_gas_z22b_grant_level_up() {
     let (systems, _, _) = cobbles_scenario();
-    let setup = systems.setup.contract_address;
-    start_cheat_caller_address(setup, systems.challenge.contract_address);
-    let spoils = ISpoilsDispatcher { contract_address: setup };
+    let spoils = grant_as_a_game(@systems);
     spoils.grant(PLAYER().into(), attack_spoils(90));
     let before = get_available_gas();
     spoils.grant(PLAYER().into(), attack_spoils(20));
     let after = get_available_gas();
-    assert(
-        ISetupLevelDispatcher { contract_address: setup }.player_level(PLAYER().into()).level == 2,
-        'Gas: a level gained',
-    );
+    let level = IAccountLevelDispatcher { contract_address: systems.account.contract_address };
+    assert(level.player_level(PLAYER().into()).level == 2, 'Gas: a level gained');
     report("z22b_grant_level_up", before - after, CEILING_GRANT_LEVEL_UP);
 }
 
-/// z23. The `player_level` view (#641): the account read, the level and its two floors.
+/// z23. The `player_level` view (#641): the call to `Missions` for the XP, the level and its two
+/// floors.
 #[test]
 fn test_gas_z23_player_level() {
     let (systems, _, _) = cobbles_scenario();
-    let setup = systems.setup.contract_address;
-    start_cheat_caller_address(setup, systems.challenge.contract_address);
-    ISpoilsDispatcher { contract_address: setup }.grant(PLAYER().into(), attack_spoils(20));
-    stop_cheat_caller_address(setup);
-    let level = ISetupLevelDispatcher { contract_address: setup };
+    grant_as_a_game(@systems).grant(PLAYER().into(), attack_spoils(20));
+    stop_cheat_caller_address(systems.account.contract_address);
+    let level = IAccountLevelDispatcher { contract_address: systems.account.contract_address };
     let before = get_available_gas();
     let progress = level.player_level(PLAYER().into());
     let after = get_available_gas();
@@ -1221,16 +1308,16 @@ fn test_gas_z26_set_vrf_provider() {
     report("z26_set_vrf_provider", before - after, CEILING_SET_VRF_PROVIDER);
 }
 
-/// `Setup` and `Avatar` (an allowlisted spender), ten parts in use, bounds 20 to 100, in every part
-/// items 0 to 3 free (the owner's base set) and item 4 at 50; `PLAYER` holds 500 cobbles, and owns
-/// item 4 of every part when `owned`.
+/// `Account` (`Setup` until #1182) and `Avatar` (an allowlisted spender), ten parts in use, bounds
+/// 20 to 100, in every part items 0 to 3 free (the owner's base set) and item 4 at 50; `PLAYER`
+/// holds 500 cobbles, and owns item 4 of every part when `owned`.
 fn avatar_scenario(owned: bool) -> IAvatarDispatcher {
-    let setup_class = declare("Setup").unwrap().contract_class();
+    let setup_class = declare("Account").unwrap().contract_class();
     let (setup, _) = setup_class.deploy(@array![OWNER().into()]).unwrap();
     let avatar_class = declare("Avatar").unwrap().contract_class();
     let (address, _) = avatar_class.deploy(@array![OWNER().into(), setup.into()]).unwrap();
     start_cheat_caller_address(setup, OWNER());
-    ISetupSpendDispatcher { contract_address: setup }.set_spender(address, true);
+    IAccountDispatcher { contract_address: setup }.set_spender(address, true);
     stop_cheat_caller_address(setup);
     let avatar = IAvatarDispatcher { contract_address: address };
     start_cheat_caller_address(address, OWNER());
@@ -1246,7 +1333,7 @@ fn avatar_scenario(owned: bool) -> IAvatarDispatcher {
         }
     }
     stop_cheat_caller_address(address);
-    // `PLAYER`'s whole account on `Setup`: 500 cobbles (its low 64 bits)
+    // `PLAYER`'s whole account on `Account`: 500 cobbles (its low 64 bits)
     store_felts(
         setup,
         map_entry_address(selector!("accounts"), array![PLAYER().into()].span()),
@@ -1489,17 +1576,14 @@ fn test_gas_z38_matchmaker_league() {
     report("z38_matchmaker_league", before - after, CEILING_MM_LEAGUE);
 }
 
-/// `Setup` alone at `START_MM`, `OWNER` a reporter; `PLAYER` holds 30 cobbles.
+/// `Missions` and its `Account` alone at `START_MM`, `OWNER` a reporter of `Missions`; `PLAYER`
+/// holds 30 cobbles.
 fn setup_for_leagues() -> ContractAddress {
     start_cheat_block_timestamp_global(START_MM);
-    let (setup, _) = declare("Setup")
-        .unwrap()
-        .contract_class()
-        .deploy(@array![OWNER().into()])
-        .unwrap();
+    let (setup, _) = ledger();
     start_cheat_caller_address(setup, OWNER());
-    ISetupDispatcher { contract_address: setup }.set_reporter(OWNER(), true);
-    ISetupStoryDispatcher { contract_address: setup }.credit_story(PLAYER().into(), 1, 1, 0, 3);
+    IMissionsDispatcher { contract_address: setup }.set_reporter(OWNER(), true);
+    IMissionsStoryDispatcher { contract_address: setup }.credit_story(PLAYER().into(), 1, 1, 0, 3);
     setup
 }
 
@@ -1508,7 +1592,7 @@ fn setup_for_leagues() -> ContractAddress {
 #[test]
 fn test_gas_z39_credit_league() {
     let setup = setup_for_leagues();
-    let league = ISetupLeagueDispatcher { contract_address: setup };
+    let league = IMissionsLeagueDispatcher { contract_address: setup };
     let before = get_available_gas();
     league.credit_league(PLAYER().into(), CLAIM_SEASON, 22, 1, 250);
     let after = get_available_gas();
@@ -1520,7 +1604,7 @@ fn test_gas_z39_credit_league() {
 #[test]
 fn test_gas_z40_report_pvp() {
     let setup = setup_for_leagues();
-    let league = ISetupLeagueDispatcher { contract_address: setup };
+    let league = IMissionsLeagueDispatcher { contract_address: setup };
     let before = get_available_gas();
     league.report_pvp(PLAYER().into(), 3);
     let after = get_available_gas();
@@ -1531,7 +1615,7 @@ fn test_gas_z40_report_pvp() {
 #[test]
 fn test_gas_z41_pvp_progress() {
     let setup = setup_for_leagues();
-    let league = ISetupLeagueDispatcher { contract_address: setup };
+    let league = IMissionsLeagueDispatcher { contract_address: setup };
     league.report_pvp(PLAYER().into(), 3);
     let before = get_available_gas();
     let day = league.pvp_progress(PLAYER().into(), 1, START_MM / DAY);
@@ -1546,13 +1630,13 @@ fn test_gas_z41_pvp_progress() {
 fn test_gas_z42_claim_pvp_quest() {
     let setup = setup_for_leagues();
     let daily = QuestSchedule { start: 0, end: 0, duration: 86400, interval: 86400 };
-    ISetupDispatcher { contract_address: setup }
+    IMissionsDispatcher { contract_address: setup }
         .define_quest(
             50, daily, array![QuestTask { task_id: 19, total: 1 }].span(), array![].span(),
         );
-    let cobbles = ISetupCobblesDispatcher { contract_address: setup };
+    let cobbles = IMissionsCobblesDispatcher { contract_address: setup };
     cobbles.set_quest_cobbles(50, 10);
-    ISetupLeagueDispatcher { contract_address: setup }.report_pvp(PLAYER().into(), 3);
+    IMissionsLeagueDispatcher { contract_address: setup }.report_pvp(PLAYER().into(), 3);
     start_cheat_caller_address(setup, PLAYER());
     let before = get_available_gas();
     cobbles.claim_quest(50, START_MM / DAY);
@@ -1570,4 +1654,290 @@ fn test_gas_z43_matchmaker_season_start() {
     let after = get_available_gas();
     assert(start == SUMMER_2027, 'not summer 2027');
     report("z43_matchmaker_season_start", before - after, CEILING_MM_SEASON_START);
+}
+
+/// The host of `SchedulableComponent`, its Expedition set at week 2_967's start to the season
+/// calendar from week 2_968; `now` in week 2_967 (`switched` false, the schedule in force) or in
+/// week 2_979 (true, the next one, in the same felt).
+fn schedule_host(switched: bool) -> (IScheduleProbeDispatcher, u64) {
+    let class = declare("ScheduleHost").unwrap().contract_class();
+    let (address, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let weekly = default_of(KIND_EXPEDITION);
+    start_cheat_block_timestamp_global(schedule_starts_at(weekly, 2_967));
+    let season = Schedule {
+        origin: schedule_starts_at(weekly, 2_968),
+        since: 2_968,
+        window_days: 5,
+        phase_day_1: 4,
+        every: 13,
+        phase_of_cycle: 2,
+        ..weekly,
+    };
+    start_cheat_caller_address(address, OWNER());
+    ISchedulableAdminDispatcher { contract_address: address }.set_schedule(KIND_EXPEDITION, season);
+    stop_cheat_caller_address(address);
+    let week = if switched {
+        2_979
+    } else {
+        2_967
+    };
+    let now = schedule_starts_at(weekly, week) + 345600;
+    start_cheat_block_timestamp_global(now);
+    (IScheduleProbeDispatcher { contract_address: address }, now)
+}
+
+/// s0. `owner`: one storage read of a felt, nothing else; the call and a read, as a base.
+#[test]
+fn test_gas_s0_schedule_base() {
+    let (host, _) = schedule_host(false);
+    let owner = IOwnableDispatcher { contract_address: host.contract_address };
+    let before = get_available_gas();
+    let v = owner.owner();
+    let after = get_available_gas();
+    assert(v == OWNER(), 'owner');
+    report("s0_schedule_base", before - after, CEILING_SCHEDULE_BASE);
+}
+
+/// s1. `period_at` before the switch (the schedule in force): one felt read, one division.
+#[test]
+fn test_gas_s1_schedule_period_at() {
+    let (host, now) = schedule_host(false);
+    let before = get_available_gas();
+    let period = host.period_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(period == 2_967, 'period');
+    report("s1_schedule_period_at", before - after, CEILING_SCHEDULE_PERIOD_AT);
+}
+
+/// s2. `phase_at` before the switch: one felt read, one division, the offsets compared.
+#[test]
+fn test_gas_s2_schedule_phase_at() {
+    let (host, now) = schedule_host(false);
+    let before = get_available_gas();
+    let phase = host.phase_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(phase == 0, 'phase');
+    report("s2_schedule_phase_at", before - after, CEILING_SCHEDULE_PHASE_AT);
+}
+
+/// s3. `period_at` after the switch: the same one felt read, the next schedule's half decoded.
+#[test]
+fn test_gas_s3_schedule_period_at_switched() {
+    let (host, now) = schedule_host(true);
+    let before = get_available_gas();
+    let period = host.period_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(period == 2_979, 'period');
+    report("s3_schedule_period_at_switched", before - after, CEILING_SCHEDULE_PERIOD_AT_SWITCHED);
+}
+
+/// s5. `phase_at` after the switch.
+#[test]
+fn test_gas_s5_schedule_phase_at_switched() {
+    let (host, now) = schedule_host(true);
+    let before = get_available_gas();
+    let phase = host.phase_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(phase == 1, 'phase');
+    report("s5_schedule_phase_at_switched", before - after, CEILING_SCHEDULE_PHASE_AT_SWITCHED);
+}
+
+/// s6. `schedule` (view of the ABI): the felt, one read.
+#[test]
+fn test_gas_s6_schedule_view() {
+    let (host, _) = schedule_host(true);
+    let views = ISchedulableDispatcher { contract_address: host.contract_address };
+    let before = get_available_gas();
+    let felt = views.schedule(KIND_EXPEDITION);
+    let after = get_available_gas();
+    assert(felt != 0, 'felt');
+    report("s6_schedule_view", before - after, CEILING_SCHEDULE_VIEW);
+}
+
+/// s7. `clock_at` (view of the ABI) after the switch: one read, period, phase, day and opening.
+#[test]
+fn test_gas_s7_schedule_clock_at() {
+    let (host, now) = schedule_host(true);
+    let views = ISchedulableDispatcher { contract_address: host.contract_address };
+    let before = get_available_gas();
+    let clock = views.clock_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(clock == (2_979, 1, 4, true), 'clock');
+    report("s7_schedule_clock_at", before - after, CEILING_SCHEDULE_CLOCK_AT);
+}
+
+/// s4. `set_schedule` after the switch: the owner, the felt read, the schedule in force taken
+/// from its next half, the felt written, an event.
+#[test]
+fn test_gas_s4_schedule_set() {
+    let (host, _) = schedule_host(true);
+    let weekly = default_of(KIND_EXPEDITION);
+    let back = Schedule { origin: schedule_starts_at(weekly, 2_991), since: 2_991, ..weekly };
+    let admin = ISchedulableAdminDispatcher { contract_address: host.contract_address };
+    start_cheat_caller_address(host.contract_address, OWNER());
+    let before = get_available_gas();
+    admin.set_schedule(KIND_EXPEDITION, back);
+    let after = get_available_gas();
+    report("s4_schedule_set", before - after, CEILING_SCHEDULE_SET);
+}
+
+// A2 (#1180): the engine as one class
+
+const ENGINE_KIND: felt252 = 'ENGINE_GAS';
+
+/// The host of the tests on `Engine`, its VRF the devnet mock, a game started by `PLAYER`.
+fn engine_host() -> (IEngineHostMockDispatcher, TestStore) {
+    let engine = *declare("Engine").unwrap().contract_class().class_hash;
+    let class = declare("EngineHostMock").unwrap().contract_class();
+    let (address, _) = class.deploy(@array![OWNER().into(), engine.into()]).unwrap();
+    let host = IEngineHostMockDispatcher { contract_address: address };
+    let provider = declare("MockVrfProvider").unwrap().contract_class();
+    let (provider, _) = provider.deploy(@array![]).unwrap();
+    start_cheat_caller_address(address, OWNER());
+    host.set_vrf_provider(provider);
+    start_cheat_caller_address(address, PLAYER());
+    (host, TestStoreTrait::new(address))
+}
+
+/// The tile in hand of the engine host's game made `plan`.
+fn engine_force(store: TestStore, game_id: u32, plan: Plan) {
+    let game = store.game(game_id);
+    let builder = store.builder(game, PLAYER().into());
+    let mut tile = store.tile(game, builder.tile_id);
+    tile.plan = plan.into();
+    store.set_tile(tile);
+}
+
+fn engine_game() -> (IEngineHostMockDispatcher, TestStore, u32) {
+    let (host, store) = engine_host();
+    next_tx();
+    let game_id = host.start('RANDOM', false);
+    (host, store, game_id)
+}
+
+/// e1. A game started through `Engine.start` (the host gives the spawn's word).
+#[test]
+fn test_gas_e1_engine_start() {
+    let (host, _) = engine_host();
+    next_tx();
+    let before = get_available_gas();
+    host.start('RANDOM', false);
+    let after = get_available_gas();
+    report("e1_engine_start", before - after, CEILING_ENGINE_START);
+}
+
+/// e2. Scenario a through `Engine.build`: a 2-tile city closed, the next tile drawn by the engine.
+#[test]
+fn test_gas_e2_engine_simple_move() {
+    let (host, store, game_id) = engine_game();
+    engine_force(store, game_id, Plan::FFCFFFCFF);
+    next_tx();
+    let before = get_available_gas();
+    host.build(game_id, Orientation::North, CENTER, CENTER + 1, MoveRandom::Drawn(ENGINE_KIND));
+    let after = get_available_gas();
+    assert(store.game(game_id).score > 0, 'Gas: city not scored');
+    report("e2_engine_simple_move", before - after, CEILING_ENGINE_SIMPLE_MOVE);
+}
+
+/// e3. A discard through `Engine.discard`, the next tile drawn by the engine.
+#[test]
+fn test_gas_e3_engine_discard() {
+    let (host, _, game_id) = engine_game();
+    next_tx();
+    let before = get_available_gas();
+    host.discard(game_id, MoveRandom::Drawn(ENGINE_KIND));
+    let after = get_available_gas();
+    report("e3_engine_discard", before - after, CEILING_ENGINE_DISCARD);
+}
+
+/// e4. A game ended by its player through `Engine.finish`.
+#[test]
+fn test_gas_e4_engine_finish() {
+    let (host, _, game_id) = engine_game();
+    next_tx();
+    let before = get_available_gas();
+    let tally = host.finish(game_id);
+    let after = get_available_gas();
+    assert(tally != 0, 'Gas: no tally');
+    report("e4_engine_finish", before - after, CEILING_ENGINE_FINISH);
+}
+
+fn engine_at(d: i32) -> u32 {
+    if d >= 0 {
+        CENTER + d.try_into().unwrap()
+    } else {
+        CENTER - (-d).try_into().unwrap()
+    }
+}
+
+/// e5. A whole run of 37 moves in one `Engine.replay`: Story's 38-tile level
+/// (`src/tests/story.cairo`, deck_38, 5629 points), a new board, every move checked.
+#[test]
+fn test_gas_e5_engine_replay_38() {
+    let (host, _) = engine_host();
+    let plans: Array<u8> = array![
+        14, 9, 8, 1, 13, 7, 10, 13, 15, 13, 18, 16, 7, 2, 13, 7, 12, 12, 10, 12, 10, 15, 10, 16, 13,
+        3, 16, 4, 10, 2, 17, 5, 13, 11, 4, 9, 5,
+    ];
+    let line: Array<(u8, i32, i32)> = array![
+        (1, 0, 1), (1, 1, 0), (3, 1, -1), (0, 0, 0), (4, 0, -1), (2, -1, 1), (2, 0, 2), (1, 1, 1),
+        (3, -1, 0), (1, 2, 0), (1, 2, -1), (2, 2, 1), (1, 1, -2), (1, -2, 1), (1, 0, -2),
+        (3, -1, 2), (2, -1, -1), (4, -2, -1), (2, 0, 3), (3, 1, 2), (1, -2, 0), (1, -3, 0),
+        (2, 3, 0), (3, -1, -2), (2, 3, -1), (1, -3, 1), (3, 2, 2), (1, 2, -2), (1, 0, -3),
+        (3, 3, -2), (1, 0, 4), (1, 1, 3), (4, 3, 1), (4, 1, -3), (1, 2, -3), (3, -3, -1),
+        (1, -1, 3),
+    ];
+    let mut moves: Array<ReplayMove> = array![];
+    let mut plans = plans.span();
+    for (o, x, y) in line {
+        let plan = *plans.pop_front().unwrap();
+        if o == 0 {
+            moves.append(ReplayMove { plan, discard: true, orientation: 0, x: 0, y: 0 });
+        } else {
+            moves
+                .append(
+                    ReplayMove {
+                        plan, discard: false, orientation: o, x: engine_at(x), y: engine_at(y),
+                    },
+                );
+        }
+    }
+    let board = Board {
+        game_id: 0,
+        player_id: PLAYER().into(),
+        tile_limit: 38,
+        starter: BoardTile { plan: 9, orientation: 3, x: CENTER, y: CENTER },
+        placed: array![].span(),
+        checked: true,
+        fits: true,
+        kept: false,
+    };
+    let before = get_available_gas();
+    let out = host.replay(board, moves.span());
+    let after = get_available_gas();
+    assert(out.score == 5629, 'Gas: 5629');
+    report("e5_engine_replay_38", before - after, CEILING_ENGINE_REPLAY_38);
+}
+
+/// e6. One tile placed on a kept board by `Engine.replay` (a village's place): the game read, the
+/// move, the state written.
+#[test]
+fn test_gas_e6_engine_replay_one_move() {
+    let (host, _) = engine_host();
+    let mut board = Board {
+        game_id: 0,
+        player_id: PLAYER().into(),
+        tile_limit: 100,
+        starter: BoardTile { plan: 9, orientation: 3, x: CENTER, y: CENTER },
+        placed: array![].span(),
+        checked: false,
+        fits: true,
+        kept: true,
+    };
+    board.game_id = host.replay(board, array![].span()).game_id;
+    let road = ReplayMove { plan: 17, discard: false, orientation: 1, x: CENTER + 1, y: CENTER };
+    let before = get_available_gas();
+    host.replay(board, array![road].span());
+    let after = get_available_gas();
+    report("e6_engine_replay_one_move", before - after, CEILING_ENGINE_REPLAY_ONE_MOVE);
 }

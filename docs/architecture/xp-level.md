@@ -164,10 +164,18 @@ Part of the Contracts v2 plan (#1178). Supersedes #734, whose owner decisions (2
   which a table of 20 entries could not. Measured against a binary search over the 20 floors: see "As built (B1)".
 - **The `Spoils` port** (`contracts/src/ports/spoils.cairo`, `contracts-v2.md` section 3): one packed felt per game over, XP
   `u32` [0, 32), chest kind `u8` [32, 40), source `u8` [40, 48), league `u8` [48, 56), cobbles `u32` [56, 88). Its remote side is
-  `ISpoils::grant(player_id, spoils)` on `Setup` (later `Account`), behind the reporters' allow-list (`Callers` when #1182
-  (A4) brings it). B1 reads the XP and the source (2 Story, 3 an attack), at most `MAX_GRANT_XP` 100 a grant; a grant with a
-  chest or cobbles is refused until #1187 (B3) and #1192 (B8) read them. A grant of 0 XP (a 0-star attack) writes nothing
-  and emits nothing; a grant at the cap emits its `XpGained` of 0 and writes nothing.
+  `ISpoils::grant(player_id, spoils)` on `Account` (`LevelComponent`), behind `Account`'s reporters. B1 reads the XP and the source (2 Story, 3 an attack), at most `MAX_GRANT_XP` 100 a grant; a grant with a
+  chest or cobbles is refused until #1187 (B3) and #1192 (B8) read them. A grant of 0 XP (a 0-star attack) calls nothing,
+  writes nothing and emits nothing; a grant at the cap emits its `XpGained` of 0 and writes nothing.
+- **Where the XP is: a difference from #1185's proposal 1.** The issue asked for the XP in the player's packed account felt,
+  read with the purse. #1182 (A4), merged first, put it in `Missions`' record (bits [192, 219)), with the lifetime counts a
+  game over writes, and `Account`'s level reads it through the `Experience` port. B1 keeps A4's layout: the cap is applied
+  where the XP is written (`Record::add_xp`, through `paved::level::curve::add_xp`), and `grant` forwards the XP with one
+  call (`Account` -> `Missions`, `IExperience::add_xp`). So an attack's end costs that extra call for its XP, and a purchase
+  that asks a level reads the XP with a view on `Missions`. Moving the XP into `Account`'s purse slot would remove both;
+  it is the owner's choice (it undoes part of A4), reported here, not settled in B1.
+- **Who may grant**: `Account`'s reporters, which may also credit cobbles without bound (A4). A game's contract that grants
+  XP is trusted as much as `Missions`; `Callers` (`contracts-v2.md`, section 4) is the fix, not B1's.
 - **Parity**: `contracts/fixtures/xp.json` holds the curve's 20 floors, the cap and the amounts. Both sides read it:
   `paved::tests::xp_level` (snforge's `read_json`) and game-core's `__tests__/xp-parity.test.ts`.
 - **Not in B1** (the client's mirrors of the ABI): `@paved/chain`'s `level.ts` (`playerLevelOf`, `MAX_XP`, `XP_SOURCE`) and

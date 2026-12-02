@@ -194,7 +194,7 @@ export function useStoryRun(campaign: StoryCampaign, level: StoryLevel): { run: 
 export const TUTORIAL_TASK = 10;
 
 /**
- * The outcome of one `Setup.claim_tutorial()`. The call is idempotent (D-21, P-49): the first emits
+ * The outcome of one `Missions.claim_tutorial()`. The call is idempotent (D-21, P-49): the first emits
  * `AchievementProgressed { task 10 }`, a later one nothing, so the receipt tells them apart.
  */
 export function claimOutcome(result: WriteResult): "claimed" | "already-claimed" {
@@ -202,7 +202,7 @@ export function claimOutcome(result: WriteResult): "claimed" | "already-claimed"
   return credited ? "claimed" : "already-claimed";
 }
 
-/** `Setup.tutorial_claimed(player)`: a claim made before needs no transaction. Disabled without a player. */
+/** `Missions.tutorial_claimed(player)`: a claim made before needs no transaction. Disabled without a player. */
 export function useTutorialClaimed(playerId: string | null): UseQueryResult<boolean> {
   const { views } = useDataSources();
   return useQuery({

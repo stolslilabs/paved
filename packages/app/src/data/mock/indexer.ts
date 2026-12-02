@@ -35,7 +35,7 @@ import { SEEDED_FROM_DAY, SEEDED_PLAYERS, seededDay, seededGame, seededPlayer, t
 // fresh deployment's (`definitions.ts`), their progress counted from each game over's report as the Challenge reports it
 // (`quests.cairo`: a game's tasks counted on the time it ended, a free game reporting no quest progress); the podium is the
 // mock's own leaderboard's, as the indexer credits it. The head is the ledger's clock. The PvP weeklies (#976, `weeklies.ts`)
-// count the player's settled attacks, as `Setup.report_pvp` reports each one on the time it ended.
+// count the player's settled attacks, as `Missions.report_pvp` reports each one on the time it ended.
 
 const DAY_S = 86_400;
 const CHALLENGE_MODE = 1;
@@ -219,7 +219,7 @@ export function mockIndexer(ledger: MockLedger): IndexerClient {
     const games = finished()
       .filter((g) => g.player === key && !g.free)
       .map((g) => ({ time: g.endTime, counts: questCounts(tallyOf(g.stored)) }));
-    // A settled PvP attack reports its tasks (`Setup.report_pvp`, #976): the PvP weeklies count them.
+    // A settled PvP attack reports its tasks (`Missions.report_pvp`, #976): the PvP weeklies count them.
     const attacks = ledger.settledAttacks(key).map((a) => ({ time: a.finishedAt, counts: pvpCounts(a.stars) }));
     const reports = [...games, ...attacks].sort((a, b) => a.time - b.time);
     const quests = definitions()

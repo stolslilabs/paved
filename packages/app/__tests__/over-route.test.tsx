@@ -544,7 +544,7 @@ describe("/game/:gameId/over (P7a)", () => {
         return receipt;
       },
     } as unknown as PavedRpc;
-    const base = resolveDeployment({ network: "devnet", file: FAKE_ROUTER_FILE, env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3" } } });
+    const base = resolveDeployment({ network: "devnet", file: FAKE_ROUTER_FILE, env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Account: "0x3" } } });
     const client = new PavedClient({ ...base, chainId: FAKE_CHAIN_ID }, rpc, createCodecs(), f.views);
     const econ = createEconomyClient(resolveEconomyDeployment({ base: { ...base, chainId: FAKE_CHAIN_ID }, file: FAKE_ROUTER_FILE, env: { ...ECON, usdc: "0x13" } }), client, f.economy, f.pool)!;
     const writer = client.writer(account);

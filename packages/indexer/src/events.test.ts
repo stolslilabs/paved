@@ -27,13 +27,14 @@ type AbiItem = {
 const abiPath = (name: string) => resolve(import.meta.dirname, `../../../contracts/abis/${name}.json`);
 const abi = (name: string): AbiItem[] => JSON.parse(readFileSync(abiPath(name), "utf8"));
 
-/** The contract whose ABI declares the quest and achievement events: `Setup` since CORE's step D (D-24). */
-const QUESTS = "Setup";
+/** The contract whose ABI declares the quest and achievement events: `Missions` since #1182 (`Setup` since D-24 before). */
+const QUESTS = "Missions";
 /**
  * The contracts whose ABIs are committed: every event of each is known. The past ones (Tutorial and Lobby with D-21 and
- * D-24, Account with D-25 (E)) have no ABI in the tree any more; their events stay known by name.
+ * D-24, Setup with #1182) have no ABI in the tree any more; their events stay known by name. Avatar's are fetched by
+ * selector (`FILTERED`): only those reach the decoder.
  */
-const CONTRACTS = ["Challenge", "Setup", "Economy", "Collection"];
+const CONTRACTS = ["Challenge", "Account", "Missions", "Economy", "Collection"];
 
 /** The event structs of a contract's ABI that `paved::events` declares (the ones the indexer may meet). */
 const pavedEvents = (name: string) =>
@@ -104,26 +105,23 @@ describe("the ABIs", () => {
     }
   });
 
-  test("Setup emits the wiring, EconomySet and CollectionSet, with the address in the data (D-25 (E))", () => {
-    expect(EMITTERS.EconomySet).toEqual(["setup"]);
-    expect(EMITTERS.CollectionSet).toEqual(["setup"]);
-    // Setup is the only contract that declares them (Account's ABI left with D-25 (E)).
+  test("Challenge emits the wiring, EconomySet and CollectionSet, Account its EconomySet, with the address in the data (#1182)", () => {
+    expect(EMITTERS.EconomySet).toEqual(["challenge", "account", "setup"]);
+    expect(EMITTERS.CollectionSet).toEqual(["challenge", "setup"]);
     const wiring = (contract: string) =>
       abi(contract).filter(
         (item) => item.type === "event" && item.kind === "struct" && ["EconomySet", "CollectionSet"].includes(shortOf(item)),
       );
-    expect(CONTRACTS.filter((contract) => wiring(contract).length > 0)).toEqual(["Setup"]);
-    for (const contract of ["Setup"]) {
-      expect(
-        wiring(contract)
-          .map((item) => [shortOf(item), item.members!.map((m) => [m.name, m.kind, m.type.split("::").at(-1)])])
-          .sort(),
-        contract,
-      ).toEqual([
-        ["CollectionSet", [["collection", "data", "ContractAddress"]]],
-        ["EconomySet", [["economy", "data", "ContractAddress"]]],
-      ]);
-    }
+    expect(CONTRACTS.filter((contract) => wiring(contract).length > 0)).toEqual(["Challenge", "Account"]);
+    const shapes = (contract: string) =>
+      wiring(contract)
+        .map((item) => [shortOf(item), item.members!.map((m) => [m.name, m.kind, m.type.split("::").at(-1)])])
+        .sort();
+    expect(shapes("Challenge")).toEqual([
+      ["CollectionSet", [["collection", "data", "ContractAddress"]]],
+      ["EconomySet", [["economy", "data", "ContractAddress"]]],
+    ]);
+    expect(shapes("Account")).toEqual([["EconomySet", [["economy", "data", "ContractAddress"]]]]);
   });
 });
 
@@ -162,10 +160,10 @@ describe("the quest and achievement events (quiver 0.2.0)", () => {
     expect(structs.AchievementTask).toEqual(["task_id: u32", "total: u32"]);
   });
 
-  test("Setup declares all six and is their only emitter (D-24)", () => {
+  test("Missions declares all six and is their only emitter (D-24, #1182; the past Setup before it)", () => {
     for (const name of ["QuestDefined", "QuestProgressed", "QuestRetired", "AchievementDefined", "AchievementProgressed", "AchievementRetired"] as const) {
       expect(quiver(QUESTS, name), name).toBeDefined();
-      expect(EMITTERS[name], name).toEqual(["setup"]);
+      expect(EMITTERS[name], name).toEqual(["missions", "setup"]);
       expect((IGNORED as readonly string[]).includes(name), name).toBe(false);
     }
     // set_reporter emits both reporter events: known, not indexed.
@@ -480,13 +478,15 @@ describe("Economy's events", () => {
     }
   });
 
-  test("Setup's EconomySet carries the address in its data", () => {
+  test("the EconomySet of Challenge, Account (and the past Setup) carries the address in its data", () => {
     expect(SELECTORS.EconomySet).toBe(canonical(hash.getSelectorFromName("EconomySet")));
-    expect(decode("setup", [SELECTORS.EconomySet], ["0x4444"])).toEqual({ name: "EconomySet", economy: 0x4444n });
-    expect(() => decode("setup", [SELECTORS.EconomySet], [])).toThrow(DecodeError);
-    expect(() => decode("setup", [SELECTORS.EconomySet, "0x1"], ["0x4444"])).toThrow(DecodeError);
+    for (const source of ["challenge", "account", "setup"] as const) {
+      expect(decode(source, [SELECTORS.EconomySet], ["0x4444"])).toEqual({ name: "EconomySet", economy: 0x4444n });
+    }
+    expect(() => decode("challenge", [SELECTORS.EconomySet], [])).toThrow(DecodeError);
+    expect(() => decode("account", [SELECTORS.EconomySet, "0x1"], ["0x4444"])).toThrow(DecodeError);
     expect(() => decode("economy", [SELECTORS.EconomySet], ["0x4444"])).toThrow(DecodeError);
-    expect(() => decode("challenge", [SELECTORS.EconomySet], ["0x4444"])).toThrow(DecodeError);
+    expect(() => decode("missions", [SELECTORS.EconomySet], ["0x4444"])).toThrow(DecodeError);
   });
 
   test("a wrong emitter, shape, half, bool or day is a DecodeError", () => {
@@ -584,10 +584,10 @@ describe("felts", () => {
   });
 });
 
-describe("Cobbles v1 events (Setup, cobbles-v1.md 6.2)", () => {
+describe("Cobbles v1 events (Missions, cobbles-v1.md 6.2)", () => {
   const NAMES = ["QuestCobblesSet", "AchievementCobblesSet", "CobblesClaimed", "CreditClaimed", "CreditSpent"] as const;
 
-  test("Setup declares all five, with the keys and data the decoder reads, and is their only emitter", () => {
+  test("Missions declares all five, with the keys and data the decoder reads, and is their only emitter", () => {
     const shapes = {
       QuestCobblesSet: { keys: ["quest_id"], data: ["cobbles", "kind"] },
       AchievementCobblesSet: { keys: ["achievement_id"], data: ["cobbles"] },
@@ -595,13 +595,13 @@ describe("Cobbles v1 events (Setup, cobbles-v1.md 6.2)", () => {
       CreditClaimed: { keys: ["player_id"], data: ["kind", "period", "credits"] },
       CreditSpent: { keys: ["player_id"], data: ["game_id", "credits"] },
     };
-    const items = abi("Setup").filter((item) => item.type === "event" && item.kind === "struct");
+    const items = abi("Missions").filter((item) => item.type === "event" && item.kind === "struct");
     for (const name of NAMES) {
       const item = items.find((found) => shortOf(found) === name);
       expect(item, name).toBeDefined();
       expect(item!.members!.filter((m) => m.kind === "key").map((m) => m.name), name).toEqual(shapes[name].keys);
       expect(item!.members!.filter((m) => m.kind === "data").map((m) => m.name), name).toEqual(shapes[name].data);
-      expect(EMITTERS[name], name).toEqual(["setup"]);
+      expect(EMITTERS[name], name).toEqual(["missions", "setup"]);
       expect((IGNORED as readonly string[]).includes(name), name).toBe(false);
     }
   });
@@ -684,11 +684,11 @@ describe("Cobbles v1 part 2 events (the packs and their sales, cobbles-v1.md sec
   };
 
   test("the ABIs declare the four events, with the keys and data the decoders read, and one emitter each", () => {
-    expect(declared("Setup", "PackSet")).toEqual({
+    expect(declared("Account", "PackSet")).toEqual({
       keys: ["pack_id: u8"],
       data: ["cobbles: u32", "price: u128", "active: bool"],
     });
-    expect(declared("Setup", "PackBought")).toEqual({
+    expect(declared("Account", "PackBought")).toEqual({
       keys: ["player_id: felt252"],
       data: ["pack_id: u8", "cobbles: u32", "price: u128", "referrer: ContractAddress", "balance: u64"],
     });
@@ -706,8 +706,8 @@ describe("Cobbles v1 part 2 events (the packs and their sales, cobbles-v1.md sec
       ],
     });
     expect(declared("Economy", "SellerSet")).toEqual({ keys: [], data: ["seller: ContractAddress"] });
-    expect(EMITTERS.PackSet).toEqual(["setup"]);
-    expect(EMITTERS.PackBought).toEqual(["setup"]);
+    expect(EMITTERS.PackSet).toEqual(["account", "setup"]);
+    expect(EMITTERS.PackBought).toEqual(["account", "setup"]);
     expect(EMITTERS.Sold).toEqual(["economy"]);
     for (const name of ["PackSet", "PackBought", "Sold"]) expect((IGNORED as readonly string[]).includes(name), name).toBe(false);
   });
@@ -790,11 +790,11 @@ describe("Cobbles v1 part 2 events (the packs and their sales, cobbles-v1.md sec
 });
 
 describe("Cobbles v1 part 3 events (the skins, cobbles-v1.md section 5)", () => {
-  const SETUP_SOURCE = resolve(import.meta.dirname, "../../../contracts/src/systems/setup.cairo");
-  /** The members of an event struct of `setup.cairo`, `name: type` each, split into keys and data in declared order. */
+  const SKIN_SOURCE = resolve(import.meta.dirname, "../../../contracts/src/components/skin.cairo");
+  /** The members of an event struct of `skin.cairo` (Avatar's since #1182), `name: type` each, split into keys and data in declared order. */
   const inSource = (name: string) => {
-    const match = new RegExp(`pub struct ${name} \\{([^}]*)\\}`).exec(readFileSync(SETUP_SOURCE, "utf8"));
-    expect(match, `${name} in setup.cairo`).not.toBeNull();
+    const match = new RegExp(`pub struct ${name} \\{([^}]*)\\}`).exec(readFileSync(SKIN_SOURCE, "utf8"));
+    expect(match, `${name} in skin.cairo`).not.toBeNull();
     const keys: string[] = [];
     const data: string[] = [];
     let key = false;
@@ -808,7 +808,7 @@ describe("Cobbles v1 part 3 events (the skins, cobbles-v1.md section 5)", () => 
     return { keys, data };
   };
   const abiHas = (name: string) =>
-    abi("Setup").some((found) => found.type === "event" && found.kind === "struct" && shortOf(found) === name);
+    abi("Avatar").some((found) => found.type === "event" && found.kind === "struct" && shortOf(found) === name);
 
   test("the contract declares the three events with the keys and data the decoders read, and one emitter each", () => {
     const expected = {
@@ -820,11 +820,11 @@ describe("Cobbles v1 part 3 events (the skins, cobbles-v1.md section 5)", () => 
       expect(inSource(name), name).toEqual(shape);
       // The committed ABI follows the source once CORE regenerates it (scripts/abis.sh): when it declares the event, it says the same.
       if (abiHas(name)) {
-        const item = abi("Setup").find((found) => found.type === "event" && shortOf(found) === name)!;
+        const item = abi("Avatar").find((found) => found.type === "event" && shortOf(found) === name)!;
         const members = (kind: string) => item.members!.filter((m) => m.kind === kind).map((m) => `${m.name}: ${m.type.split("::").at(-1)}`);
         expect({ keys: members("key"), data: members("data") }, `${name} in the ABI`).toEqual(shape);
       }
-      expect(EMITTERS[name as keyof typeof EMITTERS]).toEqual(["setup"]);
+      expect(EMITTERS[name as keyof typeof EMITTERS]).toEqual(["avatar", "setup"]);
       expect((IGNORED as readonly string[]).includes(name), name).toBe(false);
       expect(SELECTORS[name as keyof typeof SELECTORS]).toBe(canonical(hash.getSelectorFromName(name)));
     }
@@ -948,9 +948,9 @@ describe("the Vault's claims (D-31)", () => {
       .filter((name) => name !== "Claimed" && name !== "Collected");
     expect(others).toEqual(expect.arrayContaining(["Paid", "Transfer", "Deposit", "Withdraw", "DelegateVotesChanged", "Paused"]));
     for (const name of others) expect([SELECTORS.Claimed, SELECTORS.Collected], name).not.toContain(canonical(hash.getSelectorFromName(name)));
-    // PLAYER-RENAME: Avatar's names too, alone of its events.
+    // PLAYER-RENAME: Avatar's names too, and its skins (#1182), alone of its events.
     expect(Object.keys(FILTERED)).toEqual(["vault", "avatar"]);
-    expect(FILTERED.avatar).toEqual(["Renamed"]);
+    expect(FILTERED.avatar).toEqual(["Renamed", "SkinPriced", "SkinBought", "SkinsActivated"]);
   });
 
   test("Claimed: the account and a u256 amount", () => {

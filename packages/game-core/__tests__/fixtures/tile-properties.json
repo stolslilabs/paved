@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "about": "Tile properties beyond the nine letters (#1184): one Challenge game that plays the contracts' test-only plan 20 (VFFFVFCFV, the layout of RFFFRFCFR with a river for its road and a shield on its city) with the test-only rule (each shield of a closed city adds 200), replayed by the engine (tile-properties.test.ts) and by snforge (contracts/src/tests/properties.cairo, test_properties_the_test_plan_places_matches_merges_and_scores). Coordinates relative to the starter (RFFFRFCFR facing South: city to the north, road west to east); plans by their chain code; orientations 1 North to 4 West. A step writes a placed tile without a build (`write`, its tile `id`), builds the plan forced into the hand (`build`: `points` and `score` after it), or is refused (`refusal`, the revert both sides give).",
+  "steps": [
+    { "action": "build", "code": 20, "orientation": 1, "x": 0, "y": 1, "points": 619, "score": 619 },
+    { "action": "build", "code": 20, "orientation": 1, "x": 1, "y": 0, "refusal": "Tile: cannot place" },
+    { "action": "build", "code": 20, "orientation": 2, "x": 1, "y": 0, "refusal": "Tile: cannot place" },
+    { "action": "build", "code": 20, "orientation": 1, "x": 1, "y": 1, "points": 0, "score": 619 },
+    { "action": "write", "id": 90, "code": 20, "orientation": 4, "x": 4, "y": 0 },
+    { "action": "write", "id": 91, "code": 20, "orientation": 2, "x": 6, "y": 0 },
+    { "action": "build", "code": 4, "orientation": 1, "x": 5, "y": 0, "points": 1043, "score": 1662 }
+  ]
+}

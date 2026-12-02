@@ -34,10 +34,10 @@ const ARENA = "0xb";
 const PLAYER = "0x5";
 const CENTER = 0x7fffffff;
 const hex = (n: number | bigint) => `0x${n.toString(16)}`;
-const env = (extra: Record<string, string> = {}) => ({ rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3", Matchmaker: MATCHMAKER, Arena: ARENA, ...extra } });
+const env = (extra: Record<string, string> = {}) => ({ rpcUrl: "http://x", addresses: { Challenge: "0x2", Missions: "0x3", Matchmaker: MATCHMAKER, Arena: ARENA, ...extra } });
 const deployment = resolveDeployment({ network: "devnet", env: env() });
 const withVrf = resolveDeployment({ network: "devnet", env: env(), file: { contracts: { MockVrfProvider: { address: "0x77" } } } });
-const bare = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3" } } });
+const bare = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Missions: "0x3" } } });
 const codecs = createCodecs();
 
 function views(answer: (entrypoint: string, calldata: string[]) => string[], dep = deployment) {

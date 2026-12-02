@@ -142,13 +142,12 @@ describe("the Shop's view of Forest (SHOP-PAGE; `/settings/theme/forest` before)
   const cell = (plan: number) => screen.findByRole("listitem", { name: tileName(plan) }, { timeout: slow(5000) });
   const buyButton = async (plan: number) => within(await cell(plan)).getByRole("button", { name: `Buy ${tileName(plan)} for ${FOREST_PRICES[plan - 1]} Cobbles` });
 
-  it("reserves no skin to a tier any more: Buy reads no tier (#739)", async () => {
+  it("reserves no skin to a tier: Buy reads no tier (#739; the chain's gate left with #1182)", async () => {
     const s = setup();
-    s.views.skinTierTable.set(`${FOREST}:10`, 1);
     open(s, FOREST_VIEW);
     expect(await buyButton(10)).toBeEnabled();
     expect(within(await cell(10)).queryByLabelText(/Reserved to/)).toBeNull();
-    expect(s.views.calls.filter((c) => c.startsWith("skin_tiers") || c.startsWith("copies"))).toEqual([]);
+    expect(s.views.calls.filter((c) => c.startsWith("copies"))).toEqual([]);
   });
 
   it("Get Cobbles opens the Shop's Cobbles tab in place: never a sheet over the Shop (the owner's ask)", async () => {

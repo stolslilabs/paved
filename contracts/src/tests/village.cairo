@@ -8,12 +8,9 @@
 use core::num::traits::Zero;
 use core::testing::get_available_gas;
 use openzeppelin_interfaces::upgrades::{IUpgradeableDispatcher, IUpgradeableDispatcherTrait};
+use paved::components::purse::PurseComponent::{CobblesSpent, Event as PurseEvent};
 use paved::constants::CENTER;
-use paved::systems::setup::Setup::{CobblesSpent, Event as SetupEvent};
-use paved::systems::setup::{
-    ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupDispatcher, ISetupDispatcherTrait,
-    ISetupSpendDispatcher, ISetupSpendDispatcherTrait, level_floor,
-};
+use paved::systems::account::{IAccountDispatcher, IAccountDispatcherTrait, level_floor};
 use paved::systems::village::Village::{
     Event as VillageEvent, MaxCellsSet, ParcelBought, TileDemolished, TilePlaced, VillageFounded,
 };
@@ -22,6 +19,7 @@ use paved::systems::village::{
     IVillageDispatcherTrait, IVillageSafeDispatcher, IVillageSafeDispatcherTrait, MAX_CELLS_LIMIT,
     VillageCell, VillageTile, demolition_price, is_start_cell, parcel_level, parcel_price,
 };
+use paved::tests::ledger::deploy_ledger;
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, load,
     map_entry_address, spy_events, start_cheat_block_timestamp_global, start_cheat_caller_address,
@@ -64,7 +62,9 @@ fn ANYONE() -> ContractAddress {
 struct World {
     village: IVillageDispatcher,
     admin: IVillageAdminDispatcher,
-    setup: ISetupDispatcher,
+    setup: IAccountDispatcher,
+    /// The `Missions` that holds the XP the gate reads (#1182).
+    missions: ContractAddress,
 }
 
 fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
@@ -73,17 +73,19 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
     address
 }
 
-/// `Setup` and `Village`, `Village` allowlisted as a spender of `Setup`, `PLACER` as a placer.
+/// `Account` and its `Missions` (`Setup` until #1182) and `Village`, `Village` allowlisted as a
+/// spender of `Account`, `PLACER` as a placer.
 fn world() -> World {
-    let setup = deploy("Setup", array![OWNER().into()]);
+    let (missions, setup) = deploy_ledger();
     let village = deploy("Village", array![OWNER().into(), setup.into(), CAP.into()]);
     let world = World {
         village: IVillageDispatcher { contract_address: village },
         admin: IVillageAdminDispatcher { contract_address: village },
-        setup: ISetupDispatcher { contract_address: setup },
+        setup: IAccountDispatcher { contract_address: setup },
+        missions,
     };
     start_cheat_caller_address(setup, OWNER());
-    ISetupSpendDispatcher { contract_address: setup }.set_spender(village, true);
+    IAccountDispatcher { contract_address: setup }.set_spender(village, true);
     stop_cheat_caller_address(setup);
     start_cheat_caller_address(village, OWNER());
     world.admin.set_placer(PLACER(), true);
@@ -101,21 +103,21 @@ fn founded(level: u16, cobbles: u64) -> World {
     world
 }
 
-/// The unit of the XP in `Setup`'s account slot: its bits [224, 251).
-const XP_UNIT: felt252 = 0x100000000000000000000000000000000000000000000000000000000;
+/// The unit of the XP in `Missions`' record (#1182): its bits [192, 219).
+const XP_UNIT: felt252 = 0x1000000000000000000000000000000000000000000000000;
 
-/// Writes the whole account of `who` on `Setup`: `cobbles` (its low 64 bits) and the XP at the
-/// floor of `level` (`level_floor`, #641), nothing else.
+/// Writes the whole account of `who`: `cobbles` on `Account` and the XP at the floor of `level`
+/// (`level_floor`, #641) in `Missions`' record, nothing else.
 fn fund(world: World, who: ContractAddress, cobbles: u64, level: u16) {
     let slot = map_entry_address(selector!("accounts"), array![who.into()].span());
+    store(world.setup.contract_address, slot, array![cobbles.into()].span());
+    let slot = map_entry_address(selector!("records"), array![who.into()].span());
     let xp: felt252 = level_floor(level).into();
-    store(world.setup.contract_address, slot, array![cobbles.into() + xp * XP_UNIT].span());
+    store(world.missions, slot, array![xp * XP_UNIT].span());
 }
 
 fn cobbles_of(world: World, who: ContractAddress) -> u64 {
-    ISetupCobblesDispatcher { contract_address: world.setup.contract_address }
-        .account(who.into())
-        .cobbles
+    world.setup.purse(who.into()).cobbles
 }
 
 /// A coordinate relative to the starter, in the game's.
@@ -257,7 +259,7 @@ fn test_village_buy_parcel() {
             @array![
                 (
                     world.setup.contract_address,
-                    SetupEvent::CobblesSpent(
+                    PurseEvent::CobblesSpent(
                         CobblesSpent {
                             player_id: PLAYER().into(),
                             spender: world.village.contract_address,
@@ -329,9 +331,9 @@ fn test_village_level_one_stops_at_two() {
 fn test_village_level_from_setup_xp() {
     let world = founded(1, 100);
     buy_cell(world, 2, 0);
-    let slot = map_entry_address(selector!("accounts"), array![PLAYER().into()].span());
+    let slot = map_entry_address(selector!("records"), array![PLAYER().into()].span());
     let xp: felt252 = (level_floor(2) - 1).into();
-    store(world.setup.contract_address, slot, array![90 + xp * XP_UNIT].span());
+    store(world.missions, slot, array![xp * XP_UNIT].span());
     start_cheat_caller_address(world.village.contract_address, PLAYER());
     let result = IVillageSafeDispatcher { contract_address: world.village.contract_address }
         .buy_parcel(at(3), at(0));
@@ -550,7 +552,7 @@ fn test_village_max_cells_owner_only() {
 
 #[test]
 fn test_village_constructor_refuses_a_bad_cap() {
-    let setup = deploy("Setup", array![OWNER().into()]);
+    let setup = deploy("Account", array![OWNER().into()]);
     let class = declare("Village").unwrap().contract_class();
     assert!(class.deploy(@array![OWNER().into(), setup.into(), 8]).is_err());
     assert!(class.deploy(@array![OWNER().into(), setup.into(), 101]).is_err());
@@ -748,7 +750,7 @@ fn test_village_demolish_rebuilds() {
             @array![
                 (
                     world.setup.contract_address,
-                    SetupEvent::CobblesSpent(
+                    PurseEvent::CobblesSpent(
                         CobblesSpent {
                             player_id: PLAYER().into(),
                             spender: world.village.contract_address,
@@ -1020,15 +1022,15 @@ fn test_village_set_placer_owner_only() {
 fn test_village_set_setup_owner_only() {
     let world = world();
     start_cheat_caller_address(world.village.contract_address, ANYONE());
-    world.admin.set_setup(ANYONE());
+    world.admin.set_purse(ANYONE());
 }
 
 #[test]
-#[should_panic(expected: 'Village: setup is zero')]
+#[should_panic(expected: 'Village: purse is zero')]
 fn test_village_set_setup_never_zero() {
     let world = world();
     start_cheat_caller_address(world.village.contract_address, OWNER());
-    world.admin.set_setup(Zero::zero());
+    world.admin.set_purse(Zero::zero());
 }
 
 #[test]
@@ -1046,7 +1048,7 @@ fn test_village_upgrade_owner_only() {
 fn test_village_needs_the_spender_allowlist() {
     let world = founded(1, 100);
     start_cheat_caller_address(world.setup.contract_address, OWNER());
-    ISetupSpendDispatcher { contract_address: world.setup.contract_address }
+    IAccountDispatcher { contract_address: world.setup.contract_address }
         .set_spender(world.village.contract_address, false);
     stop_cheat_caller_address(world.setup.contract_address);
     buy_cell(world, 2, 0);
@@ -1055,7 +1057,7 @@ fn test_village_needs_the_spender_allowlist() {
 #[test]
 fn test_village_wiring_views() {
     let world = world();
-    assert_eq!(world.admin.setup(), world.setup.contract_address);
+    assert_eq!(world.admin.purse(), world.setup.contract_address);
     assert!(world.admin.is_placer(PLACER()));
     assert!(!world.admin.is_placer(ANYONE()));
 }
@@ -1071,7 +1073,7 @@ fn test_village_pins_its_storage_variables_by_name() {
     let world = founded(1, 100);
     let village = world.village.contract_address;
     assert_eq!(raw(village, selector!("owner")), OWNER().into());
-    assert_eq!(raw(village, selector!("setup")), world.setup.contract_address.into());
+    assert_eq!(raw(village, selector!("purse")), world.setup.contract_address.into());
     assert_eq!(raw(village, selector!("max_cells")), CAP.into());
     assert_eq!(
         raw(village, map_entry_address(selector!("placers"), array![PLACER().into()].span())), 1,

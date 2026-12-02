@@ -10,16 +10,20 @@
 
 use core::num::traits::{Bounded, Zero};
 use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
+use paved::components::pack::PackComponent;
+use paved::systems::account::{
+    IAccountDispatcher, IAccountDispatcherTrait, IAccountPacksDispatcher,
+    IAccountPacksDispatcherTrait, IAccountPacksSafeDispatcher, IAccountPacksSafeDispatcherTrait,
+    Pack, PackPacking,
+};
 use paved::systems::economy::{
     IEconomyDispatcher, IEconomyDispatcherTrait, IEconomySafeDispatcher,
     IEconomySafeDispatcherTrait,
 };
 use paved::systems::faucet::{IFaucetDispatcher, IFaucetDispatcherTrait};
-use paved::systems::setup::{
-    ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupCobblesSafeDispatcher,
-    ISetupCobblesSafeDispatcherTrait, ISetupDispatcher, ISetupDispatcherTrait,
-    ISetupPacksDispatcher, ISetupPacksDispatcherTrait, ISetupPacksSafeDispatcher,
-    ISetupPacksSafeDispatcherTrait, Pack, PackPacking, Setup,
+use paved::systems::missions::{
+    IMissionsCobblesSafeDispatcher, IMissionsCobblesSafeDispatcherTrait, IMissionsDispatcher,
+    IMissionsDispatcherTrait,
 };
 use paved::tests::economy::sell::{Split, last_split};
 use paved::tests::setup::setup;
@@ -32,7 +36,6 @@ use snforge_std::{
     start_cheat_block_timestamp_global, start_cheat_caller_address, stop_cheat_caller_address,
 };
 use starknet::ContractAddress;
-use starknet::storage_access::StorePacking;
 
 /// Day 14, 100 s in.
 const DAY_14: u64 = 14 * 86400 + 100;
@@ -45,31 +48,38 @@ fn fresh_packs() -> Array<(u8, u32, u128)> {
 #[derive(Drop)]
 pub struct Shop {
     pub systems: setup::Systems,
-    pub packs: ISetupPacksDispatcher,
+    pub packs: IAccountPacksDispatcher,
     pub usdc: IERC20Dispatcher,
     pub paved: IERC20Dispatcher,
     pub vault: ContractAddress,
     pub router: ContractAddress,
+    /// `Avatar`, the skins' shop since #1182, an allowlisted spender of `Account`.
+    pub avatar: ContractAddress,
 }
 
-/// The systems on `DAY_14`, `Economy.set_seller(Setup)` and the four packs set, as `deploy.sh`
+/// The systems on `DAY_14`, `Economy.set_seller(Account)` and the four packs set, as `deploy.sh`
 /// does.
 pub fn shop() -> Shop {
     start_cheat_block_timestamp_global(DAY_14);
     let (_, systems, context) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.account.contract_address;
     let economy = systems.economy.contract_address;
     start_cheat_caller_address(economy, OWNER());
     systems.economy.set_seller(setup_address);
     stop_cheat_caller_address(economy);
-    let packs = ISetupPacksDispatcher { contract_address: setup_address };
+    let packs = IAccountPacksDispatcher { contract_address: setup_address };
     start_cheat_caller_address(setup_address, OWNER());
     for (id, cobbles, price) in fresh_packs() {
         packs.set_pack(id, cobbles, price, true);
     }
+    // [Setup] `Avatar` and its skins, spending on `Account` (#1182)
+    let class = declare("Avatar").unwrap().contract_class();
+    let (avatar, _) = class.deploy(@array![OWNER().into(), setup_address.into()]).unwrap();
+    IAccountDispatcher { contract_address: setup_address }.set_spender(avatar, true);
     stop_cheat_caller_address(setup_address);
     let addresses = systems.economy.addresses();
     Shop {
+        avatar,
         packs,
         usdc: IERC20Dispatcher { contract_address: context.token.contract_address },
         paved: IERC20Dispatcher { contract_address: addresses.paved },
@@ -98,13 +108,11 @@ pub fn buy(s: @Shop, who: ContractAddress, pack_id: u8, referrer: ContractAddres
 }
 
 pub fn cobbles_of(s: @Shop, who: ContractAddress) -> u64 {
-    ISetupCobblesDispatcher { contract_address: *s.packs.contract_address }
-        .account(who.into())
-        .cobbles
+    IAccountDispatcher { contract_address: *s.packs.contract_address }.purse(who.into()).cobbles
 }
 
-fn safe(s: @Shop) -> ISetupPacksSafeDispatcher {
-    ISetupPacksSafeDispatcher { contract_address: *s.packs.contract_address }
+fn safe(s: @Shop) -> IAccountPacksSafeDispatcher {
+    IAccountPacksSafeDispatcher { contract_address: *s.packs.contract_address }
 }
 
 pub fn error_of<T, +Drop<T>>(result: Result<T, Array<felt252>>) -> felt252 {
@@ -170,16 +178,16 @@ fn test_a6_set_pack_by_the_owner_within_its_bounds_and_its_event() {
             @array![
                 (
                     setup_address,
-                    Setup::Event::PackSet(
-                        Setup::PackSet {
+                    PackComponent::Event::PackSet(
+                        PackComponent::PackSet {
                             pack_id: 8, cobbles: Bounded::MAX, price: Bounded::MAX, active: false,
                         },
                     ),
                 ),
                 (
                     setup_address,
-                    Setup::Event::PackSet(
-                        Setup::PackSet {
+                    PackComponent::Event::PackSet(
+                        PackComponent::PackSet {
                             pack_id: 2, cobbles: 120, price: 9_000_000, active: false,
                         },
                     ),
@@ -215,8 +223,8 @@ fn test_buy_pack_end_to_end() {
                 @array![
                     (
                         setup_address,
-                        Setup::Event::PackBought(
-                            Setup::PackBought {
+                        PackComponent::Event::PackBought(
+                            PackComponent::PackBought {
                                 player_id: PLAYER().into(),
                                 pack_id: id,
                                 cobbles,
@@ -263,8 +271,8 @@ fn test_buy_pack_with_a_referrer_pays_it_five_percent() {
             @array![
                 (
                     setup_address,
-                    Setup::Event::PackBought(
-                        Setup::PackBought {
+                    PackComponent::Event::PackBought(
+                        PackComponent::PackBought {
                             player_id: PLAYER().into(),
                             pack_id: 4,
                             cobbles: 1000,
@@ -343,14 +351,14 @@ fn test_buy_pack_refusals_change_nothing() {
 #[feature("safe_dispatcher")]
 fn test_buy_pack_needs_the_economy_and_the_seller() {
     // [Check] No economy wired
-    let class = declare("Setup").unwrap().contract_class();
+    let class = declare("Account").unwrap().contract_class();
     let (alone, _) = class.deploy(@array![OWNER().into()]).unwrap();
     start_cheat_caller_address(alone, OWNER());
-    ISetupPacksDispatcher { contract_address: alone }.set_pack(1, 50, 5_000_000, true);
+    IAccountPacksDispatcher { contract_address: alone }.set_pack(1, 50, 5_000_000, true);
     start_cheat_caller_address(alone, PLAYER());
     assert_eq!(
         error_of(
-            ISetupPacksSafeDispatcher { contract_address: alone }.buy_pack(1, Zero::zero(), 0),
+            IAccountPacksSafeDispatcher { contract_address: alone }.buy_pack(1, Zero::zero(), 0),
         ),
         'Setup: economy not set',
     );
@@ -358,9 +366,9 @@ fn test_buy_pack_needs_the_economy_and_the_seller() {
     // [Check] Economy without its seller
     start_cheat_block_timestamp_global(DAY_14);
     let (_, systems, context) = setup::spawn_game(Mode::None);
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.account.contract_address;
     start_cheat_caller_address(setup_address, OWNER());
-    ISetupPacksDispatcher { contract_address: setup_address }.set_pack(1, 50, 5_000_000, true);
+    IAccountPacksDispatcher { contract_address: setup_address }.set_pack(1, 50, 5_000_000, true);
     start_cheat_caller_address(context.token.contract_address, PLAYER());
     IERC20Dispatcher { contract_address: context.token.contract_address }
         .approve(setup_address, 5 * USDC);
@@ -368,17 +376,14 @@ fn test_buy_pack_needs_the_economy_and_the_seller() {
     start_cheat_caller_address(setup_address, PLAYER());
     assert_eq!(
         error_of(
-            ISetupPacksSafeDispatcher { contract_address: setup_address }
+            IAccountPacksSafeDispatcher { contract_address: setup_address }
                 .buy_pack(1, Zero::zero(), 0),
         ),
         'Economy: not the seller',
     );
     stop_cheat_caller_address(setup_address);
     assert_eq!(
-        ISetupCobblesDispatcher { contract_address: setup_address }
-            .account(PLAYER().into())
-            .cobbles,
-        0,
+        IAccountDispatcher { contract_address: setup_address }.purse(PLAYER().into()).cobbles, 0,
     );
 }
 
@@ -431,10 +436,10 @@ fn test_a4_no_entry_point_of_part_2_spends_cobbles() {
     start_cheat_caller_address(setup_address, OWNER());
     s.packs.set_pack(4, 1, 1_000_000, true);
     s.packs.set_pack(1, 50, 5_000_000, false);
-    ISetupDispatcher { contract_address: setup_address }.set_reporter(OWNER(), true);
+    IMissionsDispatcher { contract_address: setup_address }.set_reporter(OWNER(), true);
     // [Check] No credit to spend: refused, and no cobble moves
     assert!(
-        ISetupCobblesSafeDispatcher { contract_address: setup_address }
+        IMissionsCobblesSafeDispatcher { contract_address: setup_address }
             .spend_credit(PLAYER().into(), 1)
             .is_err(),
     );

@@ -1,9 +1,9 @@
-// The tile skins of `Setup` (P-61, `docs/architecture/cobbles-v1.md`, part 3, CORE #463): a skin is a tile plan (the `Plan`
+// The tile skins of `Avatar` (P-61, `docs/architecture/cobbles-v1.md`, part 3, CORE #463): a skin is a tile plan (the `Plan`
 // codes 1 to 19) in a theme (1 to 255; theme 0 is the default, free and owned by everyone). The owner prices it in Cobbles,
 // the player buys it once (`PavedWriter.buySkin`) and sets which owned skin is active for each plan (`PavedWriter.setSkins`,
 // one write for a batch). The views are read here; the writes and their typed refusals are the writer's.
 
-/** The plans that have a skin: the `Plan` codes 1 to 19 (`setup.cairo`, `PLANS`). */
+/** The plans that have a skin: the `Plan` codes 1 to 19 (`skin.cairo`, `PLANS`). */
 export const SKIN_PLANS = 19;
 
 /** The default theme: free, never priced, owned by everyone. */
@@ -19,7 +19,7 @@ export interface SkinChange {
 }
 
 /**
- * The reads of the skins on `Setup`. `RpcGameViews` implements them (a `not-configured` `ViewError` without a Setup address)
+ * The reads of the skins on `Avatar`. `RpcGameViews` implements them (a `not-configured` `ViewError` without an Avatar address)
  * and `FakeGameViews` answers them in memory; `GameViews` does not require them.
  */
 export interface SkinViews {

@@ -59,7 +59,6 @@ export const MOCKED_GAME_READS = [
   "rewardGrants",
   "rewardOffer",
   "planCopies",
-  "skinTiers",
   "pvpVillage",
   "pvpMatch",
   "pvpLeague",

@@ -12,10 +12,9 @@ const FILE = {
   rpc_url: "http://127.0.0.1:5050",
   deployed_block: 6,
   contracts: {
-    // A past contract (D-25 (E)): a file written before step E still names Account; not read.
     Account: { address: "0x0003" },
     Challenge: { address: "0x1" },
-    Setup: { address: "0x2" },
+    Missions: { address: "0x2" },
     // A past contract (D-21): not read.
     Tutorial: { address: "0x7" },
     Economy: { address: "0x4" },
@@ -34,8 +33,8 @@ describe("the deployment file", () => {
       return;
     }
     // The file is regenerated once CORE's step D (D-24) has merged: until then it has no Setup, and the indexer refuses it.
-    if (file.contracts?.Setup === undefined) {
-      expect(() => readDeployment(committed)).toThrow("the deployment file has no address for Setup");
+    if (file.contracts?.Setup === undefined && file.contracts?.Missions === undefined) {
+      expect(() => readDeployment(committed)).toThrow("the deployment file has no address for Account");
       return;
     }
     // The file is regenerated from main once E5b has merged: until then it has no Collection, which is optional.
@@ -50,12 +49,13 @@ describe("the deployment file", () => {
       chainId: "0x534e5f5345504f4c4941",
       deployedBlock: file.deployed_block,
       challenge: of("Challenge"),
-      setup: of("Setup"),
+      // A file from before #1182 names its one Setup as both.
+      account: of(file.contracts.Account ? "Account" : "Setup"),
+      missions: of(file.contracts.Missions ? "Missions" : "Setup"),
       economy: of("Economy"),
       collection: of("Collection"),
     });
-    expect(new Set([deployment.challenge, deployment.setup, deployment.economy, deployment.collection]).size).toBe(4);
-    expect(deployment).not.toHaveProperty("account");
+    expect(new Set([deployment.challenge, deployment.missions, deployment.economy, deployment.collection]).size).toBe(4);
     expect(defaultRpcUrl(deployment)).toBe("http://127.0.0.1:5050");
   });
 
@@ -66,7 +66,8 @@ describe("the deployment file", () => {
       rpcUrl: "http://127.0.0.1:5050",
       deployedBlock: 6,
       challenge: "0x1",
-      setup: "0x2",
+      account: "0x3",
+      missions: "0x2",
       economy: "0x4",
       collection: "0x6",
     });
@@ -78,14 +79,18 @@ describe("the deployment file", () => {
     expect(() => parseDeployment({ ...ok, deployed_block: "5" })).toThrow(/deployed_block/);
     expect(() => parseDeployment({ ...ok, chain_id: 5 })).toThrow(/chain_id/);
     expect(() => parseDeployment({ ...ok, contracts: { ...ok.contracts, Challenge: {} } })).toThrow(/Challenge/);
-    // Not read since D-25 (E): a file without Account, or with a bad one, is a deployment like any other.
+    // Required since #1182: Account and Missions, each; a bad one is refused.
     const { Account: _account, ...noAccount } = ok.contracts;
-    expect(parseDeployment({ ...ok, contracts: noAccount })).toEqual(parseDeployment(ok));
-    expect(parseDeployment({ ...ok, contracts: { ...ok.contracts, Account: { address: "0x0" } } })).toEqual(parseDeployment(ok));
+    expect(() => parseDeployment({ ...ok, contracts: noAccount })).toThrow(/Account/);
+    expect(() => parseDeployment({ ...ok, contracts: { ...ok.contracts, Account: { address: "0x0" } } })).toThrow(/Account/);
+    const { Missions: _missions, ...noMissions } = ok.contracts;
+    expect(() => parseDeployment({ ...ok, contracts: noMissions })).toThrow(/Missions/);
+    // A file from before #1182 names the one Setup that held both: read as both. With either of the two, Setup is not read.
+    const { Account: _a, Missions: _m, ...setupOnly } = ok.contracts;
+    expect(parseDeployment({ ...ok, contracts: { ...setupOnly, Setup: { address: "0x0009" } } })).toMatchObject({ account: "0x9", missions: "0x9" });
+    expect(() => parseDeployment({ ...ok, contracts: { ...noMissions, Setup: { address: "0x9" } } })).toThrow(/Missions/);
+    expect(() => parseDeployment({ ...ok, contracts: setupOnly })).toThrow(/Account/);
     // Required since E3: a deployment without its Economy would index half of each paid game.
-    // Required since D-24: the quests and achievements are Setup's.
-    const { Setup: _setup, ...noSetup } = ok.contracts;
-    expect(() => parseDeployment({ ...ok, contracts: noSetup })).toThrow(/Setup/);
     const { Economy: _economy, ...before } = ok.contracts;
     expect(() => parseDeployment({ ...ok, contracts: before })).toThrow(/Economy/);
     expect(() => parseDeployment({ ...ok, contracts: { ...ok.contracts, Economy: { address: "0x0" } } })).toThrow(/Economy/);

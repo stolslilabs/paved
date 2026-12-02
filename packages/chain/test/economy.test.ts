@@ -51,7 +51,7 @@ import { FAKE_CHAIN_ID, FAKE_ROUTER, FAKE_ROUTER_FILE, FAKE_UNIT, FakeEconomy, F
 import economyAbi from "../../../contracts/abis/Economy.json";
 import devnetFile from "../../../contracts/deployments/devnet.json";
 
-const ADDR = { Challenge: "0x2", Setup: "0x3", Token: "0x4" };
+const ADDR = { Challenge: "0x2", Account: "0x3", Token: "0x4" };
 const ECON = { economy: "0x10", pavedToken: "0x11", vault: "0x12", usdc: "0x13" };
 const PLAYER = "0x5";
 const REFERRER = "0x77";
@@ -76,7 +76,7 @@ function setup(options: { receiptEvents?: unknown[]; now?: number; execute?: () 
     waitForTransaction: options.wait ?? (async () => ({ execution_status: "SUCCEEDED", events: options.receiptEvents ?? [spawnedEvent(9)] })),
   } as unknown as PavedRpc;
   const execute = vi.fn(options.execute ?? (async () => ({ transaction_hash: "0x1" })));
-  // A base deployment of other addresses (one without Setup: it is optional there).
+  // A base deployment of other addresses (one without Account: it is optional there).
   const gameBase = options.addresses ? resolveDeployment({ network: "devnet", file: FAKE_ROUTER_FILE, env: { rpcUrl: "http://x", addresses: options.addresses } }) : base;
   const client = new PavedClient(gameBase, rpc, createCodecs(), gameViews);
   const writer = client.writer({ address: PLAYER, execute });
@@ -288,7 +288,7 @@ describe("purchase: approve USDC, then Challenge.spawn(stake, referrer, min_out)
       "0x123456789abcdef",
     );
     // The payer, the deployment's Challenge (0x2) and its Economy (0x10), in any spelling (padded, upper case): refused with the
-    // same plain message, and nothing is executed. (The Vault, the router and Setup are sent as 0x0: the next test.)
+    // same plain message, and nothing is executed. (The Vault, the router and Account are sent as 0x0: the next test.)
     const refused: Array<[string, string]> = [
       [PLAYER, "payer"], [`0x${"0".repeat(63)}5`, "payer"], ["0X5", "payer"],
       [ADDR.Challenge, "challenge"], [`0x${"0".repeat(63)}2`, "challenge"],
@@ -311,11 +311,11 @@ describe("purchase: approve USDC, then Challenge.spawn(stake, referrer, min_out)
     expect(refusedReferrer(REFERRER, null, { challenge: "", economy: "" })).toBeNull();
   });
 
-  // `Economy.pay` ignores the Vault, the router and the seller (Setup) as referrers: the swap must be the no-referral one.
-  test("a Vault, router or Setup referrer is sent as 0x0, with the no-referral swap input and min_out", async () => {
+  // `Economy.pay` ignores the Vault, the router and the seller (Account) as referrers: the swap must be the no-referral one.
+  test("a Vault, router or Account referrer is sent as 0x0, with the no-referral swap input and min_out", async () => {
     const none = await setup().econWriter.planPurchase({ stake: 4, confirmedPrice: 8_000_000n, confirmedMinOut: 1n, referrer: null });
     expect(none.swapIn).toBe(5_600_000n);
-    for (const ignored of [ECON.vault, FAKE_ROUTER, ADDR.Setup, `0x${"0".repeat(62)}12`, "0X3"]) {
+    for (const ignored of [ECON.vault, FAKE_ROUTER, ADDR.Account, `0x${"0".repeat(62)}12`, "0X3"]) {
       const { econWriter, sent } = setup();
       const plan = await econWriter.planPurchase({ stake: 4, confirmedPrice: 8_000_000n, confirmedMinOut: 1n, referrer: ignored });
       expect(plan.referrer, ignored).toBe("0x0");
@@ -340,19 +340,19 @@ describe("purchase: approve USDC, then Challenge.spawn(stake, referrer, min_out)
     expect(paidReferrer(REFERRER, PLAYER, economyDeployment, { router: FAKE_ROUTER, seller: "0x0" })).toBe(REFERRER);
   });
 
-  // VALUE-FIX's note: `Setup` is optional in the base deployment, so the seller is read from the chain in the same prepare.
-  test("a Setup referrer when the deployment lacks Setup: Economy.seller(), read in the prepare, is sent as 0x0", async () => {
-    const noSetup = { Challenge: ADDR.Challenge, Token: ADDR.Token };
-    const none = await setup({ addresses: noSetup }).econWriter.planPurchase({ stake: 4, confirmedPrice: 8_000_000n, confirmedMinOut: 1n, referrer: null });
-    // Without the read, Setup would be a paid referrer here: the seller unset reads 0x0, and the referrer is sent.
-    const unset = setup({ addresses: noSetup });
-    expect((await unset.econWriter.planPurchase({ stake: 4, confirmedPrice: 8_000_000n, confirmedMinOut: 1n, referrer: ADDR.Setup })).referrer).toBe(ADDR.Setup);
-    const { economy, econWriter, sent } = setup({ addresses: noSetup });
-    economy.seller_ = ADDR.Setup;
+  // VALUE-FIX's note: `Account` (the seller, `Setup` before #1182) is optional in the base deployment, so the seller is read from the chain in the same prepare.
+  test("an Account referrer when the deployment lacks Account: Economy.seller(), read in the prepare, is sent as 0x0", async () => {
+    const noAccount = { Challenge: ADDR.Challenge, Token: ADDR.Token };
+    const none = await setup({ addresses: noAccount }).econWriter.planPurchase({ stake: 4, confirmedPrice: 8_000_000n, confirmedMinOut: 1n, referrer: null });
+    // Without the read, Account would be a paid referrer here: the seller unset reads 0x0, and the referrer is sent.
+    const unset = setup({ addresses: noAccount });
+    expect((await unset.econWriter.planPurchase({ stake: 4, confirmedPrice: 8_000_000n, confirmedMinOut: 1n, referrer: ADDR.Account })).referrer).toBe(ADDR.Account);
+    const { economy, econWriter, sent } = setup({ addresses: noAccount });
+    economy.seller_ = ADDR.Account;
     const plan = await econWriter.planPurchase({ stake: 4, confirmedPrice: 8_000_000n, confirmedMinOut: 1n, referrer: `0x${"0".repeat(63)}3` });
-    expect([plan.seller, plan.referrer, plan.swapIn, plan.minOut]).toEqual([ADDR.Setup, "0x0", none.swapIn, none.minOut]);
+    expect([plan.seller, plan.referrer, plan.swapIn, plan.minOut]).toEqual([ADDR.Account, "0x0", none.swapIn, none.minOut]);
     economy.calls.length = 0;
-    await econWriter.purchase({ stake: 4, confirmedPrice: 8_000_000n, confirmedMinOut: none.minOut, referrer: ADDR.Setup });
+    await econWriter.purchase({ stake: 4, confirmedPrice: 8_000_000n, confirmedMinOut: none.minOut, referrer: ADDR.Account });
     // Read at every send, beside the router.
     expect(economy.calls).toEqual(expect.arrayContaining(["router", "seller"]));
     expect(sent()[0][1].calldata).toEqual(["0x4", "0x0", `0x${none.minOut.toString(16)}`, "0x0"]);

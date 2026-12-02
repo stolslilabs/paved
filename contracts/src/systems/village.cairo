@@ -4,8 +4,8 @@
 //! A village is a game of this contract's own storage that never ends: founding it writes the usual
 //! starter at the centre and gives the 3 x 3 of cells around it. The territory grows one parcel at
 //! a time (`buy_parcel`): a cell next to an owned one, up to the owner's cap (`max_cells`), gated
-//! by the player's level (`Setup.player_level`, #641) and paid in cobbles on `Setup`'s ledger
-//! (`ISetupSpend::spend_cobbles`, `Village` an allowlisted spender). Tiles are placed on owned
+//! by the player's level (`Account.player_level`, #641) and paid in cobbles on `Account`'s ledger
+//! (`IPurse::spend_cobbles`, `Village` an allowlisted spender). Tiles are placed on owned
 //! cells only, by the placers the owner allows (forced placement: the tile comes from a reward,
 //! #642), with the engine `Story` and `Challenge` play: the same matching against placed
 //! neighbours, structure state and assessment, so a structure scores when it closes. A side facing
@@ -32,14 +32,14 @@ pub const PARCEL_COBBLES: u32 = 10;
 /// The cobbles of a chain day's first demolition; each one doubles the next (5, 10, 20, 40...),
 /// with no cap.
 pub const DEMOLITION_COBBLES: u128 = 5;
-/// The most cobbles one demolition can be paid: `Setup.spend_cobbles` takes a `u32`. A price above
-/// it (from the 31st demolition of a day, `5 x 2^30`) is refused (`'Village: price too high'`),
-/// never charged lower: the price keeps doubling.
+/// The most cobbles one demolition can be paid: `Account.spend_cobbles` takes a `u32`. A price
+/// above it (from the 31st demolition of a day, `5 x 2^30`) is refused (`'Village: price too
+/// high'`), never charged lower: the price keeps doubling.
 pub const MAX_DEMOLITION_PRICE: u128 = 0xffffffff;
-/// The reasons of `Village`'s `CobblesSpent` on `Setup`.
+/// The reasons of `Village`'s `CobblesSpent` on `Account`.
 pub const PARCEL_REASON: felt252 = 'VILLAGE_PARCEL';
 pub const DEMOLITION_REASON: felt252 = 'VILLAGE_DEMOLISH';
-/// The demolition day: the quests' clock, `time / DAY` (`Setup`'s calendar).
+/// The demolition day: the quests' clock, `time / DAY` (`Missions`' calendar).
 pub const DAY: u64 = 86400;
 
 /// A cell of a territory, in the game's coordinates (the starter is at `CENTER`, `CENTER`).
@@ -91,13 +91,13 @@ pub trait IVillage<TContractState> {
     /// The caller buys the cell `(x, y)` for its village: not owned (`'Village: cell owned'`),
     /// next to an owned cell (`'Village: not adjacent'`), the territory under `max_cells`
     /// (`'Village: territory full'`), the caller's level at least the parcel's
-    /// (`'Village: level too low'`); its price is debited on `Setup`'s ledger
+    /// (`'Village: level too low'`); its price is debited on `Account`'s ledger
     /// (`'Setup: not enough cobbles'`). Emits `ParcelBought`; returns the parcel's number.
     fn buy_parcel(ref self: TContractState, x: u32, y: u32) -> u8;
     /// The caller demolishes the tile at `(x, y)` of its village (`'Village: no tile'`), never the
     /// starter (`'Village: starter stays'`), for the price of its day's next demolition
     /// (`demolition_price`; above `MAX_DEMOLITION_PRICE`, `'Village: price too high'`), debited on
-    /// `Setup`'s ledger (`'Setup: not enough cobbles'`). The
+    /// `Account`'s ledger (`'Setup: not enough cobbles'`). The
     /// village is rebuilt from the tiles left, in their order, in a new game. Emits
     /// `TileDemolished`; returns the price paid.
     fn demolish(ref self: TContractState, x: u32, y: u32) -> u32;
@@ -131,8 +131,9 @@ pub trait IVillage<TContractState> {
 /// The wiring of `Village`, set by the owner.
 #[starknet::interface]
 pub trait IVillageAdmin<TContractState> {
-    /// Sets the `Setup` whose ledger is debited: the owner only, never zero. Emits `SetupSet`.
-    fn set_setup(ref self: TContractState, setup: starknet::ContractAddress);
+    /// Sets the purse (`Account`) whose ledger is debited: the owner only, never zero. Emits
+    /// `PurseSet`.
+    fn set_purse(ref self: TContractState, purse: starknet::ContractAddress);
     /// Sets the most cells a territory may hold, the 9 of the start included: the owner only,
     /// `START_CELLS` to `MAX_CELLS_LIMIT` (`'Village: invalid max cells'`). A village already
     /// above a lowered cap keeps its cells and buys no more. Emits `MaxCellsSet`.
@@ -140,7 +141,7 @@ pub trait IVillageAdmin<TContractState> {
     fn max_cells(self: @TContractState) -> u8;
     /// Allows or forbids `placer` to place tiles: the owner only. Emits `PlacerSet`.
     fn set_placer(ref self: TContractState, placer: starknet::ContractAddress, allowed: bool);
-    fn setup(self: @TContractState) -> starknet::ContractAddress;
+    fn purse(self: @TContractState) -> starknet::ContractAddress;
     fn is_placer(self: @TContractState, placer: starknet::ContractAddress) -> bool;
 }
 
@@ -197,9 +198,9 @@ pub mod Village {
     use paved::store::{Store, StoreImpl};
     use paved::structure::placement::{self, NeighborhoodTrait};
     use paved::structure::state::StructuresTrait;
-    use paved::systems::setup::{
-        ISetupLevelDispatcher, ISetupLevelDispatcherTrait, ISetupSpendDispatcher,
-        ISetupSpendDispatcherTrait,
+    use paved::systems::account::{
+        IAccountLevelDispatcher, IAccountLevelDispatcherTrait, IPurseDispatcher,
+        IPurseDispatcherTrait,
     };
     use paved::types::mode::Mode;
     use paved::types::orientation::Orientation;
@@ -216,7 +217,7 @@ pub mod Village {
     };
 
     pub mod errors {
-        pub const ZERO_SETUP_ADDRESS: felt252 = 'Village: setup is zero';
+        pub const ZERO_PURSE_ADDRESS: felt252 = 'Village: purse is zero';
         pub const ALREADY_FOUNDED: felt252 = 'Village: already founded';
         pub const NO_VILLAGE: felt252 = 'Village: no village';
         pub const CELL_OWNED: felt252 = 'Village: cell owned';
@@ -260,8 +261,9 @@ pub mod Village {
         ownable: OwnableComponent::Storage,
         #[substorage(v0)]
         upgradeable: UpgradeableComponent::Storage,
-        /// The `Setup` whose ledger is debited; written by the constructor and `set_setup`.
-        setup: ContractAddress,
+        /// The purse (`Account`) whose ledger is debited; written by the constructor and
+        /// `set_purse`.
+        purse: ContractAddress,
         /// The placers the owner allows (`set_placer`).
         placers: Map<ContractAddress, bool>,
         /// A player's village (key `player_id`): `game_id` [0, 32) · `cells` [32, 40) (the 9 of
@@ -292,7 +294,7 @@ pub mod Village {
         OwnableEvent: OwnableComponent::Event,
         #[flat]
         UpgradeableEvent: UpgradeableComponent::Event,
-        SetupSet: SetupSet,
+        PurseSet: PurseSet,
         PlacerSet: PlacerSet,
         MaxCellsSet: MaxCellsSet,
         VillageFounded: VillageFounded,
@@ -302,8 +304,8 @@ pub mod Village {
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
-    pub struct SetupSet {
-        pub setup: ContractAddress,
+    pub struct PurseSet {
+        pub purse: ContractAddress,
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
@@ -326,8 +328,8 @@ pub mod Village {
         pub game_id: u32,
     }
 
-    /// A parcel bought: its number and cell, the territory's cells after it, its price (`Setup`'s
-    /// `CobblesSpent` carries the balance) and the level the gate read (`Setup.player_level`).
+    /// A parcel bought: its number and cell, the territory's cells after it, its price (`Account`'s
+    /// `CobblesSpent` carries the balance) and the level the gate read (`Account.player_level`).
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct ParcelBought {
         #[key]
@@ -386,13 +388,13 @@ pub mod Village {
     fn constructor(
         ref self: ContractState,
         owner: ContractAddress,
-        setup_address: ContractAddress,
+        purse_address: ContractAddress,
         max_cells: u8,
     ) {
-        assert(setup_address.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
+        assert(purse_address.is_non_zero(), errors::ZERO_PURSE_ADDRESS);
         assert_max_cells(max_cells);
         self.ownable.initialize(owner);
-        self.setup.write(setup_address);
+        self.purse.write(purse_address);
         self.max_cells.write(max_cells);
     }
 
@@ -429,8 +431,8 @@ pub mod Village {
             assert(header.cells < self.max_cells.read(), errors::TERRITORY_FULL);
             // [Check] The level gate (#641)
             let parcel = header.cells - START_CELLS + 1;
-            let setup = self.setup_address();
-            let level: u32 = ISetupLevelDispatcher { contract_address: setup }
+            let purse = self.purse_address();
+            let level: u32 = IAccountLevelDispatcher { contract_address: purse }
                 .player_level(player_id)
                 .level
                 .into();
@@ -442,8 +444,8 @@ pub mod Village {
             self.owned.write((player_id, x, y), parcel);
             let cells = header.cells + 1;
             self.write_header(player_id, Header { cells, ..header });
-            // [Interaction] The price, from `Setup`'s ledger (reverts when the balance is short)
-            ISetupSpendDispatcher { contract_address: setup }
+            // [Interaction] The price, from `Account`'s ledger (reverts when the balance is short)
+            IPurseDispatcher { contract_address: purse }
                 .spend_cobbles(player_id, cobbles, PARCEL_REASON);
             self.emit(ParcelBought { player_id, parcel, x, y, cells, cobbles, level });
             parcel
@@ -460,7 +462,7 @@ pub mod Village {
             let position = store.tile_position(old, x, y);
             assert(position.is_non_zero(), errors::NO_TILE);
             assert(position.tile_id != 1, errors::STARTER_STAYS);
-            // [Check] The day's price, payable through `Setup.spend_cobbles` (a `u32`)
+            // [Check] The day's price, payable through `Account.spend_cobbles` (a `u32`)
             let offer = self.offer_of(player_id);
             assert(offer.price <= MAX_DEMOLITION_PRICE, errors::PRICE_TOO_HIGH);
             let price: u32 = offer.price.try_into().unwrap();
@@ -496,8 +498,8 @@ pub mod Village {
                 .write_header(
                     player_id, Header { game_id: game.id, tiles: header.tiles - 1, ..header },
                 );
-            // [Interaction] The price, from `Setup`'s ledger (reverts when the balance is short)
-            ISetupSpendDispatcher { contract_address: self.setup_address() }
+            // [Interaction] The price, from `Account`'s ledger (reverts when the balance is short)
+            IPurseDispatcher { contract_address: self.purse_address() }
                 .spend_cobbles(player_id, price, DEMOLITION_REASON);
             self
                 .emit(
@@ -663,11 +665,11 @@ pub mod Village {
 
     #[abi(embed_v0)]
     impl VillageAdminImpl of IVillageAdmin<ContractState> {
-        fn set_setup(ref self: ContractState, setup: ContractAddress) {
+        fn set_purse(ref self: ContractState, purse: ContractAddress) {
             self.ownable.assert_only_owner();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
-            self.setup.write(setup);
-            self.emit(SetupSet { setup });
+            assert(purse.is_non_zero(), errors::ZERO_PURSE_ADDRESS);
+            self.purse.write(purse);
+            self.emit(PurseSet { purse });
         }
 
         fn set_max_cells(ref self: ContractState, max_cells: u8) {
@@ -687,8 +689,8 @@ pub mod Village {
             self.emit(PlacerSet { placer, allowed });
         }
 
-        fn setup(self: @ContractState) -> ContractAddress {
-            self.setup.read()
+        fn purse(self: @ContractState) -> ContractAddress {
+            self.purse.read()
         }
 
         fn is_placer(self: @ContractState, placer: ContractAddress) -> bool {
@@ -707,10 +709,10 @@ pub mod Village {
 
     #[generate_trait]
     impl InternalImpl of InternalTrait {
-        fn setup_address(self: @ContractState) -> ContractAddress {
-            let setup = self.setup.read();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
-            setup
+        fn purse_address(self: @ContractState) -> ContractAddress {
+            let purse = self.purse.read();
+            assert(purse.is_non_zero(), errors::ZERO_PURSE_ADDRESS);
+            purse
         }
 
         /// Whether the cell is in the player's territory (its village founded or not).
