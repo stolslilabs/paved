@@ -13,6 +13,7 @@
 use core::testing::get_available_gas;
 use paved::components::missions::MissionsComponent::{CobblesClaimed, Event as MissionsEvent};
 use paved::constants::CENTER;
+use paved::engine::{IEngineHostDispatcher, IEngineHostDispatcherTrait};
 use paved::systems::missions::{
     IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsStoryDispatcher,
     IMissionsStoryDispatcherTrait,
@@ -24,6 +25,7 @@ use paved::systems::story::{
     stars_of, stars_over,
 };
 use paved::tests::ledger::{account_of, deploy_ledger};
+use paved::tests::setup::setup::engine_class;
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, spy_events,
     start_cheat_caller_address, stop_cheat_caller_address,
@@ -62,7 +64,7 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
 /// reporter of `Missions`; no campaign yet.
 fn world() -> World {
     let (setup, _) = deploy_ledger();
-    let story = deploy("Story", array![OWNER().into(), setup.into()]);
+    let story = deploy("Story", array![OWNER().into(), setup.into(), engine_class()]);
     let world = World {
         story: IStoryDispatcher { contract_address: story },
         setup: IMissionsDispatcher { contract_address: setup },
@@ -798,4 +800,62 @@ fn test_story_gas_submit_72() {
     let gas = before - get_available_gas();
     println!("gas: submit_run of 72 tiles: {}", gas);
     assert(world.story.best_score(PLAYER().into(), 3, 1) == 16546, 'Story: the client score');
+}
+
+// The class of `Engine` (#1211): set by the constructor and by the owner only, never zero, only a
+// class that answers the engine's version; with none (an in-place upgrade before
+// `set_engine_class`) a run replays nothing
+
+fn engine_host(world: World) -> IEngineHostDispatcher {
+    IEngineHostDispatcher { contract_address: world.story.contract_address }
+}
+
+#[test]
+fn test_story_engine_class_set_by_the_constructor() {
+    let world = world();
+    assert(engine_host(world).engine_class().into() == engine_class(), 'Story: engine class');
+}
+
+#[test]
+fn test_story_engine_class_constructor_refuses_zero() {
+    let (setup, _) = deploy_ledger();
+    let class = declare("Story").unwrap().contract_class();
+    let panic = class.deploy(@array![OWNER().into(), setup.into(), 0]).unwrap_err();
+    assert(*panic.at(0) == 'Engine: class is zero', 'Story: engine zero');
+}
+
+#[test]
+#[should_panic(expected: ('Ownable: caller is not owner',))]
+fn test_story_engine_class_owner_only() {
+    let world = world();
+    start_cheat_caller_address(world.story.contract_address, PLAYER());
+    engine_host(world).set_engine_class(engine_class().try_into().unwrap());
+}
+
+#[test]
+#[should_panic(expected: ('Engine: class is zero',))]
+fn test_story_engine_class_never_zero() {
+    let world = world();
+    start_cheat_caller_address(world.story.contract_address, OWNER());
+    engine_host(world).set_engine_class(0.try_into().unwrap());
+}
+
+/// A declared class that is not the engine (no `version`) is refused.
+#[test]
+#[should_panic]
+fn test_story_engine_class_of_another_class_refused() {
+    let world = world();
+    let other = *declare("MockAccount").unwrap().contract_class().class_hash;
+    start_cheat_caller_address(world.story.contract_address, OWNER());
+    engine_host(world).set_engine_class(other);
+}
+
+#[test]
+#[should_panic(expected: ('Engine: class not set',))]
+fn test_story_engine_class_not_set_replays_nothing() {
+    let world = world();
+    campaigns(world);
+    snforge_std::store(world.story.contract_address, selector!("engine_class"), array![0].span());
+    let (_, line) = first_stone();
+    submit(world, PLAYER(), 1, 1, line);
 }

@@ -156,6 +156,12 @@ pub mod setup {
     /// The base of the fixed addresses of `Challenge` in the tests.
     pub const CHALLENGE_ADDRESS: felt252 = 0x4348414c4c454e474500;
 
+    /// The class hash of `Engine`, declared once (#1211): the last constructor argument of
+    /// `Challenge` and `Story`, which reach it by library call.
+    pub fn engine_class() -> felt252 {
+        (*declare("Engine").unwrap().contract_class().class_hash).into()
+    }
+
     /// Deploys the devnet's VRF mock and sets it as `challenge`'s provider, as `deploy.sh devnet`
     /// does (#645). Returns the mock.
     pub fn set_mock_vrf(challenge: ContractAddress) -> ContractAddress {
@@ -324,7 +330,7 @@ pub mod setup {
         let account_address = deploy("Account", array![owner]);
         let missions_address = deploy("Missions", array![owner]);
         let daily_address = deploy_challenge(
-            array![owner, token_address.into(), missions_address.into()],
+            array![owner, token_address.into(), missions_address.into(), engine_class()],
         );
         set_mock_vrf(daily_address);
         let systems = Systems {
