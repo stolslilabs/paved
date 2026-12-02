@@ -3,7 +3,7 @@
 //! (`until`, the seasonal items), and the items each player owns, one bit per item. A component
 //! with that one scope: it never moves cobbles and never checks who calls. The embedding system
 //! gates the owner's calls, checks the part against its parts, and has the cobbles of a purchase
-//! paid before or after `buy` in the same transaction (`systems::avatar`, through `Setup`).
+//! paid before or after `buy` in the same transaction (`systems::avatar`, through `Account`).
 
 #[starknet::component]
 pub mod CatalogueComponent {

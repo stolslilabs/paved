@@ -15,7 +15,7 @@
 //! - `play(discard, orientation, x, y)` records the move of the tile in hand, checked for the cell
 //!   and its fit against the tiles already there (no structure engine), and draws the next tile;
 //!   the last move finishes the attack: the moves are replayed once in a new game, scored, and
-//!   `Matchmaker.settle` gives the hold back, moves the crowns and reports the attack to `Setup`,
+//!   `Matchmaker.settle` gives the hold back, moves the crowns and reports the attack to `Missions`,
 //!   which grants the village reward (#642);
 //! - `surrender()` ends the open attack at 0 stars.
 //!
@@ -739,7 +739,7 @@ pub mod Arena {
         }
 
         /// Settles an ended attack in `Matchmaker` at its stars (the hold given back, the crowns,
-        /// the leagues, the report to `Setup` and its reward). Emits `AttackFinished`.
+        /// the leagues, the report to `Missions` and its reward). Emits `AttackFinished`.
         fn settle(
             ref self: ContractState,
             attacker: ContractAddress,

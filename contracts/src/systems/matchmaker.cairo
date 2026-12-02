@@ -9,17 +9,17 @@
 //! pieces: `SeasonableComponent` (the season clock) and `LeagueableComponent` (each village's
 //! league record). Every call that moves a player's crowns first rolls it into the current season
 //! (its last season closed, its crowns reset); a settlement then records the leagues reached, pays
-//! the season rewards in Cobbles through `Setup` (a reporter), and reports the PvP missions' tasks
-//! and the groups reached (the lifetime league missions, #917) to `Setup`.
+//! the season rewards in Cobbles through `Missions` (a reporter), and reports the PvP missions' tasks
+//! and the groups reached (the lifetime league missions, #917) to `Missions`.
 //!
 //! Callers:
-//! - the player: `search` (free) and `next` (`NEXT_PRICE` Cobbles, spent in `Setup`) draw an
+//! - the player: `search` (free) and `next` (`NEXT_PRICE` Cobbles, spent in `Account`) draw an
 //!   opponent and fix the offer and the 0-star cost;
 //! - an operator (a system the owner allows: #640 creates villages, #643 runs attacks): `join`,
 //!   `start_attack`, `settle`, and `set_crowns` (#644's season reset);
 //! - anyone: `release_shields`, which puts back expired shields (every attack start does it too),
 //!   and `close_season`, which rolls a village into the current season and pays it what it owes;
-//! - the owner: the operators, `Setup`, the VRF provider, the NPC villages, the season clock,
+//! - the owner: the operators, `Missions`, `Account`, the VRF provider, the NPC villages, the season clock,
 //!   `upgrade`.
 //!
 //! The client puts `request_random(Matchmaker, Salt(vrfSalt(MATCH_KIND, attacker, draws)))` first
@@ -32,7 +32,7 @@ use starknet::ContractAddress;
 pub const MATCH_KIND: felt252 = 'MATCH';
 /// The Cobbles of each "Next" (owner decision, 2026-10-21).
 pub const NEXT_PRICE: u32 = 1;
-/// The reason of the Cobbles "Next" spends in `Setup` (`CobblesSpent.reason`).
+/// The reason of the Cobbles "Next" spends in `Account` (`CobblesSpent.reason`).
 pub const NEXT_REASON: felt252 = 'MATCH_NEXT';
 /// The most expired shields one `release_shields` call puts back.
 pub const MAX_RELEASES: u32 = 16;
@@ -99,7 +99,7 @@ pub trait IMatchmaker<TContractState> {
     /// Draws an opponent for the caller, for free: the caller has joined and has no opponent drawn,
     /// or its drawn opponent left the pool (shielded by another attack). Emits `OpponentDrawn`.
     fn search(ref self: TContractState) -> ContractAddress;
-    /// Draws another opponent for the caller, for `NEXT_PRICE` Cobbles spent in `Setup`; the caller
+    /// Draws another opponent for the caller, for `NEXT_PRICE` Cobbles spent in `Account`; the caller
     /// has an opponent drawn and no attack started. Emits `OpponentDrawn`.
     fn next(ref self: TContractState) -> ContractAddress;
     /// A new village joins at 0 crowns, behind its initial shield (`INITIAL_SHIELD`). An operator
@@ -141,8 +141,12 @@ pub trait IMatchmaker<TContractState> {
 #[starknet::interface]
 pub trait IMatchmakerAdmin<TContractState> {
     fn set_operator(ref self: TContractState, operator: ContractAddress, allowed: bool);
-    fn set_setup(ref self: TContractState, setup: ContractAddress);
-    fn setup(self: @TContractState) -> ContractAddress;
+    fn set_missions(ref self: TContractState, missions: ContractAddress);
+    fn missions(self: @TContractState) -> ContractAddress;
+    /// Sets the purse (`Account`, #1182) that "Next" spends on: the owner only, never zero. Emits
+    /// `PurseSet`.
+    fn set_purse(ref self: TContractState, purse: ContractAddress);
+    fn purse(self: @TContractState) -> ContractAddress;
     fn set_vrf_provider(ref self: TContractState, provider: ContractAddress);
     /// Puts NPC village `npc_id` (1 to 255, its address; a Story level, #643 maps it) in the pool
     /// at `crowns`, or moves it. Emits `NpcSet`.
@@ -171,9 +175,9 @@ pub mod Matchmaker {
     };
     use paved::matchmaker::crowns::{Settlement, cost_of, offer_of};
     use paved::matchmaker::leagues::{MISSIONS_COUNT_NPC, POOL_CROWNS_CAP, groups_of, league_of};
-    use paved::systems::setup::{
-        CLAIM_SEASON, ISetupLeagueDispatcher, ISetupLeagueDispatcherTrait, ISetupSpendDispatcher,
-        ISetupSpendDispatcherTrait,
+    use paved::systems::account::{IPurseDispatcher, IPurseDispatcherTrait};
+    use paved::systems::missions::{
+        CLAIM_SEASON, IMissionsLeagueDispatcher, IMissionsLeagueDispatcherTrait,
     };
     use starknet::storage::{
         Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
@@ -186,7 +190,7 @@ pub mod Matchmaker {
         Village,
     };
 
-    /// A credit to pay in `Setup` once a call's effects are done: `kind` `CLAIM_SEASON` (a season's
+    /// A credit to pay in `Missions` once a call's effects are done: `kind` `CLAIM_SEASON` (a season's
     /// reward), for `league` in `season`.
     #[derive(Copy, Drop)]
     struct Credit {
@@ -198,7 +202,8 @@ pub mod Matchmaker {
     }
 
     pub mod errors {
-        pub const ZERO_SETUP: felt252 = 'Matchmaker: setup is zero';
+        pub const ZERO_MISSIONS: felt252 = 'Matchmaker: missions is zero';
+        pub const ZERO_PURSE: felt252 = 'Matchmaker: purse is zero';
         pub const ZERO_VILLAGE: felt252 = 'Matchmaker: village is zero';
         pub const NOT_OPERATOR: felt252 = 'Matchmaker: not operator';
         pub const NO_OPPONENT: felt252 = 'Matchmaker: no opponent';
@@ -274,8 +279,11 @@ pub mod Matchmaker {
         match_states: Map<ContractAddress, u32>,
         /// The systems allowed to create villages and run attacks.
         operators: Map<ContractAddress, bool>,
-        /// The `Setup` where "Next" spends Cobbles.
-        setup: ContractAddress,
+        /// The `Missions` the settlements report to and pay through.
+        missions: ContractAddress,
+        /// The purse (`Account`, #1182) that "Next" spends on; written by the constructor and
+        /// `set_purse`.
+        purse: ContractAddress,
     }
 
     // Events
@@ -300,7 +308,8 @@ pub mod Matchmaker {
         #[flat]
         LeagueableEvent: LeagueableComponent::Event,
         OperatorSet: OperatorSet,
-        SetupSet: SetupSet,
+        MissionsSet: MissionsSet,
+        PurseSet: PurseSet,
         VillageJoined: VillageJoined,
         NpcSet: NpcSet,
         NpcRemoved: NpcRemoved,
@@ -317,8 +326,13 @@ pub mod Matchmaker {
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
-    pub struct SetupSet {
-        pub setup: ContractAddress,
+    pub struct MissionsSet {
+        pub missions: ContractAddress,
+    }
+
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct PurseSet {
+        pub purse: ContractAddress,
     }
 
     /// A village joined at 0 crowns, behind its initial shield (its `ShieldRaised` follows).
@@ -377,12 +391,15 @@ pub mod Matchmaker {
     fn constructor(
         ref self: ContractState,
         owner: ContractAddress,
-        setup: ContractAddress,
+        missions: ContractAddress,
+        purse: ContractAddress,
         vrf_provider: ContractAddress,
     ) {
-        assert(setup.is_non_zero(), errors::ZERO_SETUP);
+        assert(missions.is_non_zero(), errors::ZERO_MISSIONS);
+        assert(purse.is_non_zero(), errors::ZERO_PURSE);
         self.ownable.initialize(owner);
-        self.setup.write(setup);
+        self.missions.write(missions);
+        self.purse.write(purse);
         self.drawable.set_provider(vrf_provider);
     }
 
@@ -405,9 +422,9 @@ pub mod Matchmaker {
             let current = self.match_of(attacker);
             assert(current.opponent.is_non_zero(), errors::NOTHING_DRAWN);
             assert(!current.started, errors::ATTACK_STARTED);
-            // [Interaction] The Cobbles of "Next", spent in `Setup` (reverts if too few)
-            let setup = ISetupSpendDispatcher { contract_address: self.setup.read() };
-            setup.spend_cobbles(attacker.into(), NEXT_PRICE, NEXT_REASON);
+            // [Interaction] The Cobbles of "Next", spent in `Account` (reverts if too few)
+            IPurseDispatcher { contract_address: self.purse.read() }
+                .spend_cobbles(attacker.into(), NEXT_PRICE, NEXT_REASON);
             self.draw_opponent(attacker, true)
         }
 
@@ -499,11 +516,11 @@ pub mod Matchmaker {
                 );
             // [Interaction] The Cobbles owed, the groups reached for the first time this season,
             // then the PvP missions' tasks (an attack on an NPC only if `MISSIONS_COUNT_NPC`), in
-            // `Setup`
+            // `Missions`
             self.pay(credits);
             self.report_groups(groups);
             if !npc || MISSIONS_COUNT_NPC {
-                ISetupLeagueDispatcher { contract_address: self.setup.read() }
+                IMissionsLeagueDispatcher { contract_address: self.missions.read() }
                     .report_pvp(attacker.into(), stars);
             }
             outcome
@@ -610,15 +627,26 @@ pub mod Matchmaker {
             self.emit(OperatorSet { operator, allowed });
         }
 
-        fn set_setup(ref self: ContractState, setup: ContractAddress) {
+        fn set_missions(ref self: ContractState, missions: ContractAddress) {
             self.ownable.assert_only_owner();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP);
-            self.setup.write(setup);
-            self.emit(SetupSet { setup });
+            assert(missions.is_non_zero(), errors::ZERO_MISSIONS);
+            self.missions.write(missions);
+            self.emit(MissionsSet { missions });
         }
 
-        fn setup(self: @ContractState) -> ContractAddress {
-            self.setup.read()
+        fn missions(self: @ContractState) -> ContractAddress {
+            self.missions.read()
+        }
+
+        fn set_purse(ref self: ContractState, purse: ContractAddress) {
+            self.ownable.assert_only_owner();
+            assert(purse.is_non_zero(), errors::ZERO_PURSE);
+            self.purse.write(purse);
+            self.emit(PurseSet { purse });
+        }
+
+        fn purse(self: @ContractState) -> ContractAddress {
+            self.purse.read()
         }
 
         fn set_vrf_provider(ref self: ContractState, provider: ContractAddress) {
@@ -817,7 +845,7 @@ pub mod Matchmaker {
 
         /// Records a settled `village` at `crowns` (#644): its attack counted if `attack`, the
         /// leagues it reached. When they enter a group the season had not reached, the village and
-        /// its new peak are appended to `groups`, for `Setup`'s lifetime league missions (#917).
+        /// its new peak are appended to `groups`, for `Missions`' lifetime league missions (#917).
         fn climb_village(
             ref self: ContractState,
             village: ContractAddress,
@@ -836,26 +864,26 @@ pub mod Matchmaker {
             }
         }
 
-        /// Reports each village's new peak in `groups` to `Setup` (`report_league`, `Matchmaker` a
+        /// Reports each village's new peak in `groups` to `Missions` (`report_league`, `Matchmaker` a
         /// reporter there), which counts the groups reached for the first time in a lifetime.
         fn report_groups(ref self: ContractState, groups: Array<(ContractAddress, u8)>) {
             if groups.len() == 0 {
                 return;
             }
-            let setup = ISetupLeagueDispatcher { contract_address: self.setup.read() };
+            let missions = IMissionsLeagueDispatcher { contract_address: self.missions.read() };
             for (village, league) in groups {
-                setup.report_league(village.into(), league);
+                missions.report_league(village.into(), league);
             }
         }
 
-        /// Pays `credits` in `Setup` (`credit_league`, `Matchmaker` a reporter there).
+        /// Pays `credits` in `Missions` (`credit_league`, `Matchmaker` a reporter there).
         fn pay(ref self: ContractState, credits: Array<Credit>) {
             if credits.len() == 0 {
                 return;
             }
-            let setup = ISetupLeagueDispatcher { contract_address: self.setup.read() };
+            let missions = IMissionsLeagueDispatcher { contract_address: self.missions.read() };
             for credit in credits {
-                setup
+                missions
                     .credit_league(
                         credit.village.into(),
                         credit.kind,

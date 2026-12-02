@@ -3,7 +3,7 @@
 //! and which schedules and tasks can carry them.
 
 use paved::constants;
-use paved::systems::setup::Setup::errors;
+use paved::purse::errors;
 use quiver_quest::types::schedule::QuestSchedule;
 
 /// The calendar of the ledger (cobbles v1, 1.2): a day is Paved's day id, `t / DAY`; a week runs

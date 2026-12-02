@@ -14,7 +14,7 @@ pub trait IChallenge<TContractState> {
         ref self: TContractState, stake: u8, referrer: starknet::ContractAddress, min_out: u256,
     ) -> u32;
     /// A free game (cobbles v1, 4.1), on one of the caller's credits: no payment, no stake, no
-    /// `Economy` call. `'Setup: no credit'` without a credit; paused with `spawn`. Its
+    /// `Economy` call. `'Setup: no credit'` without a credit (`Missions`); paused with `spawn`. Its
     /// `GameSpawned.price` is 0, and its game over reports achievement progress only.
     fn spawn_free(ref self: TContractState) -> u32;
     fn discard(ref self: TContractState, game_id: u32);
@@ -37,25 +37,49 @@ pub trait IChallengeDraw<TContractState> {
     fn spawn_salt(self: @TContractState, player: starknet::ContractAddress) -> felt252;
 }
 
-/// The `Setup` that `Challenge` reports its game overs to (D-24) and reads its wiring from (D-25
-/// E):
-/// the owner sets it (needed on a contract upgraded in place, whose constructor does not run
-/// again).
-#[starknet::interface]
-pub trait IChallengeSetup<TContractState> {
-    /// Sets the `Setup` reported to from now on: the owner only, never zero. Emits `SetupSet`.
-    /// Since D-25 E it re-points the whole wiring too: every later spawn pays into and mints from,
-    /// and every later game over records into, the new `Setup`'s economy and collection. Re-point
-    /// only with no game in flight: a game bought under one economy would be recorded on another
-    /// (whose `record` refuses a game it never sold, so the game could not end).
-    fn set_setup(ref self: TContractState, setup: starknet::ContractAddress);
-    fn setup(self: @TContractState) -> starknet::ContractAddress;
+/// The addresses `Challenge` pays into, mints to and reports to (#1182: its own wiring, read in
+/// its own storage, where `Setup.wiring()` was one call per spawn and game over).
+#[derive(Copy, Drop, Debug, PartialEq, Serde)]
+pub struct Wiring {
+    pub economy: starknet::ContractAddress,
+    pub collection: starknet::ContractAddress,
 }
 
-/// Emitted by `Challenge` when its owner sets the `Setup`.
+/// The wiring of `Challenge`, set by the owner: the `Missions` it reports its game overs to (D-24)
+/// and spends a free game's credit on, the `Economy` of the paid games and the `Collection` of the
+/// game NFTs (D-25 E; `Setup`'s until #1182).
+#[starknet::interface]
+pub trait IChallengeWiring<TContractState> {
+    /// Sets the `Missions` reported to from now on: the owner only, never zero. Emits
+    /// `MissionsSet`.
+    fn set_missions(ref self: TContractState, missions: starknet::ContractAddress);
+    fn missions(self: @TContractState) -> starknet::ContractAddress;
+    /// Sets the `Economy` the paid games pay into and record in, once: the owner only, never zero.
+    /// Emits `EconomySet`.
+    fn set_economy(ref self: TContractState, economy: starknet::ContractAddress);
+    /// Sets the `Collection` the games are minted to, once: the owner only, never zero. Emits
+    /// `CollectionSet`.
+    fn set_collection(ref self: TContractState, collection: starknet::ContractAddress);
+    /// The economy and the collection (each zero until set).
+    fn wiring(self: @TContractState) -> Wiring;
+}
+
+/// Emitted by `Challenge` when its owner sets the `Missions`.
 #[derive(Drop, Debug, PartialEq, starknet::Event)]
-pub struct SetupSet {
-    pub setup: starknet::ContractAddress,
+pub struct MissionsSet {
+    pub missions: starknet::ContractAddress,
+}
+
+/// Emitted by `Challenge` when its owner sets the `Economy`.
+#[derive(Drop, Debug, PartialEq, starknet::Event)]
+pub struct EconomySet {
+    pub economy: starknet::ContractAddress,
+}
+
+/// Emitted by `Challenge` when its owner sets the `Collection`.
+#[derive(Drop, Debug, PartialEq, starknet::Event)]
+pub struct CollectionSet {
+    pub collection: starknet::ContractAddress,
 }
 
 /// The emergency stop of `Challenge` (G4, `docs/architecture/upgrade-owner.md`, section 3): a
@@ -114,9 +138,9 @@ pub mod Challenge {
     use paved::store::StoreImpl;
     use paved::systems::collection::{ICollectionDispatcher, ICollectionDispatcherTrait};
     use paved::systems::economy::{DAY, IEconomyDispatcher, IEconomyDispatcherTrait};
-    use paved::systems::setup::{
-        ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupDispatcher,
-        ISetupDispatcherTrait, Wiring,
+    use paved::systems::missions::{
+        IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait, IMissionsDispatcher,
+        IMissionsDispatcherTrait,
     };
     use paved::types::mode::Mode;
     use paved::types::orientation::Orientation;
@@ -139,8 +163,8 @@ pub mod Challenge {
     // Local imports
 
     use super::{
-        GuardianSet, IChallenge, IChallengeDraw, IChallengeGuardian, IChallengeSetup, SetupSet,
-        SpawnPaused, SpawnUnpaused,
+        CollectionSet, EconomySet, GuardianSet, IChallenge, IChallengeDraw, IChallengeGuardian,
+        IChallengeWiring, MissionsSet, SpawnPaused, SpawnUnpaused, Wiring,
     };
 
     /// The kinds of `Challenge`'s draws (`paved::vrf::draw_salt`): a spawn, salted with the
@@ -153,9 +177,13 @@ pub mod Challenge {
 
     pub mod errors {
         pub const ZERO_TOKEN_ADDRESS: felt252 = 'Challenge: token is zero';
-        pub const ZERO_SETUP_ADDRESS: felt252 = 'Challenge: setup is zero';
+        pub const ZERO_MISSIONS_ADDRESS: felt252 = 'Challenge: missions is zero';
         pub const NO_ECONOMY: felt252 = 'Challenge: economy not set';
         pub const NO_COLLECTION: felt252 = 'Challenge: collection not set';
+        pub const ECONOMY_SET: felt252 = 'Challenge: economy already set';
+        pub const ZERO_ECONOMY: felt252 = 'Challenge: economy is zero';
+        pub const COLLECTION_SET: felt252 = 'Challenge: collection is set';
+        pub const ZERO_COLLECTION: felt252 = 'Challenge: collection is zero';
         pub const PAY_FAILED: felt252 = 'ERC20: pay failed';
         pub const SPAWN_PAUSED: felt252 = 'Challenge: spawn paused';
         pub const NOT_GUARDIAN: felt252 = 'Challenge: not guardian';
@@ -206,8 +234,8 @@ pub mod Challenge {
         lobby_class: ClassHash,
         #[substorage(v0)]
         upgradeable: UpgradeableComponent::Storage,
-        /// The `Setup` a game over reports to; written by the constructor and `set_setup`.
-        setup: ContractAddress,
+        /// The `Missions` a game over reports to; written by the constructor and `set_missions`.
+        missions: ContractAddress,
         /// The address that may pause `spawn` (G4, P-42: appended); zero, no guardian. Written by
         /// `set_guardian` only: zero on a fresh deployment and after an in-place upgrade.
         guardian: ContractAddress,
@@ -222,6 +250,12 @@ pub mod Challenge {
         /// The spawns each player drew (#645, P-42: appended): the index of the player's next
         /// spawn draw, in its salt.
         vrf_spawn_counts: Map<ContractAddress, u32>,
+        /// The `Economy` of the paid games (#1182, from `Setup`'s wiring); written once by
+        /// `set_economy`.
+        economy: ContractAddress,
+        /// The `Collection` of the game NFTs (#1182, from `Setup`'s wiring); written once by
+        /// `set_collection`.
+        collection: ContractAddress,
     }
 
     // Events
@@ -243,7 +277,9 @@ pub mod Challenge {
         UpgradeableEvent: UpgradeableComponent::Event,
         #[flat]
         DrawableEvent: DrawableComponent::Event,
-        SetupSet: SetupSet,
+        MissionsSet: MissionsSet,
+        EconomySet: EconomySet,
+        CollectionSet: CollectionSet,
         GuardianSet: GuardianSet,
         SpawnPaused: SpawnPaused,
         SpawnUnpaused: SpawnUnpaused,
@@ -256,15 +292,15 @@ pub mod Challenge {
         ref self: ContractState,
         owner: ContractAddress,
         token_address: ContractAddress,
-        setup_address: ContractAddress,
+        missions_address: ContractAddress,
     ) {
         // [Check] Addresses are set
         assert(token_address.is_non_zero(), errors::ZERO_TOKEN_ADDRESS);
-        assert(setup_address.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
+        assert(missions_address.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
         // [Effect] Initialize components
         self.ownable.initialize(owner);
         self.payable.initialize(token_address);
-        self.setup.write(setup_address);
+        self.missions.write(missions_address);
     }
 
     // Implementations
@@ -280,15 +316,15 @@ pub mod Challenge {
         fn spawn_free(ref self: ContractState) -> u32 {
             // [Check] Spawn is not paused (G4): the pause stops free games too
             assert(!self.spawn_paused.read(), errors::SPAWN_PAUSED);
-            // [Interaction] The wiring: the collection only, no economy
-            let setup = self.setup_dispatcher();
-            let collection = setup.wiring().collection;
+            // [Check] The wiring: the collection only, no economy
+            let missions = self.missions_dispatcher();
+            let collection = self.collection.read();
             assert(collection.is_non_zero(), errors::NO_COLLECTION);
             // [Effect] Spawn a free game, marked free, `GameSpawned.price` 0, its seed drawn
             let random = self.spawn_random();
             let (game_id, _) = self.hostable.spawn_with(Mode::Challenge, @VrfSeed { random }, true);
             // [Interaction] One credit of the caller spent for it (reverts without one)
-            ISetupCobblesDispatcher { contract_address: setup.contract_address }
+            IMissionsCobblesDispatcher { contract_address: missions.contract_address }
                 .spend_credit(get_caller_address().into(), game_id);
             // [Interaction] The game is minted to its player
             self.mint(collection, game_id);
@@ -326,18 +362,42 @@ pub mod Challenge {
     }
 
     #[abi(embed_v0)]
-    impl ChallengeSetupImpl of IChallengeSetup<ContractState> {
-        fn set_setup(ref self: ContractState, setup: ContractAddress) {
+    impl ChallengeWiringImpl of IChallengeWiring<ContractState> {
+        fn set_missions(ref self: ContractState, missions: ContractAddress) {
             // [Check] The owner, a real address
             self.ownable.assert_only_owner();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
+            assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
             // [Effect] Report to it from the next game over on
-            self.setup.write(setup);
-            self.emit(SetupSet { setup });
+            self.missions.write(missions);
+            self.emit(MissionsSet { missions });
         }
 
-        fn setup(self: @ContractState) -> ContractAddress {
-            self.setup.read()
+        fn missions(self: @ContractState) -> ContractAddress {
+            self.missions.read()
+        }
+
+        fn set_economy(ref self: ContractState, economy: ContractAddress) {
+            // [Check] The owner, once, a real address
+            self.ownable.assert_only_owner();
+            assert(self.economy.read().is_zero(), errors::ECONOMY_SET);
+            assert(economy.is_non_zero(), errors::ZERO_ECONOMY);
+            // [Effect] Set it for good
+            self.economy.write(economy);
+            self.emit(EconomySet { economy });
+        }
+
+        fn set_collection(ref self: ContractState, collection: ContractAddress) {
+            // [Check] The owner, once, a real address
+            self.ownable.assert_only_owner();
+            assert(self.collection.read().is_zero(), errors::COLLECTION_SET);
+            assert(collection.is_non_zero(), errors::ZERO_COLLECTION);
+            // [Effect] Set it for good
+            self.collection.write(collection);
+            self.emit(CollectionSet { collection });
+        }
+
+        fn wiring(self: @ContractState) -> Wiring {
+            Wiring { economy: self.economy.read(), collection: self.collection.read() }
         }
     }
 
@@ -482,18 +542,6 @@ pub mod Challenge {
             .into()
     }
 
-    /// The wiring of `setup`, in one call, checked for what each path uses: a spawn needs both
-    /// addresses, a game over only the economy (`'Challenge: economy not set'`, `'Challenge:
-    /// collection not set'` while `Setup`'s owner has not set them).
-    fn wiring(setup: ISetupDispatcher, collection: bool) -> Wiring {
-        let wiring = setup.wiring();
-        assert(wiring.economy.is_non_zero(), errors::NO_ECONOMY);
-        if collection {
-            assert(wiring.collection.is_non_zero(), errors::NO_COLLECTION);
-        }
-        wiring
-    }
-
     #[generate_trait]
     pub impl InternalImpl of InternalTrait {
         /// A paid game, its seed and first three tiles from the spawn's VRF draw (#645).
@@ -502,8 +550,11 @@ pub mod Challenge {
         ) -> u32 {
             // [Check] Spawn is not paused (G4), before any call or transfer
             assert(!self.spawn_paused.read(), errors::SPAWN_PAUSED);
-            // [Interaction] The wiring, in one call to `Setup`
-            let wiring = wiring(self.setup_dispatcher(), true);
+            // [Check] The wiring, both addresses set (`'Challenge: economy not set'`, `'Challenge:
+            // collection not set'` until the owner sets them)
+            let economy = self.economy_address();
+            let collection = self.collection.read();
+            assert(collection.is_non_zero(), errors::NO_COLLECTION);
             // [Interaction] The spawn's draw
             let random = self.spawn_random();
             // [Effect] Spawn a game
@@ -511,9 +562,9 @@ pub mod Challenge {
                 .hostable
                 .spawn_with(Mode::Challenge, @VrfSeed { random }, false);
             // [Interaction] The game is purchased
-            self.purchase(wiring.economy, game_id, unit, stake, referrer, min_out);
+            self.purchase(economy, game_id, unit, stake, referrer, min_out);
             // [Interaction] The game is minted to its player, under its own id and no other
-            self.mint(wiring.collection, game_id);
+            self.mint(collection, game_id);
             // [Return] Game ID
             game_id
         }
@@ -540,15 +591,22 @@ pub mod Challenge {
             }
         }
 
-        /// The `Setup` of the wiring and the reports; the wiring is read from it in one call
-        /// (`wiring`, P-53 ruling 2). With no `Setup` (a zero slot: an in-place upgrade before
-        /// `set_setup`) nothing can be paid, minted or recorded, so the call reverts (`'Challenge:
-        /// setup is zero'`): a spawn spawns nothing, and a move that ends a game reverts and
-        /// leaves the game live until the owner sets the `Setup`.
-        fn setup_dispatcher(self: @ContractState) -> ISetupDispatcher {
-            let setup = self.setup.read();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
-            ISetupDispatcher { contract_address: setup }
+        /// The `Missions` of the reports and the credits. With none (a zero slot: an in-place
+        /// upgrade before `set_missions`) the call reverts (`'Challenge: missions is zero'`): a free
+        /// spawn spawns nothing, and a move that ends a game reverts and leaves the game live until
+        /// the owner sets it.
+        fn missions_dispatcher(self: @ContractState) -> IMissionsDispatcher {
+            let missions = self.missions.read();
+            assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
+            IMissionsDispatcher { contract_address: missions }
+        }
+
+        /// The `Economy` of the wiring, read once per spawn or game over (`'Challenge: economy not
+        /// set'` until the owner sets it).
+        fn economy_address(self: @ContractState) -> ContractAddress {
+            let economy = self.economy.read();
+            assert(economy.is_non_zero(), errors::NO_ECONOMY);
+            economy
         }
 
         /// A game is a token (economy.md section 9): its id, minted to the caller, who is the
@@ -598,12 +656,12 @@ pub mod Challenge {
         }
 
         /// A game over (`over`, the tally of `paved::quests::encode`; 0 for a move that does not
-        /// end the game, which reports nothing) makes one call to `Setup`, after the `GameOver`
+        /// end the game, which reports nothing) makes one call to `Missions`, after the `GameOver`
         /// is emitted: the progress of the caller of the move, who is the game's player (the
         /// move reverted otherwise, `PlayableComponent`). Entries come from constants
         /// (`paved::quests`), so the report cannot revert for its content. Its score is then
-        /// recorded by `Economy` (P-34), whose address is read from `Setup`'s wiring (D-25 E). With
-        /// no `Setup` (a zero slot) the move reverts (`setup`): the economy is out of reach.
+        /// recorded by `Economy` (P-34), whose address is `Challenge`'s own wiring (#1182). With no
+        /// `Missions` or no `Economy` (a zero slot) the move reverts.
         ///
         /// A free game's game over (cobbles v1, 4.2) reports its achievement entries only, so no
         /// quest progress and no day or week of the ledger, and is not recorded by `Economy`,
@@ -612,13 +670,13 @@ pub mod Challenge {
             if over != 0 {
                 let player_id: felt252 = get_caller_address().into();
                 let tally = decode(over, player_id);
-                let setup = self.setup_dispatcher();
+                let missions = self.missions_dispatcher();
                 if is_free(over) {
-                    setup.report(player_id, array![].span(), achievement_entries(tally).span());
+                    missions.report(player_id, array![].span(), achievement_entries(tally).span());
                     return;
                 }
-                let economy = wiring(setup, false).economy;
-                setup
+                let economy = self.economy_address();
+                missions
                     .report(
                         player_id, quest_entries(tally).span(), achievement_entries(tally).span(),
                     );

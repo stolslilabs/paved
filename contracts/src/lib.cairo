@@ -86,6 +86,7 @@ pub mod models {
 }
 
 pub mod purse {
+    pub mod errors;
     pub mod packing;
 }
 
@@ -109,8 +110,8 @@ pub mod skins {
 pub mod ports {
     pub mod access;
     pub mod economy;
-    pub mod host;
     pub mod ledger;
+    pub mod purse;
     pub mod rewards;
 }
 
@@ -135,6 +136,7 @@ pub mod components {
 }
 
 pub mod systems {
+    pub mod account;
     pub mod arena;
     pub mod avatar;
     pub mod challenge;
@@ -142,8 +144,8 @@ pub mod systems {
     pub mod economy;
     pub mod faucet;
     pub mod matchmaker;
+    pub mod missions;
     pub mod rewards;
-    pub mod setup;
     pub mod story;
     pub mod token;
     pub mod vault;

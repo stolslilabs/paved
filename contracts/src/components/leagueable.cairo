@@ -127,7 +127,7 @@ pub mod LeagueableComponent {
     }
 
     /// `village` reached `league` for the first time in `season` (no bonus since #917: a group
-    /// reached for the first time in a lifetime is a mission, `Setup`'s `report_league`).
+    /// reached for the first time in a lifetime is a mission, `Missions`' `report_league`).
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct LeagueReached {
         #[key]

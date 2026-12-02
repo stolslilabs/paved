@@ -1,25 +1,25 @@
 //! `Rewards`, the village rewards and the tiers (#642, part of #637;
 //! `docs/architecture/village-rewards.md`).
 //!
-//! A game's end grants a reward: `Setup` hears it (a Challenge game over, a Story run that gains a
+//! A game's end grants a reward: `Missions` hears it (a Challenge game over, a Story run that gains a
 //! star, a PvP attack settled) and calls `grant`, an allowlisted granter's call, under the owner's
 //! daily cap. A reward has no tiles until the player opens it (`open_reward`): Cartridge's VRF
 //! (`DrawableComponent`, #638) draws its 3 tiles from the base deck's distribution, one draw per
 //! transaction. The player then claims it in one gesture (`claim_reward`): the tile placed in its
 //! village (`Village.place`, `Rewards` an allowlisted placer, #640), added as a copy of its plan,
-//! or the Cobbles taken (`Setup.credit_reward`, `Rewards` an allowlisted reporter). There is no
+//! or the Cobbles taken (`Missions.credit_reward`, `Rewards` an allowlisted reporter). There is no
 //! inventory: the offer is gone after the claim.
 //!
 //! Copies are counted per plan, for the account (19 counters); a plan's tier is computed from its
 //! copies (`tier_of`, two of a tier make one of the next), never stored, so a new tier needs no
-//! migration. `Setup` reads it to sell the skins reserved to a tier (`ISetupSkins::set_skin_tier`).
+//! migration. The skins' tier gate that read it left with #1182.
 //!
 //! The rules A to E of the design note are the named constants below: an amendment of the owner's
 //! is a change of one of them.
 
 use paved::elements::decks::base::DeckImpl as BaseDeck;
 
-/// Rule A: the games that grant a reward, as `Setup` hears them. A Story run grants only when it
+/// Rule A: the games that grant a reward, as `Missions` hears them. A Story run grants only when it
 /// gains a star (a run can be submitted again for nothing).
 pub const GRANTS_CHALLENGE: bool = true;
 pub const GRANTS_STORY: bool = true;
@@ -46,11 +46,11 @@ pub const CHOICE_MERGE: u8 = 2;
 pub const CHOICE_COBBLES: u8 = 3;
 /// The tiles of an offer.
 pub const OFFER_TILES: u8 = 3;
-/// The plans that count copies: the `Plan` codes 1 to 19 (`Setup`'s `PLANS`).
+/// The plans that count copies: the `Plan` codes 1 to 19 (the skins' `PLANS`).
 pub const PLANS: u8 = 19;
 /// The kind of the VRF draw of an offer (`draw_salt(REWARD_KIND, player_id, index)`).
 pub const REWARD_KIND: felt252 = 'REWARD';
-/// The reward day: the quests' clock, `time / DAY` (`Setup`'s calendar).
+/// The reward day: the quests' clock, `time / DAY` (`Missions`' calendar).
 pub const DAY: u64 = 86400;
 
 /// A player's grants: the chain day of the last grant and the grants of that day, the rewards
@@ -87,7 +87,7 @@ pub trait IRewards<TContractState> {
     /// Claims the caller's open offer (`'Rewards: no offer'`) in one gesture: `CHOICE_PLACE` builds
     /// tile `slot` (0 to 2) turned to `orientation` at `(x, y)` in its village (every rule of
     /// `Village.place`), `CHOICE_MERGE` adds it as a copy of its plan, `CHOICE_COBBLES` credits
-    /// `REWARD_COBBLES` on `Setup` (`slot` ignored). The offer is cleared. Emits `RewardClaimed`;
+    /// `REWARD_COBBLES` on `Missions` (`slot` ignored). The offer is cleared. Emits `RewardClaimed`;
     /// returns the plan's copies after it (0 for the Cobbles).
     fn claim_reward(
         ref self: TContractState, choice: u8, slot: u8, orientation: u8, x: u32, y: u32,
@@ -104,14 +104,14 @@ pub trait IRewards<TContractState> {
 /// The wiring of `Rewards`, set by the owner.
 #[starknet::interface]
 pub trait IRewardsAdmin<TContractState> {
-    fn set_setup(ref self: TContractState, setup: starknet::ContractAddress);
+    fn set_missions(ref self: TContractState, missions: starknet::ContractAddress);
     fn set_village(ref self: TContractState, village: starknet::ContractAddress);
-    /// Allows or forbids `granter` to grant (`Setup`): the owner only. Emits `GranterSet`.
+    /// Allows or forbids `granter` to grant (`Missions`): the owner only. Emits `GranterSet`.
     fn set_granter(ref self: TContractState, granter: starknet::ContractAddress, allowed: bool);
     /// 1 to `MAX_DAILY_CAP` (`'Rewards: invalid cap'`). Emits `DailyCapSet`.
     fn set_daily_cap(ref self: TContractState, cap: u16);
     fn set_vrf_provider(ref self: TContractState, provider: starknet::ContractAddress);
-    fn setup(self: @TContractState) -> starknet::ContractAddress;
+    fn missions(self: @TContractState) -> starknet::ContractAddress;
     fn village(self: @TContractState) -> starknet::ContractAddress;
     fn is_granter(self: @TContractState, granter: starknet::ContractAddress) -> bool;
     fn daily_cap(self: @TContractState) -> u16;
@@ -149,7 +149,7 @@ pub mod Rewards {
     use openzeppelin_upgrades::UpgradeableComponent;
     use paved::components::drawable::DrawableComponent;
     use paved::components::ownable::OwnableComponent;
-    use paved::systems::setup::{ISetupRewardsDispatcher, ISetupRewardsDispatcherTrait};
+    use paved::systems::missions::{IMissionsRewardsDispatcher, IMissionsRewardsDispatcherTrait};
     use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
     use starknet::storage::{
         Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
@@ -205,11 +205,11 @@ pub mod Rewards {
         upgradeable: UpgradeableComponent::Storage,
         #[substorage(v0)]
         drawable: DrawableComponent::Storage,
-        /// The `Setup` that grants and pays the Cobbles (constructor, `set_setup`).
-        setup: ContractAddress,
+        /// The `Missions` that grants and pays the Cobbles (constructor, `set_missions`).
+        missions: ContractAddress,
         /// The `Village` the tiles are placed in (constructor, `set_village`).
         village: ContractAddress,
-        /// The granters the owner allows (`set_granter`): `Setup`.
+        /// The granters the owner allows (`set_granter`): `Missions`.
         granters: Map<ContractAddress, bool>,
         /// The rewards an account may be granted per chain day (`set_daily_cap`).
         daily_cap: u16,
@@ -232,7 +232,7 @@ pub mod Rewards {
         UpgradeableEvent: UpgradeableComponent::Event,
         #[flat]
         DrawableEvent: DrawableComponent::Event,
-        SetupSet: SetupSet,
+        MissionsSet: MissionsSet,
         VillageSet: VillageSet,
         GranterSet: GranterSet,
         DailyCapSet: DailyCapSet,
@@ -242,8 +242,8 @@ pub mod Rewards {
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
-    pub struct SetupSet {
-        pub setup: ContractAddress,
+    pub struct MissionsSet {
+        pub missions: ContractAddress,
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
@@ -304,15 +304,15 @@ pub mod Rewards {
     fn constructor(
         ref self: ContractState,
         owner: ContractAddress,
-        setup: ContractAddress,
+        missions: ContractAddress,
         village: ContractAddress,
         provider: ContractAddress,
         daily_cap: u16,
     ) {
-        assert(setup.is_non_zero() && village.is_non_zero(), errors::ZERO_ADDRESS);
+        assert(missions.is_non_zero() && village.is_non_zero(), errors::ZERO_ADDRESS);
         assert_cap(daily_cap);
         self.ownable.initialize(owner);
-        self.setup.write(setup);
+        self.missions.write(missions);
         self.village.write(village);
         self.daily_cap.write(daily_cap);
         self.drawable.set_provider(provider);
@@ -374,8 +374,8 @@ pub mod Rewards {
             // [Effect] The offer is gone, whatever the choice
             self.offers.write(player_id, 0);
             if choice == CHOICE_COBBLES {
-                // [Interaction] The Cobbles, on `Setup`'s ledger
-                ISetupRewardsDispatcher { contract_address: self.setup.read() }
+                // [Interaction] The Cobbles, through `Missions`, to `Account`'s ledger
+                IMissionsRewardsDispatcher { contract_address: self.missions.read() }
                     .credit_reward(player_id, offer.index, REWARD_COBBLES);
                 self
                     .emit(
@@ -465,11 +465,11 @@ pub mod Rewards {
 
     #[abi(embed_v0)]
     impl RewardsAdminImpl of IRewardsAdmin<ContractState> {
-        fn set_setup(ref self: ContractState, setup: ContractAddress) {
+        fn set_missions(ref self: ContractState, missions: ContractAddress) {
             self.ownable.assert_only_owner();
-            assert(setup.is_non_zero(), errors::ZERO_ADDRESS);
-            self.setup.write(setup);
-            self.emit(SetupSet { setup });
+            assert(missions.is_non_zero(), errors::ZERO_ADDRESS);
+            self.missions.write(missions);
+            self.emit(MissionsSet { missions });
         }
 
         fn set_village(ref self: ContractState, village: ContractAddress) {
@@ -497,8 +497,8 @@ pub mod Rewards {
             self.drawable.set_provider(provider);
         }
 
-        fn setup(self: @ContractState) -> ContractAddress {
-            self.setup.read()
+        fn missions(self: @ContractState) -> ContractAddress {
+            self.missions.read()
         }
 
         fn village(self: @ContractState) -> ContractAddress {

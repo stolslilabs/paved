@@ -7,7 +7,7 @@
 //! the same structure state, placement and assessment), in a game of this contract's own storage.
 //! The score gives the stars (1 finished, 2 at 70 % of the target rounded up, 3 at the target);
 //! the best stars of a level are kept, 2 bits per level and player, and the stars newly gained are
-//! paid in cobbles by `Setup`'s ledger (`ISetupStory::credit_story`, 5, 10 and 15 per star), once
+//! paid in cobbles through `Missions` (`IMissionsStory::credit_story`, 5, 10 and 15 per star), once
 //! per star, level and account. Nothing is paid in or permissioned: any account submits its own
 //! run.
 
@@ -99,7 +99,7 @@ pub trait IStory<TContractState> {
     /// The caller's whole run of level `level_index` (its `level_id`, from 1) of a campaign, one
     /// move per drawn tile: replayed on the level's deck (`'Tile: cannot place'`, `'Tile: no
     /// neighbors'`, `'Tile: already exists'` on an illegal move), scored, and its stars kept if
-    /// better; the stars newly gained are paid in cobbles by `Setup`. A level is locked until the
+    /// better; the stars newly gained are paid in cobbles by `Missions`. A level is locked until the
     /// one before it is finished (1 star); the first level of a campaign, until the caller has
     /// finished it, until the caller holds `unlock_average` stars per level over the levels the
     /// campaigns before it have now. Emits `RunSubmitted`; returns the run's stars.
@@ -114,12 +114,12 @@ pub trait IStory<TContractState> {
     fn best_score(self: @TContractState, player_id: felt252, campaign_id: u8, level_id: u8) -> u32;
 }
 
-/// The `Setup` whose ledger pays the stars, set by the owner (as `IChallengeSetup`).
+/// The `Missions` that pays the stars, set by the owner (as `IChallengeWiring`).
 #[starknet::interface]
-pub trait IStorySetup<TContractState> {
-    /// Sets the `Setup` paid from from now on: the owner only, never zero. Emits `SetupSet`.
-    fn set_setup(ref self: TContractState, setup: starknet::ContractAddress);
-    fn setup(self: @TContractState) -> starknet::ContractAddress;
+pub trait IStoryMissions<TContractState> {
+    /// Sets the `Missions` paid from from now on: the owner only, never zero. Emits `MissionsSet`.
+    fn set_missions(ref self: TContractState, missions: starknet::ContractAddress);
+    fn missions(self: @TContractState) -> starknet::ContractAddress;
 }
 
 /// The stars of `score` against `target`: 1 (a finished run), 2 from 70 % of the target rounded
@@ -176,7 +176,7 @@ pub mod Story {
     use paved::store::{Store, StoreImpl};
     use paved::structure::placement::{self, NeighborhoodTrait};
     use paved::structure::state::StructuresTrait;
-    use paved::systems::setup::{ISetupStoryDispatcher, ISetupStoryDispatcherTrait};
+    use paved::systems::missions::{IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait};
     use paved::types::mode::Mode;
     use paved::types::orientation::Orientation;
     use paved::types::plan::Plan;
@@ -186,13 +186,13 @@ pub mod Story {
     };
     use starknet::{ClassHash, ContractAddress, get_block_timestamp, get_caller_address};
     use super::{
-        IStory, IStorySetup, MAX_LEVELS, MAX_PLACED, MAX_STARS, MAX_TILES, PAGE_PLANS, PLACED_ID,
+        IStory, IStoryMissions, MAX_LEVELS, MAX_PLACED, MAX_STARS, MAX_TILES, PAGE_PLANS, PLACED_ID,
         StoryCampaign, StoryLevel, StoryMove, StoryProgress, StoryTile, star_unit, stars_at,
         stars_of, stars_over,
     };
 
     pub mod errors {
-        pub const ZERO_SETUP_ADDRESS: felt252 = 'Story: setup is zero';
+        pub const ZERO_MISSIONS_ADDRESS: felt252 = 'Story: missions is zero';
         pub const INVALID_CAMPAIGN: felt252 = 'Story: invalid campaign';
         pub const INVALID_LEVEL_COUNT: felt252 = 'Story: invalid level count';
         pub const INVALID_UNLOCK: felt252 = 'Story: invalid unlock';
@@ -237,8 +237,8 @@ pub mod Story {
         ownable: OwnableComponent::Storage,
         #[substorage(v0)]
         upgradeable: UpgradeableComponent::Storage,
-        /// The `Setup` that pays the stars; written by the constructor and `set_setup`.
-        setup: ContractAddress,
+        /// The `Missions` that pays the stars; written by the constructor and `set_missions`.
+        missions: ContractAddress,
         /// A campaign (key `campaign_id`): `level_count` [0, 8) · `unlock_average` [8, 16).
         campaigns: Map<u8, felt252>,
         /// A level's header (key `(campaign_id, level_id)`): the number of plans [0, 8), of placed
@@ -268,15 +268,15 @@ pub mod Story {
         OwnableEvent: OwnableComponent::Event,
         #[flat]
         UpgradeableEvent: UpgradeableComponent::Event,
-        SetupSet: SetupSet,
+        MissionsSet: MissionsSet,
         CampaignSet: CampaignSet,
         LevelSet: LevelSet,
         RunSubmitted: RunSubmitted,
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
-    pub struct SetupSet {
-        pub setup: ContractAddress,
+    pub struct MissionsSet {
+        pub missions: ContractAddress,
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
@@ -300,7 +300,7 @@ pub mod Story {
     }
 
     /// A run replayed: its game (in this contract), score and stars; the player's best stars on
-    /// the level after it, the stars it gained (paid now) and the cobbles `Setup` credited for
+    /// the level after it, the stars it gained (paid now) and the cobbles `Missions` credited for
     /// them (its `CobblesClaimed`, one per star, carry the balance).
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct RunSubmitted {
@@ -320,11 +320,11 @@ pub mod Story {
 
     #[constructor]
     fn constructor(
-        ref self: ContractState, owner: ContractAddress, setup_address: ContractAddress,
+        ref self: ContractState, owner: ContractAddress, missions_address: ContractAddress,
     ) {
-        assert(setup_address.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
+        assert(missions_address.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
         self.ownable.initialize(owner);
-        self.setup.write(setup_address);
+        self.missions.write(missions_address);
     }
 
     #[abi(embed_v0)]
@@ -463,9 +463,9 @@ pub mod Story {
             } else {
                 (held, 0)
             };
-            // [Interaction] The cobbles of the stars gained, from `Setup`'s ledger
+            // [Interaction] The cobbles of the stars gained, through `Missions` (the purse's)
             let cobbles = if gained != 0 {
-                ISetupStoryDispatcher { contract_address: self.setup_address() }
+                IMissionsStoryDispatcher { contract_address: self.missions_address() }
                     .credit_story(player_id, campaign_id, level_id, held, stars)
             } else {
                 0
@@ -514,16 +514,16 @@ pub mod Story {
     }
 
     #[abi(embed_v0)]
-    impl StorySetupImpl of IStorySetup<ContractState> {
-        fn set_setup(ref self: ContractState, setup: ContractAddress) {
+    impl StoryMissionsImpl of IStoryMissions<ContractState> {
+        fn set_missions(ref self: ContractState, missions: ContractAddress) {
             self.ownable.assert_only_owner();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
-            self.setup.write(setup);
-            self.emit(SetupSet { setup });
+            assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
+            self.missions.write(missions);
+            self.emit(MissionsSet { missions });
         }
 
-        fn setup(self: @ContractState) -> ContractAddress {
-            self.setup.read()
+        fn missions(self: @ContractState) -> ContractAddress {
+            self.missions.read()
         }
     }
 
@@ -538,10 +538,10 @@ pub mod Story {
 
     #[generate_trait]
     impl InternalImpl of InternalTrait {
-        fn setup_address(self: @ContractState) -> ContractAddress {
-            let setup = self.setup.read();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
-            setup
+        fn missions_address(self: @ContractState) -> ContractAddress {
+            let missions = self.missions.read();
+            assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
+            missions
         }
 
         fn campaign_of(self: @ContractState, campaign_id: u8) -> StoryCampaign {

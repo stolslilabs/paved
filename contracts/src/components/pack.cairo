@@ -4,8 +4,7 @@
 //! player to `Economy` (`Economy` port), whose `sell` runs the game's split, and its cobbles are
 //! credited to the account slot (`Ledger` port) in the same call.
 //!
-//! Storage, flat: `packs`, the name `Setup` stored them under. Its events are `Setup`'s
-//! (emitted on the contract): its own `Event` is empty until #1182 (A4).
+//! Storage: `packs`. In `Account` since #1182 (A4), with its own events.
 
 #[starknet::component]
 pub mod PackComponent {
@@ -14,22 +13,48 @@ pub mod PackComponent {
     use paved::ports::access::AccessPort;
     use paved::ports::economy::EconomyPort;
     use paved::ports::ledger::LedgerPort;
-    use paved::systems::setup::Pack;
-    use paved::systems::setup::Setup::{Event as SetupEvent, PackBought, PackSet, errors};
-    use starknet::event::EventEmitter;
+    use paved::purse::errors;
+    use paved::systems::account::Pack;
     use starknet::storage::{Map, StorageMapReadAccess, StorageMapWriteAccess};
     use starknet::{ContractAddress, get_caller_address};
 
     #[storage]
     pub struct Storage {
-        /// Cobbles v1, part 2 (appended, P-42). The packs (`paved::systems::setup::Pack`);
+        /// Cobbles v1, part 2 (appended, P-42). The packs (`paved::systems::account::Pack`);
         /// written by `set_pack`.
         pub packs: Map<u8, Pack>,
     }
 
     #[event]
     #[derive(Drop, starknet::Event)]
-    pub enum Event {}
+    pub enum Event {
+        PackSet: PackSet,
+        PackBought: PackBought,
+    }
+
+    /// A pack set by the owner (`active` false: not on sale).
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct PackSet {
+        #[key]
+        pub pack_id: u8,
+        pub cobbles: u32,
+        pub price: u128,
+        pub active: bool,
+    }
+
+    /// A pack bought by the player for itself: `price` in USDC base units, `referrer` the one that
+    /// counted (zero when none did), `balance` the player's cobbles after it. `Economy` emits
+    /// `Sold` in the same transaction.
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct PackBought {
+        #[key]
+        pub player_id: felt252,
+        pub pack_id: u8,
+        pub cobbles: u32,
+        pub price: u128,
+        pub referrer: ContractAddress,
+        pub balance: u64,
+    }
 
     #[generate_trait]
     pub impl InternalImpl<
@@ -38,7 +63,6 @@ pub mod PackComponent {
         impl Access: AccessPort<TContractState>,
         impl Ledger: LedgerPort<TContractState>,
         impl Economy: EconomyPort<TContractState>,
-        +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
         /// Sets a pack, owner only: `pack_id` 1 to 8, `cobbles` and `price` non-zero. Emits
@@ -52,13 +76,12 @@ pub mod PackComponent {
             active: bool,
         ) {
             // [Check] The owner, a pack id, cobbles and a price
-            let mut contract = self.get_contract_mut();
-            Access::assert_owner(@contract);
+            Access::assert_owner(self.get_contract());
             assert(pack_id != 0 && pack_id <= MAX_PACK_ID, errors::INVALID_PACK);
             assert(cobbles != 0 && price != 0, errors::INVALID_PACK);
             // [Effect] The pack
             self.packs.write(pack_id, Pack { cobbles, price, active });
-            contract.emit(PackSet { pack_id, cobbles, price, active });
+            self.emit(PackSet { pack_id, cobbles, price, active });
         }
 
         /// The caller buys an active pack for itself. Emits `PackBought`.
@@ -83,11 +106,11 @@ pub mod PackComponent {
             account.cobbles += pack.cobbles.into();
             Ledger::set_account(ref contract, player_id, account);
 
-            // [Interaction] The price, from the player straight to Economy (Setup holds no USDC),
+            // [Interaction] The price, from the player straight to Economy (`Account` holds no USDC),
             // then the game's split (`Economy` port)
             let price: u256 = pack.price.into();
             let referrer = Economy::sell(ref contract, economy, player, price, referrer, min_out);
-            contract
+            self
                 .emit(
                     PackBought {
                         player_id,
@@ -103,45 +126,6 @@ pub mod PackComponent {
         #[inline(always)]
         fn pack(self: @ComponentState<TContractState>, pack_id: u8) -> Pack {
             self.packs.read(pack_id)
-        }
-    }
-}
-
-/// The hosting of `PackComponent` without `component!` (#1181, A3; `paved::ports::host`): its
-/// `HasComponent` from the `Host` port, so its empty `Event` stays out of the host's event enum and
-/// ABI. A host embeds it with `impl PackHosted = host::Hosted<ContractState>;`.
-pub mod host {
-    use paved::ports::host::HostPort;
-    use super::PackComponent::{ComponentState, Event, HasComponent, unsafe_new_component_state};
-
-    pub impl Hosted<
-        TContractState, impl Host: HostPort<TContractState>, +Drop<TContractState>,
-    > of HasComponent<TContractState> {
-        #[inline(always)]
-        fn get_component(self: @TContractState) -> @ComponentState<TContractState> {
-            @unsafe_new_component_state::<TContractState>()
-        }
-
-        #[inline(always)]
-        fn get_component_mut(ref self: TContractState) -> ComponentState<TContractState> {
-            unsafe_new_component_state::<TContractState>()
-        }
-
-        #[inline(always)]
-        fn get_contract(self: @ComponentState<TContractState>) -> @TContractState {
-            @Host::contract()
-        }
-
-        #[inline(always)]
-        fn get_contract_mut(ref self: ComponentState<TContractState>) -> TContractState {
-            Host::contract()
-        }
-
-        /// The component emits nothing of its own: its events are the host's.
-        fn emit<S, impl IntoImp: Into<S, Event>>(
-            ref self: ComponentState<TContractState>, event: S,
-        ) {
-            let _event: Event = IntoImp::into(event);
         }
     }
 }
