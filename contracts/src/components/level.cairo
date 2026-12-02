@@ -1,17 +1,19 @@
 //! Level component (#1181, A3): a player's XP and level (#641, `docs/architecture/xp-level.md`),
 //! moved from `systems/setup.cairo` with no change of behaviour. The XP lives in the account slot
 //! (`Ledger` port); the level is computed from it (`paved::level::curve`), never stored. A
-//! Challenge game over and a Story star credit their XP in the same write as their other effects
-//! (`MissionsComponent`); PvP credits it here (`credit_xp`, #643).
+//! Story star credits its XP in the same write as its cobbles (`MissionsComponent`); a game over
+//! grants it here, through the `Spoils` port's remote side (`grant`, #1185). The XP stops at
+//! `XP_CAP`, and the level at `LEVEL_CAP`.
 //!
 //! No storage. Its events are `Setup`'s (emitted on the contract): its own `Event` is empty until
 //! #1182 (A4).
 
 #[starknet::component]
 pub mod LevelComponent {
-    use paved::level::curve::{MAX_CREDIT_XP, XP_ATTACK, XP_DEFENCE, level_floor, level_of};
+    use paved::level::curve::{LEVEL_CAP, MAX_GRANT_XP, XP_ATTACK, XP_STORY, level_floor, level_of};
     use paved::ports::access::AccessPort;
     use paved::ports::ledger::LedgerPort;
+    use paved::ports::spoils::Spoils;
     use paved::purse::packing::AccountTrait;
     use paved::systems::setup::PlayerLevel;
     use paved::systems::setup::Setup::{Event as SetupEvent, XpGained, errors};
@@ -34,22 +36,30 @@ pub mod LevelComponent {
         +EventEmitter<TContractState, SetupEvent>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
-        /// Credits `player_id` `xp` XP (1 to `MAX_CREDIT_XP`) for `source`, `XP_ATTACK` or
-        /// `XP_DEFENCE`: an allowlisted reporter only. Emits `XpGained`.
+        /// Grants `player_id` the spoils of one game over (`paved::ports::spoils`): an allowlisted
+        /// reporter only, from a source that gives XP, at most `MAX_GRANT_XP`. The chest and the
+        /// cobbles are refused until #1187 (B3) and #1192 (B8) read them. The XP is stopped at
+        /// `XP_CAP`; `XpGained` carries what was kept. A grant of 0 XP changes nothing.
         #[inline(always)]
-        fn credit_xp(
-            ref self: ComponentState<TContractState>, player_id: felt252, source: u8, xp: u32,
-        ) {
-            // [Check] Caller is a reporter, a PvP source, an amount
+        fn grant(ref self: ComponentState<TContractState>, player_id: felt252, spoils: Spoils) {
+            // [Check] Caller is a reporter, a source, an amount, nothing B1 does not grant
             let mut contract = self.get_contract_mut();
             Access::assert_reporter(@contract, get_caller_address());
-            assert(source == XP_ATTACK || source == XP_DEFENCE, errors::INVALID_XP_SOURCE);
-            assert(xp != 0 && xp <= MAX_CREDIT_XP, errors::INVALID_XP);
-            // [Effect] The XP
+            assert(
+                spoils.source == XP_ATTACK || spoils.source == XP_STORY, errors::INVALID_XP_SOURCE,
+            );
+            assert(spoils.xp <= MAX_GRANT_XP, errors::INVALID_XP);
+            assert(spoils.chest == 0 && spoils.cobbles == 0, errors::SPOILS_UNSUPPORTED);
+            if spoils.xp == 0 {
+                return;
+            }
+            // [Effect] The XP, written only when some is kept
             let mut account = Ledger::account(@contract, player_id);
-            let added = account.add_xp(xp);
-            Ledger::set_account(ref contract, player_id, account);
-            contract.emit(xp_gained(player_id, source, added, account.xp));
+            let kept = account.add_xp(spoils.xp);
+            if kept != 0 {
+                Ledger::set_account(ref contract, player_id, account);
+            }
+            contract.emit(xp_gained(player_id, spoils.source, kept, account.xp));
         }
 
         /// The XP and level of a player; level 1 at 0 XP.
@@ -57,12 +67,13 @@ pub mod LevelComponent {
         fn player_level(self: @ComponentState<TContractState>, player_id: felt252) -> PlayerLevel {
             let xp = Ledger::account(self.get_contract(), player_id).xp;
             let level = level_of(xp);
-            PlayerLevel {
-                xp,
-                level,
-                floor: level_floor(level).try_into().unwrap(),
-                next: level_floor(level + 1).try_into().unwrap(),
-            }
+            let floor: u32 = level_floor(level).try_into().unwrap();
+            let next = if level >= LEVEL_CAP {
+                floor
+            } else {
+                level_floor(level + 1).try_into().unwrap()
+            };
+            PlayerLevel { xp, level, floor, next }
         }
     }
 

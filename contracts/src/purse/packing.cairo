@@ -6,7 +6,6 @@ use paved::helpers::packing::{
     MASK_16, MASK_64, TWO_POW_112, TWO_POW_16, TWO_POW_32, TWO_POW_64, TWO_POW_64_NZ, TWO_POW_80,
     TWO_POW_96, add_u16, field, halves, word,
 };
-use paved::level::curve::MAX_XP;
 use paved::systems::setup::Account;
 use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
 
@@ -60,16 +59,12 @@ pub impl AccountImpl of AccountTrait {
         }
     }
 
-    /// Adds `xp` to the XP, saturating at `MAX_XP`; returns the XP added.
+    /// Adds `xp` to the XP, stopped at `XP_CAP` (`paved::level::curve::add_xp`); returns the XP
+    /// kept.
     fn add_xp(ref self: Account, xp: u32) -> u32 {
-        let room = MAX_XP - self.xp;
-        let added = if xp > room {
-            room
-        } else {
-            xp
-        };
-        self.xp += added;
-        added
+        let (total, kept) = paved::level::curve::add_xp(self.xp, xp);
+        self.xp = total;
+        kept
     }
 
     /// The lifetime count of an achievement task (1, 4, 5, 6 or 7); 0 for any other. Task 10 (the

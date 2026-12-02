@@ -444,7 +444,7 @@ working.
     added to `Setup`, no entry point changes signature and none is removed. A client that reads `kind` as 1 or 2 only
     must accept 3; the indexer does since this change.
 - **XP-LEVEL** (#641, `docs/architecture/xp-level.md`; below, "XP-LEVEL: the player's XP and level (`Setup`)").
-  - `Setup` gains the interface `ISetupLevel`: `credit_xp` (an allowlisted reporter only) and the view `player_level`, and the
+  - `Setup` gains the interface `ISetupLevel`: `credit_xp` (an allowlisted reporter only; replaced by `ISpoils::grant` in #1185) and the view `player_level`, and the
     event `XpGained`. `report` and `credit_story` emit it too. **The `account` view changes shape**: `Account` gains a last
     field, `xp: u32`, so a client that decodes `Account` by its ABI must take the new ABI (`@paved/chain` does). No entry point
     changes signature and none is removed.
@@ -1338,31 +1338,33 @@ Events of `Setup` (flat variants: the selector is the name):
 
 ## XP-LEVEL: the player's XP and level (`Setup`)
 
-Built from `docs/architecture/xp-level.md` (#641). The XP is a count per account in `Setup`'s `accounts` slot (bits `[224, 251)`),
-saturating at `MAX_XP` (2^27 - 1); the level is computed from it (`level_of`), never stored. Only allowlisted reporters credit XP:
-`report` (`Challenge`, `GAME_XP` per game over), `credit_story` (`Story`, `STAR_XP` per star paid) and `credit_xp` (PvP, #643).
+Built from `docs/architecture/xp-level.md` (#641; v2, #1185). The XP is a count per account in `Setup`'s `accounts` slot (bits
+`[224, 251)`), stopped at `XP_CAP` (19,000, the floor of `LEVEL_CAP` 20); the level is computed from it (`level_of`), never
+stored. Only allowlisted reporters credit XP: `credit_story` (`Story`, `STAR_XP` 5 per star paid) and `grant` (the `Spoils` port
+of a game over: an attack, `attack_xp(stars)` 0, 5, 10, 20). A Challenge game over and a defence give none.
 
-### `Setup` (`paved::systems::setup::ISetupLevel`, impl `SetupLevelImpl`)
+### `Setup` (`paved::systems::setup::ISetupLevel`, impl `SetupLevelImpl`; `paved::ports::spoils::ISpoils`, impl `SetupSpoilsImpl`)
 
 | Entry point | Who | What | Errors |
 |---|---|---|---|
-| `credit_xp(player_id: felt252, source: u8, xp: u32)` | an allowlisted reporter | adds `xp` (1 to `MAX_CREDIT_XP`, 100) to the player's XP, saturating; `source` 3 a PvP attack or 4 a PvP defence | `'Quest: not reporter'`, `'Setup: invalid xp source'` (not 3 or 4), `'Setup: invalid xp'` (0 or above 100) |
-| `player_level(player_id: felt252) -> PlayerLevel` (view) | anyone | `{ xp: u32, level: u16, floor: u32, next: u32 }`: the XP, its level (1 at 0 XP), the XP at which the level starts and the next one starts | |
+| `grant(player_id: felt252, spoils: felt252)` | an allowlisted reporter | the spoils of one game over, packed low to high: `xp` [0, 32), `chest` [32, 40), `source` [40, 48), `league` [48, 56), `cobbles` [56, 88). Adds `xp` (0 to `MAX_GRANT_XP`, 100) to the player's XP, stopped at `XP_CAP`; 0 XP changes nothing and emits nothing. `source` 2 Story or 3 an attack. The chest and the cobbles are refused until #1187 and #1192 | `'Quest: not reporter'`, `'Setup: invalid xp source'` (not 2 or 3), `'Setup: invalid xp'` (above 100), `'Setup: spoils unsupported'` (a chest or cobbles), `'Spoils: invalid'` (bits at 88 or above) |
+| `player_level(player_id: felt252) -> PlayerLevel` (view) | anyone | `{ xp: u32, level: u16, floor: u32, next: u32 }`: the XP, its level (1 at 0 XP), the XP at which the level starts and the next one starts (the floor itself at `LEVEL_CAP`) | |
 
 `account(player_id) -> Account` returns `xp: u32` as its last field. The curve: level `L` starts at `LEVEL_STEP x L (L - 1) / 2`
-XP, `LEVEL_STEP` 100 (`level_floor`); the pure functions `level_of(xp: u32) -> u16` and `level_floor(level: u16) -> u64` are public in
-`paved::systems::setup` for any system that holds an XP value.
+XP, `LEVEL_STEP` 100 (`level_floor`); the pure functions `level_of(xp: u32) -> u16`, `level_floor(level: u16) -> u64` and
+`attack_xp(stars: u8) -> u32` are public in `paved::systems::setup` for any system that holds an XP value. `credit_xp` (v1, PvP)
+is gone: `grant` replaces it.
 
 Events of `Setup` (flat variant: the selector is the name):
 
 | Event | Keys | Data |
 |---|---|---|
-| `XpGained` | `player_id: felt252` | `source: u8` (1 a Challenge game over, 2 Story stars, 3 a PvP attack, 4 a PvP defence), `xp: u32` (added; 0 at the ceiling), `total: u32`, `level: u16` (the player's after it) |
+| `XpGained` | `player_id: felt252` | `source: u8` (2 Story stars, 3 a PvP attack; 1 and 4 were v1's), `xp: u32` (kept: a grant over the cap is cut, 0 at the cap), `total: u32`, `level: u16` (the player's after it) |
 
 **For the indexer and the client.**
 
-- One `XpGained` per credit: one per game over reported (task 1 in the achievement entries), one per `credit_story` call (all its
-  stars together), one per `credit_xp`. A game over that reports no achievement entry of task 1 credits nothing and emits nothing.
+- One `XpGained` per credit: one per `credit_story` call (all its stars together), one per `grant` of some XP. A game over
+  reported by `report` gives no XP and emits none.
 - `total` is the running XP: each event's `total` is the previous one's plus its `xp`. The last event of a player is its XP and level.
 - `Account` read from storage written before XP-LEVEL reads `xp` 0: no migration.
 

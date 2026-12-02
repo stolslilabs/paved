@@ -144,3 +144,31 @@ PvP amounts (`ATTACK_XP` 10, `ATTACK_STAR_XP` 5, `DEFENCE_XP` 5) are #643's to s
   (`test_fuzz_xp_credits_sum_and_touch_nothing_else`); the level of any `u32` lies between its two floors
   (`test_fuzz_xp_level_of_is_between_its_floors`).
 - **No new external call** and no new storage member: nothing to re-enter, nothing for an upgrade to move.
+
+## 8. v2: the cap, the v2 amounts, one grant per game over (#1185, B1)
+
+Part of the Contracts v2 plan (#1178). Supersedes #734, whose owner decisions (2026-10-24) hold: the curve stays, the cap is
+20 and can only be raised, the XP stops at the cap. Sections 2 and 7's amounts and `credit_xp` are replaced by the following.
+
+- **The amounts** (game-core's `rules/xp.ts`): an attack gives `attack_xp(stars)`, 0 / 5 / 10 / 20 for 0 to 3 stars; Story
+  `STAR_XP` 5 per star won the first time; the Challenge and a defence give none. `report` no longer credits XP (a game over
+  of the Challenge emits no `XpGained`), `credit_story` pays 5 per star. Who calls the attack's grant is #1190 (B6); Story moves
+  to the grant in #1192 (B8).
+- **The cap.** `LEVEL_CAP` 20 and `XP_CAP` 19,000 (its floor) are constants of `paved::level::curve`, raised only by an upgrade.
+  A credit adds what fits under `XP_CAP` and `XpGained.xp` is what was kept (0 at the cap). The level is not clamped: the
+  XP never passes the cap once credited, so the level never passes it. **A lowered cap is refused by the storage**: an XP
+  stored under a higher cap is left as it is by every credit, and its level reads as before
+  (`test_xp_cap_is_never_lowered`, with a stored XP of level 25). `player_level` returns `next` = `floor` at the cap, as
+  `levelStatus`.
+- **`level_of` in closed form**: one integer square root and no loop, kept from #641; it also reads an XP above the cap,
+  which a table of 20 entries could not. Measured against a binary search over the 20 floors: see "As built (B1)".
+- **The `Spoils` port** (`contracts/src/ports/spoils.cairo`, `contracts-v2.md` section 3): one packed felt per game over, XP
+  `u32` [0, 32), chest kind `u8` [32, 40), source `u8` [40, 48), league `u8` [48, 56), cobbles `u32` [56, 88). Its remote side is
+  `ISpoils::grant(player_id, spoils)` on `Setup` (later `Account`), behind the reporters' allow-list (`Callers` when #1182
+  (A4) brings it). B1 reads the XP and the source (2 Story, 3 an attack), at most `MAX_GRANT_XP` 100 a grant; a grant with a
+  chest or cobbles is refused until #1187 (B3) and #1192 (B8) read them. A grant of 0 XP (a 0-star attack) writes nothing
+  and emits nothing; a grant at the cap emits its `XpGained` of 0 and writes nothing.
+- **Parity**: `contracts/fixtures/xp.json` holds the curve's 20 floors, the cap and the amounts. Both sides read it:
+  `paved::tests::xp_level` (snforge's `read_json`) and game-core's `__tests__/xp-parity.test.ts`.
+- **Not in B1** (the client's mirrors of the ABI): `@paved/chain`'s `level.ts` (`playerLevelOf`, `MAX_XP`, `XP_SOURCE`) and
+  the indexer's `MAX_XP` still describe v1's ceiling; only the chain test of the ABI follows `grant`.

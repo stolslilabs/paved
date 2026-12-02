@@ -10,10 +10,10 @@ use core::num::traits::Bounded;
 use paved::constants::TASK_LEAGUE_REACHED;
 use paved::systems::setup::{
     Account, AccountPacking, AchievementCobbles, AchievementCobblesPacking, CLAIM_LEAGUE,
-    CLAIM_SEASON, DAILY, DAY, GAME_XP, ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait,
+    CLAIM_SEASON, DAILY, DAY, ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait,
     ISetupCobblesSafeDispatcher, ISetupCobblesSafeDispatcherTrait, ISetupDispatcher,
     ISetupDispatcherTrait, ISetupLeagueDispatcher, ISetupLeagueDispatcherTrait,
-    ISetupLeagueSafeDispatcher, ISetupLeagueSafeDispatcherTrait, ISetupSafeDispatcherTrait, MAX_XP,
+    ISetupLeagueSafeDispatcher, ISetupLeagueSafeDispatcherTrait, ISetupSafeDispatcherTrait,
     Progress, ProgressPacking, PvpProgress, PvpProgressPacking, QuestCobbles, QuestCobblesPacking,
     QuestCobblesTrait, Setup, WEEK, WEEKLY, WEEK_START, list_ids, list_word, schedule_kind, week_of,
 };
@@ -187,6 +187,9 @@ fn day_of_rotation(rotation: u64) -> u64 {
 
 // Packing (7.1)
 
+/// The largest XP the account slot's 27 bits hold.
+const XP_FIELD_MAX: u32 = 0x7ffffff;
+
 fn round_trip_account(value: Account) {
     assert_eq!(AccountPacking::unpack(AccountPacking::pack(value)), value);
 }
@@ -233,14 +236,14 @@ fn test_cobbles_packing_round_trips_at_zero_one_and_maximum() {
             big: m16,
             high: m16,
             achievements_claimed: m64,
-            xp: MAX_XP,
+            xp: XP_FIELD_MAX,
         },
     );
     // [Info] Each field alone at its maximum: no field spills into a neighbour
     round_trip_account(Account { wonders: m16, ..Default::default() });
     round_trip_account(Account { big: m16, ..Default::default() });
     round_trip_account(Account { achievements_claimed: m64, ..Default::default() });
-    round_trip_account(Account { xp: MAX_XP, ..Default::default() });
+    round_trip_account(Account { xp: XP_FIELD_MAX, ..Default::default() });
     round_trip_progress(Default::default());
     round_trip_progress(
         Progress { games: 1, structures: 1, forests: 1, points: 1, claimed: 1, credit: true },
@@ -317,8 +320,8 @@ fn test_cobbles_counters_saturate() {
     assert_eq!(account.high, 65535);
     assert_eq!(account.cobbles, 0);
     assert_eq!(account.credits, 0);
-    // [Info] The XP of 2^32 games saturates too (#641)
-    assert_eq!(account.xp, MAX_XP);
+    // [Info] A Challenge game over gives no XP (v2, #1185)
+    assert_eq!(account.xp, 0);
 }
 
 // Calendar (7.1)
@@ -1169,7 +1172,7 @@ fn test_cobbles_report_writes_the_ledger() {
             big: 2,
             high: 1,
             achievements_claimed: 0,
-            xp: 2 * GAME_XP,
+            xp: 0,
         },
     );
     // [Info] Day 1, before week 0: the day only

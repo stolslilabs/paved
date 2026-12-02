@@ -21,7 +21,7 @@
 pub mod MissionsComponent {
     use paved::components::level::LevelComponent::xp_gained;
     use paved::constants;
-    use paved::level::curve::{STAR_XP, XP_CHALLENGE, XP_STORY, report_xp};
+    use paved::level::curve::{STAR_XP, XP_STORY};
     use paved::matchmaker::leagues::{LEAGUE_GROUPS, groups_of};
     use paved::missions::packing::{
         AchievementCobblesPacking, ProgressPacking, ProgressTrait, PvpProgressPacking,
@@ -242,12 +242,6 @@ pub mod MissionsComponent {
             if achievements.len() != 0 {
                 let mut account = Ledger::account(@contract, player_id);
                 account.add(achievements);
-                // [Effect] The XP of the game over (#641), in the same write
-                let xp = report_xp(achievements);
-                if xp != 0 {
-                    let xp = account.add_xp(xp);
-                    contract.emit(xp_gained(player_id, XP_CHALLENGE, xp, account.xp));
-                }
                 Ledger::set_account(ref contract, player_id, account);
             }
             // [Interaction] The village reward of the game over (#642)

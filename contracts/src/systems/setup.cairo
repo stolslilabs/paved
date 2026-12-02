@@ -9,7 +9,7 @@
 //!
 //! - `PurseComponent` (`components/purse.cairo`): the account slot of every player, the spenders
 //!   and `spend_cobbles`.
-//! - `LevelComponent` (`components/level.cairo`): the XP a reporter credits, and the level.
+//! - `LevelComponent` (`components/level.cairo`): the XP a reporter grants, and the level.
 //! - `PackComponent` (`components/pack.cairo`): the cobble packs, sold through `Economy`.
 //! - `SkinComponent` (`components/skin.cairo`): the skins' prices, tiers, purchase and activation.
 //! - `MissionsComponent` (`components/missions.cairo`): the definitions and reports (over quiver's
@@ -35,8 +35,8 @@
 
 // The constants, packings and pure rules moved out (#1181), at the paths they had here.
 pub use paved::level::curve::{
-    GAME_XP, LEVEL_STEP, MAX_CREDIT_XP, MAX_XP, STAR_XP, XP_ATTACK, XP_CHALLENGE, XP_DEFENCE,
-    XP_STORY, level_floor, level_of,
+    LEVEL_CAP, LEVEL_STEP, MAX_GRANT_XP, STAR_XP, XP_ATTACK, XP_CAP, XP_STORY, attack_xp,
+    level_floor, level_of,
 };
 pub use paved::missions::packing::{
     AchievementCobblesPacking, ProgressImpl, ProgressPacking, ProgressTrait, PvpProgressImpl,
@@ -70,7 +70,8 @@ pub struct Wiring {
 
 /// A player's account (one slot, key `player_id`): the cobbles, the free-game credits, the lifetime
 /// counts of every reported game over (each saturating at `u16::MAX`) and the claimed
-/// achievements (bit `i` = achievement `i`), and the XP (#641, saturating at `MAX_XP`). Layout:
+/// achievements (bit `i` = achievement `i`), and the XP (#641; v2 stops it at `XP_CAP`, #1185).
+/// Layout:
 /// `cobbles` [0, 64) · `credits` [64, 80) · `games` [80, 96) · `forests` [96, 112) · `wonders`
 /// [112, 128) · `big` [128, 144) · `high` [144, 160) · `achievements_claimed` [160, 224) · `xp`
 /// [224, 251).
@@ -88,7 +89,7 @@ pub struct Account {
 }
 
 /// A player's XP and level (#641, `ISetupLevel::player_level`): its level starts at `floor` XP and
-/// the next one at `next`.
+/// the next one at `next` (`floor` itself at `LEVEL_CAP`: no XP is gained any more).
 #[derive(Copy, Drop, Debug, PartialEq, Serde)]
 pub struct PlayerLevel {
     pub xp: u32,
@@ -316,15 +317,12 @@ pub trait ISetupLeague<TContractState> {
     ) -> PvpProgress;
 }
 
-/// The player's XP and level (#641, `docs/architecture/xp-level.md`): credited by the allowlisted
-/// reporters only (a Challenge game over by `report`, a Story star by `credit_story`, PvP by
-/// `credit_xp`); the level is computed from the XP (`level_of`), never stored.
+/// The player's XP and level (#641, #1185, `docs/architecture/xp-level.md`): credited by the
+/// allowlisted reporters only (a Story star by `credit_story`, a game over by
+/// `paved::ports::spoils::ISpoils::grant`), stopped at `XP_CAP`; the level is computed from the XP
+/// (`level_of`), never stored.
 #[starknet::interface]
 pub trait ISetupLevel<TContractState> {
-    /// Credits `player_id` `xp` XP (1 to `MAX_CREDIT_XP`) for `source`, `XP_ATTACK` or
-    /// `XP_DEFENCE`: an allowlisted reporter only (`'Quest: not reporter'`), which it trusts for
-    /// whom and how much. Emits `XpGained` (with the XP added, 0 at the ceiling).
-    fn credit_xp(ref self: TContractState, player_id: felt252, source: u8, xp: u32);
     /// The XP and level of a player; level 1 at 0 XP.
     fn player_level(self: @TContractState, player_id: felt252) -> PlayerLevel;
 }
@@ -406,6 +404,7 @@ pub mod Setup {
     use paved::ports::host::HostPort;
     use paved::ports::ledger::LedgerPort;
     use paved::ports::rewards::RewardsPort;
+    use paved::ports::spoils::{ISpoils, SpoilsTrait};
     use paved::systems::economy::{IEconomyDispatcher, IEconomyDispatcherTrait};
     use paved::systems::rewards::{IRewardsDispatcher, IRewardsDispatcherTrait};
     use quiver_achievement::component::AchievementComponent;
@@ -460,6 +459,7 @@ pub mod Setup {
         pub const SKIN_NOT_OWNED: felt252 = 'Setup: skin not owned';
         pub const INVALID_XP_SOURCE: felt252 = 'Setup: invalid xp source';
         pub const INVALID_XP: felt252 = 'Setup: invalid xp';
+        pub const SPOILS_UNSUPPORTED: felt252 = 'Setup: spoils unsupported';
         pub const NOT_SPENDER: felt252 = 'Setup: not spender';
         pub const INVALID_KIND: felt252 = 'Setup: invalid kind';
         pub const TIER_TOO_LOW: felt252 = 'Setup: tier too low';
@@ -723,9 +723,10 @@ pub mod Setup {
         pub active: felt252,
     }
 
-    /// XP credited to a player (#641): `source` 1 a Challenge game over, 2 Story stars (one event
-    /// per `credit_story`), 3 a PvP attack, 4 a PvP defence; `xp` the XP added (0 at the
-    /// ceiling), `total` and `level` the player's after it.
+    /// XP credited to a player (#641, #1185): `source` 2 Story stars (one event per
+    /// `credit_story`), 3 a PvP attack (1 and 4, the Challenge and a defence, were v1's); `xp`
+    /// the XP kept (a grant over `XP_CAP` is cut, 0 at the cap), `total` and `level` the player's
+    /// after it.
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct XpGained {
         #[key]
@@ -927,12 +928,15 @@ pub mod Setup {
 
     #[abi(embed_v0)]
     impl SetupLevelImpl of ISetupLevel<ContractState> {
-        fn credit_xp(ref self: ContractState, player_id: felt252, source: u8, xp: u32) {
-            self.level.credit_xp(player_id, source, xp);
-        }
-
         fn player_level(self: @ContractState, player_id: felt252) -> PlayerLevel {
             self.level.player_level(player_id)
+        }
+    }
+
+    #[abi(embed_v0)]
+    impl SetupSpoilsImpl of ISpoils<ContractState> {
+        fn grant(ref self: ContractState, player_id: felt252, spoils: felt252) {
+            self.level.grant(player_id, SpoilsTrait::unpack(spoils));
         }
     }
 

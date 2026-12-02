@@ -112,6 +112,7 @@ pub mod ports {
     pub mod host;
     pub mod ledger;
     pub mod rewards;
+    pub mod spoils;
 }
 
 pub mod components {

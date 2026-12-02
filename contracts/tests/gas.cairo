@@ -39,6 +39,7 @@ use paved::components::seasonable::{ISeasonableDispatcher, ISeasonableDispatcher
 use paved::constants::{self, CENTER};
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
+use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsTrait};
 use paved::seed::SeedSource;
 use paved::systems::avatar::{
     IAvatarDispatcher, IAvatarDispatcherTrait, IAvatarNameDispatcher, IAvatarNameDispatcherTrait,
@@ -184,7 +185,12 @@ pub const CEILING_MM_RELEASE: u128 = 2091957;
 // address, which follows `Setup`'s class hash, so any change of `Setup` moves m, n and z5 (here
 // +416,653 on m and n, under their ceilings). z22, `credit_xp` of a PvP attack, and z23, the
 // `player_level` view, measured + 5 % (`docs/measures/baseline.md`, "After XP-LEVEL").
-pub const CEILING_CREDIT_XP: u128 = 578433;
+// XP v2 (#1185): a Challenge game over gives no XP any more (g, i, l, s, x, z6, k and y lose their
+// `XpGained`; their ceilings hold). z22 and z22b, `ISpoils::grant` of an attack's XP without and
+// with a level gained, measured + 5 %; z23 is measured after a grant (the player's games give no
+// XP).
+pub const CEILING_GRANT: u128 = 578433;
+pub const CEILING_GRANT_LEVEL_UP: u128 = 578433;
 pub const CEILING_PLAYER_LEVEL: u128 = 286837;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
@@ -1118,29 +1124,60 @@ fn test_gas_z21_matchmaker_release_shields() {
     report("z21_matchmaker_release_shields", before - after, CEILING_MM_RELEASE);
 }
 
-/// z22. `credit_xp` of a PvP attack (#641), by a reporter, to an account that has played: the
-/// account read and written, one `XpGained`.
+/// An attack's spoils of `xp` XP, packed.
+fn attack_spoils(xp: u32) -> felt252 {
+    Spoils { xp, source: XP_ATTACK, ..Default::default() }.pack()
+}
+
+/// z22. `ISpoils::grant` of a three-star attack's XP (#1185), by a reporter, to an account that has
+/// played, with no level gained: the account read and written, one `XpGained`.
 #[test]
-fn test_gas_z22_credit_xp() {
+fn test_gas_z22_grant() {
     let (systems, _, _) = cobbles_scenario();
     let setup = systems.setup.contract_address;
     start_cheat_caller_address(setup, systems.challenge.contract_address);
-    let level = ISetupLevelDispatcher { contract_address: setup };
+    let spoils = ISpoilsDispatcher { contract_address: setup };
     let before = get_available_gas();
-    level.credit_xp(PLAYER().into(), XP_ATTACK, 25);
+    spoils.grant(PLAYER().into(), attack_spoils(20));
     let after = get_available_gas();
-    report("z22_credit_xp", before - after, CEILING_CREDIT_XP);
+    assert(
+        ISetupLevelDispatcher { contract_address: setup }.player_level(PLAYER().into()).level == 1,
+        'Gas: no level gained',
+    );
+    report("z22_grant", before - after, CEILING_GRANT);
+}
+
+/// z22b. The same grant, which takes the player from 90 XP to level 2.
+#[test]
+fn test_gas_z22b_grant_level_up() {
+    let (systems, _, _) = cobbles_scenario();
+    let setup = systems.setup.contract_address;
+    start_cheat_caller_address(setup, systems.challenge.contract_address);
+    let spoils = ISpoilsDispatcher { contract_address: setup };
+    spoils.grant(PLAYER().into(), attack_spoils(90));
+    let before = get_available_gas();
+    spoils.grant(PLAYER().into(), attack_spoils(20));
+    let after = get_available_gas();
+    assert(
+        ISetupLevelDispatcher { contract_address: setup }.player_level(PLAYER().into()).level == 2,
+        'Gas: a level gained',
+    );
+    report("z22b_grant_level_up", before - after, CEILING_GRANT_LEVEL_UP);
 }
 
 /// z23. The `player_level` view (#641): the account read, the level and its two floors.
 #[test]
 fn test_gas_z23_player_level() {
     let (systems, _, _) = cobbles_scenario();
-    let level = ISetupLevelDispatcher { contract_address: systems.setup.contract_address };
+    let setup = systems.setup.contract_address;
+    start_cheat_caller_address(setup, systems.challenge.contract_address);
+    ISpoilsDispatcher { contract_address: setup }.grant(PLAYER().into(), attack_spoils(20));
+    stop_cheat_caller_address(setup);
+    let level = ISetupLevelDispatcher { contract_address: setup };
     let before = get_available_gas();
     let progress = level.player_level(PLAYER().into());
     let after = get_available_gas();
-    assert(progress.xp != 0, 'Gas: the player has played');
+    assert(progress.xp != 0, 'Gas: the player has XP');
     report("z23_player_level", before - after, CEILING_PLAYER_LEVEL);
 }
 
