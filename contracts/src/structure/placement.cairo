@@ -8,7 +8,7 @@
 
 use paved::models::tile::{Tile, TileImpl, ZeroableTile};
 use paved::store::{Store, StoreImpl};
-use paved::structure::record::{add_ref, close_one, founded, ref_of, sid, with_ref};
+use paved::structure::record::{add_ref, close_one, founded, node_marks, ref_of, sid, with_ref};
 use paved::structure::state::{Structures, StructuresTrait};
 use paved::structure::{oriented, tables};
 
@@ -281,16 +281,26 @@ pub fn place_move(ref structures: Structures, tile: Tile, around: @Neighborhood)
                 roots.append(root);
             }
         }
+        // [Info] A6: a marked area counts in the structure it founds or joins (no code for it while
+        // no plan has a mark, `tables::MARKS_COUNTED`)
         let reference = if roots.len() == 0 {
             let founded_sid = sid(tile.id, tables::row_record_index(row));
-            structures.set(founded_sid, founded(open));
+            if tables::MARKS_COUNTED {
+                structures.set(founded_sid, founded(open) + node_marks(row));
+            } else {
+                structures.set(founded_sid, founded(open));
+            }
             founded_sid
         } else {
             merged = merged | area_bit(area);
             if roots.len() > 1 {
                 reparented = true;
             }
-            structures.merge(roots.span(), open)
+            if tables::MARKS_COUNTED {
+                structures.merge_marked(roots.span(), open, node_marks(row))
+            } else {
+                structures.merge(roots.span(), open)
+            }
         };
         // [Info] A root that takes `open` new half-edges keeps them open: it is a candidate only
         // without them
@@ -424,7 +434,7 @@ mod tests {
     #[test]
     fn test_placement_edge_words_equal_the_edge_categories() {
         let mut plan: u8 = 1;
-        while plan <= tables::PLAN_COUNT {
+        while plan <= tables::TEST_PLAN {
             assert_eq!(oriented::edges(plan, 0), 0);
             let mut orientation: u8 = 1;
             while orientation <= 4 {
@@ -433,8 +443,14 @@ mod tests {
                 let mut direction: u8 = tables::NORTH;
                 while direction <= tables::WEST {
                     let category = edge_category(plan, orientation, direction);
-                    assert!(category >= 1 && category <= 3);
-                    word += category * unit;
+                    // [Info] A6: a river edge (6, the test-only plan) is the field 0
+                    let field = if category == tables::RIVER {
+                        0
+                    } else {
+                        category
+                    };
+                    assert!(category == tables::RIVER || (category >= 1 && category <= 3));
+                    word += field * unit;
                     if direction < tables::WEST {
                         unit *= 4;
                     }

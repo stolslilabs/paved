@@ -6,6 +6,11 @@
 //! the root, checks that it is closed and not yet scored by the move, and calls these arms; scoring
 //! writes no record.
 //!
+//! A6: the points of a road or a city are `structure_points(category, size, record)`, which can
+//! read the structure's marks from its root (`record::marks_of`): today's rule ignores them; a
+//! rule for a shield or an inn is one line there. The tests build with a test-only rule
+//! (`cfg(test)`) that the test-only plan scores through.
+//!
 //! D-19: a structure's points go to its winner, the owner of the most of its tiles
 //! (`owners.cairo`), the game's player in a game with one player. On a tie the winner is 0: no
 //! points are added, `Scored` is emitted with player 0 and points 0, and the closure counters still
@@ -15,11 +20,13 @@ use paved::events::{Event, Scored};
 use paved::helpers::multiplier::compute_multiplier;
 use paved::models::game::{Game, GameImpl};
 use paved::store::{Store, StoreImpl};
+#[cfg(test)]
+use paved::structure::record::marks_of;
 use paved::structure::record::size_of;
 use paved::types::category::{Category, CategoryImpl};
 
 /// Scores the closed road or city of root record `record` for `winner` (0 on a tie): points
-/// `size x base x bonus(size)`, one `Scored`.
+/// `structure_points`, one `Scored`.
 pub fn score_generic(
     ref game: Game, ref store: Store, record: u64, category: Category, winner: felt252,
 ) {
@@ -27,8 +34,7 @@ pub fn score_generic(
     let points = if winner == 0 {
         0
     } else {
-        let (num, den) = compute_multiplier(size);
-        let points = size * category.base_points() * num / den;
+        let points = structure_points(category, size, record);
         game.add_score(points);
         points
     };
@@ -43,6 +49,35 @@ pub fn score_generic(
                 },
             ),
         );
+}
+
+/// The points of a closed road or city of `size` nodes and root record `record` (A6): `size x
+/// base x bonus(size)`. Today's rule gives its marks (`record::marks_of(record)`) no point, so
+/// the shipped build adds nothing: a shield's rule is one line here, `+ marks x n` for
+/// `Category::City`.
+#[cfg(not(test))]
+#[inline(always)]
+pub fn structure_points(category: Category, size: u32, _record: u64) -> u32 {
+    base_points(category, size)
+}
+
+/// The test build's rule (it ships nowhere): each marked area of a closed city (the shield of the
+/// test-only plan) adds the city's base points.
+#[cfg(test)]
+pub fn structure_points(category: Category, size: u32, record: u64) -> u32 {
+    let points = base_points(category, size);
+    let marks: u32 = marks_of(record).into();
+    if marks == 0 || category != Category::City {
+        return points;
+    }
+    points + marks * category.base_points()
+}
+
+/// `size x base x bonus(size)`.
+#[inline(always)]
+fn base_points(category: Category, size: u32) -> u32 {
+    let (num, den) = compute_multiplier(size);
+    size * category.base_points() * num / den
 }
 
 /// Scores a wonder whose 8 surrounding positions are taken for `winner` (0 on a tie): points
