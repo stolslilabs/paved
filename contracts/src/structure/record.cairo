@@ -144,17 +144,13 @@ pub fn open_of(record: u64) -> u16 {
     ((record / TWO_POW_22) & MASK_10).try_into().unwrap()
 }
 
-/// A root record that one more node joins, with `open` half-edges to empty positions and `marks`
-/// (packed, `node_marks`).
+/// A root record that one more node joins, with `open` half-edges to empty positions (its marks
+/// are added apart, `add_marks`).
 #[inline(always)]
-pub fn grow(record: u64, open: u16, marks: u64) -> u64 {
+pub fn grow(record: u64, open: u16) -> u64 {
     assert(size_of(record) < MAX_SIZE, errors::OUT_OF_RANGE);
     assert(open_of(record) + open <= MAX_OPEN, errors::OUT_OF_RANGE);
-    let record = record + TWO_POW_12 + open.into() * TWO_POW_22;
-    if marks == 0 {
-        return record;
-    }
-    add_marks(record, marks)
+    record + TWO_POW_12 + open.into() * TWO_POW_22
 }
 
 /// The `marks` field of a packed record, in place: a mask reads whether it is 0 without a shift.
@@ -182,6 +178,9 @@ pub fn marks_of(record: u64) -> u8 {
 /// A record with `marks` (packed, in place) more marks.
 #[inline(always)]
 pub fn add_marks(record: u64, marks: u64) -> u64 {
+    if marks == 0 {
+        return record;
+    }
     assert(marks <= MARKS_BITS, errors::OUT_OF_RANGE);
     let total: u16 = marks_of(record).into() + marks_of(marks).into();
     assert(total <= MAX_MARKS.into(), errors::OUT_OF_RANGE);
@@ -382,9 +381,9 @@ mod tests {
         assert_eq!(super::node_marks(row_with_shield), super::MARK_ONE);
         let record = super::founded(1) + super::node_marks(row_with_shield);
         assert_eq!(super::marks_of(record), 1);
-        let record = super::grow(record, 2, super::MARK_ONE);
+        let record = super::add_marks(super::grow(record, 2), super::MARK_ONE);
         assert_eq!(RecordTrait::unpack(record), Record { parent: 0, size: 2, open: 3, marks: 2 });
-        let record = super::grow(record, 0, 0);
+        let record = super::grow(record, 0);
         assert_eq!(super::marks_of(record), 2);
         // Two role bits (3 and 6) that a structure kept from before D-18, in the dead byte
         let legacy = super::root_of(4, 1) + 0x48 * 0x100000000;
@@ -396,7 +395,7 @@ mod tests {
     #[should_panic(expected: ('Record: out of range',))]
     fn test_record_marks_out_of_range() {
         let full = super::root_of(1, 1) + super::MARKS_BITS;
-        super::grow(full, 0, super::MARK_ONE);
+        super::add_marks(full, super::MARK_ONE);
     }
 
     #[test]

@@ -43,7 +43,8 @@ pub mod errors {
 }
 
 /// A tile a board writes before its moves (its starter, the tiles it places): a plan code (1 to
-/// 19), an orientation code (1 North to 4 West) and a position.
+/// 19 shipped; A6: a code is read as it is, never through the `Plan` enum), an orientation code (1
+/// North to 4 West) and a position.
 #[derive(Copy, Drop, Serde, Debug, PartialEq)]
 pub struct BoardTile {
     pub plan: u8,
@@ -190,7 +191,7 @@ pub fn replay(board: Board, moves: Span<ReplayMove>) -> Replayed {
         }
         // [Effect] Built (if it fits its neighbours), placed, assessed when it closes a structure
         let around = NeighborhoodTrait::read(game.id, move.x, move.y);
-        let mut tile = TileImpl::new(game.id, id, move.plan.into());
+        let mut tile = TileImpl::of_code(game.id, id, move.plan);
         let orientation: Orientation = move.orientation.into();
         tile.settle(orientation, move.x, move.y);
         if board.fits {
@@ -241,7 +242,7 @@ fn start_board(store: Store, board: Board) -> Game {
 /// Writes a tile of a board before its moves: placed on the structure state with its neighbours,
 /// nothing checked or scored (`Store::set_tile`, `place_alone`).
 fn write_tile(store: Store, game_id: u32, id: u32, tile: BoardTile) {
-    let mut written = TileImpl::new(game_id, id, tile.plan.into());
+    let mut written = TileImpl::of_code(game_id, id, tile.plan);
     let orientation: Orientation = tile.orientation.into();
     written.settle(orientation, tile.x, tile.y);
     store.set_tile(written);

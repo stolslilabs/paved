@@ -74,6 +74,15 @@ pub const AREA_COUNT: u8 = 9;
 /// variant in the `Category` enum, which names the categories that score: `6_u8.into()` is
 /// `Category::None` there, so the assessment skips a river as it skips no category.
 pub const RIVER: u8 = 6;
+/// Whether a plan of the tables has a mark (A6), so that the structure state counts the marks: no
+/// shipped plan has one, and the build with no mark has no code for them (every use is under
+/// this constant, which the compiler folds). The test build has the test-only plan, which has
+/// one. The first shipped plan with a mark sets it
+/// (`test_tables_marks_are_counted_iff_a_plan_has_one`).
+#[cfg(not(test))]
+pub const MARKS_COUNTED: bool = false;
+#[cfg(test)]
+pub const MARKS_COUNTED: bool = true;
 /// The mark of a shield (on a city area): the first mark kind.
 pub const MARK_SHIELD: u8 = 1;
 /// The code of the test-only plan (`cfg(test)`): `VFFFVFCFV`, the layout of `RFFFRFCFR` whose road
@@ -153,6 +162,7 @@ fn test_area_row(_plan: u8, _area: u8) -> u128 {
 
 /// The plan row of `TEST_PLAN` (`VFFFVFCFV`): the row of `RFFFRFCFR`.
 #[cfg(test)]
+#[inline(always)]
 fn test_plan_row(plan: u8) -> u128 {
     match plan {
         20 => 0x76134134312221, // VFFFVFCFV
@@ -163,6 +173,7 @@ fn test_plan_row(plan: u8) -> u128 {
 /// The area rows of `TEST_PLAN`: those of `RFFFRFCFR`, its road a river (category 6) that no
 /// forest counts as a road, its city marked with a shield.
 #[cfg(test)]
+#[inline(always)]
 fn test_area_row(plan: u8, area: u8) -> u128 {
     if plan != TEST_PLAN {
         return ABSENT;
@@ -1493,6 +1504,23 @@ pub mod tests {
         }
         assert_eq!(plan_row(TEST_PLAN + 1), 0);
         assert_eq!(area_row(TEST_PLAN + 1, 1), ABSENT);
+    }
+
+    /// The structure state counts the marks exactly when a plan has one: here the test-only plan,
+    /// as no shipped plan has a mark (`test_tables_shipped_plans_have_no_property`).
+    #[test]
+    fn test_tables_marks_are_counted_iff_a_plan_has_one() {
+        let mut marked = false;
+        let mut plan: u8 = 1;
+        while plan <= TEST_PLAN {
+            let mut area: u8 = 1;
+            while area <= AREA_COUNT {
+                marked = marked || mark(plan, area) != 0;
+                area += 1;
+            }
+            plan += 1;
+        }
+        assert_eq!(MARKS_COUNTED, marked);
     }
 
     /// The test-only plan is `RFFFRFCFR` with a river for a road and a shield on its city: the

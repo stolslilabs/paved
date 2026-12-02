@@ -20,7 +20,14 @@ Status: built (contracts and game-core), awaiting the owner's acceptance of the 
   rows; `oriented.cairo`: its four oriented plan rows, its oriented area rows, its record areas and its four edge
   words), and nothing else: no layout, no new `Plan` variant. The `Plan` enum keeps its names for today's 19 codes;
   `IntoPlan` maps an unknown code to `Plan::None`, and only the layouts and the tests use the enum. The engine
-  (`placement`, `Game::assess`, `forest`) reads `Tile.plan` as a code.
+  (`placement`, `Game::assess`, `forest`) reads `Tile.plan` as a code. `engine::replay` (A2's shared move loop, what
+  Story, Arena and Village replay) built its tiles through the enum (`TileImpl::new(.., code.into())`), which turned
+  any later code into `Plan::None`: it now takes the code as it is (`TileImpl::of_code`), which also drops a `u8` to
+  enum to `u8` round trip from every replayed move (section 4).
+- **The store's wonder flag** (`store.cairo`, a position "may hold a wonder" when its plan code is 18 or more, so that
+  the neighbourhood reads a diagonal tile) stays as it is: a later code is flagged too, which costs one read of a
+  diagonal tile and never a wrong answer (the neighbourhood checks the plan's own wonder area). A new plan with a
+  wonder takes a code from 18 up. Bounding the range (`<= 19`) cost 540 L2 gas on every tile written.
 - **The number of plans** is `tables::PLAN_COUNT` (19 shipped). The code is a `u8`: up to 255 plans with no change of
   the tile slot, the Story levels' or the layouts' packing (a byte per plan, see section 5).
 
@@ -31,13 +38,16 @@ Status: built (contracts and game-core), awaiting the owner's acceptance of the 
 A property that changes how edges match is a **category**. The category is 3 bits; codes 0 to 5 are used (none,
 forest, road, city, stop, wonder) and 6 and 7 were free.
 
-- **River = 6** (`Category::River`, letter `V`, felt `'RIVER'`).
+- **River = 6** (`tables::RIVER`, letter `V`). It is a code of the tables, not a variant of the `Category` enum:
+  the enum names the categories that score, and `6_u8.into()` reads as `Category::None` there. A first build gave
+  the enum a `River` variant; it cost gas wherever a `Category` is matched or compared (+0.2 % to +0.7 % on the
+  goldens and differentials whose checks walk layouts, over their ceilings), for nothing the engine needs.
 - **Matching**: an edge fits only an edge of the same category, so a river edge fits only a river edge (and a river
   never fits a road). The fit check compares one edge word per tile (`oriented::edges`, 2 bits per side, forest 1,
   road 2, city 3): the river is the field **0**, the one value no other edge takes. No wider word, no cost to the
   other plans. game-core compares the categories themselves (`edgeCategory`), which gives the same answer.
-- **It never scores.** `Category::River.base_points()` is 0, and `Game::assess` scores only roads, cities, forests
-  and wonders: a river area is skipped as a stop is. A river area may have moves: it then forms a structure in the
+- **It never scores.** `Game::assess` scores only roads, cities, forests and wonders, and reads a river as
+  `Category::None`: a river area is skipped as a stop is. A river area may have moves: it then forms a structure in the
   union-find like a road (so a later rule could read it), which no assessment reads. A forest does not count a river
   as a road (the river areas are not in the forests' road adjacency).
 - **Code 7 stays free** for one more kind of land.
@@ -61,12 +71,17 @@ The score never walks a structure's tiles to find its marks: the structure count
   areas that carry a mark (any kind), a root only. No role ever used that byte (roles stopped at 7, bits 1 to 7), so
   a record written before D-18 reads 0 marks, the right value. The low byte (32..40) stays dead: an open structure
   of a game played across the D-18 upgrade may still hold role bits there.
+- **Only while a plan has a mark.** `tables::MARKS_COUNTED` is `false` in the shipped build (no shipped plan has a
+  mark) and `true` in the test build (the test-only plan has one); a test fails if it disagrees with the rows. Every
+  use of the marks on a move is under it, so the compiler leaves them out of the shipped classes: the first shipped
+  plan with a mark sets it, and its cost is measured then (section 4).
 - **When a node founds a structure** its record starts with 1 mark if its area has one (`record::node_marks`: the
   mark is the highest field of the area row, so `row >= 2^125` is the whole test).
-- **When it joins one structure** the root grows by its size, its open half-edges and its mark (`record::grow`).
-- **When it joins several**, the union adds the roots' marks as it adds their sizes (`Structures::merge`). The
-  counter is 8 bits: a structure of more than 255 marked areas reverts (`Record: out of range`), as a size above
-  1,023 does.
+- **When it joins one structure** the root grows by its size and its open half-edges (`record::grow`), and by its
+  mark (`record::add_marks`).
+- **When it joins several**, the union adds the roots' marks as it adds their sizes (`Structures::merge_marked`,
+  the same union as `Structures::merge`, which has no code for the marks). The counter is 8 bits: a structure of
+  more than 255 marked areas reverts (`Record: out of range`), as a size above 1,023 does.
 - **At the closing** a road or a city scores `structure_points(category, size, record)` (`structure/assessment.cairo`).
   The shipped rule is today's, `size x base x bonus(size)`: it ignores the marks. A shield worth `n` points is one
   line there: `+ marks_of(record) * n` for `Category::City`.
@@ -76,16 +91,32 @@ city adds `markPoints(category, size, marks)` (`src/engine/extensions.ts`), 0 un
 
 ## 4. It costs nothing today
 
-With every property at zero, the shipped build adds to a move:
+**Measured** (snforge 0.64.0, `contracts/tests/gas.cairo`, the L2 gas of the measured call, this branch against
+`main` at 97979767d, both built the same way): every scenario that plays a move or a spawn through `Challenge` or
+`Engine` is **equal**, to the unit: a0, a, c, d, e, f, l, z24, z25 (moves), e1, e2, e3, e4 (the engine's start,
+move, discard, finish), m, n, z5 (spawns), and the 50-odd scenarios of the other contracts. Three differ:
 
-- per area of the placed tile: one `u128` comparison (`node_marks`) and one `u64` addition of 0;
-- per area that joins one structure: one comparison in `grow`;
-- per union of several roots: one mask and one addition per root and one comparison;
-- nothing at the closing (the shipped `structure_points` is the old formula, `cfg(not(test))`).
+| Scenario | `main` | A6 | Difference |
+|---|---:|---:|---:|
+| e5, a replay of 38 moves through `Engine` | 160,024,882 | 159,923,722 | −101,160 |
+| e6, a replay of one move | 5,393,615 | 5,390,805 | −2,810 |
+| e and e0 of the frozen 07aab8a class | 9,305,167; 5,947,118 | 9,331,547; 5,959,898 | +26,380; +12,780 |
 
-The figures of `contracts/tests/gas.cairo` before and after are in the pull request (snforge, test build). The test
-build carries the test-only rule below, so its closing moves pay one comparison more than the shipped build. The
-goldens and the differential games are unchanged and pass as they are: no figure was generated again.
+The replays are cheaper because they read the plan code as it is (section 1). The frozen class is the historic class
+the D-18 upgrade tests deploy: it is built from a test module, with the test build's tables and marks; it ships
+nowhere and its figures are a reference.
+
+snforge builds the classes a test deploys without `cfg(test)`, so these figures are the shipped code's. The test
+build's own code (the checks of the goldens and differentials, which run in the test's process) counts the marks
+and carries the test-only plan: it costs those tests more, inside every ceiling (+0.02 % on
+`test_golden_daily_city5_structures_agree`, +0.08 % on `test_differential_wonder_ring`, whose ceiling is 0.14 %
+above `main`, +0.54 % on the G7a bot games). The table tests that now also check the test-only plan cost more by
+that plan. The goldens and the
+differential games pass unchanged; no figure was generated again.
+
+**Class sizes** (`scripts/class-sizes.sh`, release, CASM felts): `Engine` 64,168 on `main`, 63,814 here (−354, the
+replay's enum round trip); every other class (`Challenge` 69,494, `Story`, `Arena`, `Village` included) is equal to
+the felt.
 
 ## 5. What it changes for the other issues
 
@@ -126,8 +157,10 @@ rows live under `cfg(test)` (`tables::test_plan_row`, `test_area_row`; `oriented
 none (`plan_row(20)` is 0 there), and no deck holds it. Its rule is the test build's `structure_points`: each shield
 of a closed city adds the city's base points (200).
 
-`contracts/src/tests/properties.cairo` plays it through `Challenge.build` and `packages/game-core/__tests__/
-tile-properties.test.ts` through the engine (`definePlan` and `setMarkRule` of `extensions.ts`), on the steps of
+`contracts/src/tests/properties.cairo` plays it with the engine's own code, `engine::replay` one move at a time, in
+the storage of a spawned Challenge game (`interact_with_state`): a deployed class is built without `cfg(test)` and
+knows no plan 20. `packages/game-core/__tests__/tile-properties.test.ts` plays it through the off-chain engine
+(`definePlan` and `setMarkRule` of `extensions.ts`), on the steps of
 `packages/game-core/__tests__/fixtures/tile-properties.json` (the TypeScript test reads the Cairo list back):
 
 | Step | Result |

@@ -281,18 +281,26 @@ pub fn place_move(ref structures: Structures, tile: Tile, around: @Neighborhood)
                 roots.append(root);
             }
         }
-        // [Info] A6: a marked area counts in the structure it founds or joins
-        let marks = node_marks(row);
+        // [Info] A6: a marked area counts in the structure it founds or joins (no code for it while
+        // no plan has a mark, `tables::MARKS_COUNTED`)
         let reference = if roots.len() == 0 {
             let founded_sid = sid(tile.id, tables::row_record_index(row));
-            structures.set(founded_sid, founded(open) + marks);
+            if tables::MARKS_COUNTED {
+                structures.set(founded_sid, founded(open) + node_marks(row));
+            } else {
+                structures.set(founded_sid, founded(open));
+            }
             founded_sid
         } else {
             merged = merged | area_bit(area);
             if roots.len() > 1 {
                 reparented = true;
             }
-            structures.merge(roots.span(), open, marks)
+            if tables::MARKS_COUNTED {
+                structures.merge_marked(roots.span(), open, node_marks(row))
+            } else {
+                structures.merge(roots.span(), open)
+            }
         };
         // [Info] A root that takes `open` new half-edges keeps them open: it is a candidate only
         // without them

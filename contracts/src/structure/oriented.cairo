@@ -129,6 +129,7 @@ fn test_edges(_plan: u8, _orientation: u8) -> u8 {
 
 /// Oriented plan rows of the test-only `VFFFVFCFV`: those of `RFFFRFCFR`.
 #[cfg(test)]
+#[inline(always)]
 fn test_plan_row(plan: u8, orientation: u8) -> u128 {
     if plan != 20 {
         return 0;
@@ -137,6 +138,7 @@ fn test_plan_row(plan: u8, orientation: u8) -> u128 {
 }
 
 #[cfg(test)]
+#[inline(always)]
 fn test_record_areas(plan: u8) -> u128 {
     match plan {
         20 => 0x4321, // VFFFVFCFV
@@ -147,6 +149,7 @@ fn test_record_areas(plan: u8) -> u128 {
 /// Oriented area rows of the test-only `VFFFVFCFV`: those of `RFFFRFCFR`, the road a river
 /// (category 6), the city marked with a shield (bit 125).
 #[cfg(test)]
+#[inline(always)]
 fn test_area_row(plan: u8, orientation: u8, area: u8) -> u128 {
     if plan != 20 {
         return 0x78;
@@ -186,6 +189,7 @@ fn test_area_row(plan: u8, orientation: u8, area: u8) -> u128 {
 
 /// Edge words of the test-only `VFFFVFCFV`: a river edge is the field 0.
 #[cfg(test)]
+#[inline(always)]
 fn test_edges(plan: u8, orientation: u8) -> u8 {
     if plan != 20 {
         return 0;
