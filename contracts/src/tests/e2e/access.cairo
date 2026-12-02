@@ -288,7 +288,8 @@ fn constructor_panic(name: ByteArray, calldata: Array<felt252>) -> felt252 {
 }
 
 #[test]
-#[available_gas(l2_gas: 484775)]
+// #1211: +98,870, measured (the constructor of `Challenge` on `Engine`, its revert unchanged)
+#[available_gas(l2_gas: 583645)]
 fn test_access_daily_constructor_reverts_on_zero_token() {
     let owner: felt252 = OWNER().into();
     assert(
@@ -300,7 +301,8 @@ fn test_access_daily_constructor_reverts_on_zero_token() {
 }
 
 #[test]
-#[available_gas(l2_gas: 485405)]
+// #1211: +98,870, measured (the constructor of `Challenge` on `Engine`, its revert unchanged)
+#[available_gas(l2_gas: 584275)]
 fn test_access_daily_constructor_reverts_on_zero_setup() {
     let owner: felt252 = OWNER().into();
     let token: felt252 = ANYONE().into();
