@@ -22,8 +22,8 @@ use paved::tests::ledger::{Account, account_of, purse_of};
 use paved::tests::setup::setup::{ANYONE, PLAYER};
 use snforge_std::fs::{FileParser, FileTrait};
 use snforge_std::{
-    EventSpyAssertionsTrait, load, map_entry_address, spy_events, start_cheat_caller_address,
-    stop_cheat_caller_address, store,
+    EventSpyAssertionsTrait, EventSpyTrait, load, map_entry_address, spy_events,
+    start_cheat_caller_address, stop_cheat_caller_address, store,
 };
 use starknet::ContractAddress;
 
