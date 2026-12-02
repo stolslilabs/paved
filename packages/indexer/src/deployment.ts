@@ -15,9 +15,9 @@ export type Deployment = {
   /** The first block indexed: the block of the first deploy transaction. */
   deployedBlock: number;
   challenge: string;
-  /** Account (#1182): the Cobbles spent, the XP, the packs. */
+  /** Account (#1182): the Cobbles spent, the packs. */
   account: string;
-  /** Missions (#1182): the quests, the achievements, their Cobbles and credits, and the tutorial claim. */
+  /** Missions (#1182): the quests, the achievements, their Cobbles and credits, the XP, and the tutorial claim. */
   missions: string;
   economy: string;
   /** Optional: a deployment before E5b has none, and its games carry no token id. */

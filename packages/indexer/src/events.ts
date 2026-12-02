@@ -17,9 +17,9 @@ import { nameKey } from "./player-name.ts";
 
 /**
  * The contracts whose events are read: `challenge` plays and holds the wiring (#1182: `EconomySet`, `CollectionSet`),
- * `account` holds what a player owns (the Cobbles spent, the XP, the packs), `missions` holds the quests and the
- * achievements (D-24: the definitions, the reports at game over, and the player's tutorial claim, D-21) and their Cobbles and
- * free-game credits, `economy` holds the terms, the scores and the settlements of the paid Challenge games
+ * `account` holds what a player owns (the Cobbles spent, the packs), `missions` holds the quests and the
+ * achievements (D-24: the definitions, the reports at game over, and the player's tutorial claim, D-21), their Cobbles and
+ * free-game credits, and the XP, `economy` holds the terms, the scores and the settlements of the paid Challenge games
  * (docs/architecture/economy.md, "Events"), and `collection` mints the game NFTs (economy.md, section 9). `setup` is the one
  * contract that held both `account` and `missions` before #1182 (and the skins, now on `Avatar`): a deployment that names
  * the same address for both is read once, as `setup` (`Chain`). The on-chain Tutorial left with D-21. A player is a wallet
@@ -358,17 +358,17 @@ export const SKIN_PLANS = 19;
 /** The price of a skin when set, in cobbles (`SKIN_PRICE_MIN` and `SKIN_PRICE_MAX` of `Avatar`); 0 withdraws it. */
 export const SKIN_PRICE_MIN = 50;
 export const SKIN_PRICE_MAX = 100;
-/** The sources of an `XpGained` (`Account`'s `XP_CHALLENGE` to `XP_DEFENCE`, xp-level.md 5). */
+/** The sources of an `XpGained` (`XP_CHALLENGE` to `XP_DEFENCE` of `level/curve.cairo`, xp-level.md 5). */
 export const XP_SOURCES = 4;
-/** The XP saturates at 2^27 - 1 (`Account`'s `MAX_XP`). */
+/** The XP saturates at 2^27 - 1 (`MAX_XP` of `level/curve.cairo`). */
 export const MAX_XP = 0x7ffffff;
-/** The level curve (`Account`'s `LEVEL_STEP`): level `L` starts at `LEVEL_STEP x L (L - 1) / 2` XP. */
+/** The level curve (`LEVEL_STEP` of `level/curve.cairo`): level `L` starts at `LEVEL_STEP x L (L - 1) / 2` XP. */
 export const LEVEL_STEP = 100;
 
-/** The XP at which `level` (1 or more) starts, as `Account`'s `level_floor`. */
+/** The XP at which `level` (1 or more) starts, as `level_floor` of `level/curve.cairo`. */
 export const levelFloor = (level: number): number => (LEVEL_STEP * level * (level - 1)) / 2;
 
-/** The level of `xp` XP, as `Account`'s `level_of`: the highest `L` with `levelFloor(L) <= xp`; 1 at 0 XP. */
+/** The level of `xp` XP, as `level_of` of `level/curve.cairo`: the highest `L` with `levelFloor(L) <= xp`; 1 at 0 XP. */
 export function levelOf(xp: number): number {
   const q = Math.floor((2 * xp) / LEVEL_STEP);
   let level = Math.floor((1 + Math.sqrt(4 * q + 1)) / 2);
@@ -431,8 +431,8 @@ export const EMITTERS: Record<EventName, readonly Source[]> = {
   SkinsActivated: ["avatar", "setup"],
   // #639: the cobbles a system Account allows spends for a player (the matchmaker's "Next", a skin).
   CobblesSpent: ["account", "setup"],
-  // XP-LEVEL (#641): the XP of every credit (a Challenge game over, Story stars, PvP).
-  XpGained: ["account", "setup"],
+  // XP-LEVEL (#641): the XP of every credit (a Challenge game over, Story stars, PvP), on Missions since #1182.
+  XpGained: ["missions", "setup"],
   Sold: ["economy"],
   Purchased: ["economy"],
   Recorded: ["economy"],
@@ -502,8 +502,8 @@ export const IGNORED = [
   // the Lobby class and its setter.
   "LobbyClassSet",
   // The owner's wiring of Challenge to Setup (D-24, `Challenge.set_setup`), since #1182 to Missions (`set_missions`, also
-  // Story's), and of Missions and Avatar to Account (`set_purse`): where each reports or spends; the indexer reads the
-  // addresses from the deployment file.
+  // Story's), of Missions and Avatar to Account (`set_purse`), and of Account to Missions (`Account.set_missions`, its XP):
+  // where each reports, spends or reads; the indexer reads the addresses from the deployment file.
   "SetupSet",
   "MissionsSet",
   "PurseSet",

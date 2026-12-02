@@ -19,6 +19,7 @@ use paved::systems::village::{
     IVillageDispatcherTrait, IVillageSafeDispatcher, IVillageSafeDispatcherTrait, MAX_CELLS_LIMIT,
     VillageCell, VillageTile, demolition_price, is_start_cell, parcel_level, parcel_price,
 };
+use paved::tests::ledger::deploy_ledger;
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, load,
     map_entry_address, spy_events, start_cheat_block_timestamp_global, start_cheat_caller_address,
@@ -62,6 +63,8 @@ struct World {
     village: IVillageDispatcher,
     admin: IVillageAdminDispatcher,
     setup: IAccountDispatcher,
+    /// The `Missions` that holds the XP the gate reads (#1182).
+    missions: ContractAddress,
 }
 
 fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
@@ -70,15 +73,16 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
     address
 }
 
-/// `Account` (`Setup` until #1182) and `Village`, `Village` allowlisted as a spender of
-/// `Account`, `PLACER` as a placer.
+/// `Account` and its `Missions` (`Setup` until #1182) and `Village`, `Village` allowlisted as a
+/// spender of `Account`, `PLACER` as a placer.
 fn world() -> World {
-    let setup = deploy("Account", array![OWNER().into()]);
+    let (missions, setup) = deploy_ledger();
     let village = deploy("Village", array![OWNER().into(), setup.into(), CAP.into()]);
     let world = World {
         village: IVillageDispatcher { contract_address: village },
         admin: IVillageAdminDispatcher { contract_address: village },
         setup: IAccountDispatcher { contract_address: setup },
+        missions,
     };
     start_cheat_caller_address(setup, OWNER());
     IAccountDispatcher { contract_address: setup }.set_spender(village, true);
@@ -99,15 +103,17 @@ fn founded(level: u16, cobbles: u64) -> World {
     world
 }
 
-/// The unit of the XP in `Account`'s account slot: its bits [64, 91) (#1182).
-const XP_UNIT: felt252 = 0x10000000000000000;
+/// The unit of the XP in `Missions`' record (#1182): its bits [192, 219).
+const XP_UNIT: felt252 = 0x1000000000000000000000000000000000000000000000000;
 
-/// Writes the whole account of `who` on `Account`: `cobbles` (its low 64 bits) and the XP at the
-/// floor of `level` (`level_floor`, #641), nothing else.
+/// Writes the whole account of `who`: `cobbles` on `Account` and the XP at the floor of `level`
+/// (`level_floor`, #641) in `Missions`' record, nothing else.
 fn fund(world: World, who: ContractAddress, cobbles: u64, level: u16) {
     let slot = map_entry_address(selector!("accounts"), array![who.into()].span());
+    store(world.setup.contract_address, slot, array![cobbles.into()].span());
+    let slot = map_entry_address(selector!("records"), array![who.into()].span());
     let xp: felt252 = level_floor(level).into();
-    store(world.setup.contract_address, slot, array![cobbles.into() + xp * XP_UNIT].span());
+    store(world.missions, slot, array![xp * XP_UNIT].span());
 }
 
 fn cobbles_of(world: World, who: ContractAddress) -> u64 {
@@ -325,9 +331,9 @@ fn test_village_level_one_stops_at_two() {
 fn test_village_level_from_setup_xp() {
     let world = founded(1, 100);
     buy_cell(world, 2, 0);
-    let slot = map_entry_address(selector!("accounts"), array![PLAYER().into()].span());
+    let slot = map_entry_address(selector!("records"), array![PLAYER().into()].span());
     let xp: felt252 = (level_floor(2) - 1).into();
-    store(world.setup.contract_address, slot, array![90 + xp * XP_UNIT].span());
+    store(world.missions, slot, array![xp * XP_UNIT].span());
     start_cheat_caller_address(world.village.contract_address, PLAYER());
     let result = IVillageSafeDispatcher { contract_address: world.village.contract_address }
         .buy_parcel(at(3), at(0));

@@ -200,7 +200,7 @@ fn day_of_rotation(rotation: u64) -> u64 {
 
 /// The account split in two slots since #1182: the purse (`Account`) and the record (`Missions`).
 fn round_trip_account(value: Account) {
-    let purse = Purse { cobbles: value.cobbles, xp: value.xp };
+    let purse = Purse { cobbles: value.cobbles };
     assert_eq!(PursePacking::unpack(PursePacking::pack(purse)), purse);
     let record = Record {
         credits: value.credits,
@@ -210,6 +210,7 @@ fn round_trip_account(value: Account) {
         big: value.big,
         high: value.high,
         achievements_claimed: value.achievements_claimed,
+        xp: value.xp,
     };
     assert_eq!(RecordPacking::unpack(RecordPacking::pack(record)), record);
 }
@@ -315,7 +316,7 @@ fn test_cobbles_quest_list_refuses_a_sixteenth() {
 
 /// The counters saturate at their maximum and never wrap (7.1).
 #[test]
-#[available_gas(l2_gas: 19339978)]
+#[available_gas(l2_gas: 20174040)]
 fn test_cobbles_counters_saturate() {
     let setup = setup_alone();
     let time = WEEK_START;
@@ -367,7 +368,7 @@ fn test_cobbles_calendar_boundaries() {
 /// `is_active` on the copied schedules of every fresh quest, for 9 consecutive days and 3 weeks:
 /// Daily Run every day, one rotating quest of each family by day mod 3, the weeklies every week.
 #[test]
-#[available_gas(l2_gas: 128313728)]
+#[available_gas(l2_gas: 130834794)]
 fn test_cobbles_fresh_schedules_are_live_as_specified() {
     let setup = fresh_setup();
     let cobbles = cobbles_of(setup);
@@ -426,7 +427,7 @@ fn test_cobbles_schedule_shapes() {
 // The owner's settings (3.2, 7.1)
 
 #[test]
-#[available_gas(l2_gas: 60436329)]
+#[available_gas(l2_gas: 61680484)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_set_quest_cobbles_lists_and_emits() {
     let setup = setup_alone();
@@ -476,7 +477,7 @@ fn test_cobbles_set_quest_cobbles_lists_and_emits() {
 }
 
 #[test]
-#[available_gas(l2_gas: 69190151)]
+#[available_gas(l2_gas: 71221191)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_set_quest_cobbles_refuses_every_bound() {
     let setup = setup_alone();
@@ -577,7 +578,7 @@ fn test_cobbles_set_quest_cobbles_refuses_an_unreachable_total_and_conditions() 
 }
 
 #[test]
-#[available_gas(l2_gas: 62055399)]
+#[available_gas(l2_gas: 64086439)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_set_achievement_cobbles_refuses_every_bound() {
     let setup = setup_alone();
@@ -638,7 +639,7 @@ fn test_cobbles_set_achievement_cobbles_refuses_every_bound() {
 }
 
 #[test]
-#[available_gas(l2_gas: 48473696)]
+#[available_gas(l2_gas: 50504735)]
 fn test_cobbles_set_achievement_cobbles_copies_and_emits() {
     let setup = setup_alone();
     define_fresh(setup);
@@ -669,7 +670,7 @@ fn test_cobbles_set_achievement_cobbles_copies_and_emits() {
 /// `retire_quest` and `retire_achievement` clear the cobbles in the same call (3.2): a retired
 /// quest or achievement cannot be claimed, and leaves its kind's list.
 #[test]
-#[available_gas(l2_gas: 96576676)]
+#[available_gas(l2_gas: 97834931)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_retire_clears_the_cobbles() {
     let setup = fresh_setup();
@@ -707,7 +708,7 @@ fn test_cobbles_retire_clears_the_cobbles() {
 // Claims (3.3, 7.1)
 
 #[test]
-#[available_gas(l2_gas: 97148620)]
+#[available_gas(l2_gas: 98304973)]
 fn test_cobbles_claim_quest_credits_the_cobbles_once() {
     let setup = fresh_setup();
     // [Info] Day 13 (13 % 3 == 1): Public Works (6, 8 structures) is live
@@ -746,7 +747,7 @@ fn test_cobbles_claim_quest_credits_the_cobbles_once() {
 }
 
 #[test]
-#[available_gas(l2_gas: 97511001)]
+#[available_gas(l2_gas: 98695240)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_claim_quest_refusals() {
     let setup = fresh_setup();
@@ -805,7 +806,7 @@ fn test_cobbles_claim_weekly_quest() {
 
 /// Past periods have no deadline: day 13 is claimed on day 400.
 #[test]
-#[available_gas(l2_gas: 92085956)]
+#[available_gas(l2_gas: 93678894)]
 fn test_cobbles_claim_past_period_has_no_deadline() {
     let setup = fresh_setup();
     paid_report(setup, PLAYER(), 13 * DAY, 0, 0, 0);
@@ -865,7 +866,7 @@ fn test_cobbles_claim_achievement() {
 /// First Stone (task 10) through the tutorial claim (D-21): refused before `claim_tutorial`,
 /// credited once after it.
 #[test]
-#[available_gas(l2_gas: 89878006)]
+#[available_gas(l2_gas: 91911944)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_first_stone_through_the_tutorial_claim() {
     let setup = fresh_setup();
@@ -949,7 +950,7 @@ fn test_cobbles_daily_credit_missing_one_quest_by_one() {
 
 /// A day with no live daily (no daily quest has cobbles) gives no credit.
 #[test]
-#[available_gas(l2_gas: 54052091)]
+#[available_gas(l2_gas: 55317921)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_daily_credit_needs_a_live_quest() {
     let setup = setup_alone();
@@ -1005,7 +1006,7 @@ fn test_cobbles_weekly_credit() {
 /// A1: cobbles grow only by a claim, by the amount the owner set, from a met target; a report adds
 /// none, whatever it reports.
 #[test]
-#[available_gas(l2_gas: 97378597)]
+#[available_gas(l2_gas: 98549949)]
 fn test_cobbles_A1_no_cobble_minted_outside_a_claim() {
     let setup = fresh_setup();
     complete_day(setup, PLAYER(), 14);
@@ -1069,7 +1070,7 @@ fn test_cobbles_A2_no_double_claim() {
 /// ledger: a player cannot claim from another's progress, and a claim moves nothing between
 /// accounts.
 #[test]
-#[available_gas(l2_gas: 98598934)]
+#[available_gas(l2_gas: 100234868)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_A3_no_transfer_path() {
     let setup = fresh_setup();
@@ -1137,7 +1138,7 @@ fn test_cobbles_A5_a_credit_is_spent_once() {
 /// and the allowlist is the owner's. The residual trust: a reporter can report any progress for
 /// any player, so any claimable cobbles and credits (`report` below, for `ANYONE`).
 #[test]
-#[available_gas(l2_gas: 95956668)]
+#[available_gas(l2_gas: 97285208)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_A6_access() {
     let setup = fresh_setup();

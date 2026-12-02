@@ -38,10 +38,14 @@ pub const INVALID_XP_SOURCE: felt252 = 'Setup: invalid xp source';
 pub const INVALID_XP: felt252 = 'Setup: invalid xp';
 pub const NOT_SPENDER: felt252 = 'Setup: not spender';
 pub const INVALID_KIND: felt252 = 'Setup: invalid kind';
-/// `Account`'s credit (`IPurse::credit`, `ISetupLevel::credit_xp` before): the message quiver's
-/// reporter check gave when `Setup` held the XP, kept.
+/// `Account`'s credit (`IPurse::credit`, `IAccountLevel::credit_xp`): the message quiver's reporter
+/// check gave when `Setup` held the ledger, kept.
 pub const NOT_REPORTER: felt252 = 'Quest: not reporter';
 /// `Missions`' wiring: the `Account` it credits, set once.
 pub const PURSE_SET: felt252 = 'Missions: purse already set';
 pub const ZERO_PURSE: felt252 = 'Missions: purse is zero';
 pub const NO_PURSE: felt252 = 'Missions: purse not set';
+/// `Account`'s wiring: the `Missions` that holds the XP, set once.
+pub const MISSIONS_SET: felt252 = 'Account: missions already set';
+pub const ZERO_MISSIONS: felt252 = 'Account: missions is zero';
+pub const NO_MISSIONS: felt252 = 'Account: missions not set';

@@ -22,7 +22,7 @@ use paved::systems::missions::{
     IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsSafeDispatcher,
     IMissionsSafeDispatcherTrait,
 };
-use paved::tests::ledger::{deploy_ledger, wire};
+use paved::tests::ledger::deploy_ledger;
 use paved::tests::setup::setup;
 use paved::tests::setup::setup::{
     ANYONE, IChallengeDispatcherTrait, IERC20DispatcherTrait, NOONE, OWNER, PLAYER, SOMEONE,
@@ -48,7 +48,7 @@ fn ownables(systems: @setup::Systems) -> Array<IOwnableDispatcher> {
 }
 
 #[test]
-#[available_gas(l2_gas: 65789787)]
+#[available_gas(l2_gas: 66648226)]
 fn test_access_owner_is_set_at_deployment() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     for ownable in ownables(@systems) {
@@ -69,7 +69,7 @@ fn accept(ownable: IOwnableDispatcher, caller: ContractAddress) {
 }
 
 #[test]
-#[available_gas(l2_gas: 73596653)]
+#[available_gas(l2_gas: 76294362)]
 fn test_access_transfer_ownership_only_proposes() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     for ownable in ownables(@systems) {
@@ -87,7 +87,7 @@ fn test_access_transfer_ownership_only_proposes() {
 }
 
 #[test]
-#[available_gas(l2_gas: 77449418)]
+#[available_gas(l2_gas: 79480559)]
 fn test_access_pending_owner_accepts_ownership() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     for ownable in ownables(@systems) {
@@ -104,7 +104,7 @@ fn test_access_pending_owner_accepts_ownership() {
 }
 
 #[test]
-#[available_gas(l2_gas: 66515562)]
+#[available_gas(l2_gas: 68546703)]
 fn test_access_new_owner_holds_the_power() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let ownable = IOwnableDispatcher { contract_address: systems.missions.contract_address };
@@ -175,7 +175,7 @@ fn test_access_new_proposal_overwrites_the_pending_owner() {
 }
 
 #[test]
-#[available_gas(l2_gas: 66109542)]
+#[available_gas(l2_gas: 68140683)]
 fn test_access_overwriting_proposal_lets_the_second_candidate_accept() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let ownable = IOwnableDispatcher { contract_address: systems.missions.contract_address };
@@ -626,10 +626,16 @@ fn test_set_setup_with_a_game_in_flight_blocks_its_ending() {
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
     let game_id = context.game_id;
     let challenge = systems.challenge.contract_address;
-    // [Setup] M2, wired to the same purse
+    // [Setup] M2, crediting the same purse
     let class = declare("Missions").unwrap().contract_class();
     let (m2, _) = class.deploy(@array![OWNER().into()]).unwrap();
-    wire(m2, systems.account.contract_address);
+    let account = systems.account.contract_address;
+    start_cheat_caller_address(m2, OWNER());
+    IMissionsDispatcher { contract_address: m2 }.set_purse(account);
+    stop_cheat_caller_address(m2);
+    start_cheat_caller_address(account, OWNER());
+    systems.account.set_reporter(m2, true);
+    stop_cheat_caller_address(account);
     // [Owner] re-points Challenge to M2 with the game in flight
     start_cheat_caller_address(challenge, OWNER());
     IChallengeWiringDispatcher { contract_address: challenge }.set_missions(m2);

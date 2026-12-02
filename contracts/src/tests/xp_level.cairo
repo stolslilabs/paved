@@ -6,7 +6,7 @@
 //! place of `Challenge`, `Story` and #643; the path through the real `Challenge` is `e2e::cobbles`.
 
 use core::num::traits::Bounded;
-use paved::components::purse::PurseComponent::{Event as PurseEvent, XpGained};
+use paved::components::missions::MissionsComponent::{Event as MissionsEvent, XpGained};
 use paved::systems::account::{
     GAME_XP, IAccountLevelDispatcher, IAccountLevelDispatcherTrait, IAccountLevelSafeDispatcher,
     IAccountLevelSafeDispatcherTrait, MAX_CREDIT_XP, MAX_XP, PlayerLevel, Purse, PursePacking,
@@ -45,8 +45,8 @@ fn error_of<T, +Drop<T>>(result: Result<T, Array<felt252>>) -> felt252 {
     }
 }
 
-fn xp_gained(player: ContractAddress, source: u8, xp: u32, total: u32) -> PurseEvent {
-    PurseEvent::XpGained(
+fn xp_gained(player: ContractAddress, source: u8, xp: u32, total: u32) -> MissionsEvent {
+    MissionsEvent::XpGained(
         XpGained { player_id: player.into(), source, xp, total, level: level_of(total) },
     )
 }
@@ -62,7 +62,7 @@ fn next(ref state: u64, bound: u64) -> u64 {
 /// Writes `player`'s account slots as they are stored: the purse on `Account`, the record on
 /// `Missions` (one slot of `Setup` until #1182).
 fn store_account(setup: ContractAddress, player: ContractAddress, account: Account) {
-    let purse = Purse { cobbles: account.cobbles, xp: account.xp };
+    let purse = Purse { cobbles: account.cobbles };
     let slot = map_entry_address(selector!("accounts"), array![player.into()].span());
     store(purse_of(setup), slot, array![PursePacking::pack(purse)].span());
     let record = Record {
@@ -73,6 +73,7 @@ fn store_account(setup: ContractAddress, player: ContractAddress, account: Accou
         big: account.big,
         high: account.high,
         achievements_claimed: account.achievements_claimed,
+        xp: account.xp,
     };
     let slot = map_entry_address(selector!("records"), array![player.into()].span());
     store(setup, slot, array![RecordPacking::pack(record)].span());
@@ -139,8 +140,8 @@ fn test_xp_report_credits_each_game_over() {
     spy
         .assert_emitted(
             @array![
-                (purse_of(setup), xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, GAME_XP)),
-                (purse_of(setup), xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, 2 * GAME_XP)),
+                (setup, xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, GAME_XP)),
+                (setup, xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, 2 * GAME_XP)),
             ],
         );
     assert_eq!(
@@ -157,10 +158,7 @@ fn test_xp_report_without_a_game_credits_nothing() {
     report_at(setup, PLAYER(), 1000, array![(2, 1)], array![(5, 1)]);
     report_at(setup, PLAYER(), 1000, array![(1, 1)], array![]);
     assert_eq!(level_of_setup(setup).player_level(PLAYER().into()).xp, 0);
-    spy
-        .assert_not_emitted(
-            @array![(purse_of(setup), xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, GAME_XP))],
-        );
+    spy.assert_not_emitted(@array![(setup, xp_gained(PLAYER(), XP_CHALLENGE, GAME_XP, GAME_XP))]);
 }
 
 #[test]
@@ -176,8 +174,8 @@ fn test_xp_story_credits_each_new_star() {
     spy
         .assert_emitted(
             @array![
-                (purse_of(setup), xp_gained(PLAYER(), XP_STORY, 2 * STAR_XP, 2 * STAR_XP)),
-                (purse_of(setup), xp_gained(PLAYER(), XP_STORY, STAR_XP, 3 * STAR_XP)),
+                (setup, xp_gained(PLAYER(), XP_STORY, 2 * STAR_XP, 2 * STAR_XP)),
+                (setup, xp_gained(PLAYER(), XP_STORY, STAR_XP, 3 * STAR_XP)),
             ],
         );
     let account = account_of(setup, PLAYER().into());
@@ -194,8 +192,8 @@ fn test_xp_credit_pvp_attack_and_defence() {
     spy
         .assert_emitted(
             @array![
-                (purse_of(setup), xp_gained(PLAYER(), XP_ATTACK, 25, 25)),
-                (purse_of(setup), xp_gained(PLAYER(), XP_DEFENCE, MAX_CREDIT_XP, 125)),
+                (setup, xp_gained(PLAYER(), XP_ATTACK, 25, 25)),
+                (setup, xp_gained(PLAYER(), XP_DEFENCE, MAX_CREDIT_XP, 125)),
             ],
         );
     assert_eq!(
@@ -250,8 +248,8 @@ fn test_xp_saturates_at_its_ceiling() {
     spy
         .assert_emitted(
             @array![
-                (purse_of(setup), xp_gained(PLAYER(), XP_ATTACK, 1, MAX_XP)),
-                (purse_of(setup), xp_gained(PLAYER(), XP_CHALLENGE, 0, MAX_XP)),
+                (setup, xp_gained(PLAYER(), XP_ATTACK, 1, MAX_XP)),
+                (setup, xp_gained(PLAYER(), XP_CHALLENGE, 0, MAX_XP)),
             ],
         );
     let after = account_of(setup, PLAYER().into());
@@ -263,19 +261,21 @@ fn test_xp_saturates_at_its_ceiling() {
 
 #[test]
 fn test_xp_account_slot_written_before_the_xp_reads_zero() {
-    // [Info] A purse packed with its cobbles alone reads XP 0, the cobbles as they were (#1182:
-    // the purse is `Account`'s slot, cobbles [0, 64) and XP [64, 91))
+    // [Info] A record packed with every field but the XP reads XP 0, the others as they were
+    // (#1182: the XP is `Missions`' record, `achievements_claimed` [128, 192) and `xp` [192, 219))
     let m64: u128 = 0xffffffffffffffff;
-    let old: felt252 = m64.into();
-    let purse = PursePacking::unpack(old);
-    assert_eq!(purse.xp, 0);
-    assert_eq!(purse.cobbles, Bounded::<u64>::MAX);
-    // [Info] And the XP sits at bits [64, 91) of the stored word
+    let old: felt252 = u256 { low: 0xffffffffffffffffffffffff, high: m64 }.try_into().unwrap();
+    let record = RecordPacking::unpack(old);
+    assert_eq!(record.xp, 0);
+    assert_eq!(record.achievements_claimed, Bounded::<u64>::MAX);
+    assert_eq!(record.high, Bounded::<u16>::MAX);
+    assert_eq!(record.credits, Bounded::<u16>::MAX);
+    // [Info] And the XP sits at bits [192, 219) of the stored word
     let setup = setup_alone();
     credit(setup, PLAYER(), XP_ATTACK, 3);
-    let slot = map_entry_address(selector!("accounts"), array![PLAYER().into()].span());
-    let word: u256 = (*load(purse_of(setup), slot, 1).at(0)).into();
-    assert_eq!(word.low, 3 * 0x10000000000000000);
+    let slot = map_entry_address(selector!("records"), array![PLAYER().into()].span());
+    let word: u256 = (*load(setup, slot, 1).at(0)).into();
+    assert_eq!(word.high, 3 * 0x10000000000000000);
 }
 
 /// Any sequence of credits leaves the XP at the sum of the `XpGained` amounts, never above the

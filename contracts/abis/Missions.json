@@ -372,6 +372,10 @@
       {
         "name": "achievements_claimed",
         "type": "core::integer::u64"
+      },
+      {
+        "name": "xp",
+        "type": "core::integer::u32"
       }
     ]
   },
@@ -885,6 +889,53 @@
             "type": "core::integer::u64"
           }
         ],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "ExperienceImpl",
+    "interface_name": "paved::ports::experience::IExperience"
+  },
+  {
+    "type": "interface",
+    "name": "paved::ports::experience::IExperience",
+    "items": [
+      {
+        "type": "function",
+        "name": "xp",
+        "inputs": [
+          {
+            "name": "player_id",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "add_xp",
+        "inputs": [
+          {
+            "name": "player_id",
+            "type": "core::felt252"
+          },
+          {
+            "name": "xp",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "source",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [],
         "state_mutability": "external"
       }
     ]
@@ -1440,6 +1491,38 @@
   },
   {
     "type": "event",
+    "name": "paved::components::missions::MissionsComponent::XpGained",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "source",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "xp",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "total",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "level",
+        "type": "core::integer::u16",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::components::missions::MissionsComponent::Event",
     "kind": "enum",
     "variants": [
@@ -1466,6 +1549,11 @@
       {
         "name": "CreditSpent",
         "type": "paved::components::missions::MissionsComponent::CreditSpent",
+        "kind": "nested"
+      },
+      {
+        "name": "XpGained",
+        "type": "paved::components::missions::MissionsComponent::XpGained",
         "kind": "nested"
       }
     ]

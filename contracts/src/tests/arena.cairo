@@ -210,14 +210,17 @@ fn place(world: World, player: ContractAddress, plan: u8, orientation: u8, x: i3
     stop_cheat_caller_address(world.village.contract_address);
 }
 
-/// The unit of the XP in `Account`'s account slot: its bits [64, 91) (#1182).
-const XP_UNIT: felt252 = 0x10000000000000000;
+/// The unit of the XP in `Missions`' record (#1182): its bits [192, 219).
+const XP_UNIT: felt252 = 0x1000000000000000000000000000000000000000000000000;
 
-/// Writes `who`'s account on `Account`: `cobbles` and the XP of `level`'s floor (#641).
+/// Writes `who`'s account: `cobbles` on `Account`, the XP of `level`'s floor (#641) in `Missions`'
+/// record.
 fn fund(world: World, who: ContractAddress, cobbles: u64, level: u16) {
     let slot = map_entry_address(selector!("accounts"), array![who.into()].span());
+    store(world.account, slot, array![cobbles.into()].span());
+    let slot = map_entry_address(selector!("records"), array![who.into()].span());
     let xp: felt252 = level_floor(level).into();
-    store(world.account, slot, array![cobbles.into() + xp * XP_UNIT].span());
+    store(world.setup, slot, array![xp * XP_UNIT].span());
 }
 
 fn buy(world: World, player: ContractAddress, x: i32, y: i32) {

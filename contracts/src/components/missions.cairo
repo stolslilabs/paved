@@ -10,14 +10,15 @@
 //!   `pvp_weeks`), and every game over to the lifetime counts of the player's record (`records`).
 //! - **The claims**: the cobbles of a quest or an achievement, the free-game credit of a day's or
 //!   a week's quests, spent by a reporter for a free game, and the cobbles the reporters credit
-//!   (a Story star, a season's reward, a village reward taken as Cobbles). The cobbles and the XP
-//!   are the purse's: one call through the `Purse` port per claim or report (remote in
-//!   `Missions`, local where the purse is a sibling component).
+//!   (a Story star, a season's reward, a village reward taken as Cobbles). The cobbles are the
+//!   purse's: one call through the `Purse` port per claim (remote in `Missions`, local where the
+//!   purse is a sibling component). The XP is the record's, written with the counts of a game over
+//!   (`Experience` port's owner, #1182).
 
 #[starknet::component]
 pub mod MissionsComponent {
     use paved::constants;
-    use paved::level::curve::{STAR_XP, XP_CHALLENGE, XP_STORY, report_xp};
+    use paved::level::curve::{STAR_XP, XP_CHALLENGE, XP_STORY, level_of, report_xp};
     use paved::matchmaker::leagues::{LEAGUE_GROUPS, groups_of};
     use paved::missions::packing::{
         AchievementCobblesPacking, ProgressPacking, ProgressTrait, PvpProgressPacking,
@@ -100,6 +101,7 @@ pub mod MissionsComponent {
         CobblesClaimed: CobblesClaimed,
         CreditClaimed: CreditClaimed,
         CreditSpent: CreditSpent,
+        XpGained: XpGained,
     }
 
     /// The cobbles of a quest set by the owner, or removed (`cobbles` 0, also on `retire_quest`);
@@ -146,6 +148,19 @@ pub mod MissionsComponent {
         pub kind: u8,
         pub period: u64,
         pub credits: u16,
+    }
+
+    /// XP credited to a player (#641): `source` 1 a Challenge game over, 2 Story stars (one event
+    /// per `credit_story`), 3 a PvP attack, 4 a PvP defence; `xp` the XP added (0 at the
+    /// ceiling), `total` and `level` the player's after it. The XP is in the record (#1182).
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct XpGained {
+        #[key]
+        pub player_id: felt252,
+        pub source: u8,
+        pub xp: u32,
+        pub total: u32,
+        pub level: u16,
     }
 
     /// A credit spent on the free game `game_id`; `credits`, the player's credits after it.
@@ -298,12 +313,13 @@ pub mod MissionsComponent {
             if achievements.len() != 0 {
                 let mut record = self.records.read(player_id);
                 record.add(achievements);
-                self.records.write(player_id, record);
-                // [Interaction] The XP of the game over (#641), to the purse
+                // [Effect] The XP of the game over (#641), in the same write
                 let xp = report_xp(achievements);
                 if xp != 0 {
-                    Purse::credit(ref contract, player_id, 0, xp, XP_CHALLENGE);
+                    let added = record.add_xp(xp);
+                    self.emit(xp_gained(player_id, XP_CHALLENGE, added, record.xp));
                 }
+                self.records.write(player_id, record);
             }
             // [Interaction] The village reward of the game over (#642)
             if GRANTS_CHALLENGE {
@@ -513,7 +529,7 @@ pub mod MissionsComponent {
             self.records.write(player_id, record);
             // [Interaction] The cobbles, to the purse
             let mut contract = self.get_contract_mut();
-            let balance = Purse::credit(ref contract, player_id, entry.cobbles.into(), 0, 0);
+            let balance = Purse::credit(ref contract, player_id, entry.cobbles.into());
             self
                 .emit(
                     CobblesClaimed {
@@ -586,6 +602,24 @@ pub mod MissionsComponent {
             self.records.read(player_id)
         }
 
+        /// The XP of `player_id` (the `Experience` port's read).
+        #[inline(always)]
+        fn xp(self: @ComponentState<TContractState>, player_id: felt252) -> u32 {
+            self.records.read(player_id).xp
+        }
+
+        /// Adds `xp` XP to `player_id` from `source`, saturating, in one write of its record (the
+        /// `Experience` port's credit, its caller checked by the host). Emits `XpGained`.
+        #[inline(always)]
+        fn add_xp(
+            ref self: ComponentState<TContractState>, player_id: felt252, xp: u32, source: u8,
+        ) {
+            let mut record = self.records.read(player_id);
+            let added = record.add_xp(xp);
+            self.records.write(player_id, record);
+            self.emit(xp_gained(player_id, source, added, record.xp));
+        }
+
         #[inline(always)]
         fn day_progress(
             self: @ComponentState<TContractState>, player_id: felt252, day: u64,
@@ -630,7 +664,13 @@ pub mod MissionsComponent {
             let mut contract = self.get_contract_mut();
             Access::assert_reporter(@contract, get_caller_address());
             assert(paid < stars && stars <= 3, errors::INVALID_STARS);
-            // [Interaction] The cobbles of the stars and their XP (#641), to the purse in one call
+            // [Effect] The XP of the stars (#641), in the record
+            let xp = (stars - paid).into() * STAR_XP;
+            let mut record = self.records.read(player_id);
+            let added = record.add_xp(xp);
+            self.records.write(player_id, record);
+            self.emit(xp_gained(player_id, XP_STORY, added, record.xp));
+            // [Interaction] The cobbles of the stars, to the purse in one call
             let id: u32 = campaign_id.into() * 0x100 + level_id.into();
             let mut total: u32 = 0;
             let mut star = paid + 1;
@@ -638,8 +678,7 @@ pub mod MissionsComponent {
                 total += (star * STAR_COBBLES).into();
                 star += 1;
             }
-            let xp = (stars - paid).into() * STAR_XP;
-            let balance = Purse::credit(ref contract, player_id, total, xp, XP_STORY);
+            let balance = Purse::credit(ref contract, player_id, total);
             // [Effect] One claim per star, each with the balance after it
             let mut before = balance - total.into();
             let mut star = paid + 1;
@@ -686,7 +725,7 @@ pub mod MissionsComponent {
             assert(kind == CLAIM_SEASON, errors::INVALID_KIND);
             assert(cobbles != 0, errors::INVALID_COBBLES);
             // [Interaction] The cobbles, to the purse
-            let balance = Purse::credit(ref contract, player_id, cobbles.into(), 0, 0);
+            let balance = Purse::credit(ref contract, player_id, cobbles.into());
             self
                 .emit(
                     CobblesClaimed {
@@ -784,7 +823,7 @@ pub mod MissionsComponent {
             Access::assert_reporter(@contract, get_caller_address());
             assert(cobbles != 0, errors::INVALID_COBBLES);
             // [Interaction] The cobbles, to the purse
-            let balance = Purse::credit(ref contract, player_id, cobbles.into(), 0, 0);
+            let balance = Purse::credit(ref contract, player_id, cobbles.into());
             self
                 .emit(
                     CobblesClaimed {
@@ -817,7 +856,7 @@ pub mod MissionsComponent {
             cobbles: u8,
         ) {
             let mut contract = self.get_contract_mut();
-            let balance = Purse::credit(ref contract, player_id, cobbles.into(), 0, 0);
+            let balance = Purse::credit(ref contract, player_id, cobbles.into());
             self
                 .emit(
                     CobblesClaimed {
@@ -868,6 +907,11 @@ pub mod MissionsComponent {
             }
             self.emit(QuestCobblesSet { quest_id, cobbles: 0, kind: entry.kind });
         }
+    }
+
+    /// The `XpGained` of a credit: `xp` added, `total` the player's XP after it.
+    pub fn xp_gained(player_id: felt252, source: u8, xp: u32, total: u32) -> XpGained {
+        XpGained { player_id, source, xp, total, level: level_of(total) }
     }
 }
 

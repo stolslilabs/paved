@@ -78,13 +78,16 @@ describe("resolveDeployment", () => {
     expect(Object.keys(resolveDeployment({ network: "devnet", file: old }).addresses).sort()).toEqual(KEYS);
   });
 
-  test("a file from before #1182 names one Setup: its address is read as Account and Missions, unless the file names either", () => {
+  test("a file from before #1182 names one Setup: it is never read as Account or Missions, which stay not configured", () => {
     const { Account: _, Missions: __, ...before } = FILE.contracts!;
     const old = { ...FILE, contracts: { ...before, Setup: { address: "0x5" } } };
-    expect(resolveDeployment({ network: "devnet", file: old }).addresses).toMatchObject({ Account: "0x5", Missions: "0x5" });
-    expect(resolveDeployment({ network: "devnet", file: old, env: { addresses: { Missions: "0x44" } } }).addresses).toMatchObject({ Account: "0x5", Missions: "0x44" });
+    const d = resolveDeployment({ network: "devnet", file: old });
+    expect(d.configured).toBe(true);
+    expect([d.addresses.Account, d.addresses.Missions]).toEqual(["", ""]);
+    expect(Object.values(d.addresses)).not.toContain("0x5");
+    expect(Object.keys(d.addresses)).not.toContain("Setup");
+    expect(resolveDeployment({ network: "devnet", file: old, env: { addresses: { Missions: "0x44" } } }).addresses).toMatchObject({ Account: "", Missions: "0x44" });
     expect(resolveDeployment({ network: "devnet", file: { ...FILE, contracts: { ...FILE.contracts, Setup: { address: "0x5" } } } }).addresses).toMatchObject({ Account: "0x3", Missions: "0x4" });
-    expect(Object.keys(resolveDeployment({ network: "devnet", file: old }).addresses)).not.toContain("Setup");
   });
 
   test("an empty or invalid env value does not override", () => {
@@ -123,9 +126,11 @@ describe("CORE's real contracts/deployments/devnet.json (O-19, #206)", () => {
     // The old Token is gone from CORE's file (one key per contract): the client has no Token address to read.
     expect(Object.keys(real.contracts!)).not.toContain("Token");
     expect(d.faucet).toBe(real.contracts!.Faucet!.address);
-    // Account and Missions when the file has them (#1182); the committed file is from before, with one Setup read as both.
-    expect(d.addresses.Account).toBe(real.contracts!.Account?.address ?? real.contracts!.Setup?.address ?? "");
-    expect(d.addresses.Missions).toBe(real.contracts!.Missions?.address ?? real.contracts!.Setup?.address ?? "");
+    // Account and Missions when the file has them (#1182); the committed file is from before, and its one Setup is not read as
+    // either: both are then not configured.
+    expect(d.addresses.Account).toBe(real.contracts!.Account?.address ?? "");
+    expect(d.addresses.Missions).toBe(real.contracts!.Missions?.address ?? "");
+    if (real.contracts!.Setup?.address) expect(Object.values(d.addresses)).not.toContain(real.contracts!.Setup.address);
     // The top-level token is the entry token, USDC: Faucet on devnet (not contracts.Token, the old mock).
     const contracts = real.contracts as Record<string, { address?: string }>;
     expect(BigInt(real.token!.address!)).toBe(BigInt(contracts.Faucet.address!));
@@ -176,7 +181,7 @@ describe("CORE's real contracts/deployments/sepolia.json (S-1, D-16), the fresh 
     expect(real.rpc_url).toBe("$STARKNET_RPC_URL");
   });
 
-  test("with VITE_RPC_URL: configured, with the file's Challenge, Setup (as Account and Missions) and Collection", () => {
+  test("with VITE_RPC_URL: configured, with the file's Challenge and Collection; its Setup is not read as Account or Missions", () => {
     const d = resolveDeployment({ network: "sepolia", file: real, env: { rpcUrl: RPC } });
     expect(d.configured).toBe(true);
     expect(d.missing).toEqual([]);
@@ -185,7 +190,8 @@ describe("CORE's real contracts/deployments/sepolia.json (S-1, D-16), the fresh 
     expect(d.deployedBlock).toBe(real.deployed_block);
     expect(d.tokenDecimals).toBe(real.token!.decimals);
     expect(d.addresses.Challenge).toBe(contracts.Challenge.address);
-    expect([d.addresses.Account, d.addresses.Missions]).toEqual([contracts.Setup.address, contracts.Setup.address]);
+    expect([d.addresses.Account, d.addresses.Missions]).toEqual(["", ""]);
+    expect(Object.values(d.addresses)).not.toContain(contracts.Setup.address);
     // The entry token is read from Challenge.entry_price at run time, not from the file.
     expect(Object.keys(d.addresses).sort()).toEqual(KEYS);
     expect(d.collection).toBe(contracts.Collection.address);

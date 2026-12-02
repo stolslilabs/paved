@@ -58,7 +58,8 @@
 #   and the owner's stake, the Vault's first shares (one multicall, D-31: no dead shares), Economy (its router, pool key and the P-46 configuration in its constructor),
 #   PavedToken.set_minter(Economy), Account, Missions, Challenge(owner, USDC, Missions), Collection, Story(owner, Missions), Avatar(owner, Account) (#1182: Setup
 #   split into Account and Missions); 3. wire, one multicall of what is missing: Missions.set_reporter(Challenge),
-#   Missions.set_reporter(Story), Missions.set_purse(Account), Account.set_reporter(Missions), Account.set_spender(Avatar),
+#   Missions.set_reporter(Story), Missions.set_reporter(Account), Missions.set_purse(Account), Account.set_reporter(Missions),
+#   Account.set_missions(Missions), Account.set_spender(Avatar),
 #   Account.set_economy, Economy.set_game(Challenge), Challenge.set_economy, Challenge.set_collection,
 #   Collection.set_minters(Challenge, 0), then read back with Economy's router, pool, config and mean; 4. define the
 #   quests.md v1 and v2a sets on Missions (quests 1 and 5 to 16, achievements 1 to 16), one multicall of the definitions Missions does not
@@ -2554,8 +2555,9 @@ fresh_cobbles_match() {
   return 1
 }
 
-# fresh_wiring_calls: the wiring calls still missing, one spec per line (#1182): Missions' reporters (Challenge, Story) and
-# purse (Account), Account's reporter (Missions, who credits), spender (Avatar), and economy (the packs), Economy's game,
+# fresh_wiring_calls: the wiring calls still missing, one spec per line (#1182): Missions' reporters (Challenge, Story, and
+# Account for the XP of PvP) and purse (Account), Account's reporter (Missions, who credits), its Missions (the XP the
+# level reads), its spender (Avatar) and economy (the packs), Economy's game,
 # Challenge's economy and collection, Collection's minter. Fails when a read fails.
 fresh_wiring_calls() {
   local raw w
@@ -2567,6 +2569,10 @@ fresh_wiring_calls() {
   felt_eq "$raw" "$ACCOUNT" || echo "$MISSIONS set_purse $ACCOUNT"
   raw="$(call "$ACCOUNT" is_reporter "$MISSIONS")" || return 1
   [[ "$(hex_int "$raw")" == 1 ]] || echo "$ACCOUNT set_reporter $MISSIONS 1"
+  raw="$(call "$MISSIONS" is_reporter "$ACCOUNT")" || return 1
+  [[ "$(hex_int "$raw")" == 1 ]] || echo "$MISSIONS set_reporter $ACCOUNT 1"
+  raw="$(call "$ACCOUNT" missions)" || return 1
+  felt_eq "$raw" "$MISSIONS" || echo "$ACCOUNT set_missions $MISSIONS"
   raw="$(call "$ACCOUNT" is_spender "$AVATAR")" || return 1
   [[ "$(hex_int "$raw")" == 1 ]] || echo "$ACCOUNT set_spender $AVATAR 1"
   raw="$(call "$ACCOUNT" economy)" || return 1
@@ -3453,7 +3459,7 @@ v WIRING_RAW fresh_wiring_calls
 [[ -z "$WIRING_RAW" ]] || die "after the wiring, still missing: $(cut -d' ' -f2 <<<"$WIRING_RAW" | tr '\n' ' ')"
 [[ "$(hex_int "$(call "$CHALLENGE" missions)")" == "$(hex_int "$MISSIONS")" ]] || die "Challenge.missions() is not Missions"
 echo "   Missions: its reporters Challenge (game overs) and Story (the stars of the levels), its purse Account; Challenge.missions() is Missions"
-echo "   Account: its reporter Missions (the credits), its spender Avatar (the items' and skins' Cobbles), its economy Economy (the packs)"
+echo "   Account: its reporter Missions (the credits), its Missions (the XP), its spender Avatar (the items' and skins' Cobbles), its economy Economy (the packs)"
 echo "   Challenge: wiring Economy and Collection; Collection: minter Challenge; Economy: game Challenge"
 # Challenge's guardian (PM, 2026-10-14): the deployer, set in this run (fresh_guardian_step).
 fresh_guardian_step

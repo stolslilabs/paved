@@ -1,4 +1,4 @@
-// XP-LEVEL (#641, docs/architecture/xp-level.md): the XP credited by Account, from the events to the API.
+// XP-LEVEL (#641, docs/architecture/xp-level.md): the XP credited by Missions (#1182; Setup before), from the events to the API.
 import { describe, expect, test } from "vitest";
 import { DecodeError, LEVEL_STEP, MAX_XP, SELECTORS, decode, levelFloor, levelOf, padded } from "./events.ts";
 import { Queries } from "./queries.ts";
@@ -29,7 +29,7 @@ const scenario = (node: FakeNode) => {
 };
 
 describe("the curve", () => {
-  test("levelOf mirrors Account's level_of: level L starts at 50 L (L - 1) XP", () => {
+  test("levelOf mirrors the contracts' level_of: level L starts at 50 L (L - 1) XP", () => {
     expect(LEVEL_STEP).toBe(100);
     const table: [number, number][] = [[1, 0], [2, 100], [3, 300], [4, 600], [5, 1000], [10, 4500], [20, 19000], [30, 43500]];
     for (const [level, floor] of table) {
@@ -94,6 +94,12 @@ describe("XpGained", () => {
     expect(() => xp([1, 20, 20, 2])).toThrow(/level 2, the curve gives 1/);
     expect(() => xp([1, 30, 20, 1])).toThrow(/above the ceiling or the total/);
     expect(() => xp([1, 0, MAX_XP + 1, 1638])).toThrow(/above the ceiling or the total/);
+  });
+
+  test("Missions emits it since #1182, Setup before; Account no longer does", () => {
+    const data = ["0x1", "0x14", "0x14", "0x1"];
+    expect(decode("missions", [SELECTORS.XpGained, "0xa1"], data)).toMatchObject({ name: "XpGained", total: 20 });
+    expect(() => decode("account", [SELECTORS.XpGained, "0xa1"], data)).toThrow(/XpGained emitted by account, which does not emit it/);
   });
 
   test("a reorg takes the replaced gains back", async () => {

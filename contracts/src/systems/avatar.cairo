@@ -516,11 +516,8 @@ pub mod Avatar {
     /// The purse the owner wired (`set_purse`, `Account`): one call per purchase, `Avatar` an
     /// allowlisted spender there. Nothing in `Avatar` credits.
     impl PurseRemote of PursePort<ContractState> {
-        fn credit(
-            ref self: ContractState, player_id: felt252, cobbles: u32, xp: u32, source: u8,
-        ) -> u64 {
-            IPurseDispatcher { contract_address: self.purse.read() }
-                .credit(player_id, cobbles, xp, source)
+        fn credit(ref self: ContractState, player_id: felt252, cobbles: u32) -> u64 {
+            IPurseDispatcher { contract_address: self.purse.read() }.credit(player_id, cobbles)
         }
 
         fn spend(

@@ -288,8 +288,6 @@ describe.skipIf(!enabled)("client end-to-end on devnet", () => {
     expect(BigInt(head.data.contracts.challenge)).toBe(BigInt(client.deployment.addresses.Challenge));
     expect(BigInt(head.data.contracts.account)).toBe(BigInt(client.deployment.addresses.Account));
     expect(BigInt(head.data.contracts.missions)).toBe(BigInt(client.deployment.addresses.Missions));
-    // D-25 (E): no Account in the deployment nor in the indexer's sources.
-    expect(head.data.contracts).not.toHaveProperty("account");
     pass("deployment, node and indexer agree", `chain ${head.data.chainId}, from_block ${head.data.fromBlock}, indexer head ${head.head.number}`);
   });
 

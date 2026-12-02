@@ -14,8 +14,8 @@ import { AbiCodec, type Abi } from "./codec";
 
 /**
  * The native contracts the writer and the views call, as named in `contracts/abis/` and in the deployments file. `Setup`
- * (D-24, D-25) was split in two (#1182): `Account` holds what a player owns (the Cobbles, the XP, the packs) and `Missions` the
- * quests, the achievements, the free-game credits and the tutorial claim; both are optional in a deployment (`deployment.ts`).
+ * (D-24, D-25) was split in two (#1182): `Account` holds what a player owns (the Cobbles, the packs) and `Missions` the
+ * quests, the achievements, the free-game credits, the XP and the tutorial claim; both are optional in a deployment (`deployment.ts`).
  * `Avatar` (#627) holds the avatar items, each player's avatar and the tile skins; it is optional too. `Village` (#640) and `Rewards` (#642) hold the player's village,
  * its rewards and the tiers; both are optional. `Matchmaker` (#639, #644) and `Arena` (#643) hold the PvP: the opponents drawn, the
  * crowns, the leagues, the attacks; both are optional.

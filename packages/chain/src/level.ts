@@ -1,13 +1,14 @@
 import type { Decoded } from "./codec";
 
-// The player's XP and level on `Account` (#641, `docs/architecture/xp-level.md`): the XP is credited by the reporters only (a
-// Challenge game over, Story stars, PvP), the level is computed from it by one curve, never stored. `playerLevel` reads both
-// in one call; `CobbleAccount.xp` carries the XP with the rest of the account.
+// The player's XP and level (#641, `docs/architecture/xp-level.md`): the XP is held by `Missions` (`IExperience`, #1182) and
+// credited by the reporters only (a Challenge game over, Story stars, PvP), the level is computed from it by one curve, never
+// stored. `Account.player_level` reads both in one call (it reads the XP from `Missions`); `CobbleAccount.xp` carries the XP of
+// `Missions.record` with the rest of the account.
 
-/** The sources of an `XpGained` (`Account`'s `XP_CHALLENGE` to `XP_DEFENCE`). */
+/** The sources of an `XpGained` (`XP_CHALLENGE` to `XP_DEFENCE` of `level/curve.cairo`). */
 export const XP_SOURCE = { challenge: 1, story: 2, attack: 3, defence: 4 } as const;
 
-/** The XP saturates at 2^27 - 1 (`Account`'s `MAX_XP`). */
+/** The XP saturates at 2^27 - 1 (`MAX_XP` of `level/curve.cairo`). */
 export const MAX_XP = 0x7ffffff;
 
 /** The level curve (`Account`'s `LEVEL_STEP`): going from level `n` to `n + 1` costs `LEVEL_STEP x n` XP. */

@@ -4,11 +4,11 @@
 //! over makes in `e2e/cold_paths.cairo`.
 
 use openzeppelin_interfaces::upgrades::{IUpgradeableDispatcher, IUpgradeableDispatcherTrait};
-use paved::components::purse::PurseComponent;
+use paved::components::missions::MissionsComponent;
 use paved::constants;
 use paved::systems::account::{GAME_XP, XP_CHALLENGE};
 use paved::systems::missions::{IMissionsDispatcher, IMissionsDispatcherTrait, Missions};
-use paved::tests::ledger::{deploy_ledger, purse_of};
+use paved::tests::ledger::deploy_ledger;
 use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER, SOMEONE};
 use quiver_achievement::component::AchievementComponent;
 use quiver_achievement::events::index::{AchievementProgressed, AchievementReporterSet};
@@ -69,7 +69,7 @@ fn achievement_set(allowed: bool) -> Missions::Event {
 
 /// `set_reporter` writes both components and emits both events; the view follows it.
 #[test]
-#[available_gas(l2_gas: 7165890)]
+#[available_gas(l2_gas: 9196929)]
 fn test_setup_owner_sets_and_revokes_a_reporter() {
     let system = deploy_setup();
     let address = system.contract_address;
@@ -142,7 +142,7 @@ fn test_setup_report_owner_is_not_a_reporter() {
 /// `AchievementProgressed` per achievement entry, and the `XpGained` of its game over (#641),
 /// nothing else.
 #[test]
-#[available_gas(l2_gas: 12044647)]
+#[available_gas(l2_gas: 13177167)]
 fn test_setup_reporter_reports_every_entry() {
     let system = setup_with_reporter();
     let address = system.contract_address;
@@ -171,14 +171,14 @@ fn test_setup_reporter_reports_every_entry() {
                 (address, achievement_progressed('PLAYER', 7, 1)),
             ],
         );
-    // [Info] The XP goes to the purse (`Account`, #1182)
+    // [Info] The XP of the game over, in the record (#1182)
     spy
         .assert_emitted(
             @array![
                 (
-                    purse_of(address),
-                    PurseComponent::Event::XpGained(
-                        PurseComponent::XpGained {
+                    address,
+                    MissionsComponent::Event::XpGained(
+                        MissionsComponent::XpGained {
                             player_id: 'PLAYER',
                             source: XP_CHALLENGE,
                             xp: GAME_XP,
@@ -197,7 +197,7 @@ fn test_setup_reporter_reports_every_entry() {
 /// The first claim emits task 10 once for its caller and sets the flag; a second claim emits
 /// nothing, does not revert and changes nothing; another player's flag is untouched.
 #[test]
-#[available_gas(l2_gas: 7215002)]
+#[available_gas(l2_gas: 9246041)]
 fn test_setup_claim_tutorial_once() {
     let system = deploy_setup();
     let address = system.contract_address;
@@ -228,7 +228,7 @@ fn test_setup_claim_tutorial_once() {
 
 /// The claim needs no registration and no reporter: any caller claims for itself only.
 #[test]
-#[available_gas(l2_gas: 6067460)]
+#[available_gas(l2_gas: 8098500)]
 fn test_setup_claim_tutorial_is_the_callers() {
     let system = deploy_setup();
     let address = system.contract_address;
@@ -261,7 +261,7 @@ fn test_setup_upgrade_not_owner() {
 
 /// An upgrade keeps the storage: the allowlist and the claims survive it.
 #[test]
-#[available_gas(l2_gas: 8211084)]
+#[available_gas(l2_gas: 10242124)]
 fn test_setup_upgrade_keeps_the_storage() {
     let system = setup_with_reporter();
     let address: ContractAddress = system.contract_address;

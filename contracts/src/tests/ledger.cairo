@@ -1,6 +1,6 @@
 //! The ledger of the tests, across the split of `Setup` (#1182, A4): `Missions` wired to its
-//! `Account`, deployed together, and a player's account as `Setup` returned it (cobbles and XP
-//! from `Account`, the credits, lifetime counts and claimed achievements from `Missions`), so the
+//! `Account`, deployed together, and a player's account as `Setup` returned it (the cobbles from
+//! `Account`, the XP, credits, lifetime counts and claimed achievements from `Missions`), so the
 //! tests of `Setup` keep their assertions.
 
 use paved::systems::account::{
@@ -39,7 +39,8 @@ fn deploy(name: ByteArray) -> ContractAddress {
 }
 
 /// `Missions` and its `Account`, wired as `scripts/deploy.sh` wires them: `Missions` credits the
-/// purse (`set_purse`), a reporter of `Account`. Returns `(missions, account)`.
+/// purse (`set_purse`), a reporter of `Account`; `Account` reads the XP on `Missions`
+/// (`set_missions`), a reporter of `Missions` for the XP of PvP. Returns `(missions, account)`.
 pub fn deploy_ledger() -> (ContractAddress, ContractAddress) {
     let account = deploy("Account");
     let missions = deploy("Missions");
@@ -51,9 +52,11 @@ pub fn deploy_ledger() -> (ContractAddress, ContractAddress) {
 pub fn wire(missions: ContractAddress, account: ContractAddress) {
     start_cheat_caller_address(missions, OWNER());
     IMissionsDispatcher { contract_address: missions }.set_purse(account);
+    IMissionsDispatcher { contract_address: missions }.set_reporter(account, true);
     stop_cheat_caller_address(missions);
     start_cheat_caller_address(account, OWNER());
     IAccountDispatcher { contract_address: account }.set_reporter(missions, true);
+    IAccountDispatcher { contract_address: account }.set_missions(missions);
     stop_cheat_caller_address(account);
 }
 
@@ -75,7 +78,7 @@ pub fn account_of(missions: ContractAddress, player_id: felt252) -> Account {
         big: record.big,
         high: record.high,
         achievements_claimed: record.achievements_claimed,
-        xp: purse.xp,
+        xp: record.xp,
     }
 }
 

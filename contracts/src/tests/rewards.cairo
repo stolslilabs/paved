@@ -45,8 +45,8 @@ use starknet::ContractAddress;
 pub const CEILING_GRANT: u128 = 487266;
 pub const CEILING_REPORT_WITH_GRANT: u128 = 871534;
 pub const CEILING_OPEN: u128 = 1431794;
-// #1182 (A4): measured 1031185, the split's call to the purse or its wiring.
-pub const CEILING_CLAIM_COBBLES: u128 = 1082745;
+// #1182 (A4): measured 989875: the claim's call to the purse, or the level's to `Missions`.
+pub const CEILING_CLAIM_COBBLES: u128 = 1039369;
 pub const CEILING_CLAIM_MERGE: u128 = 563695;
 pub const CEILING_CLAIM_PLACE: u128 = 4963999;
 

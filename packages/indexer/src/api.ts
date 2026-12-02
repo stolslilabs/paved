@@ -66,11 +66,11 @@ export interface HeadAnswer extends Envelope {
     /** The game contract, `daily` before schema 11 (D-23b). */
     challenge: string;
     /**
-     * Account (#1182): the Cobbles spent, the XP and the packs. Back in schema 22 with `missions`, which replace `setup`
+     * Account (#1182): the Cobbles spent and the packs. Back in schema 22 with `missions`, which replace `setup`
      * (D-24, schema 8): a deployment from before #1182 names its one Setup as both.
      */
     account: string;
-    /** Missions (#1182): the quests, the achievements, their Cobbles and credits, and the tutorial claim. */
+    /** Missions (#1182): the quests, the achievements, their Cobbles and credits, the XP, and the tutorial claim. */
     missions: string;
     economy: string;
     /** null for a deployment without a Collection (before E5b). Appended in E5b. */

@@ -342,9 +342,11 @@ pub mod setup {
         start_cheat_caller_address(missions_address, OWNER());
         systems.missions.set_reporter(daily_address, true);
         systems.missions.set_purse(account_address);
+        systems.missions.set_reporter(account_address, true);
         stop_cheat_caller_address(missions_address);
         start_cheat_caller_address(account_address, OWNER());
         systems.account.set_reporter(missions_address, true);
+        systems.account.set_missions(missions_address);
         systems.account.set_economy(economy_address);
         stop_cheat_caller_address(account_address);
         start_cheat_caller_address(daily_address, OWNER());

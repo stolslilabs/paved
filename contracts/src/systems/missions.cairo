@@ -37,10 +37,12 @@ use quiver_quest::types::task::QuestTask;
 use starknet::ContractAddress;
 
 /// A player's record (one slot, key `player_id`): the free-game credits, the lifetime counts of
-/// every reported game over (each saturating at `u16::MAX`) and the claimed achievements (bit `i`
-/// = achievement `i`). Layout: `credits` [0, 16) · `games` [16, 32) · `forests` [32, 48) ·
-/// `wonders` [48, 64) · `big` [64, 80) · `high` [80, 96) · `achievements_claimed` [128, 192).
-/// The cobbles and the XP are `Account`'s (`paved::systems::account::Purse`).
+/// every reported game over (each saturating at `u16::MAX`), the claimed achievements (bit `i` =
+/// achievement `i`) and the XP (#641, saturating at `MAX_XP`; the level is `Account`'s, read
+/// through the `Experience` port). Layout: `credits` [0, 16) · `games` [16, 32) · `forests`
+/// [32, 48) · `wonders` [48, 64) · `big` [64, 80) · `high` [80, 96) · `achievements_claimed`
+/// [128, 192) · `xp` [192, 219). A game over writes this one slot. The cobbles are `Account`'s
+/// (`paved::systems::account::Purse`).
 #[derive(Copy, Drop, Debug, PartialEq, Serde, Default)]
 pub struct Record {
     pub credits: u16,
@@ -50,6 +52,7 @@ pub struct Record {
     pub big: u16,
     pub high: u16,
     pub achievements_claimed: u64,
+    pub xp: u32,
 }
 
 /// A player's day or week (one slot, key `(player_id, period)`): the sums of the paid game overs
@@ -268,6 +271,7 @@ pub mod Missions {
     use paved::components::missions::MissionsComponent;
     use paved::components::ownable::OwnableComponent;
     use paved::ports::access::AccessPort;
+    use paved::ports::experience::IExperience;
     use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait, PursePort};
     use paved::ports::rewards::RewardsPort;
     pub use paved::purse::errors;
@@ -275,7 +279,7 @@ pub mod Missions {
     use quiver_achievement::component::AchievementComponent;
     use quiver_quest::component::QuestComponent;
     use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
-    use starknet::{ClassHash, ContractAddress};
+    use starknet::{ClassHash, ContractAddress, get_caller_address};
 
     // Local imports
 
@@ -556,6 +560,19 @@ pub mod Missions {
         }
     }
 
+    /// The `Experience` port's remote side (`Account`'s level).
+    #[abi(embed_v0)]
+    impl ExperienceImpl of IExperience<ContractState> {
+        fn xp(self: @ContractState, player_id: felt252) -> u32 {
+            self.missions.xp(player_id)
+        }
+
+        fn add_xp(ref self: ContractState, player_id: felt252, xp: u32, source: u8) {
+            self.quest.assert_reporter(get_caller_address());
+            self.missions.add_xp(player_id, xp, source);
+        }
+    }
+
     #[abi(embed_v0)]
     impl UpgradeableImpl of IUpgradeable<ContractState> {
         /// Replaces the class, keeping the storage (OpenZeppelin's `Upgraded`). The owner only.
@@ -586,15 +603,13 @@ pub mod Missions {
         }
     }
 
-    /// The purse the owner wired (`set_purse`, `Account`): one call per claim or report, its
-    /// address read once.
+    /// The purse the owner wired (`set_purse`, `Account`): one call per claim, its address read
+    /// once. A game over makes none (its XP is the record's).
     impl PurseRemote of PursePort<ContractState> {
-        fn credit(
-            ref self: ContractState, player_id: felt252, cobbles: u32, xp: u32, source: u8,
-        ) -> u64 {
+        fn credit(ref self: ContractState, player_id: felt252, cobbles: u32) -> u64 {
             let purse = self.purse.read();
             assert(purse.is_non_zero(), errors::NO_PURSE);
-            IPurseDispatcher { contract_address: purse }.credit(player_id, cobbles, xp, source)
+            IPurseDispatcher { contract_address: purse }.credit(player_id, cobbles)
         }
 
         fn spend(

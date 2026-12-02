@@ -19,8 +19,8 @@ export function weekOfDay(day: number): number | null {
 export type CobbleKind = "daily" | "weekly";
 
 /**
- * A player's account: the Cobbles and the XP of `Account.purse(player_id)`, and the free-game credits, the lifetime counts
- * and the claimed achievements of `Missions.record(player_id)` (one `Setup.account` view before #1182).
+ * A player's account: the Cobbles of `Account.purse(player_id)`, and the free-game credits, the lifetime counts, the claimed
+ * achievements and the XP of `Missions.record(player_id)` (one `Setup.account` view before #1182).
  */
 export interface CobbleAccount {
   cobbles: number;
@@ -70,8 +70,8 @@ export interface AchievementCobbles {
 
 /** The struct fields of the views, in ABI order (camelCased); a test checks them against `contracts/abis/Account.json` and `Missions.json`. */
 export const COBBLE_VIEW_FIELDS = {
-  "paved::systems::account::Purse": ["cobbles", "xp"],
-  "paved::systems::missions::Record": ["credits", "games", "forests", "wonders", "big", "high", "achievementsClaimed"],
+  "paved::systems::account::Purse": ["cobbles"],
+  "paved::systems::missions::Record": ["credits", "games", "forests", "wonders", "big", "high", "achievementsClaimed", "xp"],
   "paved::systems::missions::Progress": ["games", "structures", "forests", "points", "claimed", "credit"],
   "paved::systems::missions::QuestCobbles": ["cobbles", "kind", "task", "total", "start", "interval"],
   "paved::systems::missions::AchievementCobbles": ["cobbles", "task", "total"],

@@ -198,9 +198,9 @@ export const ev = {
     raw("arena", "AttackFinished", [attacker, defender], [id, 7, options.score ?? 0, options.stars ?? 0, options.surrendered ? 1 : 0, options.gained ?? 0, options.lost ?? 0]),
   attackSkipped: (attacker: bigint | number, defender: bigint | number, id: number) => raw("arena", "AttackSkipped", [attacker, defender], [id]),
   skinsActivated: (player: bigint | number, active: bigint | number) => raw("avatar", "SkinsActivated", [player], [active]),
-  /** `XpGained { player_id; source, xp, total, level }` (#641). */
+  /** Missions' `XpGained { player_id; source, xp, total, level }` (#641, #1182). */
   xpGained: (player: bigint | number, source: number, xp: number, total: number, level: number) =>
-    raw("account", "XpGained", [player], [source, xp, total, level]),
+    raw("missions", "XpGained", [player], [source, xp, total, level]),
   /** Economy's `Sold { player_id; price, referrer, referral, burned_quote, burned, margin, supply, vault_paved }` (u256 but the referrer). */
   sold: (
     player: bigint | number,

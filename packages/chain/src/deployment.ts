@@ -110,12 +110,12 @@ export function resolveDeployment(input: {
     if (!addresses[name]) missing.push(`${name} address`);
   }
 
-  // `Account` and `Missions` (#1182) hold the Cobbles, the XP, the packs, the quests and the tutorial claim. A deployment without
+  // `Account` and `Missions` (#1182) hold the Cobbles, the packs, the quests, the XP and the tutorial claim. A deployment without
   // them stays configured, and only their reads and writes are refused. A file written before #1182 names the one `Setup` that
-  // served both roles: its address is then read as both, unless the file or the env names either.
-  const setup = file.contracts?.Account?.address || file.contracts?.Missions?.address ? undefined : file.contracts?.Setup?.address;
+  // served both roles: it is never read as either, since the old contract does not implement their entry points (`purse`,
+  // `record`, the skins on `Avatar`...). Such a file leaves both empty, unless the env names them.
   for (const name of ["Account", "Missions"] as const) {
-    const value = env.addresses?.[name] || file.contracts?.[name]?.address || setup;
+    const value = env.addresses?.[name] || file.contracts?.[name]?.address;
     addresses[name] = isAddress(value) ? value : "";
   }
   // `Avatar` (#627) holds the avatar items and each player's avatar. A deployment without it stays configured: the avatar

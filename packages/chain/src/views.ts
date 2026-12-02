@@ -309,7 +309,7 @@ export class RpcGameViews implements GameViews, DrawViews, CobbleViews, PackView
   }
 
   async account(playerId: string): Promise<CobbleAccount> {
-    // The account is read from both contracts (#1182): the Cobbles and the XP on `Account`, the rest on `Missions`.
+    // The account is read from both contracts (#1182): the Cobbles on `Account`, the rest (the XP included) on `Missions`.
     const [purse, record] = await Promise.all([this.call("Account", "purse", [playerId]), this.call("Missions", "record", [playerId])]);
     return cobbleAccount({ ...(record as Struct), ...(purse as Struct) });
   }
