@@ -42,8 +42,12 @@ const MASK_64: u128 = 0xffffffffffffffff;
 
 /// Flag of a position that holds a wonder tile, above the 8 bits of the tile id.
 const POSITION_WONDER: u32 = 0x100;
-/// The wonder plans (`WFFFFFFFF`, `WFFFFFFFR`) are the last two plan codes
-/// (`test_store_wonder_plans_are_the_last_codes`).
+/// The wonder plans (`WFFFFFFFF`, `WFFFFFFFR`) are the last two shipped plan codes
+/// (`test_store_wonder_plans_are_the_last_codes`). A6: the flag says that the position may hold a
+/// wonder, so that `wonder_at` reads its tile: a plan of a later code (the test-only plan) is
+/// flagged too, and costs one more read of a diagonal tile, never a wrong answer (the neighbourhood
+/// checks the plan's wonder area, `oriented::wonder_area`). A new plan with a wonder takes a code
+/// from 18 up (`tile-properties.md`).
 const FIRST_WONDER_PLAN: u8 = 18;
 
 // Storage
@@ -431,6 +435,11 @@ mod tests {
         let mut plan: u8 = 1;
         while plan <= tables::PLAN_COUNT {
             assert_eq!(plan >= FIRST_WONDER_PLAN, oriented::wonder_area(plan) != 0);
+            plan += 1;
+        }
+        // A6: every plan with a wonder is flagged, a later one too
+        while plan <= tables::TEST_PLAN {
+            assert!(oriented::wonder_area(plan) == 0 || plan >= FIRST_WONDER_PLAN);
             plan += 1;
         }
     }

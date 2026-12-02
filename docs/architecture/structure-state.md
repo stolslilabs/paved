@@ -83,6 +83,10 @@ Record, 48 bits:
 The category is not stored: a structure never merges across categories, so it is the category of the
 founding node, read from the plan tables.
 
+**A6 (#1184):** the `chars` bits are dead since D-18; their high byte (bits 40..48) now holds `marks`, the
+number of the structure's areas that carry a mark (a shield), and the plan tables gained a river category and
+the marks: see [`tile-properties.md`](tile-properties.md).
+
 ### Where records live: record pages
 
 Records are packed in **pages**, one page per tile, keyed `(game_id, tile_id)`: the records of the

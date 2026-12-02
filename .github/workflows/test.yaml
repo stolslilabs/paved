@@ -95,6 +95,8 @@ jobs:
               - 'contracts/src/structure/tables.cairo'
               - 'contracts/src/tests/golden/**'
               - 'contracts/src/tests/differential.cairo'
+              # The clock's parity cases and the schedule felts game-core's clock and decoder tests read (#1183, #1204).
+              - 'contracts/src/tests/schedulable.cairo'
               - 'contracts/fixtures/**'
             # The app's Playwright tests (packages/app/e2e): the app they drive and the rules it plays by; bun.lock and the
             # root package.json change the versions the browser runs.

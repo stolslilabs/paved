@@ -46,6 +46,21 @@ pub impl TileImpl of TileTrait {
         }
     }
 
+    /// A new tile of plan code `plan` (A6: a plan is a code, and a code past the `Plan` enum's
+    /// names is a plan too; `new` would read it as `Plan::None`).
+    #[inline]
+    fn of_code(game_id: u32, id: u32, plan: u8) -> Tile {
+        Tile {
+            game_id,
+            id,
+            plan,
+            orientation: Orientation::None.into(),
+            x: CENTER,
+            y: CENTER,
+            owner: 0,
+        }
+    }
+
     #[inline]
     fn get_key(self: Tile, area: Area) -> felt252 {
         let key: u128 = area.into() + self.id.into() * TWO_POW_8;

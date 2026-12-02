@@ -87,6 +87,12 @@ cd packages/game-core && bun run generate:tables
 
 `__tests__/engine-tables.test.ts` fails while it is out of date.
 
+Tile properties (#1184, `docs/architecture/tile-properties.md`): each area row has its `mark` (a shield), each plan
+row its `tileMark`, and category 6 is a river (an edge that fits only a river, never scored). A structure counts its
+marked areas (`StructureRecord.marks`) and the score of a road or city adds `markPoints` (`extensions.ts`), 0 unless
+a test defines the contracts' test-only plan (`TEST_PLAN_ROW`) and rule; `__tests__/tile-properties.test.ts` replays
+`fixtures/tile-properties.json`, the steps snforge plays in `contracts/src/tests/properties.cairo`.
+
 ## Parity fixture
 
 `__tests__/fixtures/parity.json` has the format of CORE's fixture (`docs/architecture/parity-fixture.md`):

@@ -13,6 +13,7 @@ import { OrientationType } from "../types/orientation";
 import { PlanType } from "../types/plan";
 import { DECKS, type DeckRules, type EngineDeck } from "./decks";
 import { bit, drawFromBitmap, mostSignificantBit, poseidon, withdrawExtra } from "./draw";
+import { markPoints } from "./extensions";
 import {
   CATEGORY_CITY,
   CATEGORY_FOREST,
@@ -237,7 +238,13 @@ function basePoints(category: number): number {
   }
 }
 
-function planCode(plan: PlanType): number {
+/** A plan's code: a `PlanType`'s, or a code past the shipped plans that a test defined (`extensions.ts`). */
+function planCode(plan: PlanType | number): number {
+  if (typeof plan === "number") {
+    if (plan <= 0) throw new EngineError(`Engine: invalid plan ${plan}`);
+    planRow(plan);
+    return plan;
+  }
   const code = PLANS.indexOf(plan);
   if (code <= 0) throw new EngineError(`Engine: invalid plan ${plan}`);
   return code;
@@ -617,7 +624,7 @@ export class EngineGame {
    * Replaces the plan of the tile in hand, as the golden harness and the gas scenarios overwrite
    * it (`Store::set_tile`). The draw is not touched. For tests and scripted boards.
    */
-  force(plan: PlanType): void {
+  force(plan: PlanType | number): void {
     if (!this.held) throw new EngineError("Builder: does not exist");
     // [Info] A VRF game's queue is not touched: it was drawn apart
     this.held.plan = planCode(plan);
@@ -628,7 +635,7 @@ export class EngineGame {
    * (`placement::place_alone`): the tile joins the structure state, nothing is checked, assessed or
    * drawn, and the counters do not move. For tests and scripted boards; `id` must be unused.
    */
-  write(tile: { id: number; plan: PlanType } & Placement, owner?: bigint): void {
+  write(tile: { id: number; plan: PlanType | number } & Placement, owner?: bigint): void {
     if (this.board.byId.has(tile.id) || this.held?.id === tile.id || this.board.at(tile.x, tile.y)) {
       throw new EngineError("Tile: already exists");
     }
@@ -1036,7 +1043,9 @@ export class EngineGame {
       } else {
         // A Joust's boost: a road on the city's base, a city doubled (the city's base is twice the road's, so each is a doubling).
         const base = this.boost === "roads" && category === CATEGORY_ROAD ? CITY_BASE_POINTS : basePoints(category);
-        const points = formula(record.size, base, record.size) * (this.boost === "cities" && category === CATEGORY_CITY ? 2 : 1);
+        const points =
+          formula(record.size, base, record.size) * (this.boost === "cities" && category === CATEGORY_CITY ? 2 : 1) +
+          markPoints(category, record.size, record.marks);
         scored.push(this.award(category, record.size, points, record.tiles, root, tile.id));
         this.counters.structures += 1;
         if (record.size >= BIG_SIZE) this.counters.big += 1;

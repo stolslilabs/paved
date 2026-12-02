@@ -4,13 +4,16 @@
 // One row per plan code (0 is none), in the north-oriented frame of the plan. Codes are those of
 // the contracts: spots 1 (center), 2..=9 (north-west, north, ..., west); directions 1..=8
 // (north-west, north, ..., west); areas 1..=9; categories 0 none, 1 forest, 2 road, 3 city,
-// 4 stop, 5 wonder.
+// 4 stop, 5 wonder, 6 river.
 // - `spots[spot - 1]`: the area of each spot;
 // - `starts`: the start spots in `starts()` order; `wonder`: the wonder spot (1, or 0 for none);
+// - `tileMark`: the mark of the whole tile (0 for none);
 // - `areas[area - 1]`: `null` when the plan has no such area, else its category, its record
 //   index (15 when the area has no move), its moves `[direction, spot]` (spot 0: a wonder's
-//   half-edge, which only asks for the tile), its half-edges per direction 1..=8, and the road
-//   and city areas adjacent to it (bit `area - 1`).
+//   half-edge, which only asks for the tile), its half-edges per direction 1..=8, the road
+//   and city areas adjacent to it (bit `area - 1`), and its mark (0 for none, 1 a shield).
+// `TEST_PLAN` is the contracts' test-only plan (`cfg(test)`): no deck holds it, and the engine
+// knows it only once a test defines it (`engine/extensions.ts`).
 
 export interface AreaRow {
   readonly category: number;
@@ -19,6 +22,7 @@ export interface AreaRow {
   readonly halfEdges: readonly number[];
   readonly adjacentRoads: number;
   readonly adjacentCities: number;
+  readonly mark: number;
 }
 
 export interface PlanRow {
@@ -26,6 +30,7 @@ export interface PlanRow {
   readonly spots: readonly number[];
   readonly starts: readonly number[];
   readonly wonder: number;
+  readonly tileMark: number;
   readonly areas: readonly (AreaRow | null)[];
 }
 
@@ -36,8 +41,9 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,1,1,1,1,1,1,1,1],
     starts: [1],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 3, recordIndex: 0, moves: [[2,7],[4,9],[6,3],[8,5]], halfEdges: [0,1,0,1,0,1,0,1], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 3, recordIndex: 0, moves: [[2,7],[4,9],[6,3],[8,5]], halfEdges: [0,1,0,1,0,1,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -53,9 +59,10 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,1,1,1,1,2,2,2,1],
     starts: [1,7],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 3, recordIndex: 0, moves: [[2,7],[4,9],[8,5]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 1 },
+      { category: 3, recordIndex: 0, moves: [[2,7],[4,9],[8,5]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 1, mark: 0 },
       null,
       null,
       null,
@@ -70,11 +77,12 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,1,1,1,1,2,3,4,1],
     starts: [1,6,7,8],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 3, recordIndex: 0, moves: [[2,7],[4,9],[8,5]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[6,4]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 4, adjacentCities: 1 },
-      { category: 2, recordIndex: 2, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 3, moves: [[6,2]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 4, adjacentCities: 1 },
+      { category: 3, recordIndex: 0, moves: [[2,7],[4,9],[8,5]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[6,4]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 4, adjacentCities: 1, mark: 0 },
+      { category: 2, recordIndex: 2, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 3, moves: [[6,2]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 4, adjacentCities: 1, mark: 0 },
       null,
       null,
       null,
@@ -87,10 +95,11 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,2,2,1,3,3,3,1],
     starts: [1,3,7],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 3, recordIndex: 0, moves: [[4,9],[8,5]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 1 },
-      { category: 1, recordIndex: 2, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 1 },
+      { category: 3, recordIndex: 0, moves: [[4,9],[8,5]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 1, mark: 0 },
+      { category: 1, recordIndex: 2, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 1, mark: 0 },
       null,
       null,
       null,
@@ -104,10 +113,11 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,1,2,1,1,1,3,1,1],
     starts: [1,3,7],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 1, recordIndex: 0, moves: [[4,9],[8,5]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 6 },
-      { category: 3, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 3, recordIndex: 2, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 1, recordIndex: 0, moves: [[4,9],[8,5]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 6, mark: 0 },
+      { category: 3, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 3, recordIndex: 2, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -121,10 +131,11 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,1,2,1,1,1,1,1,3],
     starts: [1,3,9],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 1, recordIndex: 0, moves: [[4,9],[6,3]], halfEdges: [0,0,0,1,0,1,0,0], adjacentRoads: 0, adjacentCities: 6 },
-      { category: 3, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 3, recordIndex: 2, moves: [[8,5]], halfEdges: [0,0,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 1, recordIndex: 0, moves: [[4,9],[6,3]], halfEdges: [0,0,0,1,0,1,0,0], adjacentRoads: 0, adjacentCities: 6, mark: 0 },
+      { category: 3, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 3, recordIndex: 2, moves: [[8,5]], halfEdges: [0,0,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -138,9 +149,10 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,1,1,1,2,2,2,1,1],
     starts: [1,6],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 1, recordIndex: 0, moves: [[2,7],[8,5]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 2 },
-      { category: 3, recordIndex: 1, moves: [[4,9],[6,3]], halfEdges: [0,0,0,1,0,1,0,0], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 1, recordIndex: 0, moves: [[2,7],[8,5]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 2, mark: 0 },
+      { category: 3, recordIndex: 1, moves: [[4,9],[6,3]], halfEdges: [0,0,0,1,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -155,9 +167,10 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,1,1,1,1,1,2,1,1],
     starts: [1,7],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 1, recordIndex: 0, moves: [[2,7],[4,9],[8,5]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 2 },
-      { category: 3, recordIndex: 1, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 1, recordIndex: 0, moves: [[2,7],[4,9],[8,5]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 2, mark: 0 },
+      { category: 3, recordIndex: 1, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -172,11 +185,12 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,2,2,1,3,4,3,1],
     starts: [3,1,6,7],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 2, recordIndex: 0, moves: [[4,9],[8,5]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[2,7],[4,2],[8,4]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 1, adjacentCities: 0 },
-      { category: 1, recordIndex: 2, moves: [[4,8],[8,6]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 1, adjacentCities: 8 },
-      { category: 3, recordIndex: 3, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 2, recordIndex: 0, moves: [[4,9],[8,5]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[2,7],[4,2],[8,4]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 1, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 2, moves: [[4,8],[8,6]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 1, adjacentCities: 8, mark: 0 },
+      { category: 3, recordIndex: 3, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -189,10 +203,11 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,2,2,1,3,3,3,1],
     starts: [3,1,7],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 2, recordIndex: 0, moves: [[4,9],[8,5]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[2,7],[4,2],[8,4]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 1, adjacentCities: 0 },
-      { category: 1, recordIndex: 2, moves: [[6,3],[4,8],[8,6]], halfEdges: [0,0,0,1,0,1,0,1], adjacentRoads: 1, adjacentCities: 0 },
+      { category: 2, recordIndex: 0, moves: [[4,9],[8,5]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[2,7],[4,2],[8,4]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 1, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 2, moves: [[6,3],[4,8],[8,6]], halfEdges: [0,0,0,1,0,1,0,1], adjacentRoads: 1, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -206,11 +221,12 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,1,3,4,4,4,3,1],
     starts: [1,2,4,6],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 2, recordIndex: 0, moves: [[2,7],[8,5]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 1, adjacentCities: 0 },
-      { category: 1, recordIndex: 2, moves: [[2,6],[8,6]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 1, adjacentCities: 8 },
-      { category: 3, recordIndex: 3, moves: [[4,9],[6,3]], halfEdges: [0,0,0,1,0,1,0,0], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 2, recordIndex: 0, moves: [[2,7],[8,5]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 1, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 2, moves: [[2,6],[8,6]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 1, adjacentCities: 8, mark: 0 },
+      { category: 3, recordIndex: 3, moves: [[4,9],[6,3]], halfEdges: [0,0,0,1,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -223,11 +239,12 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,1,3,3,3,4,3,1],
     starts: [1,2,5,7],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 2, recordIndex: 0, moves: [[2,7],[8,5]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 1, adjacentCities: 0 },
-      { category: 1, recordIndex: 2, moves: [[2,6],[4,9],[8,6]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 1, adjacentCities: 8 },
-      { category: 3, recordIndex: 3, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 2, recordIndex: 0, moves: [[2,7],[8,5]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 1, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 2, moves: [[2,6],[4,9],[8,6]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 1, adjacentCities: 8, mark: 0 },
+      { category: 3, recordIndex: 3, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -240,10 +257,11 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,1,3,3,3,3,3,1],
     starts: [1,2,5],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 2, recordIndex: 0, moves: [[2,7],[8,5]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 1, adjacentCities: 0 },
-      { category: 1, recordIndex: 2, moves: [[2,6],[4,9],[6,3],[8,6]], halfEdges: [0,1,0,1,0,1,0,1], adjacentRoads: 1, adjacentCities: 0 },
+      { category: 2, recordIndex: 0, moves: [[2,7],[8,5]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 1, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 2, moves: [[2,6],[4,9],[6,3],[8,6]], halfEdges: [0,1,0,1,0,1,0,1], adjacentRoads: 1, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -257,11 +275,12 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,1,3,1,2,4,2,2],
     starts: [1,2,4,7],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 2, recordIndex: 0, moves: [[2,7],[4,9]], halfEdges: [0,1,0,1,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[2,8],[4,8],[8,5]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 1, adjacentCities: 8 },
-      { category: 1, recordIndex: 2, moves: [[2,6],[4,2]], halfEdges: [0,1,0,1,0,0,0,0], adjacentRoads: 1, adjacentCities: 0 },
-      { category: 3, recordIndex: 3, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 2, recordIndex: 0, moves: [[2,7],[4,9]], halfEdges: [0,1,0,1,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[2,8],[4,8],[8,5]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 1, adjacentCities: 8, mark: 0 },
+      { category: 1, recordIndex: 2, moves: [[2,6],[4,2]], halfEdges: [0,1,0,1,0,0,0,0], adjacentRoads: 1, adjacentCities: 0, mark: 0 },
+      { category: 3, recordIndex: 3, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -274,15 +293,16 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,3,4,5,6,7,6,8],
     starts: [2,3,4,5,6,7,9],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 4, recordIndex: 15, moves: [], halfEdges: [0,0,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 0, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 132, adjacentCities: 0 },
-      { category: 2, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 2, moves: [[2,6],[4,2]], halfEdges: [0,1,0,1,0,0,0,0], adjacentRoads: 20, adjacentCities: 0 },
-      { category: 2, recordIndex: 3, moves: [[4,9]], halfEdges: [0,0,0,1,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 4, moves: [[4,8],[8,6]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 144, adjacentCities: 64 },
-      { category: 3, recordIndex: 5, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 2, recordIndex: 6, moves: [[8,5]], halfEdges: [0,0,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 4, recordIndex: 15, moves: [], halfEdges: [0,0,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 0, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 132, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 2, moves: [[2,6],[4,2]], halfEdges: [0,1,0,1,0,0,0,0], adjacentRoads: 20, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 3, moves: [[4,9]], halfEdges: [0,0,0,1,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 4, moves: [[4,8],[8,6]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 144, adjacentCities: 64, mark: 0 },
+      { category: 3, recordIndex: 5, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 6, moves: [[8,5]], halfEdges: [0,0,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
     ],
   },
@@ -291,14 +311,15 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,3,4,5,6,6,6,7],
     starts: [2,3,4,5,7,9],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 4, recordIndex: 15, moves: [], halfEdges: [0,0,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 0, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 68, adjacentCities: 0 },
-      { category: 2, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 2, moves: [[2,6],[4,2]], halfEdges: [0,1,0,1,0,0,0,0], adjacentRoads: 20, adjacentCities: 0 },
-      { category: 2, recordIndex: 3, moves: [[4,9]], halfEdges: [0,0,0,1,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 4, moves: [[4,8],[6,3],[8,6]], halfEdges: [0,0,0,1,0,1,0,1], adjacentRoads: 80, adjacentCities: 0 },
-      { category: 2, recordIndex: 5, moves: [[8,5]], halfEdges: [0,0,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 4, recordIndex: 15, moves: [], halfEdges: [0,0,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 0, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 68, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 2, moves: [[2,6],[4,2]], halfEdges: [0,1,0,1,0,0,0,0], adjacentRoads: 20, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 3, moves: [[4,9]], halfEdges: [0,0,0,1,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 4, moves: [[4,8],[6,3],[8,6]], halfEdges: [0,0,0,1,0,1,0,1], adjacentRoads: 80, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 5, moves: [[8,5]], halfEdges: [0,0,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
     ],
@@ -308,16 +329,17 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,3,4,5,6,7,8,9],
     starts: [2,3,4,5,6,7,8,9],
     wonder: 0,
+    tileMark: 0,
     areas: [
-      { category: 4, recordIndex: 15, moves: [], halfEdges: [0,0,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 0, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 260, adjacentCities: 0 },
-      { category: 2, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 2, moves: [[2,6],[4,2]], halfEdges: [0,1,0,1,0,0,0,0], adjacentRoads: 20, adjacentCities: 0 },
-      { category: 2, recordIndex: 3, moves: [[4,9]], halfEdges: [0,0,0,1,0,0,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 4, moves: [[4,8],[6,4]], halfEdges: [0,0,0,1,0,1,0,0], adjacentRoads: 80, adjacentCities: 0 },
-      { category: 2, recordIndex: 5, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 6, moves: [[6,2],[8,6]], halfEdges: [0,0,0,0,0,1,0,1], adjacentRoads: 320, adjacentCities: 0 },
-      { category: 2, recordIndex: 7, moves: [[8,5]], halfEdges: [0,0,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 4, recordIndex: 15, moves: [], halfEdges: [0,0,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 0, moves: [[2,8],[8,4]], halfEdges: [0,1,0,0,0,0,0,1], adjacentRoads: 260, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 1, moves: [[2,7]], halfEdges: [0,1,0,0,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 2, moves: [[2,6],[4,2]], halfEdges: [0,1,0,1,0,0,0,0], adjacentRoads: 20, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 3, moves: [[4,9]], halfEdges: [0,0,0,1,0,0,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 4, moves: [[4,8],[6,4]], halfEdges: [0,0,0,1,0,1,0,0], adjacentRoads: 80, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 5, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 6, moves: [[6,2],[8,6]], halfEdges: [0,0,0,0,0,1,0,1], adjacentRoads: 320, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 7, moves: [[8,5]], halfEdges: [0,0,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
     ],
   },
   {
@@ -325,9 +347,10 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,2,2,2,2,2,2,2],
     starts: [1,3],
     wonder: 1,
+    tileMark: 0,
     areas: [
-      { category: 5, recordIndex: 0, moves: [[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0],[8,0]], halfEdges: [1,1,1,1,1,1,1,1], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[2,7],[4,9],[6,3],[8,5]], halfEdges: [0,1,0,1,0,1,0,1], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 5, recordIndex: 0, moves: [[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0],[8,0]], halfEdges: [1,1,1,1,1,1,1,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[2,7],[4,9],[6,3],[8,5]], halfEdges: [0,1,0,1,0,1,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -342,10 +365,11 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     spots: [1,2,2,2,2,2,2,2,3],
     starts: [1,3,9],
     wonder: 1,
+    tileMark: 0,
     areas: [
-      { category: 5, recordIndex: 0, moves: [[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0],[8,0]], halfEdges: [1,1,1,1,1,1,1,1], adjacentRoads: 0, adjacentCities: 0 },
-      { category: 1, recordIndex: 1, moves: [[2,7],[4,9],[6,3],[8,4],[8,6]], halfEdges: [0,1,0,1,0,1,0,2], adjacentRoads: 4, adjacentCities: 0 },
-      { category: 2, recordIndex: 2, moves: [[8,5]], halfEdges: [0,0,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0 },
+      { category: 5, recordIndex: 0, moves: [[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0],[8,0]], halfEdges: [1,1,1,1,1,1,1,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+      { category: 1, recordIndex: 1, moves: [[2,7],[4,9],[6,3],[8,4],[8,6]], halfEdges: [0,1,0,1,0,1,0,2], adjacentRoads: 4, adjacentCities: 0, mark: 0 },
+      { category: 2, recordIndex: 2, moves: [[8,5]], halfEdges: [0,0,0,0,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
       null,
       null,
       null,
@@ -355,3 +379,24 @@ export const PLAN_ROWS: readonly (PlanRow | null)[] = [
     ],
   },
 ];
+
+export const TEST_PLAN = 20;
+
+export const TEST_PLAN_ROW: PlanRow = {
+  name: "VFFFVFCFV",
+  spots: [1,2,2,2,1,3,4,3,1],
+  starts: [3,1,6,7],
+  wonder: 0,
+  tileMark: 0,
+  areas: [
+    { category: 6, recordIndex: 0, moves: [[4,9],[8,5]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+    { category: 1, recordIndex: 1, moves: [[2,7],[4,2],[8,4]], halfEdges: [0,1,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 0, mark: 0 },
+    { category: 1, recordIndex: 2, moves: [[4,8],[8,6]], halfEdges: [0,0,0,1,0,0,0,1], adjacentRoads: 0, adjacentCities: 8, mark: 0 },
+    { category: 3, recordIndex: 3, moves: [[6,3]], halfEdges: [0,0,0,0,0,1,0,0], adjacentRoads: 0, adjacentCities: 0, mark: 1 },
+    null,
+    null,
+    null,
+    null,
+    null,
+  ],
+};
