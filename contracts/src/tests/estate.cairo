@@ -178,43 +178,52 @@ fn test_inventory_pages_come_from_the_tables() {
     assert_eq!(PAGES, (PLAN_COUNT + PER_PAGE - 1) / PER_PAGE);
     assert_eq!(locate(0), None);
     assert_eq!(locate(PLAN_COUNT + 1), None);
-    let (page, unit) = locate(1).unwrap();
-    assert_eq!((page, unit), (0, 1));
-    let (page, unit) = locate(PLAN_COUNT).unwrap();
-    assert_eq!(page, (PLAN_COUNT - 1) / PER_PAGE);
-    assert_eq!(count_at(add(0, copies(7, unit)), unit), 7);
+    assert_eq!(locate(1), Some((0, 0)));
+    assert_eq!(
+        locate(PLAN_COUNT), Some(((PLAN_COUNT - 1) / PER_PAGE, (PLAN_COUNT - 1) % PER_PAGE)),
+    );
+    let (_, field) = locate(PLAN_COUNT).unwrap();
+    assert_eq!(count_at(add(0, copies(7, field)), field), 7);
+}
+
+#[test]
+fn test_inventory_fields_sit_in_two_halves() {
+    // Field f at bit 12 x (f % 10) + 128 x (f / 10)
+    let word: u256 = copies(1, 9).into();
+    assert_eq!(word, u256 { low: 0x1000000000000000000000000000, high: 0 });
+    let word: u256 = copies(5, 10).into();
+    assert_eq!(word, u256 { low: 0, high: 5 });
+    let word: u256 = copies(4095, 19).into();
+    assert_eq!(word, u256 { low: 0, high: 0xfff000000000000000000000000000 });
 }
 
 #[test]
 fn test_inventory_add_cuts_each_counter_alone() {
-    // Every plan at 4,000, then 100 more of each: each stops at 4,095, none spills on another
-    let mut full: u256 = 0;
-    let mut hundred: u256 = 0;
-    let mut plan: u8 = 1;
-    while plan <= PER_PAGE {
-        let unit = if plan <= PLAN_COUNT {
-            locate(plan).unwrap().1
-        } else {
-            // The page's last field, past the plans of today: the SWAR covers it too
-            0x1000000000000000000000000000000000000000000000000000000000
-        };
-        full += copies(4000, unit);
-        hundred += copies(100, unit);
-        plan += 1;
+    // Every field at 4,000 (the page's last, field 19, past the plans of today, too), then 100
+    // more of each: each stops at 4,095, none spills on another, across the halves too
+    let mut full: felt252 = 0;
+    let mut hundred: felt252 = 0;
+    let mut field: u8 = 0;
+    while field != PER_PAGE {
+        full += copies(4000, field);
+        hundred += copies(100, field);
+        field += 1;
     }
-    let page = add(full.try_into().unwrap(), hundred);
-    let mut plan: u8 = 1;
-    while plan <= PLAN_COUNT {
-        assert_eq!(count_at(page, locate(plan).unwrap().1), COUNT_MAX);
-        plan += 1;
+    let page = add(full, hundred);
+    let mut field: u8 = 0;
+    while field != PER_PAGE {
+        assert_eq!(count_at(page, field), COUNT_MAX);
+        field += 1;
     }
     // An add of more than 4,095 is cut before it is added
-    let (_, unit) = locate(5).unwrap();
-    assert_eq!(count_at(add(0, copies(60000, unit)), unit), COUNT_MAX);
-    // Neighbours untouched
-    let page = add(add(0, copies(3, locate(4).unwrap().1)), copies(4095, unit));
-    assert_eq!(count_at(page, locate(4).unwrap().1), 3);
-    assert_eq!(count_at(page, locate(6).unwrap().1), 0);
+    assert_eq!(count_at(add(0, copies(60000, 4)), 4), COUNT_MAX);
+    // Neighbours untouched, within a half and across the halves
+    let page = add(add(0, copies(3, 3)), copies(4095, 4));
+    assert_eq!(count_at(page, 3), 3);
+    assert_eq!(count_at(page, 5), 0);
+    let page = add(add(0, copies(4095, 9)), copies(4095, 9));
+    assert_eq!(count_at(page, 9), COUNT_MAX);
+    assert_eq!(count_at(page, 10), 0);
 }
 
 #[test]
@@ -225,23 +234,26 @@ fn test_inventory_has_all_field_by_field() {
     let held = add(0, copies(3, one) + copies(1, two) + copies(4095, last));
     assert!(has_all(held, 0));
     assert!(has_all(held, held));
-    assert!(has_all(held, (copies(3, one) + copies(4095, last)).try_into().unwrap()));
-    assert!(!has_all(held, copies(4, one).try_into().unwrap()));
-    assert!(!has_all(held, copies(2, two).try_into().unwrap()));
+    assert!(has_all(held, copies(3, one) + copies(4095, last)));
+    assert!(!has_all(held, copies(4, one)));
+    assert!(!has_all(held, copies(2, two)));
     // A field short beside fields in excess is still short
-    let asked = copies(1, one) + copies(2, two);
-    assert!(!has_all(held, asked.try_into().unwrap()));
-    // A plan not held at all
+    assert!(!has_all(held, copies(1, one) + copies(2, two)));
+    // A plan not held at all, in either half
     let (_, three) = locate(3).unwrap();
-    assert!(!has_all(held, copies(1, three).try_into().unwrap()));
+    assert!(!has_all(held, copies(1, three)));
+    assert!(!has_all(held, copies(1, 12)));
+    // The top field of the high half
+    let top = add(0, copies(2, 19));
+    assert!(has_all(top, copies(2, 19)));
+    assert!(!has_all(top, copies(3, 19)));
 }
 
 #[test]
 fn test_inventory_plans_in_page() {
-    // Plans 11, 5, 11 and a byte that is no plan (0)
+    // Plans 11, 5, 11 and a byte that is no plan (0); 11 is field 10, the high half's first
     let plans: u64 = 0x0b050b;
-    let added = plans_in_page(plans, 4, 0);
-    let page = add(0, added);
+    let page = add(0, plans_in_page(plans, 4, 0));
     assert_eq!(count_at(page, locate(11).unwrap().1), 2);
     assert_eq!(count_at(page, locate(5).unwrap().1), 1);
     assert_eq!(plans_in_page(plans, 4, 1), 0);
@@ -330,12 +342,12 @@ fn test_found_adds_to_tiles_held_before() {
     let account = deploy_account();
     let starter = starter_index(PLAYER().into());
     let first: u8 = (starter_plans(starter) % 0x100).try_into().unwrap();
-    let (_, unit) = locate(first).unwrap();
+    let (_, field) = locate(first).unwrap();
     let slot = map_entry_address(selector!("stock"), array![PLAYER().into(), 0].span());
-    store(account, slot, array![add(0, copies(4094, unit))].span());
+    store(account, slot, array![add(0, copies(4094, field))].span());
     as_player(account).found();
     // Cut at 4,095, never wrapped
-    assert_eq!(count_at(*estate(account).inventory.at(0), unit), COUNT_MAX);
+    assert_eq!(count_at(*estate(account).inventory.at(0), field), COUNT_MAX);
 }
 
 #[test]
@@ -515,10 +527,10 @@ fn test_stock_add_and_has_all() {
     // Plans 3 and 19 held; another player holds nothing
     let (_, three) = locate(3).unwrap();
     let (_, last) = locate(PLAN_COUNT).unwrap();
-    let asked: felt252 = (copies(4095, three) + copies(1, last)).try_into().unwrap();
+    let asked = copies(4095, three) + copies(1, last);
     assert!(stock.has_all(player, array![asked].span()));
     assert!(!stock.has_all('other', array![asked].span()));
-    let more: felt252 = copies(2, last).try_into().unwrap();
+    let more = copies(2, last);
     assert!(!stock.has_all(player, array![more].span()));
     // No page asks nothing; a page past the plans asks plans that do not exist
     assert!(stock.has_all(player, array![].span()));

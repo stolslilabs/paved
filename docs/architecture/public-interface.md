@@ -1429,8 +1429,9 @@ address) and calls no other contract.
 | `buy_layout_slot(slot: u8, confirmed_price: u32)` | any account | layout slot 1 (100 Cobbles) or 2 (250), in any order | `'Estate: not founded'`, `'Estate: not a slot'`, `'Estate: slot open'`, `'Estate: price changed'`, `'Setup: not enough cobbles'`, in that order |
 | `estate(player_id: felt252) -> Estate` (view) | anyone | `{ level: u8 (0: not founded), slots: u8 (the tiles a layout may hold, the Town Hall counted as one), bought: u8 (bit i: slot i open), inventory: Span<felt252> }` | |
 
-The inventory's pages: plan `p` is the counter of 12 bits at field `(p - 1) % 20` of the page `(p - 1) / 20`, low bits first; 19
-plans are one page. **`purse(player_id) -> Purse` changes shape**: `Purse { cobbles: u64, xp: u32, estate: u8 }`, `estate` the
+The inventory's pages: plan `p` is the counter of 12 bits at field `f = (p - 1) % 20` of the page `(p - 1) / 20`, at bit
+`12 x (f % 10) + 128 x (f / 10)` of the felt (fields 0 to 9 in the low `u128` half, 10 to 19 in the high one); 19 plans are one
+page. **`purse(player_id) -> Purse` changes shape**: `Purse { cobbles: u64, xp: u32, estate: u8 }`, `estate` the
 Town Hall's byte (its level in the low 4 bits, the slots bought above them); a client that decodes `Purse` by its ABI must take
 the new ABI (`@paved/chain` does).
 

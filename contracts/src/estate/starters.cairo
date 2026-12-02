@@ -5,6 +5,7 @@
 //! checks both). The layout itself (its cells and orientations) is `Village`'s (#1189, B5).
 
 use core::poseidon::poseidon_hash_span;
+use paved::helpers::packing::halves;
 
 /// The starter layouts, and the tiles of each (the Town Hall left out).
 pub const STARTER_LAYOUTS: u8 = 64;
@@ -14,9 +15,9 @@ pub const STARTER: felt252 = 'STARTER';
 
 /// The starter layout of `player`: `Poseidon('STARTER', player) % 64`.
 pub fn starter_index(player: felt252) -> u8 {
-    let hash: u256 = poseidon_hash_span([STARTER, player].span()).into();
+    let (low, _) = halves(poseidon_hash_span([STARTER, player].span()));
     // 64 divides 2^128: the low half's 6 low bits are the hash's.
-    (hash.low & 0x3f).try_into().unwrap()
+    (low & 0x3f).try_into().unwrap()
 }
 
 /// The 8 plan codes of the starter layout `index`, one byte each, in game-core's order, low byte

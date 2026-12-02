@@ -217,9 +217,9 @@ pub const CEILING_GRANT: u128 = 491041;
 pub const CEILING_GRANT_LEVEL_UP: u128 = 491041;
 pub const CEILING_PLAYER_LEVEL: u128 = 245759;
 // z46 to z49: the inventory, the Town Hall and the layout slots (#1186, B2, 2026-12-02, test
-// profile), measured + 5 %: found 1,070,367, upgrade_town_hall 482,856, buy_layout_slot 446,952,
+// profile), measured + 5 %: found 1,057,037, upgrade_town_hall 482,856, buy_layout_slot 446,952,
 // estate 266,569.
-pub const CEILING_FOUND: u128 = 1123886;
+pub const CEILING_FOUND: u128 = 1109889;
 pub const CEILING_UPGRADE_TOWN_HALL: u128 = 506999;
 pub const CEILING_BUY_LAYOUT_SLOT: u128 = 469300;
 pub const CEILING_ESTATE: u128 = 279898;

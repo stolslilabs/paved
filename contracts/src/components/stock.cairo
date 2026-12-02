@@ -32,12 +32,12 @@ pub mod StockComponent {
         fn add(
             ref self: ComponentState<TContractState>, player_id: felt252, plan: u8, n: u16,
         ) -> u16 {
-            let (page, unit) = inventory::locate(plan).expect(errors::INVALID_PLAN);
+            let (page, field) = inventory::locate(plan).expect(errors::INVALID_PLAN);
             let held = inventory::add(
-                self.stock.read((player_id, page)), inventory::copies(n, unit),
+                self.stock.read((player_id, page)), inventory::copies(n, field),
             );
             self.stock.write((player_id, page), held);
-            inventory::count_at(held, unit)
+            inventory::count_at(held, field)
         }
 
         /// Adds one copy of each of the `count` plans packed in `plans` (a byte each): one read and
