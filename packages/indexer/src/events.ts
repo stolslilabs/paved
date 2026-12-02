@@ -522,6 +522,9 @@ export const IGNORED = [
   // receipt. Known by name so that the strict decoder never halts on a Challenge that emits them.
   "Queued",
   "VrfProviderSet",
+  // The owner's choice of the Engine class that Challenge and Story run by library call (#1211, A7, `set_engine_class` and
+  // the constructor). No table reads it. Known by name so that the strict decoder never halts on a contract that emits it.
+  "EngineClassSet",
   // The village rewards (#642, docs/architecture/village-rewards.md): the owner's wiring of Missions to `Rewards` (`set_rewards`),
   // and the minimum tier of a skin (`set_skin_tier`, a past event of Setup: #1182 removed the tiers). No table reads them.
   // Known by name so that the strict decoder never halts on a contract that emits them.

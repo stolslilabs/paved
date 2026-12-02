@@ -387,6 +387,40 @@
   },
   {
     "type": "impl",
+    "name": "EngineHostImpl",
+    "interface_name": "paved::engine::IEngineHost"
+  },
+  {
+    "type": "interface",
+    "name": "paved::engine::IEngineHost",
+    "items": [
+      {
+        "type": "function",
+        "name": "set_engine_class",
+        "inputs": [
+          {
+            "name": "class_hash",
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "engine_class",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
     "name": "OwnableImpl",
     "interface_name": "paved::components::ownable::IOwnable"
   },
@@ -448,6 +482,10 @@
       {
         "name": "missions_address",
         "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "engine_class",
+        "type": "core::starknet::class_hash::ClassHash"
       }
     ]
   },
@@ -772,6 +810,36 @@
   },
   {
     "type": "event",
+    "name": "paved::components::campaigns::CampaignsComponent::Event",
+    "kind": "enum",
+    "variants": []
+  },
+  {
+    "type": "event",
+    "name": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "class_hash",
+        "type": "core::starknet::class_hash::ClassHash",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::engine_host::EngineHostComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "EngineClassSet",
+        "type": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::systems::story::Story::MissionsSet",
     "kind": "struct",
     "members": [
@@ -906,6 +974,16 @@
       {
         "name": "UpgradeableEvent",
         "type": "openzeppelin_upgrades::upgradeable::UpgradeableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "CampaignsEvent",
+        "type": "paved::components::campaigns::CampaignsComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "EngineHostEvent",
+        "type": "paved::components::engine_host::EngineHostComponent::Event",
         "kind": "flat"
       },
       {

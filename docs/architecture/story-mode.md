@@ -101,7 +101,10 @@ StoryMove { discard: bool, orientation: u8, x: u32, y: u32 }
 
 Calldata: 3 + 4 x tiles felts (291 for the whole deck; the limit is 5,000).
 
-The replay (`Story::replay`), in a new game of `Story`'s storage, with no random draw:
+The replay, in a new game of `Story`'s storage, with no random draw. Since #1211 (A7) it is one library call to
+`Engine` for the whole run (`IEngine::replay`, a new board not kept, every move checked and fitted; the class hash is
+the owner's, `set_engine_class`); `Story` checks each built move's orientation and position first, with its own
+errors, and turns the moves into the engine's list (`CampaignsComponent`, `board`):
 
 1. The starter is written as tile 1 (from constants, `placement::place_starter`, when it is the usual one; otherwise
    placed on the structure state like any written tile), then the placed tiles from id 200 (`PLACED_ID`, the client's

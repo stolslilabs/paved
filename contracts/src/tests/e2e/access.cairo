@@ -277,6 +277,9 @@ fn test_access_daily_surrender_reverts_on_another_players_game() {
 /// A non-zero address for the constructor checks, which do not call `Missions`.
 const MISSIONS: felt252 = 'missions';
 
+/// A non-zero class hash for the constructor checks that revert before the engine's is read.
+const ENGINE: felt252 = 'engine';
+
 /// The first felt of the panic raised by the constructor of `name` deployed with `calldata`.
 fn constructor_panic(name: ByteArray, calldata: Array<felt252>) -> felt252 {
     let class = declare(name).unwrap().contract_class();
@@ -290,7 +293,7 @@ fn test_access_daily_constructor_reverts_on_zero_token() {
     let owner: felt252 = OWNER().into();
     assert(
         constructor_panic(
-            "Challenge", array![owner, 0, MISSIONS, setup::engine_class()],
+            "Challenge", array![owner, 0, MISSIONS, ENGINE],
         ) == 'Challenge: token is zero',
         'Access: token',
     );
@@ -303,7 +306,7 @@ fn test_access_daily_constructor_reverts_on_zero_setup() {
     let token: felt252 = ANYONE().into();
     assert(
         constructor_panic(
-            "Challenge", array![owner, token, 0, setup::engine_class()],
+            "Challenge", array![owner, token, 0, ENGINE],
         ) == 'Challenge: missions is zero',
         'Access: challenge missions',
     );
@@ -369,7 +372,7 @@ fn test_access_constructors_revert_on_zero_owner() {
     );
     assert(
         constructor_panic(
-            "Challenge", array![0, token, MISSIONS, setup::engine_class()],
+            "Challenge", array![0, token, MISSIONS, ENGINE],
         ) == 'Ownable: new owner is zero',
         'Access: challenge owner',
     );
