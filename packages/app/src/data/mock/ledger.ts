@@ -1992,8 +1992,8 @@ export class MockLedger {
           this.chatSubscribers.delete(sub);
         };
       },
-      send: async (player, id, text) => {
-        const message = await this.chatWrite(player, (write) => chat.sendIn(write, id, text));
+      send: async (player, id, text, replyTo = null) => {
+        const message = await this.chatWrite(player, (write) => chat.sendIn(write, id, text, replyTo));
         this.tellChat(id, message, "message");
         return this.chatRead(player, (stored, w) => chat.messageView(stored, w, player, id, message))!;
       },

@@ -135,9 +135,10 @@ describe("/chat on the mock (#955, a page since #973)", { timeout: slow(60_000) 
     // The rate limit: Send waits, counting down.
     await userEvent.type(await field("World"), "again");
     expect(await screen.findByRole("button", { name: "Send, in 5 s" }, T(5_000))).toBeDisabled();
-    // No Delete (CHAT-PAGE: a message stays on the ledger): one's own message has no menu at all.
+    // No Delete (CHAT-PAGE: a message stays on the ledger): one's own message's menu has Reply alone.
     const row = mine.closest("li") as HTMLElement;
-    expect(within(row).queryByRole("button", { name: "More for You's message" })).toBeNull();
+    await userEvent.click(within(row).getByRole("button", { name: "More for You's message" }));
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Reply"]);
   });
 
   it("reports a message, mutes its author (their messages go), and unmutes them from the page's menu", async () => {

@@ -30,6 +30,7 @@ import {
   privateRefusal,
   privateStanding,
   reachesDirectly,
+  replyRefusal,
   reportRefusal,
   sendRefusal,
   sortConversations,
@@ -69,7 +70,7 @@ import {
   type MessagingKeyPair,
   type PublicMessagingKey,
 } from "@paved/game-core/e2e";
-import { ChatRefusedError, type ChatEncryption, type ChatMessage, type ChatOverview, type ChatPage, type ChatPageHead, type ChatWriteRefusal, type ConversationSummary, type GuildAnnouncement, type GuildLogEntry, type PublicProfile } from "../social-source";
+import { ChatRefusedError, type ChatAuthor, type ChatEncryption, type ChatMessage, type ChatReplyTarget, type ChatOverview, type ChatPage, type ChatPageHead, type ChatWriteRefusal, type ConversationSummary, type GuildAnnouncement, type GuildLogEntry, type PublicProfile } from "../social-source";
 import { CHAT_FILTER_WORDS, GUILD_LINES, REPLY_LINES, REQUEST_LINES, WORLD_LINES } from "./chat-lines";
 import { community, communityMember } from "./community";
 import type { GuildPeople, GuildWorld, StoredGuild, StoredLogEntry } from "./guilds";
@@ -125,9 +126,10 @@ const EVENT_KINDS: ReadonlySet<string> = new Set(["joined", "left", "kicked", "p
 
 /**
  * A message as stored: a device player's, or a community player's the mock made (an answer, a request). The World's holds its
- * text; a guild's or private one holds its envelope only (`sealed`, #997), never its text.
+ * text; a guild's or private one holds its envelope only (`sealed`, #997), never its text. A reply's target (`replyTo`, the ID
+ * of the message it answers) is beside the World's text; a sealed reply's is in its envelope's header, which binds it.
  */
-export type StoredChatMessage = { id: string; author: string; at: number; deleted: boolean } & ({ text: string; sealed?: undefined } | { sealed: Envelope; text?: undefined });
+export type StoredChatMessage = { id: string; author: string; at: number; deleted: boolean } & ({ text: string; replyTo?: string; sealed?: undefined } | { sealed: Envelope; text?: undefined; replyTo?: undefined });
 
 /** A message a report reveals (#997, point 7): its text and franking key, and whether its commitment matches (null: public). */
 export interface RevealedMessage {
@@ -424,10 +426,12 @@ function epochKeyOfAny(chat: StoredChat, w: ChatWorld, record: EpochRecord): Uin
  * Seals a message of `sender` in a guild's or private conversation (#997): with the conversation's key from the sender's latest
  * key and the other's in the directory, or with the guild's latest epoch; the header carries the sender's next counter.
  */
-function sealIn(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Conversation, sender: string, text: string, at: number): Envelope {
+function sealIn(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Conversation, sender: string, text: string, at: number, replyTo: string | null = null): Envelope {
   const counterKey = sideKey(id, sender);
   const counter = (chat.counters[counterKey] ?? 0) + 1;
   chat.counters[counterKey] = counter;
+  // A reply's target, in the header (bound by the seal); a message that answers none has no such field.
+  const reply = replyTo === null ? {} : { replyTo };
   if (c.kind === "private") {
     const other = otherPlayer(id, sender)!;
     ensureKey(chat, w, sender);
@@ -435,12 +439,12 @@ function sealIn(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Conversat
     const versions = privateVersions(id, sender, directoryOf(chat, w, sender)!.version, directoryOf(chat, w, other)!.version);
     const k = privateKeyFor(chat, w, id, sender, versions);
     if (!k) throw new Error("mock chat: no conversation key");
-    return seal(k, { conversation: id, sender: key(sender), versions, at, counter }, text);
+    return seal(k, { conversation: id, sender: key(sender), versions, at, counter, ...reply }, text);
   }
   const latest = chat.epochs[id]?.at(-1);
   const epochKey = latest && (epochKeyFor(chat, w, latest, sender) ?? epochKeyOfAny(chat, w, latest));
   if (!latest || !epochKey) throw new Error("mock chat: no epoch to seal with");
-  return seal(guildMessageKey(epochKey, id, latest.epoch), { conversation: id, sender: key(sender), epoch: latest.epoch, at, counter }, text);
+  return seal(guildMessageKey(epochKey, id, latest.epoch), { conversation: id, sender: key(sender), epoch: latest.epoch, at, counter, ...reply }, text);
 }
 
 /** Opens a sealed message of `author` in `id` with `viewer`'s keys, or null: a key they do not hold, or a mismatch. */
@@ -625,9 +629,22 @@ interface Line {
   /** The viewer's keys do not open it, or its commitment does not match (#997, point 6). */
   unreadable: boolean;
   event: StoredLogEntry | null;
+  /** A reply: the ID of the message it answers (a sealed one's from its header, true once it opens); else null. */
+  replyTo: string | null;
 }
 
-const asLine = (m: StoredChatMessage): Line => ({ id: m.id, author: m.author, at: m.at, deleted: m.deleted, text: m.text ?? "", sealed: m.sealed ?? null, opened: null, unreadable: false, event: null });
+const asLine = (m: StoredChatMessage): Line => ({
+  id: m.id,
+  author: m.author,
+  at: m.at,
+  deleted: m.deleted,
+  text: m.text ?? "",
+  sealed: m.sealed ?? null,
+  opened: null,
+  unreadable: false,
+  event: null,
+  replyTo: m.replyTo ?? m.sealed?.header.replyTo ?? null,
+});
 
 /** Every line a conversation keeps at `w.now` (`CHAT_KEPT`), oldest first, before any viewer's filter. */
 function linesOf(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Conversation): Line[] {
@@ -646,7 +663,7 @@ function linesOf(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Conversa
     const from = Math.max(g.createdAt, Math.min(...memberships.map((m) => m.from)));
     const events: Line[] = g.log
       .filter((e) => EVENT_KINDS.has(e.kind) && e.at >= g.createdAt && e.at <= w.now)
-      .map((e): Line => ({ id: `e${e.at}-${e.kind}-${e.actor}-${e.target ?? ""}`, author: e.actor, text: "", at: e.at, deleted: false, sealed: null, opened: null, unreadable: false, event: e }));
+      .map((e): Line => ({ id: `e${e.at}-${e.kind}-${e.actor}-${e.target ?? ""}`, author: e.actor, text: "", at: e.at, deleted: false, sealed: null, opened: null, unreadable: false, event: e, replyTo: null }));
     const drawnLines = Number.isFinite(from) ? drawnBack(GUILD_SLOT_S, from, w.now, CHAT_KEPT.guild, (slot) => guildLine(g, memberships, slot)) : [];
     lines = [...drawnLines.map(mark), ...events, ...stored];
   }
@@ -784,11 +801,30 @@ const logEntryOf = (w: ChatWorld, e: StoredLogEntry): GuildLogEntry => ({
   rank: e.rank ?? null,
 });
 
-/** A line as `viewer` sees it. */
-function viewOf(chat: StoredChat, w: ChatWorld, id: ConversationId, kind: ChatKind, viewer: string, l: Line, guild: StoredGuild | null): ChatMessage {
-  if (l.event) return { id: l.id, conversation: id, kind: "event", author: null, text: "", at: l.at, deleted: false, unreadable: false, event: logEntryOf(w, l.event), mine: false, mayDelete: false, mayReport: false };
-  const profile = w.people(l.author);
-  const authorGuild = guildOfKey(w.guilds, l.author);
+/** A message's author as the conversations show them. */
+function authorOf(w: ChatWorld, address: string): ChatAuthor {
+  const profile = w.people(address);
+  const guild = guildOfKey(w.guilds, address);
+  return { address: profile.address, name: profile.name, look: profile.look, level: profile.level, league: profile.league, guildTag: guild ? guildTag(guild.id) : null };
+}
+
+/**
+ * What a reply shows `viewer` of the message it answers (`target`: that line as they read it, or null when they do not: gone
+ * from what the conversation keeps, from before they joined the guild, an event, or hidden from them). A hidden author's
+ * words are not shown through a reply to them either.
+ */
+function replyTargetOf(chat: StoredChat, w: ChatWorld, kind: ChatKind, viewer: string, id: string, target: Line | null): ChatReplyTarget {
+  const none = { id, author: null, text: "", mine: false } as const;
+  if (!target || target.event !== null || !shows(chat, w, kind, viewer, target)) return { ...none, state: "unavailable" };
+  if (target.deleted) return { ...none, state: "deleted" };
+  const told = { id, author: authorOf(w, target.author), mine: key(target.author) === key(viewer) };
+  return target.unreadable ? { ...told, text: "", state: "unreadable" } : { ...told, text: target.text, state: "shown" };
+}
+
+/** A line as `viewer` sees it; `replyTo`: what it shows of the message it answers, if it is a reply. */
+function viewOf(chat: StoredChat, w: ChatWorld, id: ConversationId, kind: ChatKind, viewer: string, l: Line, guild: StoredGuild | null, replyTo: ChatReplyTarget | null): ChatMessage {
+  if (l.event)
+    return { id: l.id, conversation: id, kind: "event", author: null, text: "", at: l.at, deleted: false, unreadable: false, event: logEntryOf(w, l.event), replyTo: null, mine: false, mayDelete: false, mayReport: false };
   const mine = key(l.author) === key(viewer);
   const ranks = kind === "guild" ? { rank: rankIn(guild, viewer), authorRank: rankIn(guild, l.author) } : {};
   const reported = chat.reports.some((r) => r.reporter === key(viewer) && r.conversation === id && r.message === l.id);
@@ -796,12 +832,13 @@ function viewOf(chat: StoredChat, w: ChatWorld, id: ConversationId, kind: ChatKi
     id: l.id,
     conversation: id,
     kind: "message",
-    author: { address: profile.address, name: profile.name, look: profile.look, level: profile.level, league: profile.league, guildTag: authorGuild ? guildTag(authorGuild.id) : null },
+    author: authorOf(w, l.author),
     text: l.deleted || l.unreadable ? "" : l.text,
     at: l.at,
     deleted: l.deleted,
     unreadable: !l.deleted && l.unreadable,
     event: null,
+    replyTo,
     mine,
     mayDelete: deleteRefusal(kind, { address: viewer, ...ranks }, l) === null,
     mayReport: !l.unreadable && reportRefusal(viewer, l, "spam", reported) === null,
@@ -832,9 +869,11 @@ function readableLines(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Co
 
 /** The lines of a conversation `viewer` sees, as they see them, oldest first. */
 function visibleOf(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Conversation, viewer: string, guild: StoredGuild | null): ChatMessage[] {
-  return readableLines(chat, w, id, c, viewer, guild)
-    .filter((l) => shows(chat, w, c.kind, viewer, l))
-    .map((l) => viewOf(chat, w, id, c.kind, viewer, l, guild));
+  const lines = readableLines(chat, w, id, c, viewer, guild);
+  const byId = new Map(lines.map((l) => [l.id, l] as const));
+  // A reply's target only of a message shown whole: a deleted or unreadable one says nothing of what it answered.
+  const replyOf = (l: Line) => (l.replyTo === null || l.deleted || l.unreadable ? null : replyTargetOf(chat, w, c.kind, viewer, l.replyTo, byId.get(l.replyTo) ?? null));
+  return lines.filter((l) => shows(chat, w, c.kind, viewer, l)).map((l) => viewOf(chat, w, id, c.kind, viewer, l, guild, replyOf(l)));
 }
 
 const unreadOf = (messages: readonly ChatMessage[], viewer: string, readAt: number): number =>
@@ -1020,8 +1059,11 @@ function readableOrRefuse(w: ChatWorld, id: ConversationId, player: string) {
   return r ?? refuse(c.kind === "guild" ? "not-in-guild" : "not-found");
 }
 
-/** Sends a message; answers its ID. The text is kept in its normal form, filtered (`filterWords`). */
-export function sendIn({ chat, w, player }: ChatWrite, id: ConversationId, text: string): string {
+/**
+ * Sends a message; answers its ID. The text is kept in its normal form, filtered (`filterWords`). `replyTo`: the message it
+ * answers, one the player sees there, not deleted (game-core's `replyRefusal`, after the text's and the conversation's rules).
+ */
+export function sendIn({ chat, w, player }: ChatWrite, id: ConversationId, text: string, replyTo: string | null = null): string {
   const r = readableOrRefuse(w, id, player);
   const sent = sentBy(chat, id, player);
   const pair = r.c.kind === "private" ? pairOf(chat, w, id, player, r.other!) : undefined;
@@ -1032,8 +1074,14 @@ export function sendIn({ chat, w, player }: ChatWrite, id: ConversationId, text:
   const kept = filterWords(normal, CHAT_FILTER_WORDS);
   const refused = messageTextRefusal(text) ?? sendRefusal(r.c, { level: w.people(player).level, guild: r.guild?.id ?? null }, kept, sent, w.now, pair);
   if (refused) refuse(refused, refused === "too-fast" || refused === "per-minute" ? nextSendAt(r.c.kind, sent, w.now) : null);
+  if (replyTo !== null) {
+    const target = readableLines(chat, w, id, r.c, player, r.guild).find((l) => l.id === replyTo && l.event === null && shows(chat, w, r.c.kind, player, l));
+    const refusedReply = replyRefusal(target ?? null);
+    if (refusedReply) refuse(refusedReply);
+  }
   const head = { id: `m${chat.nextId++}`, author: key(player), at: w.now, deleted: false };
-  const message: StoredChatMessage = r.c.kind === "world" ? { ...head, text: kept } : { ...head, sealed: sealIn(chat, w, id, r.c, player, normal, w.now) };
+  const message: StoredChatMessage =
+    r.c.kind === "world" ? { ...head, text: kept, ...(replyTo === null ? {} : { replyTo }) } : { ...head, sealed: sealIn(chat, w, id, r.c, player, normal, w.now, replyTo) };
   chat.messages[id] = keepMessages(r.c.kind, [...(chat.messages[id] ?? []), message]);
   // Writing in private answers a request, and opens the conversation on the player's side.
   if (r.c.kind === "private") chat.sides[sideKey(id, player)] = { accepted: true, declined: false };

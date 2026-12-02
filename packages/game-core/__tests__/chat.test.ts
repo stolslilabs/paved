@@ -31,6 +31,7 @@ import {
   privateStanding,
   rateRefusal,
   reachesDirectly,
+  replyRefusal,
   reportRefusal,
   sendRefusal,
   sortConversations,
@@ -242,6 +243,16 @@ describe("reporting a message", () => {
     expect(reportRefusal(A, { ...m, deleted: true }, "spam", false)).toBe("deleted");
     expect(reportRefusal(A, m, "rude", false)).toBe("reason");
     expect(reportRefusal(A, m, "spam", true)).toBe("reported-already");
+  });
+});
+
+describe("replying to a message", () => {
+  it("one the sender sees, not deleted", () => {
+    expect(replyRefusal({ author: B, deleted: false })).toBeNull();
+    // One's own too.
+    expect(replyRefusal({ author: A, deleted: false })).toBeNull();
+    expect(replyRefusal({ author: B, deleted: true })).toBe("deleted");
+    expect(replyRefusal(null)).toBe("not-found");
   });
 });
 

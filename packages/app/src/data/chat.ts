@@ -13,7 +13,7 @@ import { useDataSources } from "./sources";
 // `subscribe`, which a socket can serve, #956); the overview is read again when anything comes to the player. The Chat tab's
 // chunk carries them, not the home's.
 
-export type { ChatAuthor, ChatEvent, ChatMessage, ChatOverview, ChatPage, ChatPageHead, ChatSource, ChatWriteRefusal, ConversationSummary } from "./social-source";
+export type { ChatAuthor, ChatEvent, ChatMessage, ChatOverview, ChatPage, ChatPageHead, ChatReplyTarget, ChatSource, ChatWriteRefusal, ConversationSummary } from "./social-source";
 export { ChatRefusedError } from "./social-source";
 export { chatKeys, useChatOverview } from "./chat-overview";
 
@@ -33,7 +33,14 @@ export function applyChatEvent(data: ConversationPages | undefined, event: ChatE
   if (!data || data.pages.length === 0 || data.pages[0] === null) return data;
   const [latest, ...older] = data.pages as [ChatPage, ...(ChatPage | null)[]];
   if (event.type === "deleted") {
-    const gone = (p: ChatPage): ChatPage => ({ ...p, messages: p.messages.map((m) => (m.id === event.id ? { ...m, deleted: true, text: "", mayDelete: false, mayReport: false } : m)) });
+    // The message itself, and what the replies to it show of it.
+    const gone = (p: ChatPage): ChatPage => ({
+      ...p,
+      messages: p.messages.map((m) => {
+        if (m.id === event.id) return { ...m, deleted: true, text: "", replyTo: null, mayDelete: false, mayReport: false };
+        return m.replyTo?.id === event.id ? { ...m, replyTo: { ...m.replyTo, state: "deleted", author: null, text: "", mine: false } } : m;
+      }),
+    });
     return { ...data, pages: [{ ...gone(latest), ...event.head }, ...older.map((p) => p && gone(p))] };
   }
   const message = event.message;

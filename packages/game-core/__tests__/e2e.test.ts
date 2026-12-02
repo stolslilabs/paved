@@ -15,6 +15,7 @@ import {
   conversationKey,
   epochDue,
   guildMessageKey,
+  headerBytes,
   keyBindingTypedData,
   keyPairOf,
   labelledKeyPair,
@@ -148,6 +149,21 @@ describe("a private conversation", () => {
     ];
     expect(open(key, envelope)).not.toBeNull();
     for (const e of changed) expect(open(key, e)).toBeNull();
+  });
+
+  it("binds a reply to the message it answers: its target cannot be changed, added or dropped", () => {
+    const key = conversationKey(DM, ALICE, alice, publicOf(bob));
+    const reply = seal(key, { ...header(), replyTo: "m7" }, "yes");
+    const plain = seal(key, header(), "yes");
+    expect(open(key, reply)!.text).toBe("yes");
+    expect(reply.header.replyTo).toBe("m7");
+    expect(open(key, { ...reply, header: { ...reply.header, replyTo: "m8" } })).toBeNull();
+    const { replyTo: _, ...bare } = reply.header as PrivateHeader;
+    expect(open(key, { ...reply, header: bare })).toBeNull();
+    expect(open(key, { ...plain, header: { ...plain.header, replyTo: "m7" } })).toBeNull();
+    // A message that answers none has the associated data of before the replies.
+    expect(new TextDecoder().decode(headerBytes(header()))).not.toContain("m7");
+    expect(JSON.parse(new TextDecoder().decode(headerBytes(header())))).toHaveLength(6);
   });
 
   it("draws its nonce and franking key afresh: the same text seals differently", () => {
