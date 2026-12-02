@@ -35,12 +35,21 @@ use paved::components::bucketable::{IBucketableDispatcher, IBucketableDispatcher
 use paved::components::leagueable::{
     ILeagueableDispatcher, ILeagueableDispatcherTrait, LeagueRecord, LeagueRecordPacking,
 };
+use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
+use paved::components::schedulable::{
+    ISchedulableAdminDispatcher, ISchedulableAdminDispatcherTrait, ISchedulableDispatcher,
+    ISchedulableDispatcherTrait,
+};
 use paved::components::seasonable::{ISeasonableDispatcher, ISeasonableDispatcherTrait};
 use paved::constants::{self, CENTER};
 use paved::engine::{Board, BoardTile, MoveRandom, ReplayMove};
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
 use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
+use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
+use paved::schedule::clock::{
+    KIND_EXPEDITION, Schedule, default_of, starts_at as schedule_starts_at,
+};
 use paved::seed::SeedSource;
 use paved::systems::avatar::{
     IAvatarDispatcher, IAvatarDispatcherTrait, IAvatarNameDispatcher, IAvatarNameDispatcherTrait,
@@ -236,6 +245,25 @@ pub const CEILING_MM_CLOSE_SEASON: u128 = 2068336;
 // `buy_skin` reads the skin's minimum tier (+66,430 on z11). Measured on the VPS against main the
 // same way (snforge 0.64.0, test profile); those five ceilings are reset to measured + 5 %. The
 // calls of `Rewards` are measured in `src/tests/rewards.cairo` (`test_rewards_gas_*`).
+// SCHEDULABLE (#1183): the calendar's reads on a host that embeds the component, by a call (the
+// call's own cost included; `owner`, a call and one felt read, gives that base). Every read is one
+// felt; before the switch it decodes the schedule in force, after it the next one. Measured on the
+// VPS (snforge 0.64.0, test profile, 2026-12-02): s0 128,970, s1 255,270, s2 275,320, s3 255,270,
+// s4 838,530, s5 275,320, s6 135,620, s7 313,980; + 5 %, rounded up. Release profile: s0 103,110,
+// s1 150,310, s2 155,420, s3 150,310, s4 364,280, s5 155,420, s6 109,500, s7 159,770. The release
+// build of the whole package does not fit the VPS's 15 GB scope, so the release figures were
+// measured on a package of the same sources alone (`schedule/`, `Ownable`, `Schedulable`,
+// `ScheduleHost`, these tests); its test-profile figures are this file's less 5,800 on every read.
+// The alternative of the issue (one schedule a felt, a change refused while a period is open) is
+// compared in `docs/architecture/contracts-v2.md`, section 9.
+pub const CEILING_SCHEDULE_BASE: u128 = 135419;
+pub const CEILING_SCHEDULE_PERIOD_AT: u128 = 268034;
+pub const CEILING_SCHEDULE_PHASE_AT: u128 = 289086;
+pub const CEILING_SCHEDULE_PERIOD_AT_SWITCHED: u128 = 268034;
+pub const CEILING_SCHEDULE_PHASE_AT_SWITCHED: u128 = 289086;
+pub const CEILING_SCHEDULE_VIEW: u128 = 142401;
+pub const CEILING_SCHEDULE_CLOCK_AT: u128 = 329679;
+pub const CEILING_SCHEDULE_SET: u128 = 880457;
 /// Monday 1970-01-12 00:00 UTC: the start of week 1 of the cobbles' calendar.
 pub const WEEK_1: u64 = 950400;
 // p, q, r (sponsor, claim, reclaim) left with the prize (D-20).
@@ -1545,6 +1573,131 @@ fn test_gas_z43_matchmaker_season_start() {
     let after = get_available_gas();
     assert(start == SUMMER_2027, 'not summer 2027');
     report("z43_matchmaker_season_start", before - after, CEILING_MM_SEASON_START);
+}
+
+/// The host of `SchedulableComponent`, its Expedition set at week 2_967's start to the season
+/// calendar from week 2_968; `now` in week 2_967 (`switched` false, the schedule in force) or in
+/// week 2_979 (true, the next one, in the same felt).
+fn schedule_host(switched: bool) -> (IScheduleProbeDispatcher, u64) {
+    let class = declare("ScheduleHost").unwrap().contract_class();
+    let (address, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let weekly = default_of(KIND_EXPEDITION);
+    start_cheat_block_timestamp_global(schedule_starts_at(weekly, 2_967));
+    let season = Schedule {
+        origin: schedule_starts_at(weekly, 2_968),
+        since: 2_968,
+        window_days: 5,
+        phase_day_1: 4,
+        every: 13,
+        phase_of_cycle: 2,
+        ..weekly,
+    };
+    start_cheat_caller_address(address, OWNER());
+    ISchedulableAdminDispatcher { contract_address: address }.set_schedule(KIND_EXPEDITION, season);
+    stop_cheat_caller_address(address);
+    let week = if switched {
+        2_979
+    } else {
+        2_967
+    };
+    let now = schedule_starts_at(weekly, week) + 345600;
+    start_cheat_block_timestamp_global(now);
+    (IScheduleProbeDispatcher { contract_address: address }, now)
+}
+
+/// s0. `owner`: one storage read of a felt, nothing else; the call and a read, as a base.
+#[test]
+fn test_gas_s0_schedule_base() {
+    let (host, _) = schedule_host(false);
+    let owner = IOwnableDispatcher { contract_address: host.contract_address };
+    let before = get_available_gas();
+    let v = owner.owner();
+    let after = get_available_gas();
+    assert(v == OWNER(), 'owner');
+    report("s0_schedule_base", before - after, CEILING_SCHEDULE_BASE);
+}
+
+/// s1. `period_at` before the switch (the schedule in force): one felt read, one division.
+#[test]
+fn test_gas_s1_schedule_period_at() {
+    let (host, now) = schedule_host(false);
+    let before = get_available_gas();
+    let period = host.period_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(period == 2_967, 'period');
+    report("s1_schedule_period_at", before - after, CEILING_SCHEDULE_PERIOD_AT);
+}
+
+/// s2. `phase_at` before the switch: one felt read, one division, the offsets compared.
+#[test]
+fn test_gas_s2_schedule_phase_at() {
+    let (host, now) = schedule_host(false);
+    let before = get_available_gas();
+    let phase = host.phase_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(phase == 0, 'phase');
+    report("s2_schedule_phase_at", before - after, CEILING_SCHEDULE_PHASE_AT);
+}
+
+/// s3. `period_at` after the switch: the same one felt read, the next schedule's half decoded.
+#[test]
+fn test_gas_s3_schedule_period_at_switched() {
+    let (host, now) = schedule_host(true);
+    let before = get_available_gas();
+    let period = host.period_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(period == 2_979, 'period');
+    report("s3_schedule_period_at_switched", before - after, CEILING_SCHEDULE_PERIOD_AT_SWITCHED);
+}
+
+/// s5. `phase_at` after the switch.
+#[test]
+fn test_gas_s5_schedule_phase_at_switched() {
+    let (host, now) = schedule_host(true);
+    let before = get_available_gas();
+    let phase = host.phase_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(phase == 1, 'phase');
+    report("s5_schedule_phase_at_switched", before - after, CEILING_SCHEDULE_PHASE_AT_SWITCHED);
+}
+
+/// s6. `schedule` (view of the ABI): the felt, one read.
+#[test]
+fn test_gas_s6_schedule_view() {
+    let (host, _) = schedule_host(true);
+    let views = ISchedulableDispatcher { contract_address: host.contract_address };
+    let before = get_available_gas();
+    let felt = views.schedule(KIND_EXPEDITION);
+    let after = get_available_gas();
+    assert(felt != 0, 'felt');
+    report("s6_schedule_view", before - after, CEILING_SCHEDULE_VIEW);
+}
+
+/// s7. `clock_at` (view of the ABI) after the switch: one read, period, phase, day and opening.
+#[test]
+fn test_gas_s7_schedule_clock_at() {
+    let (host, now) = schedule_host(true);
+    let views = ISchedulableDispatcher { contract_address: host.contract_address };
+    let before = get_available_gas();
+    let clock = views.clock_at(KIND_EXPEDITION, now);
+    let after = get_available_gas();
+    assert(clock == (2_979, 1, 4, true), 'clock');
+    report("s7_schedule_clock_at", before - after, CEILING_SCHEDULE_CLOCK_AT);
+}
+
+/// s4. `set_schedule` after the switch: the owner, the felt read, the schedule in force taken
+/// from its next half, the felt written, an event.
+#[test]
+fn test_gas_s4_schedule_set() {
+    let (host, _) = schedule_host(true);
+    let weekly = default_of(KIND_EXPEDITION);
+    let back = Schedule { origin: schedule_starts_at(weekly, 2_991), since: 2_991, ..weekly };
+    let admin = ISchedulableAdminDispatcher { contract_address: host.contract_address };
+    start_cheat_caller_address(host.contract_address, OWNER());
+    let before = get_available_gas();
+    admin.set_schedule(KIND_EXPEDITION, back);
+    let after = get_available_gas();
+    report("s4_schedule_set", before - after, CEILING_SCHEDULE_SET);
 }
 
 // A2 (#1180): the engine as one class

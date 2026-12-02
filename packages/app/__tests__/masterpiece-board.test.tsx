@@ -74,7 +74,10 @@ describe("/masterpiece: the week's board", () => {
     // The week ends while the board is open: it reads the clock each second.
     vi.setSystemTime(new Date((masterpieceEndsAt(WEEK) + 60) * 1000));
     await waitFor(() => expect(screen.getByText("The week is over")).toBeInTheDocument(), { timeout: slow(5000) });
-    expect(document.querySelector("[data-slot=masterpiece-strip]")).toHaveTextContent("0 waiting0 to come");
+    // The strip empties on its own render, after the banner: wait for it as well.
+    await waitFor(() => expect(document.querySelector("[data-slot=masterpiece-strip]")).toHaveTextContent("0 waiting0 to come"), {
+      timeout: slow(5000),
+    });
   });
 
   it("sends a player with no board to the week's page", async () => {

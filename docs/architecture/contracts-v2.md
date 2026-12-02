@@ -374,6 +374,60 @@ A pull request that changes an entry point quotes its figure in both profiles (`
 - Not settled here: #1178's open points 1, 2, 4, 5 (the owner's), 6 (#1180 (A2); since settled by D-32) and 7 (#1182
   (A4)).
 
+## 9. The calendar: `Schedulable` (A5, #1183)
+
+- **One packed felt per event kind** (`contracts/src/schedule/packing.cairo`, 248 bits): the schedule in force and the
+  next one from period `until`. A schedule is `origin` and `period` in seconds, a window and up to four phase offsets in
+  whole days, `every` and `phase_of_cycle` (a season calendar: the event runs where `period % every == phase_of_cycle`),
+  and `since`, the index of the period at `origin`, so numbering carries over a change. In seconds a schedule takes 224
+  bits, so two would not fit one felt; in days they do, and every calendar of the client and the design proposal is
+  day-based. The next schedule starts at a boundary of the one in force, so its origin and `since` are derived.
+- **Reads**: one storage read and the arithmetic of `schedule/clock.cairo`, no loop and no call, before and after a
+  switch; an unset kind reads the client's test calendar. game-core's `clock.ts` holds the same functions, checked by
+  `clock-parity.json`.
+- **A change** (`set_schedule`, owner only) applies from a period that has not started, at a boundary of the schedule
+  that applies now: a started period never moves, and the answers of the schedule in force stay.
+- **The past beyond the felt** follows the owner's rules of #1178: "one packed felt per key", "no list in storage is
+  walked", and "logs, rankings and histories are events, read by the indexer". A change made once the next schedule has
+  started drops the one before it; a query before the schedule in force reverts. Each change emits `ScheduleSet` with
+  the whole felt, so the indexer holds every past schedule.
+- **Gas** (`contracts/tests/gas.cairo`, s0 to s7, through a call to a host):
+
+  | Test | Entry point | Test profile | Release |
+  |---|---|---:|---:|
+  | s0 | `owner()`, the call and one felt read (the base) | 128,970 | 103,110 |
+  | s1 / s3 | `period_at`, before / after a switch | 255,270 | 150,310 |
+  | s2 / s5 | `phase_at`, before / after a switch | 275,320 | 155,420 |
+  | s6 | `schedule` | 135,620 | 109,500 |
+  | s7 | `clock_at` | 313,980 | 159,770 |
+  | s4 | `set_schedule` | 838,530 | 364,280 |
+
+  The release build of the whole package does not fit the VPS's 15 GB scope: the release column is measured on a
+  package of the same sources alone (the schedule modules, `Ownable`, `Schedulable`, the test host and these tests),
+  whose test-profile figures are the whole package's less 5,800 on every read. In release a read costs 47k over the
+  call and its felt read.
+- **The two strategies of the issue's proposal 3, measured** (2026-12-02, on that package, same host, same scenario:
+  the season calendar from week 2,968 read in week 2,979; L2 gas through a call). The alternative is a prototype, not
+  merged: one schedule a felt (144 bits: the low half's six fields, the four phases), a change refused while the
+  period is open (`is_open(now)`), the felt replaced at once.
+
+  | Entry point | Two schedules a felt (chosen), test / release | One schedule, refused while open, test / release |
+  |---|---:|---:|
+  | the base (call and felt read) | 123,170 / 103,110 | 123,170 / 103,110 |
+  | `period_at` | 249,470 / 150,310 | 194,090 / 137,260 |
+  | `phase_at` | 269,520 / 155,420 | 214,140 / 142,370 |
+  | `schedule` | 129,820 / 109,500 | 129,820 / 109,500 |
+  | `clock_at` | 308,180 / 159,770 | 252,800 / 146,720 |
+  | `set_schedule` | 814,530 / 364,280 | 678,330 / 318,970 |
+
+  The alternative reads 13,050 cheaper in release (55,380 in the test profile): it decodes eight fields where the
+  chosen felt decodes ten and tests the switch. It is not taken, for what it cannot do: the default calendar (every
+  event every week, open the whole week) is open at every second, so its change would be refused for ever; and once a
+  change is written, the rest of the period it was made in reads with the new schedule, so that period's index becomes
+  the new `since`. The chosen felt keeps the schedule in force until the boundary, so a change is accepted at any time
+  and no started period moves. Decoding the chosen felt in one function (no helper calls) saved 8,970 a read in
+  release and 21,390 in the test profile against the first version.
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its
