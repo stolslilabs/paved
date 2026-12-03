@@ -14,6 +14,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:devnet": "PAVED_DEVNET=1 vitest run --config vitest.devnet.config.ts",
+    "test:rust": "vitest run --config vitest.rust.config.ts",
+    "test:devnet:rust": "PAVED_DEVNET=1 vitest run --config vitest.devnet-rust.config.ts",
     "clean": "rm -rf dist"
   },
   "dependencies": {
