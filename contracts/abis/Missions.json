@@ -402,10 +402,6 @@
       {
         "name": "credit",
         "type": "core::bool"
-      },
-      {
-        "name": "milestones",
-        "type": "core::integer::u8"
       }
     ]
   },
@@ -671,6 +667,20 @@
     ]
   },
   {
+    "type": "struct",
+    "name": "paved::missions::milestones::MilestonePeriod",
+    "members": [
+      {
+        "name": "done",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "claimed",
+        "type": "core::integer::u8"
+      }
+    ]
+  },
+  {
     "type": "interface",
     "name": "paved::systems::missions::IMissionsMilestones",
     "items": [
@@ -730,6 +740,30 @@
         "outputs": [
           {
             "type": "paved::missions::tutorial::Tutorial"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "milestones",
+        "inputs": [
+          {
+            "name": "player_id",
+            "type": "core::felt252"
+          },
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "period",
+            "type": "core::integer::u64"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::missions::milestones::MilestonePeriod"
           }
         ],
         "state_mutability": "view"
@@ -1549,70 +1583,6 @@
   },
   {
     "type": "event",
-    "name": "paved::components::missions::MissionsComponent::MilestoneClaimed",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "player_id",
-        "type": "core::felt252",
-        "kind": "key"
-      },
-      {
-        "name": "kind",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "period",
-        "type": "core::integer::u64",
-        "kind": "data"
-      },
-      {
-        "name": "step",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "cobbles",
-        "type": "core::integer::u32",
-        "kind": "data"
-      },
-      {
-        "name": "balance",
-        "type": "core::integer::u64",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::components::missions::MissionsComponent::TutorialStepClaimed",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "player_id",
-        "type": "core::felt252",
-        "kind": "key"
-      },
-      {
-        "name": "step",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "cobbles",
-        "type": "core::integer::u32",
-        "kind": "data"
-      },
-      {
-        "name": "balance",
-        "type": "core::integer::u64",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
     "name": "paved::components::missions::MissionsComponent::BonusClaimed",
     "kind": "struct",
     "members": [
@@ -1686,16 +1656,6 @@
         "kind": "nested"
       },
       {
-        "name": "MilestoneClaimed",
-        "type": "paved::components::missions::MissionsComponent::MilestoneClaimed",
-        "kind": "nested"
-      },
-      {
-        "name": "TutorialStepClaimed",
-        "type": "paved::components::missions::MissionsComponent::TutorialStepClaimed",
-        "kind": "nested"
-      },
-      {
         "name": "BonusClaimed",
         "type": "paved::components::missions::MissionsComponent::BonusClaimed",
         "kind": "nested"
@@ -1703,6 +1663,94 @@
       {
         "name": "ChallengeOffSet",
         "type": "paved::components::missions::MissionsComponent::ChallengeOffSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::milestone::MilestoneComponent::MilestoneClaimed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "step",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "cobbles",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "balance",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::milestone::MilestoneComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "MilestoneClaimed",
+        "type": "paved::components::milestone::MilestoneComponent::MilestoneClaimed",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::tutorial::TutorialComponent::TutorialStepClaimed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "step",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "cobbles",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "balance",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::tutorial::TutorialComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "TutorialStepClaimed",
+        "type": "paved::components::tutorial::TutorialComponent::TutorialStepClaimed",
         "kind": "nested"
       }
     ]
@@ -1759,6 +1807,16 @@
       {
         "name": "MissionsEvent",
         "type": "paved::components::missions::MissionsComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "MilestoneEvent",
+        "type": "paved::components::milestone::MilestoneComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "TutorialEvent",
+        "type": "paved::components::tutorial::TutorialComponent::Event",
         "kind": "flat"
       },
       {
