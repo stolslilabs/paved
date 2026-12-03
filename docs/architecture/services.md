@@ -184,6 +184,11 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
 - **The indexer's envelope is kept** answer for answer (`version`, `status`, `head`, `behind`, then the rows; 503 with the state
   while `loading`, `rewinding` or `halted`), so `IndexerClient` does not change (#1216's acceptance, I4 #1226).
 - **The social service's errors** are `{ "code", "detail" }` (section 5): `code` stable, `detail` for a human, never parsed.
+- **The wire types** (#1219) are `protocol`'s `wire` module: the indexer's answers and the social service's requests,
+  answers, errors (`SocialError`, its codes one `ErrorCode` enum) and socket frames, as `serde` types. Their TypeScript
+  declaration is generated from them with `ts-rs` and committed as `packages/chain/src/wire.ts` (exported as `wire`);
+  `protocol`'s tests fail when the two differ, and `@paved/indexer`'s typecheck holds the indexer's answers against its
+  `api.ts` until I5 (#1227). A route added by S1 to S5 adds its types there.
 - **Lists use cursors**: an opaque `cursor` in, `next` out (null at the end), with a `limit` capped by the route. The indexer's
   existing `before` and `offset` parameters stay where they are, for `IndexerClient`.
 - **One WebSocket, for messages only**: the World, the player's guild and private conversations, the typing and read marks if

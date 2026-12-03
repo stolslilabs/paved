@@ -8,10 +8,13 @@ use starknet_types_core::felt::Felt;
 
 /// The login's challenge (`social.md` 5.3): the service's origin, its random nonce, an expiry 5 minutes ahead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Login {
     pub origin: String,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub nonce: Felt,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub expiry: u64,
 }
 
@@ -27,14 +30,20 @@ impl TypedMessage for Login {
 /// A World message (`social.md` 5.4): `text_hash` is `string_hash` of the text as written, before the word filter;
 /// `reply_to` the answered message's id, 0 for none; `counter` the sender's own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WorldMessage {
     pub conversation: String,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub sender: Felt,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub text_hash: Felt,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub reply_to: Felt,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub at: u64,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub counter: u128,
 }
 
