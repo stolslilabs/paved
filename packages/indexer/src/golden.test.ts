@@ -1,7 +1,7 @@
 // The golden answers of the read API (#1226): each group below is a database (a scenario of
 // services/crates/indexer/tests/differential/, replayed through this indexer, or none: a fresh indexer, still loading), a
 // server's options, and requests sent as they are written (method, raw target, headers). This server's answers (status,
-// the headers a client reads, the body's bytes) are in services/fixtures/api/<file>.json; the Rust server must give the
+// the headers a client reads, the body's bytes) are in services/crates/indexer/tests/differential/api/<file>.json; the Rust server must give the
 // same (services/crates/indexer/tests/api.rs), and this test keeps this one to them.
 //
 // `PAVED_WRITE_GOLDEN=1 bun run test --filter @paved/indexer -- golden` writes the files instead: a new request, or a
@@ -16,7 +16,7 @@ import { FakeNode } from "./testing/fake-node.ts";
 import { replay, type Scenario } from "./testing/scenario.ts";
 import { indexerOf } from "./testing/setup.ts";
 
-const DIR = fileURLToPath(new URL("../../../services/fixtures/api/", import.meta.url));
+const DIR = fileURLToPath(new URL("../../../services/crates/indexer/tests/differential/api/", import.meta.url));
 const SCENARIOS = fileURLToPath(new URL("../../../services/crates/indexer/tests/differential/", import.meta.url));
 const WRITE = process.env.PAVED_WRITE_GOLDEN === "1";
 

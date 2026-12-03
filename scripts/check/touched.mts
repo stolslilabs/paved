@@ -73,11 +73,9 @@ export const OUTSIDE: Array<{ prefix: string; packages: string[] }> = [
   { prefix: "contracts/src/tests/differential.cairo", packages: ["@paved/game-core"] },
   { prefix: "contracts/src/tests/schedulable.cairo", packages: ["@paved/game-core"] },
   // The protocol crate's SNIP-12 vectors (#1219), replayed by game-core's and chain's tests.
-  { prefix: "services/fixtures/typed-data.json", packages: ["@paved/chain", "@paved/game-core"] },
+  { prefix: "services/fixtures/", packages: ["@paved/chain", "@paved/game-core"] },
   // The differential scenarios of the two indexers (#1225): `differential.test.ts` replays them and checks their dumps.
   { prefix: "services/crates/indexer/tests/differential/", packages: ["@paved/indexer"] },
-  // The read API's golden answers (#1226): `golden.test.ts` records them and checks this server against them.
-  { prefix: "services/fixtures/api/", packages: ["@paved/indexer"] },
 ];
 /** Root files every package reads: a change of one touches them all. */
 const EVERYTHING = ["bun.lock", "package.json", "turbo.json", "tsconfig.base.json"];

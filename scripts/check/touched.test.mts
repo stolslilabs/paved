@@ -46,7 +46,7 @@ test("the differential scenarios of the two indexers touch the TypeScript indexe
 });
 
 test("the read API's golden answers touch the TypeScript indexer and run the Rust checks (#1226)", () => {
-  const p = at(["services/fixtures/api/frame.json"]);
+  const p = at(["services/crates/indexer/tests/differential/api/frame.json"]);
   assert.deepEqual(p.touched, ["@paved/indexer"]);
   assert.equal(p.services, true);
 });

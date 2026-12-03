@@ -81,8 +81,6 @@ jobs:
               - 'packages/indexer/**'
               # The differential scenarios of the two indexers (#1225), replayed by differential.test.ts.
               - 'services/crates/indexer/tests/differential/**'
-              # The read API's golden answers (#1226), recorded and checked by golden.test.ts.
-              - 'services/fixtures/api/**'
               # What the indexer reads from the contracts: the ABIs its decoders are tested against and the
               # deployment file its tests parse. A change of packages/indexer alone runs no contracts job.
               - 'contracts/abis/**'
@@ -115,7 +113,7 @@ jobs:
               - 'contracts/src/tests/schedulable.cairo'
               - 'contracts/fixtures/**'
               # The services' SNIP-12 vectors (#1219), replayed by game-core's and chain's tests.
-              - 'services/fixtures/typed-data.json'
+              - 'services/fixtures/**'
             # The app's Playwright tests (packages/app/e2e): the app they drive and the rules it plays by; bun.lock and the
             # root package.json change the versions the browser runs.
             e2e:

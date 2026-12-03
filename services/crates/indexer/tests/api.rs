@@ -1,4 +1,4 @@
-//! The golden answers of the read API (#1226): `services/fixtures/api/*.json` holds, for each group, a database (a
+//! The golden answers of the read API (#1226): `tests/differential/api/*.json` holds, for each group, a database (a
 //! scenario of `tests/differential/` replayed, or none: a fresh indexer, still loading), a server's options, and requests
 //! with the TypeScript server's answers (`packages/indexer/src/golden.test.ts` records them). This server is started
 //! the same way, asked the same requests byte for byte over a socket, and must give the same status, the same headers
@@ -171,7 +171,7 @@ async fn group_answers(group: &Value) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_golden_answer_is_the_typescript_servers() {
-    let dir = root().join("fixtures/api");
+    let dir = root().join("crates/indexer/tests/differential/api");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())

@@ -7,7 +7,7 @@
 //! `access-control-allow-origin`; each client address has a token bucket (`ratelimit`).
 //!
 //! The bodies are written key by key in the TypeScript server's order, so both give the same bytes: the golden answers of
-//! `services/fixtures/api/` hold the TypeScript server's, and `tests/api.rs` asks this one the same.
+//! `tests/differential/api/` hold the TypeScript server's, and `tests/api.rs` asks this one the same.
 //!
 //! This first part of #1226 serves the frame and `GET /v1/head`; `route` takes the other routes as they are ported.
 
