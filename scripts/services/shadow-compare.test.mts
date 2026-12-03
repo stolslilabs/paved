@@ -1,143 +1,96 @@
 /** The shadow run's comparison (scripts/services/shadow-compare.mts): `node --test scripts/services/shadow-compare.test.mts`. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ATTEMPTS, compare, type Get, quantile, run, type Sample, sampleOf, type Seen, targets, withoutBehind } from "./shadow-compare.mts";
+import { type Clock, compare, type Get, quantile, run, type Sample, sampleOf, type Seen, targets, withoutBehind } from "./shadow-compare.mts";
 
-const HEAD = '{"number":10,"hash":"0xa","timestamp":7}';
+const head = (n: number, hash = `0x${n}`) => `{"number":${n},"hash":"${hash}","timestamp":7}`;
 const seen = (body: string, status = 200, headers: Record<string, string> = { "content-type": "application/json" }): Seen => ({ status, headers, body, ms: 1 });
-const ok = (rest: string, behind = 0, head = HEAD) => `{"version":1,"status":"ok","head":${head},"behind":${behind}${rest}}`;
+const ok = (rest: string, h = head(10), behind = 0) => `{"version":1,"status":"ok","head":${h},"behind":${behind}${rest}}`;
+const none: Sample = { days: [], players: [], games: [], names: [] };
+const eight: Sample = { days: [12, 11], players: Array.from({ length: 8 }, (_, i) => ({ id: `0x${i}`, day: 12 })), games: ["challenge/1"], names: ["ana"] };
+/** A fake indexer at the height `height(target)`; `body(target)` changes an answer. */
+const fake = (height: (t: string) => number, body = (t: string) => `,"t":${JSON.stringify(t)}`): Get => async (_b, t) => seen(ok(body(t), head(height(t))));
+const both = (ts: Get, rust: Get): Get => (base, t) => (base === "ts" ? ts : rust)(base, t);
+const clock = (): Clock & { at: number; slept: number } => {
+  const c = { at: 0, slept: 0, now: () => c.at, sleep: async (ms: number) => { c.at += ms; c.slept += ms; } };
+  return c;
+};
 
-test("behind is left out, and only behind", () => {
-  assert.equal(withoutBehind(ok(',"x":1', 4)), `{"version":1,"status":"ok","head":${HEAD},"x":1}`);
-  assert.equal(withoutBehind('{"version":1,"status":"loading","head":null}'), '{"version":1,"status":"loading","head":null}');
-  // A `behind` deeper in the body is data: kept.
-  const nested = `{"version":1,"status":"ok","head":${HEAD},"rows":{"behind":3}}`;
+test("behind is left out, and only at the envelope", () => {
+  assert.equal(withoutBehind(ok(',"x":1', head(10), 4)), `{"version":1,"status":"ok","head":${head(10)},"x":1}`);
+  const nested = `{"version":1,"status":"ok","head":${head(10)},"rows":{"behind":3}}`;
   assert.equal(withoutBehind(nested), nested);
+  assert.equal(compare("/v1/packs", seen(ok("", head(10), 0)), seen(ok("", head(10), 12))), null);
 });
 
-test("the same answer at the same block, each process at its own distance to the tip, is the same", () => {
-  assert.equal(compare("/v1/packs", seen(ok(',"packs":[]', 0)), seen(ok(',"packs":[]', 12))), null);
+test("only two 200s at two heights are asked again; anything else differing is a difference at once", () => {
+  assert.equal(compare("/t", seen(ok("")), seen(ok("", head(11)))), "moved");
+  const differs = (ts: Seen, rust: Seen) => {
+    const d = compare("/t", ts, rust);
+    assert.ok(d !== null && d !== "moved");
+    return d.what;
+  };
+  assert.equal(differs(seen(ok("")), seen(`{"version":1,"status":"rewinding","head":${head(9)}}`, 503)), "status");
+  assert.equal(differs(seen(ok("")), seen("Internal Server Error", 500, { "content-type": "text/plain" })), "status");
+  assert.ok(differs(seen(ok("")), seen(ok("", head(10, "0xf")))).startsWith("body"));
+  assert.equal(differs(seen(ok("")), seen(ok(""), 200, { "content-type": "application/json", vary: "Origin" })), "header vary");
+  assert.ok(differs(seen(ok(',"a":1,"b":2')), seen(ok(',"b":2,"a":1'))).startsWith("body, from character"));
 });
 
-test("answers at two heights are asked again; the same height with another hash, or no head on one side, is a difference", () => {
-  const other = '{"number":11,"hash":"0xb","timestamp":8}';
-  assert.equal(compare("/v1/packs", seen(ok(',"packs":[]')), seen(ok(',"packs":[1]', 0, other))), "moved");
-  const fork = '{"number":10,"hash":"0xf","timestamp":7}';
-  const forked = compare("/v1/packs", seen(ok(',"packs":[]')), seen(ok(',"packs":[]', 0, fork)));
-  assert.ok(forked !== null && forked !== "moved" && forked.what.startsWith("body"));
-  const loading = compare("/v1/head", seen(ok("")), seen('{"version":1,"status":"loading","head":null}', 503));
-  assert.deepEqual(loading, { target: "/v1/head", what: "status", ts: "200", rust: "503" });
-  const crashed = compare("/v1/packs", seen(ok(',"packs":[]')), seen("Internal Server Error", 500, { "content-type": "text/plain" }));
-  assert.deepEqual(crashed, { target: "/v1/packs", what: "status", ts: "200", rust: "500" });
-});
-
-test("a status, a header a client reads, the body's bytes and the keys' order are differences", () => {
-  const a = seen(ok(',"a":1,"b":2'));
-  assert.deepEqual(compare("/t", a, seen(ok(',"a":1,"b":2'), 500)), { target: "/t", what: "status", ts: "200", rust: "500" });
-  const d = compare("/t", a, seen(ok(',"a":1,"b":2'), 200, { "content-type": "application/json", vary: "Origin" }));
-  assert.deepEqual(d, { target: "/t", what: "header vary", ts: "(none)", rust: "Origin" });
-  const order = compare("/t", a, seen(ok(',"b":2,"a":1')));
-  assert.ok(order !== null && order !== "moved");
-  assert.ok(order.what.startsWith("body, from character"));
-  assert.ok(order.ts.includes('"a":1') && order.rust.includes('"b":2'));
-});
-
-test("the targets: the lists, the days, the golden player routes for each player, the games and the names", () => {
-  const sample: Sample = { days: [12], players: [{ id: "0xp", day: 12 }], games: ["challenge/3"], names: ["Ana Bel"] };
-  const all = targets(sample);
-  assert.ok(all.includes("/v1/head") && all.includes("/v1/tournaments/12/leaderboard"));
-  assert.ok(all.includes("/v1/players/0xp/quests?day=12") && all.includes("/v1/players/0xp/tournaments/12"));
-  assert.ok(all.includes("/v1/games/challenge/3") && all.includes("/v1/names/Ana%20Bel"));
-  assert.ok(!all.some((t) => t.includes("{")));
+test("the targets (the lists, the days, the golden player routes, the games, the names), and the quantiles", () => {
+  const all = targets({ days: [12], players: [{ id: "0xp", day: 12 }], games: ["challenge/3"], names: ["Ana Bel"] });
+  for (const t of ["/v1/head", "/v1/tournaments/12/leaderboard", "/v1/players/0xp", "/v1/players/0xp/quests?day=12", "/v1/players/0xp/tournaments/12", "/v1/games/challenge/3", "/v1/names/Ana%20Bel"]) assert.ok(all.includes(t), t);
   assert.equal(new Set(all).size, all.length);
+  assert.equal(targets(eight).length, 7 + 6 + 8 * 18 + 2);
+  assert.deepEqual([quantile([], 0.99), quantile([5, 1, 3], 0.5), quantile(Array.from({ length: 100 }, (_, i) => i + 1), 0.99)], [0, 3, 99]);
 });
 
-/** A fake indexer: answers by target, at a served block that the test may move. */
-function fake(answers: Record<string, string>, head = () => HEAD): Get {
-  return async (_base, target) => {
-    const body = answers[target];
-    if (body === undefined) return seen(`{"version":1,"status":"error","error":"not found","state":"ok","head":${head()}}`, 404);
-    return seen(body.replace("HEAD", head()));
-  };
-}
-
-test("the sample reads the latest days' leaderboards, one game per player and the names, from the reference", async () => {
-  const get = fake({
-    "/v1/tournaments?limit=2": ok(',"tournaments":[{"id":12},{"id":11}],"next":null'),
+test("the sample reads the latest days' leaderboards, a game per player and the names, from the reference", async () => {
+  const answers: Record<string, string> = {
+    "/v1/tournaments?limit=2": ok(',"tournaments":[{"id":12},{"id":11}]'),
     "/v1/tournaments/12/leaderboard?limit=2": ok(',"entries":[{"player_id":"0x1","name":"ana"},{"player_id":"0x2","name":null}]'),
-    "/v1/tournaments/11/leaderboard?limit=2": ok(',"entries":[{"player_id":"0x1"},{"player_id":"0x3"}]'),
-    "/v1/players/0x1/games?limit=1": ok(',"games":[{"contract":"challenge","game_id":5}],"next":null'),
-    "/v1/players/0x2/games?limit=1": ok(',"games":[],"next":null'),
-  });
-  assert.deepEqual(await sampleOf(get, "ts", 2), {
-    days: [12, 11],
-    players: [{ id: "0x1", day: 12 }, { id: "0x2", day: 12 }],
-    games: ["challenge/5"],
-    names: ["ana"],
-  });
+    "/v1/tournaments/11/leaderboard?limit=2": ok(',"entries":[{"player_id":"0x3"}]'),
+    "/v1/players/0x1/games?limit=1": ok(',"games":[{"contract":"challenge","game_id":5}]'),
+    "/v1/players/0x2/games?limit=1": ok(',"games":[]'),
+  };
+  const sample = await sampleOf(async (_b, t) => seen(answers[t]!), "ts", 2);
+  assert.deepEqual(sample, { days: [12, 11], players: [{ id: "0x1", day: 12 }, { id: "0x2", day: 12 }], games: ["challenge/5"], names: ["ana"] });
 });
 
-test("a run counts the same answers, asks a moved pair again, and reports a difference", async () => {
-  const empty: Sample = { days: [], players: [], games: [], names: [] };
-  const lists = Object.fromEntries(targets(empty).map((t) => [t, ok(`,"t":${JSON.stringify(t)}`).replace(HEAD, "HEAD")]));
-  // The Rust side is one block behind on its first answer to /v1/head, then catches up; /v1/packs differs.
-  let calls = 0;
-  const later = '{"number":9,"hash":"0x9","timestamp":6}';
-  const ts = fake(lists);
-  const rust = fake({ ...lists, "/v1/packs": ok(',"t":"other"').replace(HEAD, "HEAD") }, () => (calls++ === 0 ? later : HEAD));
-  const get: Get = (base, target) => (base === "ts" ? ts : rust)(base, target);
-  const result = await run(get, "ts", "rust", empty, 0);
-  assert.equal(result.asked, targets(empty).length);
+test("a run: a pair one block apart is asked again; a 500, a dropped request and another body are differences", async () => {
+  let first = true;
+  const rust: Get = async (b, t) => {
+    if (t === "/v1/skins") throw new Error("fetch failed");
+    if (t === "/v1/definitions") return seen("Internal Server Error", 500, { "content-type": "text/plain" });
+    const late = t === "/v1/head" && first;
+    if (late) first = false;
+    return fake(() => (late ? 9 : 10), (x) => (x === "/v1/packs" ? ',"t":"other"' : `,"t":${JSON.stringify(x)}`))(b, t);
+  };
+  const result = await run(both(fake(() => 10), rust), "ts", "rust", none, 0, 60_000, clock());
   assert.deepEqual(result.moved, []);
-  assert.deepEqual(result.differences.map((d) => d.target), ["/v1/packs"]);
-  assert.equal(result.same, result.asked - 1);
-});
-
-test("quantiles by nearest rank", () => {
-  assert.equal(quantile([], 0.99), 0);
-  assert.equal(quantile([5, 1, 3], 0.5), 3);
-  assert.equal(quantile(Array.from({ length: 100 }, (_, i) => i + 1), 0.99), 99);
-});
-
-test("a pair that never meets at one height, or an error on one side, fails the run", async () => {
-  const empty: Sample = { days: [], players: [], games: [], names: [] };
-  const lists = Object.fromEntries(targets(empty).map((t) => [t, ok(`,"t":${JSON.stringify(t)}`).replace(HEAD, "HEAD")]));
-  const behind = '{"number":9,"hash":"0x9","timestamp":6}';
-  let asked = 0;
-  const ts = fake(lists);
-  const rust: Get = async (base, target) => {
-    if (target === "/v1/packs") return seen("Internal Server Error", 500, { "content-type": "text/plain" });
-    if (target === "/v1/definitions") asked++;
-    return fake(lists, () => (target === "/v1/definitions" ? behind : HEAD))(base, target);
-  };
-  const result = await run((base, target) => (base === "ts" ? ts : rust)(base, target), "ts", "rust", empty, 0);
-  assert.equal(asked, ATTEMPTS);
-  assert.deepEqual(result.moved, ["/v1/definitions"]);
   assert.deepEqual(
-    result.differences.map((d) => [d.target, d.what, d.ts, d.rust]),
-    [
-      ["/v1/definitions", `served blocks did not meet in ${ATTEMPTS} attempts`, "10", "9"],
-      ["/v1/packs", "status", "200", "500"],
-    ],
+    result.differences.map((d) => [d.target, d.what.split(",")[0], d.rust.slice(0, 9)]),
+    [["/v1/definitions", "status", "500"], ["/v1/packs", "body", result.differences[1]!.rust.slice(0, 9)], ["/v1/skins", "no answer", "no answer"]],
   );
-  assert.equal(result.same, result.asked - 2);
+  assert.equal(result.same, result.asked - 3);
 });
 
-test("a request one side does not answer is a difference, and the run keeps what it found before and after", async () => {
-  const empty: Sample = { days: [], players: [], games: [], names: [] };
-  const lists = Object.fromEntries(targets(empty).map((t) => [t, ok(`,"t":${JSON.stringify(t)}`).replace(HEAD, "HEAD")]));
-  const ts = fake(lists);
-  const rust: Get = async (base, target) => {
-    if (target === "/v1/skins") throw new Error("fetch failed");
-    return fake({ ...lists, "/v1/packs": ok(',"t":"other"').replace(HEAD, "HEAD") })(base, target);
+test("a lasting skew costs one pair's retries, not the run's, and every pair is reported", async () => {
+  const c = clock();
+  const result = await run(both(fake(() => 10), fake(() => 9)), "ts", "rust", eight, 5_000, 15 * 60_000, c);
+  assert.equal(result.asked, targets(eight).length);
+  assert.equal(result.differences.length, result.asked);
+  assert.ok(result.differences.every((d) => d.what === "served blocks did not meet" && d.ts === "10" && d.rust === "9"));
+  assert.equal(c.slept, 5 * 5_000);
+});
+
+test("past the run's budget the targets left are one difference, and the run still ends with its result", async () => {
+  const c = clock();
+  const slow: Get = async (b, t) => {
+    c.at += 10_000;
+    return fake(() => 10)(b, t);
   };
-  const result = await run((base, target) => (base === "ts" ? ts : rust)(base, target), "ts", "rust", empty, 0);
-  assert.deepEqual(
-    result.differences.map((d) => [d.target, d.what, d.ts, d.rust]),
-    [
-      ["/v1/packs", "body, from character 80", result.differences[0]!.ts, result.differences[0]!.rust],
-      ["/v1/skins", "no answer", "HTTP 200", "no answer: fetch failed"],
-    ],
-  );
-  assert.equal(result.same, result.asked - 2);
+  const result = await run(both(slow, fake(() => 10)), "ts", "rust", eight, 0, 60_000, c);
+  assert.equal(result.asked, 7);
+  assert.deepEqual(result.differences, [{ target: targets(eight)[7], what: "run budget of 60 s spent", ts: `${targets(eight).length - 7} targets not asked`, rust: "" }]);
 });
