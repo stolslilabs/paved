@@ -1,6 +1,6 @@
 //! The milestones of a day and of a week, and the bonus Cobbles of a week (#1191, B7; game-core's
 //! `rules/quests.ts`, #869, #976, #738). Pure: no storage. A period's milestones are claimed once
-//! each, a bit per step in the period's `Progress` (`milestones`), and pay through the purse.
+//! each, a bit per step in the player's `MilestonePeriod` of that kind, and pay through the purse.
 
 use paved::missions::rules::{DAILY, WEEKLY};
 use paved::purse::errors;
@@ -12,24 +12,42 @@ pub const MILESTONE_STEPS: u8 = 2;
 /// 1; #1191 open point 2's default). The day has none (#869).
 pub const BONUS_COBBLES: u32 = 60;
 
-/// A player's day or week for its milestones (one slot, key `(player_id, kind, period)`): the
-/// quests done in it, counted by the reports that complete them, and the milestones claimed (bit
-/// `step`). Layout: `done` [0, 8) · `claimed` [8, 16).
+/// A player's day or week for its milestones, in one reusable slot a kind (key `(player_id,
+/// kind)`, #1178's gas rule 3: no new key a period): the period it holds, the quests done in it,
+/// counted by the reports that complete them, and the milestones claimed (bit `step`). A new
+/// period starts it again (`in_period`). Layout: `period` [0, 64) · `done` [64, 72) · `claimed`
+/// [72, 80).
 #[derive(Copy, Drop, Debug, PartialEq, Serde, Default)]
 pub struct MilestonePeriod {
+    pub period: u64,
     pub done: u8,
     pub claimed: u8,
 }
 
-pub impl MilestonePeriodPacking of starknet::storage_access::StorePacking<MilestonePeriod, u16> {
-    fn pack(value: MilestonePeriod) -> u16 {
-        value.done.into() + value.claimed.into() * 0x100
+const TWO_POW_64: u128 = 0x10000000000000000;
+const TWO_POW_72: u128 = 0x1000000000000000000;
+
+pub impl MilestonePeriodPacking of starknet::storage_access::StorePacking<MilestonePeriod, u128> {
+    fn pack(value: MilestonePeriod) -> u128 {
+        value.period.into() + value.done.into() * TWO_POW_64 + value.claimed.into() * TWO_POW_72
     }
 
-    fn unpack(value: u16) -> MilestonePeriod {
+    fn unpack(value: u128) -> MilestonePeriod {
         MilestonePeriod {
-            done: (value & 0xff).try_into().unwrap(), claimed: (value / 0x100).try_into().unwrap(),
+            period: (value % TWO_POW_64).try_into().unwrap(),
+            done: ((value / TWO_POW_64) % 0x100).try_into().unwrap(),
+            claimed: (value / TWO_POW_72).try_into().unwrap(),
         }
+    }
+}
+
+/// The slot `entry` as period `period`: itself when it holds that period, else that period with
+/// nothing done or claimed (the slot held an earlier one, or none).
+pub fn in_period(entry: MilestonePeriod, period: u64) -> MilestonePeriod {
+    if entry.period == period {
+        entry
+    } else {
+        MilestonePeriod { period, done: 0, claimed: 0 }
     }
 }
 
@@ -96,7 +114,9 @@ pub fn milestone_refusal(kind: u8, step: u8, done: u32, claimed: u8) -> felt252 
 #[cfg(test)]
 mod tests {
     use paved::missions::rules::{DAILY, WEEKLY};
-    use super::{MILESTONE_STEPS, MilestonePeriod, MilestonePeriodPacking, add_done, milestone};
+    use super::{
+        MILESTONE_STEPS, MilestonePeriod, MilestonePeriodPacking, add_done, in_period, milestone,
+    };
 
     #[test]
     fn test_milestones_of_game_core() {
@@ -112,10 +132,20 @@ mod tests {
 
     #[test]
     fn test_period_packing_and_saturation() {
-        let period = MilestonePeriod { done: 255, claimed: 3 };
+        let period = MilestonePeriod { period: 0xffffffffffffffff, done: 255, claimed: 3 };
         assert_eq!(MilestonePeriodPacking::unpack(MilestonePeriodPacking::pack(period)), period);
+        let small = MilestonePeriod { period: 20437, done: 4, claimed: 1 };
+        assert_eq!(MilestonePeriodPacking::unpack(MilestonePeriodPacking::pack(small)), small);
         assert_eq!(add_done(254, 1), 255);
         assert_eq!(add_done(255, 3), 255);
         assert_eq!(add_done(2, 3), 5);
+    }
+
+    #[test]
+    fn test_a_new_period_starts_the_slot_again() {
+        let held = MilestonePeriod { period: 13, done: 4, claimed: 1 };
+        assert_eq!(in_period(held, 13), held);
+        assert_eq!(in_period(held, 14), MilestonePeriod { period: 14, done: 0, claimed: 0 });
+        assert_eq!(in_period(Default::default(), 0), Default::default());
     }
 }

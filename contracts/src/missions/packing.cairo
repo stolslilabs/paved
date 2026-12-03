@@ -310,54 +310,66 @@ pub impl QuestCobblesImpl of QuestCobblesTrait {
     }
 }
 
-/// The most live quests of one kind a period counts towards its milestones (#1191): a day has 5
-/// in game-core (#869), a week 5 (#976). Past it, the list's first ones count.
-pub const MAX_LIVE: u32 = 6;
+/// The most live quests of one kind the cache of a period holds (#1191): a day has 5 in
+/// game-core (#869), a week 5 (#976). A period with more is not cached: each report reads the
+/// list (`pack_live` gives `None`), so every quest live counts.
+pub const MAX_LIVE: u32 = 5;
 
-/// The live quests of a kind in a period, each `(task, total)` (#1191: the reports count the ones
-/// they complete). Packed in one felt: the low half holds the count plus one (`[0, 8)`; 0: not
-/// computed yet) and entries 0 to 2, the high half entries 3 to 5, 40 bits each (`task` [0, 8),
-/// `total` [8, 40)).
-pub fn pack_live(entries: Span<(u32, u32)>) -> felt252 {
-    let mut low: u128 = 0;
+/// The live quests of a kind in period `period`, each `(task, total)` (#1191: the reports count
+/// the ones they complete), in one reusable felt a kind that holds its period. The low half holds
+/// `period` [0, 32), the count plus one [32, 40) (0: nothing kept) and entries 0 and 1, the high
+/// half entries 2 to 4, 40 bits each (`task` [0, 8), `total` [8, 40)). `None`: they do not fit
+/// (more than `MAX_LIVE`, a task past 255 or a period past 32 bits), so nothing is kept.
+pub fn pack_live(period: u64, entries: Span<(u32, u32)>) -> Option<felt252> {
+    if entries.len() > MAX_LIVE || period >= TWO_POW_32.try_into().unwrap() {
+        return Option::None;
+    }
+    let mut low: u128 = period.into() + (entries.len() + 1).into() * TWO_POW_32;
     let mut high: u128 = 0;
-    let mut unit_low: u128 = TWO_POW_8;
+    let mut unit_low: u128 = TWO_POW_40;
     let mut unit_high: u128 = 1;
     let mut count: u32 = 0;
+    let mut fits = true;
     for (task, total) in entries {
-        if count == MAX_LIVE {
+        if *task > 255 {
+            fits = false;
             break;
         }
         let entry: u128 = (*task).into() + (*total).into() * TWO_POW_8;
-        if count < 3 {
+        if count < 2 {
             low += entry * unit_low;
-            if count < 2 {
+            if count < 1 {
                 unit_low *= TWO_POW_40;
             }
         } else {
             high += entry * unit_high;
-            if count < 5 {
+            if count < 4 {
                 unit_high *= TWO_POW_40;
             }
         }
         count += 1;
     }
-    word(low + (count + 1).into(), high)
+    if fits {
+        Option::Some(word(low, high))
+    } else {
+        Option::None
+    }
 }
 
-/// The entries of `pack_live`; `None` for a period not computed yet.
-pub fn unpack_live(value: felt252) -> Option<Array<(u32, u32)>> {
+/// The entries of `pack_live` for period `period`; `None` when the felt holds nothing or another
+/// period.
+pub fn unpack_live(period: u64, value: felt252) -> Option<Array<(u32, u32)>> {
     let (mut low, mut high) = halves(value);
-    let stored = low & MASK_8;
-    if stored == 0 {
+    let stored = (low / TWO_POW_32) & MASK_8;
+    if stored == 0 || (low & MASK_32) != period.into() {
         return Option::None;
     }
-    low = low / TWO_POW_8;
+    low = low / TWO_POW_40;
     let count: u32 = (stored - 1).try_into().unwrap();
     let mut entries: Array<(u32, u32)> = array![];
     let mut i: u32 = 0;
     while i < count {
-        let entry = if i < 3 {
+        let entry = if i < 2 {
             let entry = low & MASK_40;
             low = low / TWO_POW_40;
             entry
@@ -407,13 +419,28 @@ mod live_tests {
 
     #[test]
     fn test_live_round_trip() {
-        assert_eq!(unpack_live(0), Option::None);
+        assert_eq!(unpack_live(0, 0), Option::None);
         let none: Array<(u32, u32)> = array![];
-        assert_eq!(unpack_live(pack_live(none.span())), Option::Some(array![]));
-        let six = array![(1, 1), (2, 8), (3, 4294967295), (4, 3), (19, 10), (20, 15)];
-        assert_eq!(unpack_live(pack_live(six.span())), Option::Some(six.clone()));
-        let mut seven = six.clone();
-        seven.append((1, 2));
-        assert_eq!(unpack_live(pack_live(seven.span())), Option::Some(six));
+        let packed = pack_live(13, none.span()).unwrap();
+        assert_eq!(unpack_live(13, packed), Option::Some(array![]));
+        let five = array![(1, 1), (2, 8), (3, 4294967295), (19, 10), (255, 4294967295)];
+        let packed = pack_live(4294967295, five.span()).unwrap();
+        assert_eq!(unpack_live(4294967295, packed), Option::Some(five.clone()));
+        let packed = pack_live(13, five.span()).unwrap();
+        assert_eq!(unpack_live(13, packed), Option::Some(five.clone()));
+        // Another period: not this one's
+        assert_eq!(unpack_live(14, packed), Option::None);
+        assert_eq!(unpack_live(12, packed), Option::None);
+    }
+
+    #[test]
+    fn test_live_too_many_is_not_kept() {
+        // Six live: kept as none, so each report reads every one from the list
+        let six = array![(1, 1), (1, 1), (1, 100), (1, 100), (1, 100), (1, 1)];
+        assert_eq!(pack_live(13, six.span()), Option::None);
+        let wide = array![(256, 1)];
+        assert_eq!(pack_live(13, wide.span()), Option::None);
+        let one = array![(1, 1)];
+        assert_eq!(pack_live(4294967296, one.span()), Option::None);
     }
 }

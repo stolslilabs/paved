@@ -4,13 +4,14 @@
 //! side); a claim reads that one slot, pays through the `Purse` port and tells the tutorial a day's
 //! milestone was claimed (`Tutorial` port). The rules are `paved::missions::milestones`.
 //!
-//! Storage, flat: `periods` (key `(player_id, kind, period)`, `MilestonePeriod`). Event:
+//! Storage, flat: `periods` (key `(player_id, kind)`, `MilestonePeriod`: one reusable slot a kind,
+//! holding its period). Event:
 //! `MilestoneClaimed`.
 
 #[starknet::component]
 pub mod MilestoneComponent {
     use paved::missions::milestones::{
-        MilestonePeriod, MilestonePeriodPacking, add_done, milestone, milestone_bit,
+        MilestonePeriod, MilestonePeriodPacking, add_done, in_period, milestone, milestone_bit,
         milestone_refusal,
     };
     use paved::missions::rules::DAILY;
@@ -22,9 +23,10 @@ pub mod MilestoneComponent {
 
     #[storage]
     pub struct Storage {
-        /// A player's day or week: its quests done and its milestones claimed; written by the
-        /// reports that complete a quest and by the claims.
-        pub periods: Map<(felt252, u8, u64), MilestonePeriod>,
+        /// A player's current day or week: the period, its quests done and its milestones
+        /// claimed; written by the reports that complete a quest and by the claims. One slot a
+        /// kind, reused by the next period (no new key a day).
+        pub periods: Map<(felt252, u8), MilestonePeriod>,
     }
 
     #[event]
@@ -62,20 +64,21 @@ pub mod MilestoneComponent {
             period: u64,
             count: u8,
         ) {
-            let key = (player_id, kind, period);
-            let mut entry = self.periods.read(key);
+            let key = (player_id, kind);
+            let mut entry = in_period(self.periods.read(key), period);
             entry.done = add_done(entry.done, count);
             self.periods.write(key, entry);
         }
 
         /// The caller claims milestone `step` of its day (`DAILY`) or week (`WEEKLY`) `period`,
-        /// once: the quests done in it reach the milestone's count. One read of the period, one
-        /// call (the purse); a day's milestone is the tutorial's step 7.
+        /// once: the quests done in it reach the milestone's count. One read of the kind's slot,
+        /// one call (the purse); a day's milestone is the tutorial's step 7. A period the slot no
+        /// longer holds (a later one was reported) has nothing done.
         fn claim(ref self: ComponentState<TContractState>, kind: u8, period: u64, step: u8) {
             let player_id: felt252 = get_caller_address().into();
             // [Check] A milestone, not claimed, reached: game-core's order
-            let key = (player_id, kind, period);
-            let mut entry = self.periods.read(key);
+            let key = (player_id, kind);
+            let mut entry = in_period(self.periods.read(key), period);
             let refused = milestone_refusal(kind, step, entry.done.into(), entry.claimed);
             assert(refused == 0, refused);
             let (_, cobbles) = milestone(kind, step).unwrap();
@@ -95,7 +98,7 @@ pub mod MilestoneComponent {
         fn period(
             self: @ComponentState<TContractState>, player_id: felt252, kind: u8, period: u64,
         ) -> MilestonePeriod {
-            self.periods.read((player_id, kind, period))
+            in_period(self.periods.read((player_id, kind)), period)
         }
     }
 }

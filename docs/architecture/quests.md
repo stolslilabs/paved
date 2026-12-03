@@ -643,18 +643,22 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
   to 22); it compares them before and after with the period's live quests and adds the quests whose total it crossed to the
   period's tally (`MilestonePeriod.done`, through the `Milestones` port: one read and one write, only when one was crossed).
   A quest is counted once: a later report starts above its total.
-- **The live quests of a period** (`live`, one felt per kind and period, `pack_live`: up to 6 entries of a task and a total)
-  are computed from the kind's list by the period's first report that needs them, whoever makes it, and kept; every other
-  report reads that one felt. A period with no live quest keeps nothing (the empty list is one read). A listing's change
-  clears the current period's felt: the next report computes it again, and a quest completed before it was listed is not
+- **The live quests of a period** (`live`, one reusable felt per kind that carries its period, `pack_live`: the period, then up
+  to `MAX_LIVE` (5) entries of a task and a total) are computed from the kind's list by the period's first report that needs
+  them, whoever makes it, and kept; every other report of that period reads that one felt, and the next period's first report
+  overwrites it (#1178's gas rule 3: no new key a period). A period with no live quest, or with more than `MAX_LIVE`, keeps
+  nothing: each report reads the list, so every live quest counts for every player (never the first five for some). A
+  listing's change clears the felt: the next report computes it again, and a quest completed before it was listed is not
   counted (game-core's indexer counts what it sees; reported, the owner lists before the period starts).
 - quiver stays (event mode), as open point 1's default: its completion hook needs its storage mode, whose report cost is
   "Cost" above (3.24M to 6.46M L2 gas). The tally costs a game over +131,907 L2 gas with no quest listed (the two lists read)
   and an attack's report +307,366 (the same, and the tutorial's slot written by a player's first attack); with quests live,
   z78 and z79 below.
 - **`claim_milestone(kind, period, step)`**: `kind` 1 a day (`period` its day number), 2 a week (its week number, Monday 00:00
-  UTC from `WEEK_START`). Day: 3 done 10 Cobbles, 5 done 15; week: 3 done 50, 5 done 100. The claim reads the period's one
-  slot (`MilestonePeriod`: `done` and `claimed`, a bit per step). Refusals in game-core's order: `'Missions: no milestone'`,
+  UTC from `WEEK_START`). Day: 3 done 10 Cobbles, 5 done 15; week: 3 done 50, 5 done 100. The claim reads the kind's one
+  slot (`MilestonePeriod`: `period`, `done` and `claimed`, a bit per step), keyed `(player_id, kind)` and reused: the first
+  report of a new period starts it again, so a period's milestones are claimable until the player's next report in a later
+  period, then refused (`'Missions: not reached'`, nothing done in a period the slot no longer holds). Refusals in game-core's order: `'Missions: no milestone'`,
   `'Missions: milestone claimed'`, `'Missions: not reached'`. One call, the purse. A day's milestone is the tutorial's step 7
   (`Tutorial` port). `milestones(player_id, kind, period)` reads the slot (`MilestoneClaimed`).
 

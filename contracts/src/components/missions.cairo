@@ -105,11 +105,12 @@ pub mod MissionsComponent {
         /// (`paved::systems::missions::Record`; the cobbles and the XP are the purse's); written by
         /// `report`, `claim_achievement`, the credits' claims and `spend_credit`.
         pub records: Map<felt252, Record>,
-        /// #1191 (B7). The live quests of a kind (`DAILY`, `WEEKLY`) in a period, each its task and
-        /// total (`paved::missions::packing::pack_live`; 0: not computed): written by the first
-        /// report of the period that needs it, and cleared for the current period by a listing's
-        /// change. The reports count the quests they complete from it.
-        pub live: Map<(u8, u64), felt252>,
+        /// #1191 (B7). The live quests of a kind (`DAILY`, `WEEKLY`) in its current period, each
+        /// its task and total, with that period (`paved::missions::packing::pack_live`; 0 or
+        /// another period: not computed): one reusable felt a kind, written by the first report of
+        /// a period that needs it, and cleared by a listing's change. The reports count the quests
+        /// they complete from it.
+        pub live: Map<u8, felt252>,
         /// #1191 (B7). The deployment has no `Challenge`: a week's credit pays the bonus Cobbles,
         /// a day's has none, and the PvP weeklies count for it. Written by `set_challenge_off`.
         pub challenge_off: bool,
@@ -656,12 +657,13 @@ pub mod MissionsComponent {
 
         /// The live quests of `kind` in `period` (`live`): computed from the kind's list by the
         /// period's first report that needs them (at most `MAX_LISTED` copies read once a period,
-        /// whoever reports), then one read. A period with none keeps nothing.
+        /// whoever reports), then one read. The kind's one felt holds its period: the next period
+        /// computes them again. None live, or more than `MAX_LIVE`: nothing kept, every report
+        /// reads the list, so each live quest counts for every player.
         fn live_quests(
             ref self: ComponentState<TContractState>, kind: u8, period: u64,
         ) -> Array<(u32, u32)> {
-            let key = (kind, period);
-            if let Option::Some(entries) = unpack_live(self.live.read(key)) {
+            if let Option::Some(entries) = unpack_live(period, self.live.read(kind)) {
                 return entries;
             }
             let mut entries: Array<(u32, u32)> = array![];
@@ -671,9 +673,10 @@ pub mod MissionsComponent {
                     entries.append((entry.task, entry.total));
                 }
             }
-            // No live quest: nothing kept, the next report reads the (empty) list again
             if entries.len() != 0 {
-                self.live.write(key, pack_live(entries.span()));
+                if let Option::Some(packed) = pack_live(period, entries.span()) {
+                    self.live.write(kind, packed);
+                }
             }
             entries
         }
@@ -1061,18 +1064,11 @@ pub mod MissionsComponent {
             self.credit_quest(player_id, quest_id, period, entry.cobbles);
         }
 
-        /// Clears the live quests of `kind`'s current period: the next report computes them again
+        /// Clears the live quests of `kind`: the next report computes them again
         /// from the list as it is now (#1191). A quest completed before the change is not counted
         /// again or taken back.
         fn forget_live(ref self: ComponentState<TContractState>, kind: u8) {
-            let time = get_block_timestamp();
-            if kind == WEEKLY {
-                if let Option::Some(week) = week_of(time) {
-                    self.live.write((kind, week), 0);
-                }
-            } else {
-                self.live.write((kind, time / DAY), 0);
-            }
+            self.live.write(kind, 0);
         }
 
         /// Removes the cobbles of a quest, or its listing: its copy, and its id from its kind's

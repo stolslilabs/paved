@@ -283,12 +283,12 @@ fn test_day_milestones_count_the_dailies_done() {
 #[feature("safe_dispatcher")]
 fn test_day_and_week_boundaries() {
     let (missions, _, _) = world();
-    // [Setup] Three games at the day's last second count for it, three at the next day's first
+    // [Setup] A game at the day's last second counts for it (3 done), one at the next day's first
     // second for the next: the dailies of day N + 1 (1, 7, 10, 13, 19) count 1 done there
     let last = (DAY_N + 1) * DAY - 1;
     game(missions, last, 8, 0, 3);
-    game(missions, (DAY_N + 1) * DAY, 0, 0, 0);
     as_player(missions).claim_milestone(DAILY, DAY_N, 0);
+    game(missions, (DAY_N + 1) * DAY, 0, 0, 0);
     expect_refused(safe(missions).claim_milestone(DAILY, DAY_N + 1, 0), errors::NOT_REACHED);
     // [Check] The week: Sunday's last second is week N's, Monday's first is week N + 1's
     let sunday = WEEK_START + (WEEK_N + 1) * WEEK - 1;
@@ -298,6 +298,26 @@ fn test_day_and_week_boundaries() {
     as_player(missions).claim_milestone(WEEKLY, WEEK_N, 0);
     game(missions, sunday + 1, 30, 20000, 5);
     as_player(missions).claim_milestone(WEEKLY, WEEK_N + 1, 0);
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn test_the_next_period_reuses_the_slot() {
+    let (missions, _, _) = world();
+    let view = IMissionsMilestonesDispatcher { contract_address: missions };
+    // [Setup] 3 dailies done on day N, not claimed
+    game(missions, T, 8, 0, 3);
+    assert_eq!(view.milestones(PLAYER().into(), DAILY, DAY_N).done, 3);
+    // [Effect] A report on day N + 1: the kind's one slot now holds that day, 1 done
+    game(missions, T + DAY, 0, 0, 0);
+    let slot = view.milestones(PLAYER().into(), DAILY, DAY_N + 1);
+    assert_eq!((slot.period, slot.done, slot.claimed), (DAY_N + 1, 1, 0));
+    // [Check] Day N is no longer held: nothing done, its milestone not reached
+    let past = view.milestones(PLAYER().into(), DAILY, DAY_N);
+    assert_eq!((past.period, past.done, past.claimed), (DAY_N, 0, 0));
+    expect_refused(safe(missions).claim_milestone(DAILY, DAY_N, 0), errors::NOT_REACHED);
+    // [Check] The refused claim kept day N + 1's count
+    assert_eq!(view.milestones(PLAYER().into(), DAILY, DAY_N + 1).done, 1);
 }
 
 #[test]
@@ -667,4 +687,37 @@ fn test_a_listing_change_counts_from_the_next_report() {
     stop_cheat_caller_address(missions);
     game(missions, T + 1, 8, 0, 0);
     assert_eq!(view.milestones(PLAYER().into(), DAILY, DAY_N).done, 2);
+}
+
+/// More live quests than the cache holds (`MAX_LIVE`): seven dailies on one day, of game targets
+/// 1, 1, 100, 100, 100, 100 and 1 (the review's case). Each report reads them all, so every player
+/// counts the same.
+#[test]
+fn test_more_live_quests_than_kept_count_alike_for_every_player() {
+    let missions = setup_alone();
+    let admin = IMissionsDispatcher { contract_address: missions };
+    let milestones = IMissionsMilestonesDispatcher { contract_address: missions };
+    let totals: Array<u32> = array![1, 1, 100, 100, 100, 100, 1];
+    start_cheat_caller_address(missions, OWNER());
+    let mut id: u32 = 1;
+    for total in totals {
+        let schedule = QuestSchedule { start: 0, end: 0, duration: 86400, interval: 86400 };
+        admin
+            .define_quest(
+                id, schedule, array![QuestTask { task_id: 1, total }].span(), array![].span(),
+            );
+        milestones.list_quest(id);
+        id += 1;
+    }
+    stop_cheat_caller_address(missions);
+    // [Effect] Two players, one game each: three quests done each, the first and the second alike
+    let entries = array![(1, 1)];
+    report_at(missions, PLAYER(), T, entries.clone(), array![(1, 1)]);
+    report_at(missions, ANYONE(), T + 1, entries, array![(1, 1)]);
+    assert_eq!(milestones.milestones(PLAYER().into(), DAILY, DAY_N).done, 3);
+    assert_eq!(milestones.milestones(ANYONE().into(), DAILY, DAY_N).done, 3);
+    // [Check] Both can claim the day's first milestone
+    as_player(missions).claim_milestone(DAILY, DAY_N, 0);
+    start_cheat_caller_address(missions, ANYONE());
+    milestones.claim_milestone(DAILY, DAY_N, 0);
 }
