@@ -74,6 +74,7 @@
         "$TURBO_ROOT$/contracts/fixtures/**",
         "$TURBO_ROOT$/contracts/src/**",
         "$TURBO_ROOT$/services/crates/indexer/tests/differential/**",
+        "$TURBO_ROOT$/services/fixtures/api/**",
         "$TURBO_ROOT$/scripts/**",
         "$TURBO_ROOT$/packages/chain/src/**"
       ],
