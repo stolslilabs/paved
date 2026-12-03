@@ -1,5 +1,6 @@
 {
  "status": "halted",
+ "reason": "the node went back below the kept history: block 9 0xb00900a… is not the node's",
  "served": null,
  "tables": {
   "players": [

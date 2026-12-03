@@ -1,0 +1,3 @@
+[
+{"tests":["the HTTP server > the burst, then 429 with Retry-After and CORS headers, then a refill","the HTTP server > OPTIONS takes a token like a GET","the HTTP server > the header from a loopback peer names the client; each has its own bucket","the HTTP server > rate 0 disables the limit"],"options":{"depth":1000,"range":0,"concurrency":8,"batch":100,"recheck":10},"steps":[{"time":1000001},{"mine":[[[]]]},{"settle":true}]}
+]
