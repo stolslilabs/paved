@@ -54,10 +54,12 @@ import {
   guildMessageKey,
   hexToBytes,
   labelledKeyPair,
+  legacyConversationKey,
   makeEpoch,
   newKeyPair,
   open,
   openEpoch,
+  openLegacy,
   privateVersions,
   publicOf,
   replayedEnvelopes,
@@ -182,7 +184,7 @@ export interface StoredChatPlayer {
 }
 
 export interface StoredChat {
-  version: 2;
+  version: 3;
   nextId: number;
   /** By conversation, oldest first: the device's messages and the ones the mock made. */
   messages: Record<ConversationId, StoredChatMessage[]>;
@@ -219,8 +221,14 @@ export interface StoredChatV1 extends Omit<StoredChat, "version" | "messages" | 
   reports: { reporter: string; conversation: ConversationId; message: string; author: string; text: string; reason: ChatReportReason; at: number }[];
 }
 
-/** A stored chat of either version. */
-export type AnyStoredChat = StoredChat | StoredChatV1;
+/**
+ * The chat as version 2 stored it: sealed with the scheme of before #1220 (`legacyConversationKey`, `openLegacy`). Opened and
+ * sealed again in place on load (`settleChat`).
+ */
+export type StoredChatV2 = Omit<StoredChat, "version"> & { version: 2 };
+
+/** A stored chat of any version. */
+export type AnyStoredChat = StoredChat | StoredChatV2 | StoredChatV1;
 
 /** A membership that ended: who, in which guild, from when to when (seconds). */
 export interface Departure {
@@ -231,7 +239,7 @@ export interface Departure {
 }
 
 export const freshChat = (): StoredChat => ({
-  version: 2,
+  version: 3,
   nextId: 1,
   messages: {},
   deleted: {},
@@ -247,10 +255,10 @@ export const freshChat = (): StoredChat => ({
   counters: {},
 });
 
-/** A stored chat of version 1 or 2, or null when it is neither (then a fresh one serves). */
+/** A stored chat of version 1, 2 or 3, or null when it is none (then a fresh one serves). */
 export function parseChat(stored: unknown): AnyStoredChat | null {
   const c = stored as AnyStoredChat | null | undefined;
-  return c && (c.version === 1 || c.version === 2) && typeof c.messages === "object" && c.messages !== null && Array.isArray(c.mutes) ? c : null;
+  return c && (c.version === 1 || c.version === 2 || c.version === 3) && typeof c.messages === "object" && c.messages !== null && Array.isArray(c.mutes) ? c : null;
 }
 
 /** What the chat reads of the rest of the mock at `now`: anyone's profile, the follows' graph, the guilds, the known players. */
@@ -464,7 +472,7 @@ function openFor(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Conversa
 /** Version 1's chat, sealed in place (#997, point 5): its keys made, its guilds' first epochs, its texts sealed, its reports kept. */
 function upgradeChat(old: StoredChatV1, w: ChatWorld): StoredChat {
   const { messages, reports, ...rest } = structuredClone(old);
-  const next: StoredChat = { ...rest, version: 2, messages: {}, reports: [], keys: {}, rotations: {}, keyChanges: [], epochs: {}, counters: {} };
+  const next: StoredChat = { ...rest, version: 3, messages: {}, reports: [], keys: {}, rotations: {}, keyChanges: [], epochs: {}, counters: {} };
   settleEpochs(next, w);
   for (const [id, list] of Object.entries(messages)) {
     const c = parseConversation(id);
@@ -482,6 +490,44 @@ function upgradeChat(old: StoredChatV1, w: ChatWorld): StoredChat {
     next.messages[id] = list.map((m) => ({ id: m.id, author: m.author, at: m.at, deleted: m.deleted, sealed: sealIn(next, w, id, c, m.author, m.deleted ? "" : m.text, m.at) }));
   }
   next.reports = reports.map(({ text, ...r }) => ({ ...r, revealed: [{ id: r.message, author: r.author, at: r.at, text, frankingKey: null, commitment: null, checked: null }] }));
+  return next;
+}
+
+/**
+ * Version 2's chat, sealed again in place (#1220): each private or guild envelope opened with the scheme of before #1220 and
+ * sealed with the current one, under the same header (its counter and reply kept). One that does not open (a key no longer
+ * held here) is kept as it was: it read as unreadable before too. The reports keep what they revealed and the check made then.
+ */
+function resealChat(old: StoredChatV2, w: ChatWorld): StoredChat {
+  const next: StoredChat = { ...structuredClone(old), version: 3 };
+  const keysOf = (id: ConversationId, c: Conversation, h: Envelope["header"]): [Uint8Array, Uint8Array] | null => {
+    if (c.kind === "private" && "versions" in h) {
+      const [first, second] = c.players;
+      const mine = pairAt(next, w, first, h.versions[0]);
+      const theirs = pairAt(next, w, second, h.versions[1]);
+      const now = privateKeyFor(next, w, id, first, h.versions);
+      return mine && theirs && now ? [legacyConversationKey(id, first, mine, publicOf(theirs)), now] : null;
+    }
+    const record = c.kind === "guild" && "epoch" in h ? next.epochs[id]?.find((e) => e.epoch === h.epoch) : undefined;
+    const epochKey = record && epochKeyOfAny(next, w, record);
+    if (!epochKey || !("epoch" in h)) return null;
+    const k = guildMessageKey(epochKey, id, h.epoch);
+    return [k, k];
+  };
+  for (const [id, list] of Object.entries(next.messages)) {
+    const c = parseConversation(id);
+    if (!c || c.kind === "world") continue;
+    next.messages[id] = list.map((m) => {
+      if (!m.sealed) return m;
+      try {
+        const keys = keysOf(id, c, m.sealed.header);
+        const opened = keys && openLegacy(keys[0], m.sealed);
+        return keys && opened ? { ...m, sealed: seal(keys[1], m.sealed.header, opened.text) } : m;
+      } catch {
+        return m;
+      }
+    });
+  }
   return next;
 }
 
@@ -740,8 +786,8 @@ function sealedBy(chat: StoredChat, w: ChatWorld, id: ConversationId, m: StoredC
  * value, and whether it differs from what is stored (then the reader stores it: keys and epochs must not be made twice).
  */
 export function settleChat(chat: AnyStoredChat, w: ChatWorld, player: string | null = null): { chat: StoredChat; changed: boolean } {
-  let changed = chat.version === 1;
-  const next: StoredChat = chat.version === 1 ? upgradeChat(chat, w) : structuredClone(chat);
+  let changed = chat.version !== 3;
+  const next: StoredChat = chat.version === 1 ? upgradeChat(chat, w) : chat.version === 2 ? resealChat(chat, w) : structuredClone(chat);
   if (player !== null && ensureKey(next, w, player)) changed = true;
   if (settleEpochs(next, w)) changed = true;
   for (const id of Object.keys(next.messages)) {
@@ -1206,9 +1252,9 @@ export function recordDepartures<T extends AnyStoredChat>(chat: T, before: Reado
 /** A stored chat without anything of `player`: their messages, private conversations, sides, reads, mutes, reports, keys. */
 export function forgetChat<T extends AnyStoredChat>(chat: T, player: string): T {
   const k = key(player);
-  // Both versions' common fields, with a message's and a report's author only read: one walk for either.
+  // Every version's common fields, with a message's and a report's author only read: one walk for any.
   const next = structuredClone(chat) as unknown as Omit<StoredChatV1, "version" | "messages" | "reports"> &
-    Partial<Pick<StoredChat, "keys" | "rotations" | "keyChanges" | "counters">> & { version: 1 | 2; messages: Record<ConversationId, { author: string }[]>; reports: { reporter: string }[] };
+    Partial<Pick<StoredChat, "keys" | "rotations" | "keyChanges" | "counters">> & { version: 1 | 2 | 3; messages: Record<ConversationId, { author: string }[]>; reports: { reporter: string }[] };
   for (const id of Object.keys(next.messages)) {
     if (otherPlayer(id, k) !== null) delete next.messages[id];
     else next.messages[id] = next.messages[id]!.filter((m) => m.author !== k);

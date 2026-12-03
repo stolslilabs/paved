@@ -13,6 +13,7 @@ import {
   bindingOf,
   checkCommitment,
   conversationKey,
+  legacyConversationKey,
   epochDue,
   guildMessageKey,
   headerBytes,
@@ -22,6 +23,7 @@ import {
   makeEpoch,
   newKeyPair,
   open,
+  openLegacy,
   openEpoch,
   privateVersions,
   publicOf,
@@ -29,6 +31,7 @@ import {
   reportReveal,
   safetyCode,
   seal,
+  sealLegacy,
   unwrapKey,
   wrapKey,
   type Envelope,
@@ -354,5 +357,23 @@ describe("the key's binding", () => {
     expect(bindingOf({ ...data, domain: { ...data.domain, name: "Paved Social" } })).toBeNull();
     expect(bindingOf({ ...data, domain: { ...data.domain, revision: "0" } })).toBeNull();
     expect(bindingOf({ ...data, message: { ...data.message, public_key: { low: `0x1${"0".repeat(32)}`, high: "0x0" } } })).toBeNull();
+  });
+});
+
+describe("the scheme of before #1220, kept for the mock's stored chats", () => {
+  it("opens only what it sealed, and the current scheme only its own", () => {
+    const [a, b] = [labelledKeyPair("legacy-a"), labelledKeyPair("legacy-b")];
+    const id = privateConversation("0x1a", "0x2b");
+    const old = legacyConversationKey(id, "0x1a", a, publicOf(b));
+    const now = conversationKey(id, "0x1a", a, publicOf(b));
+    expect(bytesToHex(old)).toBe(bytesToHex(legacyConversationKey(id, "0x2b", b, publicOf(a))));
+    expect(bytesToHex(old)).not.toBe(bytesToHex(now));
+    const header: PrivateHeader = { conversation: id, sender: "0x1a", versions: [1, 1], at: 100, counter: 1 };
+    const sealedBefore = sealLegacy(old, header, "saved private message");
+    expect(openLegacy(old, sealedBefore)?.text).toBe("saved private message");
+    expect(open(old, sealedBefore)).toBeNull();
+    const sealedNow = seal(now, header, "saved private message");
+    expect(openLegacy(now, sealedNow)).toBeNull();
+    expect(open(now, sealedNow)?.text).toBe("saved private message");
   });
 });

@@ -126,6 +126,20 @@ vectors. **The note takes HPKE.**
 > and in game-core's tests. The Rust libraries the crate takes are chosen, read and named with their licences and audits in
 > #1220, as this section did for `@noble`; the checks below (the low-order points, the tag at the ciphertext's end, the
 > labels as bytes) are requirements on them too.
+>
+> **The crate's libraries (#1220, part 1, read 2026-12-03)**, each pinned by `services/Cargo.lock`:
+>
+> | Crate | Version | Licence | Public audit |
+> |---|---|---|---|
+> | `x25519-dalek` (on `curve25519-dalek` 5.1.0) | 3.0.0 | BSD-3-Clause | none named in its README. 5.1.0 is past RUSTSEC-2026-0620 (the AVX-512 backend; X25519 was not affected) |
+> | `chacha20poly1305` (`chacha20` 0.9.1, `poly1305` 0.8.0) | 0.10.1 | Apache-2.0 OR MIT | NCC Group (funded by MobileCoin), no significant findings; `poly1305`'s AVX2 backend came after it |
+> | `hkdf`, `hmac`, `sha2` | 0.12.4, 0.12.1, 0.10.9 | MIT OR Apache-2.0 | none named in their READMEs |
+> | `zeroize` | 1.9.2 | Apache-2.0 OR MIT | none named in its README |
+>
+> `x25519-dalek`'s `was_contributory` refuses the all-zero secret, as `@noble/curves` refuses the low-order keys. None of
+> them reads a random source: the crate takes the caller's. The byte encodings left open above are fixed by the crate and
+> `e2e.ts` alike: a version in the private key's `info` and the franking's time are 8 bytes big-endian, and each franking
+> field is preceded by its length on 4 bytes big-endian. The vectors are `services/fixtures/e2e.json`.
 
 - **Taken**: `@noble/curves` 2.4.0, `@noble/hashes` 2.4.0, `@noble/ciphers` 2.4.0. All three are already in the lockfile
   (`@noble/ciphers` 2.4.0 at the top level; `@noble/curves` and `@noble/hashes` 2.4.0 through `ox` 1.8.5), so a client PR
