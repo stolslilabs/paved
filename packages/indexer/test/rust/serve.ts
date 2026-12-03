@@ -1,7 +1,8 @@
 /**
  * `serve` of src/server.ts for @paved/chain's IndexerClient tests against the Rust read API (#1226), through
- * `vitest.rust.config.ts`: the tests are unchanged. The test's TypeScript indexer writes the rows (the Rust store does
- * not fill the read tables yet, #1225); every request is answered by the Rust API (`mirror`, an example of
+ * `vitest.rust.config.ts`: the tests are unchanged. Tests run on a seeded store; the store fill is I3b: the test's
+ * TypeScript indexer writes the rows (the Rust store does not fill the read tables yet, #1225, reopened for I3b); every
+ * request is answered by the Rust API (`mirror`, an example of
  * services/crates/indexer) over a copy of its database, taken whenever the indexer's state (served block, status,
  * reason, tip) changed. Build it first: `cargo build --example mirror` in services/.
  */
