@@ -7,9 +7,8 @@
 //! halt. Rewinding to a block F is one transaction: every row created after F goes, every row changed after F goes back.
 //! Pruning forgets the headers below the kept history; the rows stay (they are the state, not a history).
 //!
-//! The tables of each family of events (games and podium; quests, achievements and progress; economy and purchases;
-//! cobbles, packs, skins, vault, renames, attacks) are filled by the pull requests that port them: until then an indexed
-//! event lands in `events` only. Their rewinds are all here, with the schema.
+//! Each indexed event then fills the read tables of its family (games and podium; quests, achievements and progress;
+//! economy and purchases; cobbles, packs, skins, vault, renames, attacks) after its checks (`apply.rs`).
 
 use std::fmt;
 use std::path::Path;
@@ -382,6 +381,14 @@ impl Store {
                 felts(&raw.keys),
                 felts(&raw.data),
             ])?;
+            crate::apply::event(&tx, block, raw, *event)?;
+        }
+        // Sold and PackBought share a transaction (Account.buy_pack), so a Sold of this block without its PackBought is a
+        // sale the contract does not make.
+        if let Some((t, i)) = crate::apply::unpaired_sale(&tx, at)? {
+            return Err(Error::Halt(format!(
+                "Sold in block {at} (transaction {t}, event {i}) has no PackBought in its transaction"
+            )));
         }
         let stored = tx
             .query_row(&format!("{HEADER} WHERE number = ?1"), [at], header)

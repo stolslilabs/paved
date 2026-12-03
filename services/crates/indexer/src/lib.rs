@@ -2,7 +2,9 @@
 //! and its read API (`api`, `players` and `routes`, #1226). `service` runs them together: the binary's `indexer` role.
 
 pub mod api;
+mod apply;
 pub mod decode;
+pub mod fields;
 pub mod follow;
 pub mod json;
 pub mod names;

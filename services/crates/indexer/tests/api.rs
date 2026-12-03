@@ -2,8 +2,7 @@
 //! scenario of `tests/differential/` replayed, or none: a fresh indexer, still loading), a server's options, and requests
 //! with the TypeScript server's answers (`packages/indexer/src/golden.test.ts` records them). This server is started
 //! the same way, asked the same requests byte for byte over a socket, and must give the same status, the same headers
-//! a client reads and the same body, byte for byte. The tables the Rust store does not fill yet (`common::PORTED`) are
-//! taken from the scenario's TypeScript dump, so both servers read the same rows.
+//! a client reads and the same body, byte for byte. Both servers read the rows their own store wrote.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -65,9 +64,7 @@ async fn indexer(scenario: &Value, db: &TempDb) -> (Indexer, FakeNode) {
         Some(file) => {
             let path = root().join("crates/indexer/tests/differential").join(file);
             let text = std::fs::read_to_string(&path).unwrap();
-            let replayed = common::replay(&serde_json::from_str(&text).unwrap(), db.path()).await;
-            common::load_unported(&path, db.path());
-            replayed
+            common::replay(&serde_json::from_str(&text).unwrap(), db.path()).await
         }
         None => {
             let node = FakeNode::start(1).await;
