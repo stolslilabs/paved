@@ -20,7 +20,7 @@ pub struct Signature {
     pub s: Felt,
 }
 
-/// 2^251: the bound of a message hash and of `r` and `s`.
+/// 2^251: the bound of a message hash, of `r` and of `s`'s inverse (`s` itself is bounded by the curve's order).
 fn bound() -> Felt {
     Felt::from(2u8).pow(251u32)
 }
@@ -30,7 +30,7 @@ fn bound() -> Felt {
 pub fn verify(public_key: Felt, hash: Felt, signature: &Signature) -> bool {
     let Signature { r, s } = *signature;
     let bound = bound();
-    if hash >= bound || r == Felt::ZERO || r >= bound || s == Felt::ZERO || s >= bound {
+    if hash >= bound || r == Felt::ZERO || r >= bound || s == Felt::ZERO || s >= EC_ORDER {
         return false;
     }
     let Some(y) = (public_key.square() * public_key + ALPHA * public_key + BETA).sqrt() else {

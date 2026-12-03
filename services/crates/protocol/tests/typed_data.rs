@@ -207,6 +207,18 @@ fn a_value_out_of_range_or_a_key_off_the_curve_is_refused() {
 }
 
 #[test]
+fn an_s_between_2_251_and_the_order_is_valid_and_the_order_is_not() {
+    // Private key 1 and nonce 1: the public key and r are the generator's x, and s = hash + r (mod the order).
+    let (key, r) = (GENERATOR.x(), GENERATOR.x());
+    let s = Felt::from(2u8).pow(251u32) + Felt::ONE;
+    let hash = s - r;
+    assert!(s < starknet_curve::curve_params::EC_ORDER);
+    assert!(verify(key, hash, &Signature { r, s }));
+    let order = starknet_curve::curve_params::EC_ORDER;
+    assert!(!verify(key, hash, &Signature { r, s: order }));
+}
+
+#[test]
 fn a_message_reads_back_as_its_json_and_refuses_a_loose_number() {
     let vector = &fixture()["vectors"][6]["typedData"]["message"];
     let message: Message = serde_json::from_value(vector.clone()).unwrap();
