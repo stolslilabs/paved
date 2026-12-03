@@ -166,7 +166,7 @@ the level and the slots as two fields in the low half (+21k a read and a write i
   it: game-core's `__tests__/village-parity.test.ts` and `paved::tests::village`, which saves every case on the component's
   host with the real engine: **every refusal and every score is game-core's**. Differences found are in section 11.
 - **Measured** (section 10): a save of 8, 16 and 26 tiles 52.5M, 89.7M, 147.8M L2 gas in the test profile (25.6M, 43.6M,
-  71.8M in release); an activation 286k (216k); `Village` 10,827 CASM felts (58,019 for v1), `Arena` 65,940 (65,383).
+  71.8M in release); an activation 286k (216k); `Village` 10,827 CASM felts (58,019 for v1), `Arena` 65,994 (65,383).
 - **Founding**: `Account.found` credits the starter's 8 tiles (B2); the client then saves the starter layout into slot 0 in
   the same multicall (`save_layout(0, starter)`). `Village` has no `found`: a founded village with no layout saved has no
   active layout, and `Arena` skips it as an empty village.
@@ -285,13 +285,14 @@ every attack the layout in its call data (three felts and a Poseidon to check th
 could give only the hash; the client would read them from the events). **Stored**, the default.
 
 **Sizes** (`scripts/class-sizes.sh`, release CASM felts, main `bc65c550b` against this change): `Village` 58,019 -> 10,827
-(13.2 % of the cap; v1 compiled the engine in, v2 reaches the `Engine` class); `Arena` 65,383 -> 65,940 (80.5 %: the layout's
-decode and the Town Hall's table, +557); every other game class unchanged. `LayoutHostMock` (54,561, the engine compiled in)
+(13.2 % of the cap; v1 compiled the engine in, v2 reaches the `Engine` class); `Arena` 65,383 -> 65,994 (80.6 %: the layout's
+decode, the Town Hall's table and the drawn opponent's check, +611); every other game class unchanged. `LayoutHostMock` (54,561, the engine compiled in)
 is a test host, never deployed. The map's estimate for `Village` (54,000 with the engine compiled in, `contracts-v2.md`,
 section 5) is replaced by the measure.
 
-`Arena`'s own gas (its tests, test profile): a start on a layout of 26 tiles 13,268,183 (19,632,710 ceiling on 38 placed
-tiles before), a move 4,303,519, the finish of 26 moves 245,468,090 (347,054,382 for 38); the start and finish ceilings are
+`Arena`'s own gas (its tests, test profile): a start on a layout of 26 tiles 13,182,634 (19,632,710 ceiling on 38 placed
+tiles before; the layout read once for both the playable check and the snapshot, where v1 read the village twice), a move
+4,281,619, the finish of 26 moves 245,468,090 (347,054,382 for 38); the start and finish ceilings are
 reset to measured + 5 %.
 
 ## 11. Parity, and the differences found

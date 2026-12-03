@@ -563,7 +563,7 @@ legacy list. The design, the order check and its proof, the parity and the measu
 sections 6 to 12.
 
 - **Sizes** (release CASM, main `bc65c550b` against this change): `Village` 58,019 -> 10,827 (13.2 % of the cap; the map's
-  54,000 assumed the engine compiled in); `Arena` 65,383 -> 65,940.
+  54,000 assumed the engine compiled in); `Arena` 65,383 -> 65,994.
 - **Gas** (test profile; release): a save of 8, 16 and 26 tiles 52,456,284 (25,601,902), 89,668,415 (43,560,271) and
   147,825,940 (71,793,891); an activation 285,970 (216,110); the `active_layout` view of 26 tiles 478,949 (306,109).
 

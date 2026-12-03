@@ -151,7 +151,7 @@ pub mod Arena {
     use paved::structure::state::StructuresTrait;
     use paved::systems::matchmaker::{IMatchmakerDispatcher, IMatchmakerDispatcherTrait, MAX_NPC};
     use paved::systems::story::{IStoryDispatcher, IStoryDispatcherTrait};
-    use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
+    use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait, Layout};
     use paved::types::mode::Mode;
     use paved::types::orientation::Orientation;
     use paved::types::plan::Plan;
@@ -172,6 +172,7 @@ pub mod Arena {
         pub const ATTACK_OPEN: felt252 = 'Arena: attack open';
         pub const NO_ATTACK: felt252 = 'Arena: no attack';
         pub const EMPTY_VILLAGE: felt252 = 'Arena: empty village';
+        pub const NOT_DRAWN: felt252 = 'Arena: not the drawn opponent';
         pub const NO_NPC_LEVEL: felt252 = 'Arena: no npc level';
         pub const INVALID_NPC: felt252 = 'Arena: invalid npc';
         pub const INVALID_ORIENTATION: felt252 = 'Arena: invalid orientation';
@@ -355,7 +356,19 @@ pub mod Arena {
             // attack is recorded as skipped, and the VRF draw the client requested is consumed (its
             // transaction must consume it); no shield, no hold
             let drawn = matchmaker.current_match(attacker).opponent;
-            if drawn.is_non_zero() && !self.is_playable(drawn) {
+            // A player's active layout, read once (#1189): its check here, its snapshot below
+            let layout = if drawn.is_non_zero() && !is_npc_address(drawn) {
+                IVillageDispatcher { contract_address: self.village.read() }
+                    .active_layout(drawn.into())
+            } else {
+                Layout { slot: 0, tiles: 0, slots: 0, score: 0, packed: array![].span() }
+            };
+            let playable = if is_npc_address(drawn) {
+                self.is_npc_playable(drawn)
+            } else {
+                layout.tiles != 0
+            };
+            if drawn.is_non_zero() && !playable {
                 matchmaker.cancel_match(attacker);
                 let skipped = Attack {
                     id,
@@ -377,6 +390,7 @@ pub mod Arena {
             // [Interaction] The match started in `Matchmaker`: its checks, the defender's shield,
             // the attacker's hold
             let (defender, offer) = matchmaker.start_attack(attacker);
+            assert(defender == drawn, errors::NOT_DRAWN);
             // [Effect] The snapshot of the defender, on a new board
             let mut store: Store = StoreImpl::new();
             let board = store.uuid();
@@ -384,7 +398,7 @@ pub mod Arena {
             let (plans, target, placed) = if npc {
                 self.snapshot_npc(defender, board, store)
             } else {
-                self.snapshot_village(defender, board, store)
+                self.snapshot_village(layout, board, store)
             };
             self.deckable.load(attacker, id, plans.span());
             let attack = Attack {
@@ -583,15 +597,13 @@ pub mod Arena {
             self.emit(WiringSet { matchmaker, village, story });
         }
 
-        /// The snapshot (#1189, B5): the defender's active layout as it is now, in one read of
-        /// `Village`. The deck is the plans of its tiles; the target its score. Its Town Hall goes
-        /// on the board: its south-west cell the starter, the three others placed. Returns the
-        /// plans, the target and the placed tiles.
+        /// The snapshot (#1189, B5): the defender's active layout as it is now, read once by
+        /// `start` (`Village.active_layout`). The deck is the plans of its tiles; the target its
+        /// score. Its Town Hall goes on the board: its south-west cell the starter, the three
+        /// others placed. Returns the plans, the target and the placed tiles.
         fn snapshot_village(
-            ref self: ContractState, defender: ContractAddress, board: u32, store: Store,
+            ref self: ContractState, layout: Layout, board: u32, store: Store,
         ) -> (Array<u8>, u32, u8) {
-            let village = IVillageDispatcher { contract_address: self.village.read() };
-            let layout = village.active_layout(defender.into());
             assert(layout.tiles != 0, errors::EMPTY_VILLAGE);
             let mut hall = town_hall();
             let starter = *hall.pop_front().unwrap();
@@ -657,23 +669,19 @@ pub mod Arena {
             (level.plans, level.target, index.try_into().unwrap())
         }
 
-        /// Whether `defender` can be attacked: a player's active layout with a tile, or an NPC
-        /// with a Story level that exists (open point 5).
-        fn is_playable(self: @ContractState, defender: ContractAddress) -> bool {
-            if is_npc_address(defender) {
-                if !NPC_ATTACKS {
-                    return false;
-                }
-                let npc_id: felt252 = defender.into();
-                let npc = self.npc_level(npc_id.try_into().unwrap());
-                if npc.campaign == 0 {
-                    return false;
-                }
-                let story = IStoryDispatcher { contract_address: self.story.read() };
-                return story.level(npc.campaign, npc.level).target != 0;
+        /// Whether NPC `defender` can be attacked: a Story level that exists (open point 5). A
+        /// player's village is checked by `start` on the layout it snapshots.
+        fn is_npc_playable(self: @ContractState, defender: ContractAddress) -> bool {
+            if !NPC_ATTACKS {
+                return false;
             }
-            let village = IVillageDispatcher { contract_address: self.village.read() };
-            village.active_layout(defender.into()).tiles != 0
+            let npc_id: felt252 = defender.into();
+            let npc = self.npc_level(npc_id.try_into().unwrap());
+            if npc.campaign == 0 {
+                return false;
+            }
+            let story = IStoryDispatcher { contract_address: self.story.read() };
+            story.level(npc.campaign, npc.level).target != 0
         }
 
         /// Replays an attack once in a new game of this contract, as `Story` replays a run: the

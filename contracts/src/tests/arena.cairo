@@ -68,9 +68,10 @@ use starknet::ContractAddress;
 
 // Ceilings of the L2 gas of each new call (the test profile, `test_arena_gas_*`): the figure
 // measured on the VPS (snforge 0.64.0) + 5 %, rounded up. #1189 (B5): the defender's village is
-// a layout of 26 tiles at most (38 placed tiles before): start and finish reset to measured + 5 %
-// (13,268,183 and 245,468,090, 2026-12-03); play and surrender kept (4,303,519 and 3,281,829).
-pub const CEILING_START: u128 = 13931593;
+// a layout of 26 tiles at most (38 placed tiles before), read once at the start: start and finish
+// reset to measured + 5 % (13,182,634 and 245,468,090, 2026-12-03); play and surrender kept
+// (4,281,619 and 3,281,829).
+pub const CEILING_START: u128 = 13841766;
 pub const CEILING_PLAY: u128 = 4677543;
 pub const CEILING_FINISH_26: u128 = 257741495;
 pub const CEILING_SURRENDER: u128 = 4012881;
