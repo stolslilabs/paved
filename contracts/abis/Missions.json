@@ -402,6 +402,10 @@
       {
         "name": "credit",
         "type": "core::bool"
+      },
+      {
+        "name": "milestones",
+        "type": "core::integer::u8"
       }
     ]
   },
@@ -641,6 +645,137 @@
         "outputs": [
           {
             "type": "paved::systems::missions::AchievementCobbles"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "MissionsMilestonesImpl",
+    "interface_name": "paved::systems::missions::IMissionsMilestones"
+  },
+  {
+    "type": "struct",
+    "name": "paved::missions::tutorial::Tutorial",
+    "members": [
+      {
+        "name": "claimed",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "reached",
+        "type": "core::integer::u8"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "paved::systems::missions::IMissionsMilestones",
+    "items": [
+      {
+        "type": "function",
+        "name": "list_quest",
+        "inputs": [
+          {
+            "name": "quest_id",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "claim_milestone",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "period",
+            "type": "core::integer::u64"
+          },
+          {
+            "name": "step",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "claim_tutorial_step",
+        "inputs": [
+          {
+            "name": "step",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "tutorial",
+        "inputs": [
+          {
+            "name": "player_id",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::missions::tutorial::Tutorial"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_challenge_off",
+        "inputs": [
+          {
+            "name": "off",
+            "type": "core::bool"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "challenge_off",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::bool"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_village",
+        "inputs": [
+          {
+            "name": "village",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "village",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
           }
         ],
         "state_mutability": "view"
@@ -1397,6 +1532,126 @@
   },
   {
     "type": "event",
+    "name": "paved::components::missions::MissionsComponent::QuestListed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "quest_id",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::missions::MissionsComponent::MilestoneClaimed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "step",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "cobbles",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "balance",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::missions::MissionsComponent::TutorialStepClaimed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "step",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "cobbles",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "balance",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::missions::MissionsComponent::BonusClaimed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "cobbles",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "balance",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::missions::MissionsComponent::ChallengeOffSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "off",
+        "type": "core::bool",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::components::missions::MissionsComponent::Event",
     "kind": "enum",
     "variants": [
@@ -1424,6 +1679,31 @@
         "name": "CreditSpent",
         "type": "paved::components::missions::MissionsComponent::CreditSpent",
         "kind": "nested"
+      },
+      {
+        "name": "QuestListed",
+        "type": "paved::components::missions::MissionsComponent::QuestListed",
+        "kind": "nested"
+      },
+      {
+        "name": "MilestoneClaimed",
+        "type": "paved::components::missions::MissionsComponent::MilestoneClaimed",
+        "kind": "nested"
+      },
+      {
+        "name": "TutorialStepClaimed",
+        "type": "paved::components::missions::MissionsComponent::TutorialStepClaimed",
+        "kind": "nested"
+      },
+      {
+        "name": "BonusClaimed",
+        "type": "paved::components::missions::MissionsComponent::BonusClaimed",
+        "kind": "nested"
+      },
+      {
+        "name": "ChallengeOffSet",
+        "type": "paved::components::missions::MissionsComponent::ChallengeOffSet",
+        "kind": "nested"
       }
     ]
   },
@@ -1434,6 +1714,18 @@
     "members": [
       {
         "name": "purse",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::systems::missions::Missions::VillageSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "village",
         "type": "core::starknet::contract_address::ContractAddress",
         "kind": "data"
       }
@@ -1472,6 +1764,11 @@
       {
         "name": "PurseSet",
         "type": "paved::systems::missions::Missions::PurseSet",
+        "kind": "nested"
+      },
+      {
+        "name": "VillageSet",
+        "type": "paved::systems::missions::Missions::VillageSet",
         "kind": "nested"
       }
     ]

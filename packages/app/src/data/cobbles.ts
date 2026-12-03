@@ -64,7 +64,7 @@ export const achievementCobbles = (definitions: Definitions): AchievementCobbles
   definitions.achievements.flatMap((d) => (d.cobbles > 0 ? [{ achievementId: d.achievementId, cobbles: d.cobbles }] : []));
 
 /** A period with nothing in it (`@paved/chain`'s `NO_PROGRESS`; a value import of the chain would bring starknet.js). */
-const NO_PROGRESS: PeriodProgress = { games: 0, structures: 0, forests: 0, points: 0, claimed: 0n, credit: false };
+const NO_PROGRESS: PeriodProgress = { games: 0, structures: 0, forests: 0, points: 0, claimed: 0n, credit: false, milestones: 0 };
 
 const claims = (p: PeriodProgress): PeriodClaims => ({ claimed: p.claimed, credit: p.credit });
 

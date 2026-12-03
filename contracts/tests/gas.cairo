@@ -32,6 +32,7 @@ use openzeppelin_interfaces::erc4626::{ERC4626ABIDispatcher, ERC4626ABIDispatche
 use openzeppelin_interfaces::votes::{IVotesDispatcher, IVotesDispatcherTrait};
 use paved::attack::packing::pack as pack_attack;
 use paved::avatar::look::look_of;
+use paved::chests::packing::{Chests, ChestsPacking};
 use paved::components::bucketable::{IBucketableDispatcher, IBucketableDispatcherTrait};
 use paved::components::leagueable::{
     ILeagueableDispatcher, ILeagueableDispatcherTrait, LeagueRecord, LeagueRecordPacking,
@@ -50,6 +51,7 @@ use paved::estate::inventory::{add as stock_add, copies as stock_copies, locate 
 use paved::estate::rules::hall_byte;
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
 use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
+use paved::mocks::facts::{IFactsMockDispatcher, IFactsMockDispatcherTrait};
 use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
 use paved::ports::estate::{IEstateDispatcher, IEstateDispatcherTrait};
@@ -83,9 +85,11 @@ use paved::systems::matchmaker::{
     IMatchmakerDispatcherTrait,
 };
 use paved::systems::missions::{
-    CLAIM_SEASON, DAY, IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait,
+    CLAIM_SEASON, DAILY, DAY, IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait,
     IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsLeagueDispatcher,
-    IMissionsLeagueDispatcherTrait, IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait,
+    IMissionsLeagueDispatcherTrait, IMissionsMilestonesDispatcher,
+    IMissionsMilestonesDispatcherTrait, IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait,
+    WEEKLY,
 };
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
 use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
@@ -171,13 +175,17 @@ pub const CEILING_VAULT_CLAIM: u128 = 2008713;
 pub const CEILING_CLOSING_IN_A_WEEK: u128 = 4538712;
 pub const CEILING_FULL_REPORT_IN_A_WEEK: u128 = 4874485;
 // #1182 (A4): measured 1023086: the claim's call to the purse, or the level's to `Missions`.
-pub const CEILING_CLAIM_QUEST: u128 = 1074241;
+pub const CEILING_CLAIM_QUEST: u128 = 1138535;
 // #1182 (A4): measured 934796: the claim's call to the purse, or the level's to `Missions`.
 pub const CEILING_CLAIM_ACHIEVEMENT: u128 = 981536;
-pub const CEILING_CLAIM_DAILY_CREDIT: u128 = 2438641;
-pub const CEILING_CLAIM_WEEKLY_CREDIT: u128 = 1545317;
+// #1191 (B7): z1, z3, z4 and z6 measured again (1,084,319, 2,526,724, 1,599,999, 2,006,988;
+// +25,426, +148,386, +115,566, +72,835 on main): a credit reads the deployment's `challenge_off`
+// and counts the list through the milestones' `count_done`; a free game over is reported through
+// the `Herald` (its entries built in `Missions`). Reset to measured + 5 %.
+pub const CEILING_CLAIM_DAILY_CREDIT: u128 = 2653061;
+pub const CEILING_CLAIM_WEEKLY_CREDIT: u128 = 1679999;
 pub const CEILING_SPAWN_FREE: u128 = 8937440;
-pub const CEILING_FREE_GAME_OVER: u128 = 1983591;
+pub const CEILING_FREE_GAME_OVER: u128 = 2107338;
 // Cobbles v1, part 2 (P-61): z7 and z8, `buy_pack` with no referrer and with one; z9, `set_pack`
 // (measured + 5 %, `docs/measures/baseline.md`, "After cobbles v1, part 2").
 pub const CEILING_BUY_PACK: u128 = 11582624;
@@ -252,8 +260,10 @@ pub const CEILING_ESTATE: u128 = 279898;
 // `Account`'s code (`village-rewards.md`, section 9).
 pub const CEILING_GRANT_CHEST: u128 = 917296;
 pub const CEILING_OPEN_BASIC: u128 = 1822894;
-pub const CEILING_OPEN_RARE: u128 = 2031866;
-pub const CEILING_OPEN_EPIC: u128 = 2339950;
+// #1191 (B7): z54 and z55 measured 2,159,867 and 2,509,305 (+258,230, +210,963 on main) with
+// `Account`'s `IFacts` and `IFactsCredit` in the class: reset to measured + 5 %.
+pub const CEILING_OPEN_RARE: u128 = 2267861;
+pub const CEILING_OPEN_EPIC: u128 = 2634771;
 pub const CEILING_CLAIM_CHEST: u128 = 813242;
 pub const CEILING_ACCOUNT_SET_VRF_PROVIDER: u128 = 283868;
 pub const CEILING_CHESTS_VIEW: u128 = 244298;
@@ -282,7 +292,7 @@ pub const CEILING_ACTIVE_LAYOUT_VIEW: u128 = 502897;
 pub const CEILING_ARENA_START: u128 = 27433584;
 pub const CEILING_ARENA_MOVE: u128 = 8116006;
 pub const CEILING_ARENA_END: u128 = 16437746;
-pub const CEILING_ARENA_SURRENDER: u128 = 3274761;
+pub const CEILING_ARENA_SURRENDER: u128 = 3449284;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4868005;
@@ -326,8 +336,10 @@ pub const CEILING_MM_LEAGUE: u128 = 1202309;
 // with every write of the slot. Reset to measured + 5 %.
 pub const CEILING_CREDIT_LEAGUE: u128 = 678752;
 // #1190 (B6): z40 measured again (1,121,339): `report_outcome` (`Herald`) reads the two league
-// groups it carries.
-pub const CEILING_REPORT_PVP: u128 = 1177406;
+// groups it carries. #1191 (B7): measured 1,288,224 (+166,885): an attack's report reads the
+// player's tutorial slot, and the first one writes its steps 3 and 4 there (once in a life; z20,
+// z32, z70 and z71 carry the same, z71 reset to measured + 5 %).
+pub const CEILING_REPORT_PVP: u128 = 1352636;
 pub const CEILING_PVP_PROGRESS: u128 = 207493;
 // #1182 (A4): measured 1670926: the claim's call to the purse, or the level's to `Missions`.
 pub const CEILING_CLAIM_PVP_QUEST: u128 = 1754473;
@@ -423,6 +435,18 @@ impl ScenarioImpl of ScenarioTrait {
     }
 }
 
+// #1191 (B7, test profile, snforge 0.64.0), measured + 5 %: z72 `claim_milestone` of a day,
+// z73 of a week (its 3 weeklies and the PvP sums), z74 `claim_tutorial_step` that reads both
+// `Village`'s and `Account`'s facts (two calls, the most a step's claim makes), z75 one whose
+// facts are known (one call, the purse), z76 `list_quest`, z77 a week's bonus Cobbles with no
+// `Challenge`. Measured 2,821,978, 1,742,304, 1,937,996, 1,517,021, 1,560,225 and 1,759,158: z72
+// and z74 write the tutorial's slot for the first time, z75 adds its claimed bit.
+pub const CEILING_CLAIM_MILESTONE_DAY: u128 = 2963077;
+pub const CEILING_CLAIM_MILESTONE_WEEK: u128 = 1829420;
+pub const CEILING_TUTORIAL_TWO_CALLS: u128 = 2034896;
+pub const CEILING_TUTORIAL_ONE_CALL: u128 = 1592873;
+pub const CEILING_LIST_QUEST: u128 = 1638237;
+pub const CEILING_WEEKLY_BONUS: u128 = 1847116;
 
 fn report(name: ByteArray, gas: u128, ceiling: u128) {
     println!("GAS {}: {}", name, gas);
@@ -2664,4 +2688,123 @@ fn test_gas_z71_arena_surrender() {
     let after = get_available_gas();
     assert(arena.attack(PLAYER()).status == 3, 'Gas: surrendered');
     report("z71_arena_surrender", before - after, CEILING_ARENA_SURRENDER);
+}
+
+// Missions without the Challenge (#1191, B7)
+
+fn milestones_of(systems: @Systems) -> IMissionsMilestonesDispatcher {
+    IMissionsMilestonesDispatcher { contract_address: *systems.missions.contract_address }
+}
+
+/// z72. `claim_milestone` of day 13 (step 0): the day's slot, the daily list and its live quests,
+/// the tutorial's slot (step 7) and the purse.
+#[test]
+fn test_gas_z72_claim_milestone_day() {
+    let (systems, _, _) = cobbles_scenario();
+    let milestones = milestones_of(@systems);
+    let before = get_available_gas();
+    milestones.claim_milestone(DAILY, COBBLES_DAY, 0);
+    let after = get_available_gas();
+    report("z72_claim_milestone_day", before - after, CEILING_CLAIM_MILESTONE_DAY);
+}
+
+/// z73. `claim_milestone` of week 1 (step 0): the week's slot, the weekly list, the purse.
+#[test]
+fn test_gas_z73_claim_milestone_week() {
+    let (systems, _, _) = cobbles_scenario();
+    let milestones = milestones_of(@systems);
+    let before = get_available_gas();
+    milestones.claim_milestone(WEEKLY, COBBLES_WEEK, 0);
+    let after = get_available_gas();
+    report("z73_claim_milestone_week", before - after, CEILING_CLAIM_MILESTONE_WEEK);
+}
+
+/// `PLAYER` with every step's fact but none read by `Missions` yet: the scenario's game (step 2),
+/// the attacks and the day's milestone in the tutorial's slot (3, 4, 7), a layout saved in a
+/// `FactsMock` wired as the `Village` (1), a chest opened, a tile bought and 300 XP in `Account`
+/// (5, 6, 8).
+fn tutorial_scenario() -> Systems {
+    let (systems, _, _) = cobbles_scenario();
+    let missions = systems.missions.contract_address;
+    let class = declare("FactsMock").unwrap().contract_class();
+    let (village, _) = class.deploy(@array![]).unwrap();
+    IFactsMockDispatcher { contract_address: village }.set_facts(PLAYER().into(), 1);
+    start_cheat_caller_address(missions, OWNER());
+    milestones_of(@systems).set_village(village);
+    let slot = map_entry_address(selector!("tutorials"), array![PLAYER().into()].span());
+    store_felts(missions, slot, array![0x4c00].span());
+    let account = systems.account.contract_address;
+    let slot = map_entry_address(selector!("chests"), array![PLAYER().into()].span());
+    store_felts(
+        account,
+        slot,
+        array![ChestsPacking::pack(Chests { opened: 1, ..Default::default() })].span(),
+    );
+    let purse = systems.account.purse(PLAYER().into());
+    let slot = map_entry_address(selector!("accounts"), array![PLAYER().into()].span());
+    store_felts(
+        account, slot, array![PursePacking::pack(Purse { shop: 8, xp: 300, ..purse })].span(),
+    );
+    start_cheat_caller_address(missions, PLAYER());
+    systems
+}
+
+/// z74. `claim_tutorial_step(8)` with no fact known: the record, `Village.facts` and
+/// `Account.credit_facts`, the two calls a step's claim makes at most.
+#[test]
+fn test_gas_z74_tutorial_two_calls() {
+    let systems = tutorial_scenario();
+    let milestones = milestones_of(@systems);
+    let before = get_available_gas();
+    milestones.claim_tutorial_step(8);
+    let after = get_available_gas();
+    assert(milestones.tutorial(PLAYER().into()).reached == 0xff, 'Gas: every fact');
+    report("z74_tutorial_two_calls", before - after, CEILING_TUTORIAL_TWO_CALLS);
+}
+
+/// z75. `claim_tutorial_step(7)` once the facts are known: the slot and the purse, one call.
+#[test]
+fn test_gas_z75_tutorial_one_call() {
+    let systems = tutorial_scenario();
+    let milestones = milestones_of(@systems);
+    milestones.claim_tutorial_step(8);
+    let before = get_available_gas();
+    milestones.claim_tutorial_step(7);
+    let after = get_available_gas();
+    report("z75_tutorial_one_call", before - after, CEILING_TUTORIAL_ONE_CALL);
+}
+
+/// z76. `list_quest` of a daily defined after the fresh set: its definition read, its copy and
+/// the daily list written.
+#[test]
+fn test_gas_z76_list_quest() {
+    let (systems, _, _) = cobbles_scenario();
+    let missions = systems.missions.contract_address;
+    start_cheat_caller_address(missions, OWNER());
+    let schedule = QuestSchedule { start: 0, end: 0, duration: 86400, interval: 259200 };
+    systems
+        .missions
+        .define_quest(
+            17, schedule, array![QuestTask { task_id: 1, total: 2 }].span(), array![].span(),
+        );
+    let milestones = milestones_of(@systems);
+    let before = get_available_gas();
+    milestones.list_quest(17);
+    let after = get_available_gas();
+    report("z76_list_quest", before - after, CEILING_LIST_QUEST);
+}
+
+/// z77. `claim_weekly_credit` with no `Challenge`: z4's checks, then the bonus Cobbles to the
+/// purse in place of the credit.
+#[test]
+fn test_gas_z77_weekly_bonus() {
+    let (systems, _, cobbles) = cobbles_scenario();
+    let missions = systems.missions.contract_address;
+    start_cheat_caller_address(missions, OWNER());
+    milestones_of(@systems).set_challenge_off(true);
+    start_cheat_caller_address(missions, PLAYER());
+    let before = get_available_gas();
+    cobbles.claim_weekly_credit(COBBLES_WEEK);
+    let after = get_available_gas();
+    report("z77_weekly_bonus", before - after, CEILING_WEEKLY_BONUS);
 }
