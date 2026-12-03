@@ -71,71 +71,95 @@ fn spec(members: &[Value], with_kind: bool) -> String {
     members.iter().map(member).collect::<Vec<_>>().join(", ")
 }
 
-/// What `abis` (contract name, source, ABI) disagree on with the catalogue, one line each, naming the event.
+/// What `abis` (contract name, source, ABI) disagree on with the catalogue, one line each, naming the event. Each ABI is read
+/// from its root `Event` enum, as the contract emits: a flat variant opens a component's enum, a nested one is emitted with
+/// its variant's name as the first key, so it must be a struct event of that name. The struct types of an event's members
+/// are read in its own ABI.
 fn check(abis: &[(&str, Source, Value)]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut declared = BTreeSet::new();
-    let mut structs = BTreeMap::new();
     for (contract, source, abi) in abis {
         let items = abi.as_array().unwrap();
-        for item in items {
-            let Some(path) = item["name"].as_str() else {
-                continue;
-            };
-            match (item["type"].as_str(), item["kind"].as_str().unwrap_or("")) {
-                (Some("struct"), _) => {
-                    structs.insert(short(path).to_owned(), spec(item["members"].as_array().unwrap(), false));
+        let find = |kind: &str, path: &str| {
+            items
+                .iter()
+                .find(|i| i["type"] == "event" && i["name"] == path && i["kind"] == kind)
+        };
+        let variants = |item: &Value| item["variants"].as_array().unwrap().clone();
+        let enums: Vec<_> = items
+            .iter()
+            .filter(|i| i["type"] == "event" && i["kind"] == "enum")
+            .collect();
+        let inner: BTreeSet<_> = enums
+            .iter()
+            .flat_map(|e| variants(e))
+            .map(|v| v["type"].to_string())
+            .collect();
+        let mut stack: Vec<_> = enums
+            .into_iter()
+            .filter(|e| !inner.contains(&e["name"].to_string()))
+            .collect();
+        if stack.len() != 1 {
+            problems.push(format!("({contract}): {} root event enums, expected 1", stack.len()));
+        }
+        while let Some(item) = stack.pop() {
+            for variant in variants(item) {
+                let (name, ty) = (variant["name"].as_str().unwrap(), variant["type"].as_str().unwrap());
+                let target = match variant["kind"].as_str() {
+                    Some("flat") => find("enum", ty).map(|e| stack.push(e)).map(|_| None),
+                    Some("nested") => find("struct", ty).filter(|_| short(ty) == name).map(Some),
+                    _ => None,
+                };
+                let Some(target) = target else {
+                    problems.push(format!(
+                        "{name} ({contract}): a variant emitted under another first key ({ty})"
+                    ));
+                    continue;
+                };
+                let Some(event) = target else { continue };
+                if source.filtered().is_some_and(|names| !names.contains(&name)) {
+                    continue;
                 }
-                // A nested variant is emitted with its variant's name: it must be the struct's, whose name is listed.
-                (Some("event"), "enum") => {
-                    for variant in item["variants"].as_array().unwrap() {
-                        let (name, ty) = (variant["name"].as_str().unwrap(), variant["type"].as_str().unwrap());
-                        let is_struct = items.iter().any(|i| i["name"] == ty && i["kind"] == "struct");
-                        if variant["kind"] == "nested" && is_struct && name != short(ty) {
-                            problems.push(format!(
-                                "{name} ({contract}): a variant named apart from its struct {ty}"
-                            ));
-                        }
+                let Some(indexed) = Indexed::ALL.into_iter().find(|e| e.name() == name) else {
+                    if !IGNORED.contains(&name) {
+                        problems.push(format!("{name} ({contract}): neither indexed nor ignored"));
                     }
+                    continue;
+                };
+                if !indexed.emitters().contains(source) {
+                    continue;
                 }
-                (Some("event"), "struct") => {
-                    let name = short(path);
-                    let indexed = Indexed::ALL.into_iter().find(|e| e.name() == name);
-                    let filtered = source.filtered();
-                    if filtered.is_some_and(|names| !names.contains(&name)) {
-                        continue;
-                    }
-                    let Some(event) = indexed else {
-                        if !IGNORED.contains(&name) {
-                            problems.push(format!("{name} ({contract}): neither indexed nor ignored"));
-                        }
-                        continue;
-                    };
-                    if !event.emitters().contains(source) {
-                        continue;
-                    }
-                    declared.insert(name.to_owned());
-                    let found = spec(item["members"].as_array().unwrap(), true);
-                    if found != event.members() {
+                declared.insert(name.to_owned());
+                let members = event["members"].as_array().unwrap();
+                let found = spec(members, true);
+                if found != indexed.members() {
+                    problems.push(format!(
+                        "{name} ({contract}): the ABI has [{found}], expected [{}]",
+                        indexed.members()
+                    ));
+                }
+                for (struct_name, expected) in STRUCTS {
+                    let words = |m: &Value| type_of(m["type"].as_str().unwrap());
+                    let used = members.iter().map(words).any(|ty| {
+                        ty.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                            .any(|t| t == *struct_name)
+                    });
+                    let own = items
+                        .iter()
+                        .find(|i| i["type"] == "struct" && short(i["name"].as_str().unwrap()) == *struct_name);
+                    let found = own.map(|s| spec(s["members"].as_array().unwrap(), false));
+                    if used && found.as_deref() != Some(*expected) {
                         problems.push(format!(
-                            "{name} ({contract}): the ABI has [{found}], expected [{}]",
-                            event.members()
+                            "{name} ({contract}): struct {struct_name} has {found:?}, expected [{expected}]"
                         ));
                     }
                 }
-                _ => {}
             }
         }
     }
     for event in Indexed::ALL {
         if !declared.contains(event.name()) {
             problems.push(format!("{}: declared by no ABI of its emitters", event.name()));
-        }
-    }
-    for (name, members) in STRUCTS {
-        match structs.get(*name) {
-            Some(found) if found == members => {}
-            found => problems.push(format!("struct {name}: the ABI has {found:?}, expected [{members}]")),
         }
     }
     problems
@@ -197,9 +221,16 @@ fn a_changed_abi_fails_the_check_and_names_the_event() {
     );
     // A new event of a contract read whole.
     let problems = edit("Account", &|abi| {
+        let path = "paved::components::hall::HallComponent::Razed";
         let mut new = find_event(abi, "Founded").clone();
-        new["name"] = "paved::components::hall::HallComponent::Razed".into();
-        abi.as_array_mut().unwrap().push(new);
+        new["name"] = path.into();
+        let items = abi.as_array_mut().unwrap();
+        let hall = items
+            .iter_mut()
+            .find(|i| i["name"] == "paved::components::hall::HallComponent::Event");
+        let variant = serde_json::json!({ "name": "Razed", "type": path, "kind": "nested" });
+        hall.unwrap()["variants"].as_array_mut().unwrap().push(variant);
+        items.push(new);
     });
     assert_eq!(problems, ["Razed (Account): neither indexed nor ignored"]);
     // A struct of a member changed.
@@ -210,7 +241,45 @@ fn a_changed_abi_fails_the_check_and_names_the_event() {
             .find(|i| i["type"] == "struct" && short(i["name"].as_str().unwrap()) == "QuestSchedule");
         schedule.unwrap()["members"].as_array_mut().unwrap().pop();
     });
-    assert!(problems[0].starts_with("struct QuestSchedule: "), "{problems:?}");
+    assert!(
+        problems[0].starts_with("QuestDefined (Missions): struct QuestSchedule "),
+        "{problems:?}"
+    );
+    // A struct changed in one contract only, the others keeping theirs.
+    let problems = edit("Economy", &|abi| {
+        let items = abi.as_array_mut().unwrap();
+        let u256 = items
+            .iter_mut()
+            .find(|i| i["type"] == "struct" && i["name"] == "core::integer::u256");
+        u256.unwrap()["members"][0]["type"] = "core::integer::u64".into();
+    });
+    assert!(
+        problems.len() > 1 && problems.iter().all(|p| p.contains("(Economy): struct u256 ")),
+        "{problems:?}"
+    );
+    // A component's events nested instead of flat: they would be emitted under the component's variant name.
+    let problems = edit("Challenge", &|abi| {
+        let items = abi.as_array_mut().unwrap();
+        let root = items
+            .iter_mut()
+            .find(|i| i["name"] == "paved::systems::challenge::Challenge::Event")
+            .unwrap();
+        let paved = root["variants"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|v| v["name"] == "PavedEvent")
+            .unwrap();
+        paved["kind"] = "nested".into();
+    });
+    assert_eq!(
+        problems,
+        [
+            "PavedEvent (Challenge): a variant emitted under another first key (paved::events::Event)",
+            "GameSpawned: declared by no ABI of its emitters",
+            "GameOver: declared by no ABI of its emitters",
+        ]
+    );
 }
 
 #[test]
