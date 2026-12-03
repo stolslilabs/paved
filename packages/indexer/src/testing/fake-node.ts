@@ -11,7 +11,7 @@
 import { hash } from "starknet";
 import { RpcError, type Rpc } from "../chain.ts";
 import { canonical, SELECTORS, type Source } from "../events.ts";
-import { History, RECORDING, nameSelector } from "./record.ts";
+import { History, RECORDING, constructed, nameSelector, recordSteps } from "./record.ts";
 
 export const CHALLENGE = "0x1111";
 export const ACCOUNT = "0x2222";
@@ -395,6 +395,7 @@ export const ev = {
 
 /** The node of each RPC, for the recorder: an indexer's chain names its node by its RPC. */
 export const nodes = new WeakMap<Rpc, FakeNode>();
+if (RECORDING) recordSteps(nodes);
 
 export class FakeNode {
   blocks: Block[] = [];
@@ -421,6 +422,7 @@ export class FakeNode {
     if (RECORDING) {
       this.history = new History(emptyBlocks);
       nodes.set(this.rpc, this);
+      constructed(this);
     }
   }
 
@@ -504,7 +506,8 @@ export class FakeNode {
 
   private async answer(method: string, params: unknown): Promise<unknown> {
     this.calls.push(method);
-    this.beforeCall?.(method, params);
+    if (this.history) this.history.call(method, this.beforeCall ? () => this.beforeCall?.(method, params) : null);
+    else this.beforeCall?.(method, params);
     const p = params as Record<string, unknown>;
     switch (method) {
       case "starknet_chainId":

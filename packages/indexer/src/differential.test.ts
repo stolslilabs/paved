@@ -63,11 +63,14 @@ describe("the scenarios recorded from the tests (#1225)", () => {
       const scenarios = JSON.parse(readFileSync(`${RECORDED}${file}`, "utf8")) as Scenario[];
       const outcomes = [];
       for (const scenario of scenarios) {
-        const { indexer } = await replay(scenario);
+        const { indexer, late } = await replay(scenario);
+        // Every change a test made while the indexer read is made while this one reads.
+        expect(late, scenario.tests?.[0]).toBe(0);
         outcomes.push({
           status: indexer.status,
           reason: indexer.reason,
           served: indexer.served?.number ?? null,
+          rewinds: indexer.rewindCount,
           tables: indexer.store.dump(),
         });
       }

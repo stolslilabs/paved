@@ -4,6 +4,8 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used, dead_code)]
 
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use paved_chain::Source;
@@ -13,7 +15,7 @@ use paved_chain::reader::Chain;
 use paved_chain::rpc::HttpRpc;
 use paved_chain::selector;
 use paved_chain::throttle::{Options as ThrottleOptions, Throttle};
-use paved_indexer::follow::{Depth, Indexer, Options};
+use paved_indexer::follow::{Depth, Indexer, Options, StepError};
 use paved_indexer::store::{Config, Store};
 use serde_json::Value;
 
@@ -110,33 +112,92 @@ pub fn options(scenario: &Value) -> Options {
     }
 }
 
+/// A change of the chain, applied to the node.
+fn apply(n: &mut fake::Node, kind: &str, value: &Value) {
+    match kind {
+        "mine" => {
+            for block in value.as_array().unwrap() {
+                n.mine(transactions(block));
+            }
+        }
+        "empty" => n.mine_empty(value.as_u64().unwrap() as usize),
+        "interval" => n.interval = value.as_u64().unwrap(),
+        "l1" => n.l1_accepted = value.as_u64(),
+        "time" => n.time = value.as_u64().unwrap(),
+        "max_chunk" => n.max_chunk = value.as_u64().unwrap(),
+        "max_span" => n.max_span = value.as_u64(),
+        "reorg" => {
+            let blocks = value["blocks"].as_array().unwrap().iter().map(transactions).collect();
+            let same_hash = value["same_hash"].as_bool().unwrap_or(false);
+            n.reorg(value["depth"].as_u64().unwrap() as usize, blocks, same_hash);
+        }
+        other => panic!("no step {other}"),
+    }
+}
+
+fn apply_all(n: &mut fake::Node, steps: &Value) {
+    for step in steps.as_array().unwrap() {
+        let (kind, value) = step.as_object().unwrap().iter().next().unwrap();
+        apply(n, kind, value);
+    }
+}
+
+/// The changes an `on_call` names, waiting for their call in the current read.
+type Queue = Arc<Mutex<VecDeque<Value>>>;
+
 /// The indexer after the scenario's steps, its store at `db` (`:memory:` for one in memory), and its node.
 pub async fn replay(scenario: &Value, db: &str) -> (Indexer, FakeNode) {
+    let (indexer, node, _) = replay_counted(scenario, db).await;
+    (indexer, node)
+}
+
+/// `replay`, with the count of the changes an `on_call` named that the indexer's reads did not reach (made after the
+/// read instead). An `on_call` waits for the next read (`settle` or `step`): its steps are made at the `nth` call of its
+/// method, counted from the read's start or from the change before it (`scenario.ts`'s replay does the same).
+pub async fn replay_counted(scenario: &Value, db: &str) -> (Indexer, FakeNode, usize) {
     let node = FakeNode::start(scenario["options"]["start"].as_u64().unwrap_or(1) as usize).await;
     let store = Store::open(db, false).unwrap();
     let mut indexer = Indexer::new(chain(&node, scenario), store, &config(scenario), options(scenario)).unwrap();
+    let mut pending: VecDeque<Value> = VecDeque::new();
+    let mut late = 0;
     for step in scenario["steps"].as_array().unwrap() {
         let (kind, value) = step.as_object().unwrap().iter().next().unwrap();
         match kind.as_str() {
-            "mine" => node.with(|n| {
-                for block in value.as_array().unwrap() {
-                    n.mine(transactions(block));
+            "on_call" => pending.push_back(value.clone()),
+            "settle" | "step" => {
+                let queue: Queue = Arc::new(Mutex::new(std::mem::take(&mut pending)));
+                let hook = Arc::clone(&queue);
+                let mut calls: HashMap<String, u64> = HashMap::new();
+                node.with(|n| {
+                    n.before_call = Some(Box::new(move |n, method, _params| {
+                        let nth = calls.entry(method.to_owned()).or_insert(0);
+                        *nth += 1;
+                        let mut queue = hook.lock().unwrap();
+                        let due = queue
+                            .front()
+                            .is_some_and(|next| next["method"] == method && next["nth"].as_u64() == Some(*nth));
+                        if due {
+                            let next = queue.pop_front().unwrap();
+                            calls.clear();
+                            apply_all(n, &next["steps"]);
+                        }
+                    }));
+                });
+                if kind == "settle" {
+                    indexer.settle().await.unwrap();
+                } else if let Err(StepError::Halt(reason)) = indexer.step().await {
+                    // One step, as a test's own loop makes it: another failure is the test's to retry.
+                    indexer.halt(&reason);
                 }
-            }),
-            "empty" => node.with(|n| n.mine_empty(value.as_u64().unwrap() as usize)),
-            "interval" => node.with(|n| n.interval = value.as_u64().unwrap()),
-            "l1" => node.with(|n| n.l1_accepted = value.as_u64()),
-            "time" => node.with(|n| n.time = value.as_u64().unwrap()),
-            "max_chunk" => node.with(|n| n.max_chunk = value.as_u64().unwrap()),
-            "max_span" => node.with(|n| n.max_span = value.as_u64()),
-            "reorg" => node.with(|n| {
-                let blocks = value["blocks"].as_array().unwrap().iter().map(transactions).collect();
-                let same_hash = value["same_hash"].as_bool().unwrap_or(false);
-                n.reorg(value["depth"].as_u64().unwrap() as usize, blocks, same_hash);
-            }),
-            "settle" => indexer.settle().await.unwrap(),
-            other => panic!("no step {other}"),
+                node.with(|n| n.before_call = None);
+                let left: Vec<Value> = queue.lock().unwrap().drain(..).collect();
+                late += left.len();
+                node.with(|n| left.iter().for_each(|change| apply_all(n, &change["steps"])));
+            }
+            _ => node.with(|n| apply(n, kind, value)),
         }
     }
-    (indexer, node)
+    late += pending.len();
+    node.with(|n| pending.iter().for_each(|change| apply_all(n, &change["steps"])));
+    (indexer, node, late)
 }

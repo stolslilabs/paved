@@ -81,13 +81,23 @@ async fn every_recorded_scenario_gives_the_typescript_indexers_tables() {
 
 /// Replays `scenario` and compares its outcome with the TypeScript indexer's (`expected`).
 async fn same(name: &str, scenario: &Value, expected: &Value) {
-    let (indexer, _node) = common::replay(scenario, ":memory:").await;
+    let (indexer, _node, late) = common::replay_counted(scenario, ":memory:").await;
+    // Every change a test made while the indexer read is made while this one reads.
+    assert_eq!(late, 0, "{name}: a change of the chain no read reached");
     let outcome = serde_json::json!({
         "status": indexer.status.name(),
         "reason": indexer.reason,
         "served": indexer.served.as_ref().map(|served| served.number),
         "tables": indexer.store().dump().unwrap(),
     });
+    // A recorded scenario's dump holds the rewinds too (a reorg in flight rewinds as the TypeScript indexer does).
+    if !expected["rewinds"].is_null() {
+        assert_eq!(
+            indexer.rewind_count,
+            expected["rewinds"].as_u64().unwrap(),
+            "{name}: the rewinds"
+        );
+    }
     assert_eq!(
         outcome["status"], expected["status"],
         "{name}: the status ({})",
