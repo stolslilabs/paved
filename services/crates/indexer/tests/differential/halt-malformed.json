@@ -1,0 +1,194 @@
+{
+ "about": "A Tutorial token's mint is skipped; a known event whose mode is wider than u8 halts the indexer at its block.",
+ "options": {
+  "depth": 1000
+ },
+ "steps": [
+  {
+   "mine": [
+    [
+     []
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x1",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      },
+      {
+       "source": "challenge",
+       "name": "Built",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x5",
+        "0x3"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x2",
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x3",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x1",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x32",
+        "0xf4240",
+        "0xf42a4"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "economy",
+       "name": "Upgraded",
+       "keys": [],
+       "data": [
+        "0x123"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x3",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x9",
+        "0xf4240",
+        "0xf42a4"
+       ]
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "mine": [
+    [
+     [
+      {
+       "source": "collection",
+       "name": "Transfer",
+       "keys": [
+        "0x0",
+        "0xa1",
+        "0x100000005",
+        "0x0"
+       ],
+       "data": []
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "settle": true
+  },
+  {
+   "mine": [
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x9",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x8",
+        "0xb2"
+       ],
+       "data": [
+        "0x100",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "empty": 1
+  },
+  {
+   "settle": true
+  }
+ ]
+}
