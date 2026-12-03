@@ -118,6 +118,34 @@ const BINDINGS = [
   { key: 1, binding: { account: B, key: { version: 65_535, publicKey: new Uint8Array(32).fill(0xff) }, at: 0 } },
 ];
 
+/** Whether starknet.js verifies `{r, s}` of the full public key over `hash`; a value it refuses to read is `false`. */
+export function starknetVerifies(hash: string, r: string, s: string, publicKey: string | Uint8Array): boolean {
+  try {
+    return ec.starkCurve.verify(new ec.starkCurve.Signature(BigInt(r), BigInt(s)), hash, publicKey);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Signatures at the bounds, signed by private key 1 with nonce 1 (so r is the generator's x and s = hash + r mod the
+ * order): an s past 2^251 but below the curve's order is valid, s at the order is not.
+ */
+function edgeSignatures() {
+  const order = ec.starkCurve.CURVE.n;
+  const publicKey = ec.starkCurve.getStarkKey("0x1");
+  const full = ec.starkCurve.getPublicKey("0x1", false);
+  const r = BigInt(publicKey);
+  const hex = (n: bigint) => `0x${n.toString(16)}`;
+  return [
+    { about: "s = 2^251 + 1, below the order", s: (1n << 251n) + 1n },
+    { about: "s = the curve's order", s: order },
+  ].map(({ about, s }) => {
+    const hash = hex((((s - r) % order) + order) % order);
+    return { about, publicKey, hash, r: hex(r), s: hex(s), valid: starknetVerifies(hash, hex(r), hex(s), full) };
+  });
+}
+
 export function vectors() {
   const all = [
     ...MESSAGES.map(([primaryType, key, message], i) => ({ key, typedData: data(primaryType, CHAIN_IDS[i % 2]!, message) })),
@@ -138,6 +166,7 @@ export function vectors() {
     keys,
     texts: TEXTS.map((text) => ({ text, hash: textHash(text) })),
     types,
+    edgeSignatures: edgeSignatures(),
     vectors: all.map(({ key, typedData: d }) => {
       const signer = keys[key]!;
       const messageHash = typedData.getMessageHash(d, signer.address);

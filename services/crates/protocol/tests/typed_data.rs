@@ -207,15 +207,19 @@ fn a_value_out_of_range_or_a_key_off_the_curve_is_refused() {
 }
 
 #[test]
-fn an_s_between_2_251_and_the_order_is_valid_and_the_order_is_not() {
-    // Private key 1 and nonce 1: the public key and r are the generator's x, and s = hash + r (mod the order).
-    let (key, r) = (GENERATOR.x(), GENERATOR.x());
-    let s = Felt::from(2u8).pow(251u32) + Felt::ONE;
-    let hash = s - r;
-    assert!(s < starknet_curve::curve_params::EC_ORDER);
-    assert!(verify(key, hash, &Signature { r, s }));
-    let order = starknet_curve::curve_params::EC_ORDER;
-    assert!(!verify(key, hash, &Signature { r, s: order }));
+fn the_fixtures_edge_signatures_are_judged_as_starknet_js_judges_them() {
+    // Private key 1, nonce 1: s = 2^251 + 1 (valid, below the curve's order), then s = the order (refused).
+    let edges = fixture()["edgeSignatures"].as_array().unwrap().clone();
+    assert_eq!(edges.len(), 2);
+    for edge in &edges {
+        let signature = Signature {
+            r: felt(&edge["r"]),
+            s: felt(&edge["s"]),
+        };
+        let valid = verify(felt(&edge["publicKey"]), felt(&edge["hash"]), &signature);
+        assert_eq!(Some(valid), edge["valid"].as_bool(), "{}", edge["about"]);
+    }
+    assert_eq!(edges[0]["valid"].as_bool(), Some(true));
 }
 
 #[test]

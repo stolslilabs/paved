@@ -72,6 +72,24 @@
       "typeHash": "0x1c792de7edaaea4efa6db93a5dedd032b5d4405c6524adfc20afc101148ebe5"
     }
   },
+  "edgeSignatures": [
+    {
+      "about": "s = 2^251 + 1, below the order",
+      "publicKey": "0x1ef15c18599971b7beced415a40f0c7deacfd9b0d1819e03d723d8bc943cfca",
+      "hash": "0x610ea3e7a6668e4841312bea5bf0f3821530264f2e7e61fc28dc27436bc3037",
+      "r": "0x1ef15c18599971b7beced415a40f0c7deacfd9b0d1819e03d723d8bc943cfca",
+      "s": "0x800000000000000000000000000000000000000000000000000000000000001",
+      "valid": true
+    },
+    {
+      "about": "s = the curve's order",
+      "publicKey": "0x1ef15c18599971b7beced415a40f0c7deacfd9b0d1819e03d723d8bc943cfca",
+      "hash": "0x610ea3e7a6668f5841312bea5bf0f37d8d414d2bdcf9851e0f464b5e4827d65",
+      "r": "0x1ef15c18599971b7beced415a40f0c7deacfd9b0d1819e03d723d8bc943cfca",
+      "s": "0x800000000000010ffffffffffffffffb781126dcae7b2321e66a241adc64d2f",
+      "valid": false
+    }
+  ],
   "vectors": [
     {
       "key": 0,

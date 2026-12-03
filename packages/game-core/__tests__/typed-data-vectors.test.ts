@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { ec, typedData, type TypedData } from "starknet";
 import { describe, expect, it } from "vitest";
 import { bindingOf, keyBindingTypedData, type KeyBindingTypedData } from "../src/social/e2e";
-import { TYPED_DATA_TARGET, textHash, vectors } from "../scripts/typed-data-vectors";
+import { TYPED_DATA_TARGET, starknetVerifies, textHash, vectors } from "../scripts/typed-data-vectors";
 
 const fixture = JSON.parse(readFileSync(TYPED_DATA_TARGET, "utf8")) as ReturnType<typeof vectors>;
 
@@ -42,6 +42,12 @@ describe("the typed-data vectors", () => {
       expect(binding).not.toBeNull();
       expect(keyBindingTypedData(binding!, data.domain.chainId)).toEqual(data);
     }
+  });
+
+  it("hold an s past 2^251 below the order as valid, and s at the order as not", () => {
+    expect(fixture.edgeSignatures.map((e) => e.valid)).toEqual([true, false]);
+    const full = ec.starkCurve.getPublicKey("0x1", false);
+    for (const e of fixture.edgeSignatures) expect(starknetVerifies(e.hash, e.r, e.s, full)).toBe(e.valid);
   });
 
   it("hash a text as its UTF-8 bytes", () => {
