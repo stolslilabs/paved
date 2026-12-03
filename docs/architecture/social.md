@@ -318,6 +318,11 @@ milliseconds of the client's time: a moderator can prove who wrote a reported me
 in a player's name. The signed message is SNIP-12: the conversation, the hash of the text as the player wrote it (before
 the word filter), the time, a per-player counter. The service keeps that original text beside the filtered one (5.2), so
 the proof holds for a filtered message too: the moderator hashes the stored original and checks the signature.
+Fixed in #1219 (2026-12-03): `WorldMessage(conversation: string, sender: ContractAddress, text_hash: felt, reply_to: felt,
+at: timestamp, counter: u128)` under `'Paved Social'`; `text_hash` is the Poseidon hash of the text's UTF-8 bytes as a Cairo
+`ByteArray` (SNIP-12's `string` encoding), `reply_to` the answered message's id or 0. The login's challenge is
+`Login(origin: string, nonce: felt, expiry: timestamp)`. Both are the `protocol` crate's, with their vectors in
+`services/fixtures/typed-data.json`.
 
 That holds as written for the World. **The guilds' and the private messages are end-to-end encrypted** (owner,
 2026-11-01, #998; open point 5 answered): each is sealed on the sender's device and opened on the readers', and the service
@@ -379,7 +384,9 @@ the errors is one table of the fixture (section 7).
 Both are SNIP-12 messages (revision 1, Poseidon), hashed on chain with OpenZeppelin's SNIP-12 utilities as vPAVED's
 `delegate_by_sig` (`vault-share.md`), and checked against the signer's account with `is_valid_signature`. The domain is
 `'Paved Guild'`, version `'1'`, the L3's chain id; the message names the `Guild` contract's address, so a signature does not
-carry over to another deployment.
+carry over to another deployment. **The domain's version is the felt `1`** (#1219): starknet.js reads the short string `"1"` as
+a number, so a Cairo `StarknetDomain` writes `version: 1`, not the literal `'1'` (0x31) of vPAVED's `SNIP12Metadata`; the
+fixture's `JoinRequest` and `Invitation` vectors are the ones `Guild`'s tests must pass.
 
 | Message | Signed by | Fields | Redeemed by |
 |---|---|---|---|

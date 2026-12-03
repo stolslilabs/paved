@@ -179,7 +179,7 @@ its `string` is the Poseidon hash of the Cairo `ByteArray`'s serialisation.
 
 | Type | Fields |
 |---|---|
-| `MessagingKey` | `account: ContractAddress`, `key: u256`, `version: u128`, `at: timestamp` |
+| `MessagingKey` | `account: ContractAddress`, `public_key: u256`, `key_version: u128`, `time: timestamp` (the names game-core's `keyBindingTypedData` signs, kept by the `protocol` crate, #1219) |
 | `Message` (#956's, 5.4, changed) | `conversation: string`, `sender: ContractAddress`, `epoch: u128` (0 for a private conversation), `sender_version: u128`, `reader_version: u128` (0 for a guild), `at: timestamp`, `counter: u128`, `sealed: u256` (SHA-256 of the nonce and the ciphertext), `commitment: u256` |
 | `Epoch` | `guild: u128`, `number: u128`, `block: u128`, `members: u256` (SHA-256 of the sorted addresses), `wraps: u256` (SHA-256 of the wraps in the members' order), `key_commitment: u256` (section 6.4), `creator: ContractAddress`, `at: timestamp` |
 

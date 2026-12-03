@@ -72,6 +72,8 @@ export const OUTSIDE: Array<{ prefix: string; packages: string[] }> = [
   { prefix: "contracts/src/tests/golden/", packages: ["@paved/game-core"] },
   { prefix: "contracts/src/tests/differential.cairo", packages: ["@paved/game-core"] },
   { prefix: "contracts/src/tests/schedulable.cairo", packages: ["@paved/game-core"] },
+  // The protocol crate's SNIP-12 vectors (#1219), replayed by game-core's and chain's tests.
+  { prefix: "services/fixtures/", packages: ["@paved/chain", "@paved/game-core"] },
   // The differential scenarios of the two indexers (#1225): `differential.test.ts` replays them and checks their dumps.
   { prefix: "services/crates/indexer/tests/differential/", packages: ["@paved/indexer"] },
 ];
