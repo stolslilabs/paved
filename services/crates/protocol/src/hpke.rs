@@ -1,7 +1,7 @@
 //! HPKE's base mode, single-shot (RFC 9180, sections 4, 5.1 and 6.1), for the one suite of `messaging-encryption.md`
 //! 2.3: KEM `0x0020` DHKEM(X25519, HKDF-SHA256), KDF `0x0001` HKDF-SHA256, AEAD `0x0003` ChaCha20Poly1305. Written on the
 //! crate's primitives (no HPKE crate: the maintained one pulls an `x25519-dalek` that cargo-deny refuses) and checked
-//! against the RFC's vectors for this suite (Appendix A.2.1, `tests/epoch.rs`), as game-core's `e2e.ts` is.
+//! against the RFC's vectors for this suite (Appendix A.2.1, `tests/hpke.rs`), as game-core's `e2e.ts` is.
 //!
 //! The ephemeral key comes from the caller's [`Randomness`]: 32 bytes of `ikmE`, through `DeriveKeyPair` (7.1.3).
 

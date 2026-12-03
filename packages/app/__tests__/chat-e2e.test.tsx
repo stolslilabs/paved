@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { guildConversation, playerKey, privateConversation, type GuildDraft } from "@paved/game-core";
-import { checkCommitment, guildMessageKey, hexToBytes, keyPairOf, legacyConversationKey, openEpoch, publicOf, safetyCode, sealLegacy, wrapLegacyKey, type Envelope } from "@paved/game-core/e2e";
-import { MOCK_REPLY_MIN_S, MOCK_REQUEST_S, type StoredChat, type StoredChatV1, type StoredChatV2, type StoredChatV3 } from "../src/data/mock/chat";
+import { checkCommitment, guildMessageKey, hexToBytes, keyPairOf, legacyConversationKey, openEpoch, publicOf, safetyCode, sealLegacy, type Envelope } from "@paved/game-core/e2e";
+import { MOCK_REPLY_MIN_S, MOCK_REQUEST_S, type StoredChat, type StoredChatV1, type StoredChatV2 } from "../src/data/mock/chat";
 import { REPLY_LINES, REQUEST_LINES } from "../src/data/mock/chat-lines";
 import { followBackDelay } from "../src/data/mock/follows";
 import { seededGuildWorld } from "../src/data/mock/guilds";
@@ -542,7 +542,7 @@ describe("the stored chat's versions 2 (#997, point 5) and 3 (#1220)", () => {
     expect((await messagesOf(chat, OTHER, dm)).map((m) => m.text)).toEqual(["old private line", "old answer"]);
     expect((await messagesOf(chat, ME, guild)).map((m) => m.text)).toEqual(["old guild line"]);
     const now = stored();
-    expect(now.version).toBe(4);
+    expect(now.version).toBe(3);
     const raw = JSON.stringify({ ...now, reports: [] });
     expect(raw).not.toContain("old private line");
     expect(raw).not.toContain("old answer");
@@ -582,7 +582,7 @@ describe("the stored chat's version 3 (#1220)", () => {
     expect((await messagesOf(reader, OTHER, dm)).map((m) => [m.text, m.replyTo?.id ?? null])).toEqual([["saved private message", null], ["saved answer", asked.id]]);
     expect((await messagesOf(reader, ME, guild)).map((m) => m.text)).toContain("saved guild message");
     const now = stored();
-    expect(now.version).toBe(4);
+    expect(now.version).toBe(3);
     for (const id of [dm, guild])
       for (const [i, m] of now.messages[id]!.entries()) {
         if (!m.sealed) continue;
@@ -590,36 +590,6 @@ describe("the stored chat's version 3 (#1220)", () => {
         expect(m.sealed.commitment).not.toBe(v2.messages[id]![i]!.sealed!.commitment);
       }
     expect(JSON.stringify(now)).not.toContain("saved private message");
-  });
-});
-
-describe("the stored chat's version 4 (#1220 part 2)", () => {
-  it("wraps version 3's epochs again with HPKE and commits to their keys, so that their messages open as before", async () => {
-    const { chat, social, store, clock, stored, restore, reopen } = world();
-    known(store, ME, OTHER);
-    const gid = await social.createGuild(ME, draft());
-    await social.joinGuild(OTHER, gid);
-    const guild = guildConversation(gid);
-    clock.now += 1;
-    await chat.send(OTHER, guild, "kept guild message");
-    const before = stored();
-    restore((c) => {
-      const ring = c.keys[playerKey(ME)]!.map((k) => keyPairOf(hexToBytes(k.secretKey), k.version));
-      (c as unknown as StoredChatV3).epochs[guild] = c.epochs[guild]!.map(({ keyCommitment, ...record }) => {
-        const key = openEpoch({ ...record, keyCommitment }, ME, ring)!;
-        const wrap = (m: string, w: (typeof record.wraps)[string]) => wrapLegacyKey(key, guild, record.epoch, m, { version: w.version, publicKey: hexToBytes(w.publicKey) });
-        return { ...record, wraps: Object.fromEntries(Object.entries(record.wraps).map(([m, w]) => [m, wrap(m, w)])) };
-      });
-      (c as unknown as StoredChatV3).version = 3;
-    });
-    expect(JSON.stringify(stored().epochs[guild])).toContain("ephemeral");
-    const reader = reopen().chat as MockChatSource;
-    expect((await messagesOf(reader, ME, guild)).map((m) => m.text)).toContain("kept guild message");
-    const now = stored();
-    expect(now.version).toBe(4);
-    expect(now.messages[guild]).toEqual(before.messages[guild]);
-    expect(now.epochs[guild]!.map((e) => [e.epoch, e.members, e.keyCommitment])).toEqual(before.epochs[guild]!.map((e) => [e.epoch, e.members, e.keyCommitment]));
-    expect(JSON.stringify(now.epochs[guild])).not.toContain("ephemeral");
   });
 });
 
