@@ -42,7 +42,9 @@ use paved::components::schedulable::{
 };
 use paved::components::seasonable::{ISeasonableDispatcher, ISeasonableDispatcherTrait};
 use paved::constants::{self, CENTER};
-use paved::engine::{Board, BoardTile, MoveRandom, ReplayMove};
+use paved::engine::{
+    Board, BoardTile, IEngineHostDispatcher, IEngineHostDispatcherTrait, MoveRandom, ReplayMove,
+};
 use paved::estate::rules::hall_byte;
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
 use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
@@ -104,18 +106,22 @@ use crate::setup::setup::{
 // the devnet mock, z24 against a0), and every spawn draws once; a0 to f, l, m, n, s and z5 are
 // reset to measured + 5 % (l and s: a move that ends the game reads it once more), as
 // `docs/measures/baseline.md`, "After CHALLENGE-VRF", says.
-pub const CEILING_OPEN: u128 = 6092759;
-pub const CEILING_SIMPLE: u128 = 6591695;
+// #1211 (A7, Challenge on `Engine`): a move reads the game once, the engine drawing after it:
+// a0, a, c, d, e, f and z25 lowered by 60,783, l and z24 by 60,863 and s by 83,583, the measured
+// decrease (test profile). The closings (g, i, k, x, y, z6) rise by the call, +160,590, and the
+// spawns (m, n, z5) by +198,700 (z5 +198,900): each still under its ceiling, none moved.
+pub const CEILING_OPEN: u128 = 6031976;
+pub const CEILING_SIMPLE: u128 = 6530912;
 // G5 cut the draw that follows each build (a table of bits, popcount by one product) and reset
 // a0 to e, m and n to measured + 5 % (`docs/measures/baseline.md`, "After G5"). c and e had been
 // raised by G1 (the draw read another deck on the same seed). f's measured + 5 % (19,032,185)
 // would be above its ceiling, which is kept.
 // G7a (P-59) reset a0, d, e, f, l, m and n to measured + 5 % (`docs/measures/baseline.md`, "After
 // G7a"); a's and c's measured + 5 % would be above their ceilings, which are kept.
-pub const CEILING_CLOSE_LARGE: u128 = 6535866;
-pub const CEILING_WORST_CASE: u128 = 7282198;
-pub const CEILING_FOREST: u128 = 10036628;
-pub const CEILING_FOREST_WORST: u128 = 20549788;
+pub const CEILING_CLOSE_LARGE: u128 = 6475083;
+pub const CEILING_WORST_CASE: u128 = 7221415;
+pub const CEILING_FOREST: u128 = 9975845;
+pub const CEILING_FOREST_WORST: u128 = 20489005;
 // g, i, k: a surrender runs in `Daily` since D-24 (no library call); every game over makes one
 // external call to `Setup.report` (D-24, `docs/measures/baseline.md`, "After D-21/24").
 // g to l: a Daily game over records its score in `Economy` (P8 E3): the economy read (from
@@ -129,9 +135,9 @@ pub const CEILING_CLOSING_IN_DAY: u128 = 4227720;
 // (2,531,088).
 pub const CEILING_CLOSING_AFTER: u128 = 3746925;
 pub const CEILING_CLOSING_FULL_REPORT: u128 = 4785911;
-pub const CEILING_GAME_OVER_ON_BUILD: u128 = 8089321;
+pub const CEILING_GAME_OVER_ON_BUILD: u128 = 8028458;
 // s: the game over on the last `discard` (D-24: measured 3,360,103 + 5 %; no figure before D-24).
-pub const CEILING_GAME_OVER_ON_DISCARD: u128 = 4744364;
+pub const CEILING_GAME_OVER_ON_DISCARD: u128 = 4660781;
 // m, n: spawns (P8 E3); o (the Tutorial spawn) left with the Tutorial (D-21). A Daily spawn pays
 // `Economy.purchase` (swap, burn, Vault). G1 cut the deck walk of the spawn (about 32M). D-31: the
 // margin is paid to the Vault in USDC (`approve`, `Vault.pay`) instead of a PAVED transfer, and
@@ -225,8 +231,8 @@ pub const CEILING_BUY_LAYOUT_SLOT: u128 = 469300;
 pub const CEILING_ESTATE: u128 = 279898;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
-pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4928868;
-pub const CEILING_MOVE_FILLS_THE_QUEUE: u128 = 6584266;
+pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4868005;
+pub const CEILING_MOVE_FILLS_THE_QUEUE: u128 = 6523483;
 pub const CEILING_SET_VRF_PROVIDER: u128 = 285758;
 // z27 to z31: the avatar on chain (#627, `docs/architecture/avatar-chain.md`), ten parts in use:
 // `set_item`, `buy_avatar_item` (`Setup.spend_cobbles` included), `set_avatar` with ten free and
@@ -305,6 +311,11 @@ pub const CEILING_ENGINE_DISCARD: u128 = 2559458;
 pub const CEILING_ENGINE_FINISH: u128 = 1158757;
 pub const CEILING_ENGINE_REPLAY_38: u128 = 168026127;
 pub const CEILING_ENGINE_REPLAY_ONE_MOVE: u128 = 5663296;
+// z50 and z51 (#1211, A7): `set_engine_class` of `Challenge` and of `Story`, by the owner: the
+// class's `version` by library call, the slot written, `EngineClassSet`. Measured (test profile,
+// snforge 0.64.0: 379,430 and 381,730; release 292,360 and 292,860) + 5 %, rounded up.
+pub const CEILING_CHALLENGE_SET_ENGINE_CLASS: u128 = 398402;
+pub const CEILING_STORY_SET_ENGINE_CLASS: u128 = 400817;
 
 // The scores of the forest scenarios after their last move, checked against the oracle's walks by
 // `src/tests/differential.cairo` (D-18b).
@@ -2017,4 +2028,34 @@ fn test_gas_z49_estate() {
     let after = get_available_gas();
     assert(estate.slots == 9, 'Gas: 9 slots');
     report("z49_estate", before - after, CEILING_ESTATE);
+}
+
+/// z50. `Challenge.set_engine_class`, by the owner, to the `Engine` class it was deployed with.
+#[test]
+fn test_gas_z50_challenge_set_engine_class() {
+    let (_, systems, _) = setup::spawn_game(Mode::None);
+    let challenge = systems.challenge.contract_address;
+    let class: starknet::ClassHash = setup::engine_class().try_into().unwrap();
+    let host = IEngineHostDispatcher { contract_address: challenge };
+    start_cheat_caller_address(challenge, OWNER());
+    let before = get_available_gas();
+    host.set_engine_class(class);
+    let after = get_available_gas();
+    assert(host.engine_class() == class, 'Gas: class not set');
+    report("z50_challenge_set_engine_class", before - after, CEILING_CHALLENGE_SET_ENGINE_CLASS);
+}
+
+/// z51. `Story.set_engine_class`, by the owner, to the `Engine` class it was deployed with.
+#[test]
+fn test_gas_z51_story_set_engine_class() {
+    let engine = setup::engine_class();
+    let class = declare("Story").unwrap().contract_class();
+    let (story, _) = class.deploy(@array![OWNER().into(), 'MISSIONS', engine]).unwrap();
+    let host = IEngineHostDispatcher { contract_address: story };
+    start_cheat_caller_address(story, OWNER());
+    let before = get_available_gas();
+    host.set_engine_class(engine.try_into().unwrap());
+    let after = get_available_gas();
+    assert(host.engine_class() == engine.try_into().unwrap(), 'Gas: class not set');
+    report("z51_story_set_engine_class", before - after, CEILING_STORY_SET_ENGINE_CLASS);
 }

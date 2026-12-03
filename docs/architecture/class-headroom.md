@@ -1050,3 +1050,89 @@ dispatcher or a variable holding one, `library_call_syscall`) inside a `for`, `w
 - The prototypes (`Challenge`, `Story`, `Village`, `Arena` on `Engine`, and the variants H and E) were copies of
   `contracts/` outside the repository, deleted after the measure: the constructor of each takes the class hash, and
   the test setups declare `Engine` and pass it.
+
+### As built: `Story` and `Challenge` on `Engine` (A7, #1211)
+
+The two hosts no other issue moves (`Village` and `Arena` move with #1189 and #1190). Each holds no move code now: its
+moves are library calls to `Engine`, one per whole operation, and its class keeps its own feature.
+
+- **`Story`**: `submit_run` is one `replay` call for the whole run (a new board, not kept, every move checked and
+  fitted). Every rule of Story mode moved to `CampaignsComponent` (`components/campaigns.cairo`, flat at the same
+  names, `Story`'s events flat under the same names and keys): the owner's `set_campaign` and `set_level` (their
+  checks and packing), the run (the level's reads, the unlock, the replay, the best score, the stars and their
+  payment) and the wiring of `Missions`. The component names no other contract: it calls the ports `Replay` (local,
+  `EngineHostComponent`), `Stars` (remote, `Missions.credit_story`) and `Access` (local, the owner). `story.cairo`
+  holds the component lines, the storage and events, the constructor, entry points of one call each and one
+  implementation per port, so it left the `LEGACY` list of `scripts/check-system-files.sh`. A built move's orientation
+  and position are checked first with `Story`'s errors, as before (`'Story: invalid orientation'`, `'Story: invalid
+  position'`); the free cell and the fit are the engine's.
+- **`Challenge`**: `spawn` and `spawn_free` draw the spawn's word (its salt is the host's) and call `start`; `build`
+  and `discard` make one call each with `MoveRandom::Drawn(MOVE_KIND)`, so the engine draws after its one read of the
+  game and `Challenge.move_random` (the second read #1203 noted) is gone; `surrender` calls `finish`. Every rule of
+  the paid and free games moved to `ChallengeComponent` (`components/challenge.cairo`, flat at the names `Challenge`
+  held them under): the spawns (the pause, the wiring checks, the spawn's draw, the referral rule and the price, the
+  mint), the moves and the game-over report, the wiring's setters and the emergency stop (G4). The component names no
+  other contract: it calls the ports `Engine` and `Draw` (local: `EngineHostComponent`, `DrawableComponent`),
+  `Missions`, `Purchase` (the token's transfer and `Economy`) and `Mint` (`Collection`), remote, and `Access` (the
+  owner), local (`paved::ports`). `challenge.cairo` holds the component lines, the storage and events, the embedded
+  entry points (one call each) and one implementation per port, so it left `LEGACY` too. The test-only pin of the dead
+  fields (`DeadFieldsTrait`, read by `cold_paths_audit`) sits beside the component, re-exported at its old path.
+  Both components are also tested on hosts whose ports are all local (`mocks/challenge_host.cairo`,
+  `mocks/campaigns_host.cairo`; `tests::challenge_component`, `tests::campaigns_component`), and both hosts'
+  `set_engine_class` have a gas ceiling (`tests/gas.cairo`, z50 and z51).
+  `HostableComponent` and `PlayableComponent` stay declared for their storage and events only (`upgrades.md`, "New
+  live slots since the Engine class").
+- **The class hash** of each: the constructor's last argument and the owner's `set_engine_class`
+  (`EngineHostComponent`), read once per transaction: by the one `start`, `build`, `discard`, `finish` or `replay` call
+  (a spawn checks no class before its draw: without one, `start` reverts the whole spawn). `scripts/deploy.sh` declares `Engine` first and passes it to
+  both constructors. Zero, another class and an unset slot fail closed, tested in `tests::story` and
+  `tests::e2e::access` (`test_*_engine_class_*`).
+
+**Sizes** (`scripts/class-sizes.sh`, release, CASM felts; main at `208b976d9`):
+
+| Class | Main | On `Engine` | The gate's prototype | Against the prototype |
+|---|---:|---:|---:|---:|
+| `Story` | 58,837 (71.8 %) | 15,592 (19.0 %) | 15,005 | +587 (+3.9 %) |
+| `Challenge` | 70,526 (86.1 %) | 16,519 (20.2 %) | 15,506 | +1,013 (+6.5 %) |
+| `Engine` | 63,814 | 63,814 | 64,168 | unchanged by this change |
+
+The differences against the prototypes, both within the 10 % of #1211: `Challenge` gained `Engine`'s setter and view
+(`set_engine_class`, `engine_class`, the version check), and A4 (#1182) gave it its own wiring (`set_economy`,
+`set_collection`, `wiring`, `Missions`' credit and report) after the prototype was measured; `Story` gained the same
+setter and view, and turns its moves into the engine's `ReplayMove` list with its own two checks. About 57,000 felts
+are free in `Challenge` (open point 2 of #1211: nothing is added to it here).
+
+**Gas** (`contracts/tests/gas.cairo`, L2 gas, main at `208b976d9` against this branch; every scenario not listed is
+unchanged to the unit in both profiles). Before `Challenge`'s rules moved to components, the figures were the gate's
+variant (E) to the unit. The move to `ChallengeComponent` and its ports changes a call by -1,700 (a move) to -400
+(a spawn: the ports' calls, less the class's second read; the class is read once, by `start`) in release, and `z5`'s game draws
+another seed (the class hash, so the address, changed). The component's move entries and small helpers are
+`#[inline(always)]`; the spawns, the purchase and the report are not (inlined, `Challenge` weighs 18,268):
+
+| Scenario | Release | Change | Test profile | Change |
+|---|---:|---:|---:|---:|
+| a simple move | 3,320,754 | -37,623 (-1.1 %) | 6,220,411 | -57,383 (-0.9 %) |
+| a0, c, d, e, f, z25 (moves) | | -37,243 to -37,623 | | -57,383 |
+| z24 move without a draw | 2,349,237 | -37,523 (-1.6 %) | 4,636,687 | -57,463 (-1.2 %) |
+| l game over on a build | 3,795,055 | -37,523 (-1.0 %) | 7,387,555 | -57,663 (-0.8 %) |
+| s game over on a discard | 2,241,761 | -40,793 (-1.8 %) | 4,179,161 | -80,383 (-1.9 %) |
+| g, i, k, x, y (closing by surrender) | | +121,620 (+5.2 to +7.1 %) | | +163,790 (+3.6 to +5.0 %) |
+| z6 free game over | 1,134,633 | +121,620 (+12.0 %) | 1,979,933 | +165,090 (+9.1 %) |
+| m, n spawn | | +125,330 (+1.1 %) | | +206,500 (+1.1 %) |
+| z5 free spawn | 3,998,426 | +125,830 (+3.1 %) | 8,536,420 | +205,000 (+2.4 %) |
+| z26 set the VRF provider | 199,230 | 0 | 272,950 | +800 |
+| `Story.submit_run`, 38 tiles (`test_story_gas_submit_38`) | | | 163,932,950 | +2,777,860 (+1.7 %) |
+| `Story.submit_run`, 72 tiles | | | 327,870,622 | +5,067,980 (+1.6 %) |
+
+- A move costs less than on main (the acceptance: at most +3.8 %): one read of the game instead of two.
+- A closing by surrender pays the call alone, as the gate measured; a spawn pays it and the ports' calls (above). No
+  ceiling had to rise: every closing and spawn stays under its committed ceiling. The ceilings of the moves that went down (a0, a, c, d, e, f, l, s, z24,
+  z25) are lowered by the measured decrease (test profile); `CEILING_SUBMIT_38` (168,561,729) is not moved.
+- `Story`'s run pays its moves' serialisation into the call (five felts a move, written and read), the conversion to
+  `ReplayMove` and its own two checks per move: about 75,000 L2 gas a move in the test profile.
+
+**Measured** on the Linux build machine, 2026-12-02, scarb 2.20.1 and snforge 0.64.0, through the machine's Cairo
+wrapper (one heavy run at a time, an 8 GB memory scope). The whole test build passes that scope, so the tests ran in
+trimmed copies of `contracts/` (`src/lib.cairo`'s test modules cut to a group, the integration target kept only for
+gas): each group's peak 6.4 to 7.5 GB RSS. The gas runs: the same copy of main and of this branch, `snforge test
+test_gas_` and `snforge test --release test_gas_` (peaks 2.4 GB and 7.4 GB).

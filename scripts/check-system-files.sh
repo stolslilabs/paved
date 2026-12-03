@@ -31,12 +31,10 @@ import sys
 
 LEGACY = {
     "arena.cairo": "the attack v2, #1190 (B6)",
-    "challenge.cairo": "not yet planned",
     "collection.cairo": "unchanged by #1178",
     "economy.cairo": "unchanged by #1178",
     "matchmaker.cairo": "not yet planned",
     "rewards.cairo": "goes with the v1 rewards (#1178)",
-    "story.cairo": "not yet planned",
     "vault.cairo": "unchanged by #1178",
     "village.cairo": "the village v2, #1189 (B5)",
 }

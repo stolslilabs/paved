@@ -54,9 +54,9 @@
 # names a new output path with --out <file>; a file with a `fresh` record for this network and chain is resumed. After
 # the build: a resumed record's classes are the ones built. Then the funding check (the declares still to send, as
 # below). In order, each step skipped when what it would send has landed (read from the chain):
-#   1. declare the 11 classes; 2. deploy Faucet, PavedToken, MockRouter, Vault (vPAVED), then the pool (one multicall)
+#   1. declare the 12 classes (Engine first: Challenge and Story take its class hash, #1211); 2. deploy Faucet, PavedToken, MockRouter, Vault (vPAVED), then the pool (one multicall)
 #   and the owner's stake, the Vault's first shares (one multicall, D-31: no dead shares), Economy (its router, pool key and the P-46 configuration in its constructor),
-#   PavedToken.set_minter(Economy), Account, Missions, Challenge(owner, USDC, Missions), Collection, Story(owner, Missions), Avatar(owner, Account) (#1182: Setup
+#   PavedToken.set_minter(Economy), Account, Missions, Challenge(owner, USDC, Missions, Engine), Collection, Story(owner, Missions, Engine), Avatar(owner, Account) (#1182: Setup
 #   split into Account and Missions); 3. wire, one multicall of what is missing: Missions.set_reporter(Challenge),
 #   Missions.set_reporter(Story), Missions.set_purse(Account), Account.set_reporter(Missions),
 #   Account.set_spender(Avatar),
@@ -2940,7 +2940,7 @@ PY
 fresh_classes_check() {
   local name recorded built
   [[ -e "$OUT" ]] || return 0
-  for name in Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar; do
+  for name in Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar; do
     recorded="$(fr_get "classes.$name")"
     [[ -n "$recorded" ]] || continue
     built="$(sc sncast utils class-hash --contract-name "$name" | pyj 'd["class_hash"]')" || die "class-hash $name failed"
@@ -2954,7 +2954,7 @@ fresh_check_only() {
   local name key tx
   echo "== fresh: check only (nothing is sent, the file is not written)"
   if [[ ! -e "$OUT" ]]; then
-    echo "   no record: a run would declare 11 classes, deploy Faucet, PavedToken, MockRouter, Vault, Economy, Account, Missions,"
+    echo "   no record: a run would declare 12 classes (Engine first), deploy Faucet, PavedToken, MockRouter, Vault, Economy, Account, Missions,"
     echo "   Challenge, Collection, Story, Avatar and the smoke's VRF mock, seed the pool, stake, wire, define quests $FRESH_QUEST_IDS and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} on Missions (v1 and v2a) with the shop"
     echo "   (Economy.set_seller(Account), set_pack x 4), the skin prices of theme(s) ${FRESH_SKIN_THEMES[*]} on Avatar (set_skin_price x 19 each) and their cobbles, write ${OUT#"$ROOT/"}, then smoke (a paid spawn, a build, a"
     echo "   surrender reported to Missions, claim_tutorial once, pack 1 bought, a skin bought, all drawing from the mock), then set"
@@ -3104,7 +3104,7 @@ ESTIMATE_DIR="$RELEASE_DIR"
 if [[ "$ESTIMATE_ONLY" == 1 && -n "${ESTIMATE_RELEASE_DIR:-}" ]]; then ESTIMATE_DIR="$ESTIMATE_RELEASE_DIR"; fi
 # The classes a run declares, in deploy order; --repoint declares the E-9 MockRouter and Economy only, --d18 the D-18
 # Account, Daily, Tutorial and Lobby, --upgrade-challenge the new Challenge.
-FUNDING_CLASSES=(Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar)
+FUNDING_CLASSES=(Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar)
 ((REPOINT)) && FUNDING_CLASSES=(MockRouter Economy)
 ((D18)) && FUNDING_CLASSES=(Account Daily Tutorial Lobby)
 ((UPGRADE_CHALLENGE)) && FUNDING_CLASSES=(Challenge)
@@ -3263,6 +3263,9 @@ echo "== declare"
 # A declare a stopped run sent: its receipt first (the declares go one at a time, so only the last can be in flight).
 fr_settled declare_tx || true
 RECORD_SENDING=declare_tx
+# The engine (#1180, #1211): declared, never deployed; Challenge and Story reach it by library call, its class hash
+# given to their constructors (and set again by their owner's set_engine_class).
+ENGINE_CLASS="$(declare_class Engine)"
 CHALLENGE_CLASS="$(declare_class Challenge)"
 ACCOUNT_CLASS="$(declare_class Account)"
 MISSIONS_CLASS="$(declare_class Missions)"
@@ -3279,7 +3282,7 @@ VRF_CLASS=""
 if [[ "$NETWORK" == "devnet" || "$NETWORK" == "sepolia" ]]; then VRF_CLASS="$(declare_class MockVrfProvider)"; fi
 AVATAR_CLASS="$(declare_class Avatar)"
 RECORD_SENDING=""
-fr_set "classes.Challenge=$(felt64 "$CHALLENGE_CLASS")" "classes.Account=$(felt64 "$ACCOUNT_CLASS")" \
+fr_set "classes.Engine=$(felt64 "$ENGINE_CLASS")" "classes.Challenge=$(felt64 "$CHALLENGE_CLASS")" "classes.Account=$(felt64 "$ACCOUNT_CLASS")" \
   "classes.Missions=$(felt64 "$MISSIONS_CLASS")" \
   "classes.Faucet=$(felt64 "$USDC_CLASS")" "classes.PavedToken=$(felt64 "$PAVED_CLASS")" \
   "classes.MockRouter=$(felt64 "$ROUTER_CLASS")" "classes.Vault=$(felt64 "$VAULT_CLASS")" \
@@ -3430,11 +3433,11 @@ ACCOUNT="$(fresh_deploy Account "$ACCOUNT_CLASS" "$DEPLOYER_ARG")"
 # The quests and achievements (D-24, #1182): Challenge reports each game over to Missions, which accepts reporters only
 # and credits the Cobbles and XP on Account.
 MISSIONS="$(fresh_deploy Missions "$MISSIONS_CLASS" "$DEPLOYER_ARG")"
-CHALLENGE="$(fresh_deploy Challenge "$CHALLENGE_CLASS" "$DEPLOYER_ARG" "$USDC" "$MISSIONS")"
+CHALLENGE="$(fresh_deploy Challenge "$CHALLENGE_CLASS" "$DEPLOYER_ARG" "$USDC" "$MISSIONS" "$ENGINE_CLASS")"
 # The game NFT: without it every spawn reverts ('Challenge: collection not set'), so it is wired before the smoke.
 COLLECTION="$(fresh_deploy Collection "$COLLECTION_CLASS" "$DEPLOYER_ARG")"
 # Story mode (docs/architecture/story-mode.md): the levels and the runs; Missions pays its stars, so it is a reporter.
-STORY="$(fresh_deploy Story "$STORY_CLASS" "$DEPLOYER_ARG" "$MISSIONS")"
+STORY="$(fresh_deploy Story "$STORY_CLASS" "$DEPLOYER_ARG" "$MISSIONS" "$ENGINE_CLASS")"
 # The avatar (docs/architecture/avatar-chain.md): the items, the avatars and the skins (#1182); Account debits the Cobbles
 # of an item or a skin for it, so it is a spender (IPurse).
 AVATAR="$(fresh_deploy Avatar "$AVATAR_CLASS" "$DEPLOYER_ARG" "$ACCOUNT")"

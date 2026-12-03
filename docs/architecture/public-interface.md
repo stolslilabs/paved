@@ -1445,3 +1445,23 @@ Events of `Account` (`HallComponent`, flat variants: the selector is the name), 
 | `LayoutSlotBought` | `player_id: felt252` | `slot: u8` |
 
 The indexer knows the three by name and skips them (`IGNORED`); it applies the `CobblesSpent` emitted with them.
+
+## Breaking change #1211 (Contracts v2 A7): `Challenge` and `Story` on the `Engine` class
+
+`Challenge` and `Story` run their moves through `Engine`, a declared class reached by library call
+(`docs/architecture/class-headroom.md`, "As built: `Story` and `Challenge` on `Engine`"). The entry points a player calls
+and their events are unchanged: the engine's code runs as the host, so `GameSpawned`, `Built`, `Discarded`, `Queued`,
+`Scored`, `GameOver` and the rest are emitted from the host's address with the same keys and data.
+
+| Change | `Challenge` | `Story` |
+|---|---|---|
+| Constructor | `(owner, token, missions, engine_class)` | `(owner, missions, engine_class)` |
+| New, `paved::engine::IEngineHost` | `set_engine_class(class_hash)` (owner), `engine_class() -> ClassHash` | the same |
+| New event | `EngineClassSet { class_hash }` (data only), at the constructor and each `set_engine_class` | the same |
+
+- `set_engine_class` reverts `'Ownable: caller is not owner'` for anyone but the owner, `'Engine: class is zero'` on zero,
+  `'Engine: wrong class'` on a class whose `version` is not the engine's, and fails on a class without `version`.
+- With the slot at zero (an in-place upgrade before the owner's call), `spawn`, `spawn_free`, `build`, `discard`,
+  `surrender` and `submit_run` revert `'Engine: class not set'`; the views answer.
+- `scripts/deploy.sh` declares `Engine` first (it is not deployed: the deployment file has no `contracts.Engine`; the
+  record keeps `classes.Engine`), and the indexer knows `EngineClassSet` by name and reads nothing from it.

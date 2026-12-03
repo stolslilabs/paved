@@ -221,7 +221,7 @@ fn test_economy_spawn_reverts_before_set_economy() {
     let challenge = snforge_std::declare("Challenge").unwrap();
     let (challenge, _) = snforge_std::ContractClassTrait::deploy(
         snforge_std::DeclareResultTrait::contract_class(@challenge),
-        @array![owner, usdc.into(), wiring.into()],
+        @array![owner, usdc.into(), wiring.into(), setup::engine_class()],
     )
         .unwrap();
     start_cheat_caller_address(challenge, PLAYER());

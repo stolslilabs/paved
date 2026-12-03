@@ -64,6 +64,7 @@ use paved::systems::village::{
     IVillageDispatcherTrait,
 };
 use paved::tests::ledger::deploy_ledger;
+use paved::tests::setup::setup::engine_class;
 use paved::vrf::draw_salt;
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, load,
@@ -144,7 +145,7 @@ fn world() -> World {
     let matchmaker = deploy(
         "Matchmaker", array![OWNER().into(), setup.into(), account.into(), provider.into()],
     );
-    let story = deploy("Story", array![OWNER().into(), setup.into()]);
+    let story = deploy("Story", array![OWNER().into(), setup.into(), engine_class()]);
     let arena = deploy(
         "Arena",
         array![OWNER().into(), matchmaker.into(), village.into(), story.into(), provider.into()],

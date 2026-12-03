@@ -1,11 +1,15 @@
 //! Access control of the native contracts (phase P2): the owner set at deployment, and players who
 //! only act on their own game. Rules: `docs/architecture/native-storage.md`.
 
+// `Challenge`'s wiring and pause events are `ChallengeComponent`'s since #1211, emitted flat: same
+// names, keys and data
+use paved::components::challenge::ChallengeComponent::Event as ChallengeEvent;
 use paved::components::ownable::{
     IOwnableDispatcher, IOwnableDispatcherTrait, IOwnableSafeDispatcher,
     IOwnableSafeDispatcherTrait, OwnableComponent,
 };
 use paved::constants;
+use paved::engine::{IEngineHostDispatcher, IEngineHostDispatcherTrait};
 use paved::mocks::account::{IMockAccountDispatcher, IMockAccountDispatcherTrait};
 use paved::models::tile::CENTER;
 use paved::systems::account::{
@@ -276,6 +280,9 @@ fn test_access_daily_surrender_reverts_on_another_players_game() {
 /// A non-zero address for the constructor checks, which do not call `Missions`.
 const MISSIONS: felt252 = 'missions';
 
+/// A non-zero class hash for the constructor checks that revert before the engine's is read.
+const ENGINE: felt252 = 'engine';
+
 /// The first felt of the panic raised by the constructor of `name` deployed with `calldata`.
 fn constructor_panic(name: ByteArray, calldata: Array<felt252>) -> felt252 {
     let class = declare(name).unwrap().contract_class();
@@ -284,22 +291,28 @@ fn constructor_panic(name: ByteArray, calldata: Array<felt252>) -> felt252 {
 }
 
 #[test]
-#[available_gas(l2_gas: 484775)]
+// #1211: +98,870, measured (the constructor of `Challenge` on `Engine`, its revert unchanged)
+#[available_gas(l2_gas: 583645)]
 fn test_access_daily_constructor_reverts_on_zero_token() {
     let owner: felt252 = OWNER().into();
     assert(
-        constructor_panic("Challenge", array![owner, 0, MISSIONS]) == 'Challenge: token is zero',
+        constructor_panic(
+            "Challenge", array![owner, 0, MISSIONS, ENGINE],
+        ) == 'Challenge: token is zero',
         'Access: token',
     );
 }
 
 #[test]
-#[available_gas(l2_gas: 485405)]
+// #1211: +98,870, measured (the constructor of `Challenge` on `Engine`, its revert unchanged)
+#[available_gas(l2_gas: 584275)]
 fn test_access_daily_constructor_reverts_on_zero_setup() {
     let owner: felt252 = OWNER().into();
     let token: felt252 = ANYONE().into();
     assert(
-        constructor_panic("Challenge", array![owner, token, 0]) == 'Challenge: missions is zero',
+        constructor_panic(
+            "Challenge", array![owner, token, 0, ENGINE],
+        ) == 'Challenge: missions is zero',
         'Access: challenge missions',
     );
 }
@@ -322,7 +335,7 @@ fn test_access_daily_owner_sets_the_setup() {
             @array![
                 (
                     challenge,
-                    paved::systems::challenge::Challenge::Event::MissionsSet(
+                    ChallengeEvent::MissionsSet(
                         paved::systems::challenge::MissionsSet { missions: SOMEONE() },
                     ),
                 ),
@@ -363,7 +376,9 @@ fn test_access_constructors_revert_on_zero_owner() {
         'Access: account owner',
     );
     assert(
-        constructor_panic("Challenge", array![0, token, MISSIONS]) == 'Ownable: new owner is zero',
+        constructor_panic(
+            "Challenge", array![0, token, MISSIONS, ENGINE],
+        ) == 'Ownable: new owner is zero',
         'Access: challenge owner',
     );
 }
@@ -392,7 +407,9 @@ fn fresh_setup() -> IChallengeWiringDispatcher {
     let class = declare("Challenge").unwrap().contract_class();
     let owner: felt252 = OWNER().into();
     let token: felt252 = ANYONE().into();
-    let (address, _) = class.deploy(@array![owner, token, MISSIONS]).unwrap();
+    let (address, _) = class
+        .deploy(@array![owner, token, MISSIONS, setup::engine_class()])
+        .unwrap();
     IChallengeWiringDispatcher { contract_address: address }
 }
 
@@ -449,7 +466,7 @@ fn test_access_setup_set_economy_emits_economy_set() {
             @array![
                 (
                     setup.contract_address,
-                    Challenge::Event::EconomySet(EconomySet { economy: ECONOMY() }),
+                    ChallengeEvent::EconomySet(EconomySet { economy: ECONOMY() }),
                 ),
             ],
         );
@@ -495,7 +512,7 @@ fn test_access_setup_set_collection_emits_collection_set() {
             @array![
                 (
                     setup.contract_address,
-                    Challenge::Event::CollectionSet(CollectionSet { collection: COLLECTION() }),
+                    ChallengeEvent::CollectionSet(CollectionSet { collection: COLLECTION() }),
                 ),
             ],
         );
@@ -652,4 +669,88 @@ fn test_set_setup_with_a_game_in_flight_blocks_its_ending() {
     safe.surrender(game_id).unwrap();
     assert(store.game(game_id).over, 'Access: game not ended');
     assert(systems.economy.terms(game_id).recorded, 'Access: not recorded');
+}
+
+// The class of `Engine` (#1211): set by the constructor and by the owner only, never zero, only a
+// class that answers the engine's version; with none (an in-place upgrade before
+// `set_engine_class`) every spawn and move of `Challenge` reverts
+
+fn engine_host(challenge: ContractAddress) -> IEngineHostDispatcher {
+    IEngineHostDispatcher { contract_address: challenge }
+}
+
+#[test]
+fn test_access_challenge_engine_class_set_by_the_constructor() {
+    let (_, systems, _) = setup::spawn_game(Mode::None);
+    let class = engine_host(systems.challenge.contract_address).engine_class();
+    assert(class.into() == setup::engine_class(), 'Access: engine class');
+}
+
+#[test]
+fn test_access_challenge_engine_class_constructor_refuses_zero() {
+    let owner: felt252 = OWNER().into();
+    let token: felt252 = ANYONE().into();
+    assert(
+        constructor_panic(
+            "Challenge", array![owner, token, MISSIONS, 0],
+        ) == 'Engine: class is zero',
+        'Access: engine zero',
+    );
+}
+
+#[test]
+#[should_panic(expected: ('Ownable: caller is not owner',))]
+fn test_access_challenge_engine_class_owner_only() {
+    let (_, systems, _) = setup::spawn_game(Mode::None);
+    let challenge = systems.challenge.contract_address;
+    start_cheat_caller_address(challenge, PLAYER());
+    engine_host(challenge).set_engine_class(setup::engine_class().try_into().unwrap());
+}
+
+#[test]
+#[should_panic(expected: ('Engine: class is zero',))]
+fn test_access_challenge_engine_class_never_zero() {
+    let (_, systems, _) = setup::spawn_game(Mode::None);
+    let challenge = systems.challenge.contract_address;
+    start_cheat_caller_address(challenge, OWNER());
+    engine_host(challenge).set_engine_class(0.try_into().unwrap());
+}
+
+/// A declared class that is not the engine (no `version`) is refused.
+#[test]
+#[should_panic]
+fn test_access_challenge_engine_class_of_another_class_refused() {
+    let (_, systems, _) = setup::spawn_game(Mode::None);
+    let challenge = systems.challenge.contract_address;
+    let other = *declare("MockAccount").unwrap().contract_class().class_hash;
+    start_cheat_caller_address(challenge, OWNER());
+    engine_host(challenge).set_engine_class(other);
+}
+
+/// With its slot zero, each entry point that plays fails closed, the game left as it was; the
+/// owner's `set_engine_class` lets it play again.
+#[test]
+#[feature("safe_dispatcher")]
+fn test_access_challenge_engine_class_not_set_fails_closed() {
+    let (store, systems, context) = setup::spawn_game(Mode::Challenge);
+    let game_id = context.game_id;
+    let challenge = systems.challenge.contract_address;
+    snforge_std::store(challenge, selector!("engine_class"), array![0].span());
+    let safe = IChallengeSafeDispatcher { contract_address: challenge };
+    start_cheat_caller_address(challenge, PLAYER());
+    let none = 'Engine: class not set';
+    assert(*safe.spawn(1, ANYONE(), 0).unwrap_err().at(0) == none, 'Access: spawn');
+    assert(*safe.spawn_free().unwrap_err().at(0) == none, 'Access: spawn_free');
+    let (x, y) = (constants::CENTER + 1, constants::CENTER);
+    assert(
+        *safe.build(game_id, Orientation::North, x, y).unwrap_err().at(0) == none, 'Access: build',
+    );
+    assert(*safe.discard(game_id).unwrap_err().at(0) == none, 'Access: discard');
+    assert(*safe.surrender(game_id).unwrap_err().at(0) == none, 'Access: surrender');
+    assert(!store.game(game_id).over, 'Access: game ended');
+    start_cheat_caller_address(challenge, OWNER());
+    engine_host(challenge).set_engine_class(setup::engine_class().try_into().unwrap());
+    start_cheat_caller_address(challenge, PLAYER());
+    safe.surrender(game_id).unwrap();
+    assert(store.game(game_id).over, 'Access: game not ended');
 }

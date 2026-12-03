@@ -108,7 +108,9 @@ fn replay_score(plans: Array<u8>, placed: Array<StoryTile>, line: Array<(u8, i32
 fn story_score(plans: Array<u8>, placed: Array<StoryTile>, line: Array<(u8, i32, i32)>) -> u32 {
     let (setup, _) = deploy_ledger();
     let class = declare("Story").unwrap().contract_class();
-    let (address, _) = class.deploy(@array![OWNER().into(), setup.into()]).unwrap();
+    let (address, _) = class
+        .deploy(@array![OWNER().into(), setup.into(), engine_class().into()])
+        .unwrap();
     let story = IStoryDispatcher { contract_address: address };
     start_cheat_caller_address(setup, OWNER());
     IMissionsDispatcher { contract_address: setup }.set_reporter(address, true);
