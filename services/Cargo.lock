@@ -786,11 +786,14 @@ name = "paved-indexer"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "form_urlencoded",
  "paved-chain",
+ "percent-encoding",
  "rusqlite",
  "serde_json",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
