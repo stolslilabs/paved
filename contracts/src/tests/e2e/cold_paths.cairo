@@ -345,9 +345,10 @@ pub fn daily_paid_in(
 /// `spawn` pays by `transferFrom` from `Daily` to `Economy`, after the game is stored, then
 /// `Economy.purchase` runs on the stored game, with the values `Lobby` passed before D-24.
 #[test]
-// #1211: measured. `Challenge`'s new class hash moves its address, so the mock draw gives this
-// test's game another seed and first tile; the calls are the same
-#[available_gas(l2_gas: 36300653)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 37920085)]
 fn test_cold_paths_spawn_writes_state_before_the_transfer() {
     start_cheat_block_timestamp_global(100);
     let spied = spied_daily();
@@ -383,7 +384,10 @@ fn test_cold_paths_spawn_writes_state_before_the_transfer() {
 /// Any non-zero address other than the payer is passed on to `Economy.purchase`, registered or
 /// not: here ANYONE, and an address no test ever funded or used.
 #[test]
-#[available_gas(l2_gas: 52376792)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 54627593)]
 fn test_cold_paths_spawn_passes_a_referrer_other_than_the_payer() {
     let spied = spied_daily();
     spied.challenge.spawn(1, ANYONE(), 0);
@@ -395,9 +399,10 @@ fn test_cold_paths_spawn_passes_a_referrer_other_than_the_payer() {
 
 /// The payer as its own referrer is ignored: the purchase goes on with no referrer.
 #[test]
-// #1211: measured. `Challenge`'s new class hash moves its address, so the mock draw gives this
-// test's game another seed and first tile; the calls are the same
-#[available_gas(l2_gas: 34793252)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 36412684)]
 fn test_cold_paths_spawn_ignores_the_payer_as_referrer() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, PLAYER(), 0);
@@ -409,9 +414,10 @@ fn test_cold_paths_spawn_ignores_the_payer_as_referrer() {
 /// A zero referrer is no referral (`test_cold_paths_spawn_writes_state_before_the_transfer`
 /// passes zero too): the purchase gets zero.
 #[test]
-// #1211: measured. `Challenge`'s new class hash moves its address, so the mock draw gives this
-// test's game another seed and first tile; the calls are the same
-#[available_gas(l2_gas: 34791068)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 36410500)]
 fn test_cold_paths_spawn_zero_referrer_is_no_referral() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -424,7 +430,10 @@ fn test_cold_paths_spawn_zero_referrer_is_no_referral() {
 /// like the payer (economy audit N2 of #350): paid to `Economy`, the 5 % would be swept back into
 /// the margin and counted twice by `Purchased`; paid to `Daily`, it would be stranded.
 #[test]
-#[available_gas(l2_gas: 51942712)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 54193513)]
 fn test_cold_paths_spawn_ignores_a_protocol_address_as_referrer() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, spied.economy.contract_address, 0);
@@ -482,7 +491,10 @@ fn assert_reported_once(spied: @Spied, game_id: u32) {
 }
 
 #[test]
-#[available_gas(l2_gas: 51828963)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 54173339)]
 fn test_cold_paths_game_over_by_build_reports_once() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -493,7 +505,10 @@ fn test_cold_paths_game_over_by_build_reports_once() {
 }
 
 #[test]
-#[available_gas(l2_gas: 45015809)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 47337465)]
 fn test_cold_paths_game_over_by_discard_reports_once() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -503,9 +518,10 @@ fn test_cold_paths_game_over_by_discard_reports_once() {
 }
 
 #[test]
-// #1211: measured. `Challenge`'s new class hash moves its address, so the mock draw gives this
-// test's game another seed and first tile; the calls are the same
-#[available_gas(l2_gas: 45187096)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 46969718)]
 fn test_cold_paths_game_over_by_surrender_reports_once() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -516,7 +532,10 @@ fn test_cold_paths_game_over_by_surrender_reports_once() {
 
 /// A build and a discard that do not end the game make no call to `Setup` and record nothing.
 #[test]
-#[available_gas(l2_gas: 49374967)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 51697635)]
 fn test_cold_paths_moves_that_do_not_end_the_game_report_nothing() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -536,7 +555,10 @@ fn test_cold_paths_moves_that_do_not_end_the_game_report_nothing() {
 /// (`'Builder: does not exist'`) before any report or record. The player then ends it.
 #[test]
 #[feature("safe_dispatcher")]
-#[available_gas(l2_gas: 62447867)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 65331100)]
 fn test_cold_paths_a_move_by_another_player_reverts_before_any_report() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
