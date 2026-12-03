@@ -3,7 +3,9 @@
 //! follow loop and serves `api::router`.
 
 pub mod api;
+mod apply;
 pub mod decode;
+pub mod fields;
 pub mod follow;
 pub mod json;
 pub mod player_name;
