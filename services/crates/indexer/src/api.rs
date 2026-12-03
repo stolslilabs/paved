@@ -111,43 +111,66 @@ fn unavailable(serving: &Serving) -> Answer {
 
 // --- the target and its parameters ------------------------------------------------------------------
 
-/// The path and the query of a request target, as the WHATWG URL parser reads it against `http://indexer`: the dot
-/// segments resolved (`%2e` is a dot), a `//host[:port]` start read as an authority. None when it is not a path.
+/// The path and the query of a request target, as the TypeScript server reads it: `new URL(target, "http://indexer")`,
+/// the WHATWG URL parser, which the `url` crate implements (dot segments, `%2e`, backslashes, a `//host` start read as
+/// an authority, hosts checked). None when it is not a path: a target that does not start with `/`, or one the parser
+/// refuses.
 pub fn parse_target(raw: &str) -> Option<(String, String)> {
     if !raw.starts_with('/') {
         return None;
     }
-    let raw = raw.split('#').next().unwrap_or_default();
-    let (mut path, query) = raw.split_once('?').unwrap_or((raw, ""));
-    if let Some(rest) = path.strip_prefix("//") {
-        let end = rest.find('/').unwrap_or(rest.len());
-        let (host, port) = rest[..end].rsplit_once(':').unwrap_or((&rest[..end], ""));
-        let host = host.rsplit('@').next().unwrap_or_default();
-        if host.is_empty() || !(port.is_empty() || port.parse::<u16>().is_ok()) {
-            return None;
-        }
-        path = if end == rest.len() { "/" } else { &rest[end..] };
+    // A second slash (`\\` is one) makes it scheme-relative: the URL standard reads it as `http:` and the target, which
+    // the crate's `join` gets wrong for three slashes or more (it refuses `///indexer/v1/head`, Node reads it).
+    let url = if raw[1..].starts_with(['/', '\\']) {
+        let absolute = format!("http:{raw}");
+        url::Url::parse(&absolute)
+            .ok()
+            .or_else(|| url::Url::parse(&unpunycoded(&absolute)?).ok())?
+    } else {
+        url::Url::parse("http://indexer").ok()?.join(raw).ok()?
+    };
+    Some((url.path().to_owned(), url.query().unwrap_or_default().to_owned()))
+}
+
+/// `absolute` with every `xn--` of its authority (any case, also percent-encoded) made `xn-z`, when the authority is
+/// ASCII once decoded: Node keeps an ASCII host as it is, where the crate decodes an `xn--` label and refuses one that is
+/// not punycode (a host with other characters is decoded by both). The host is dropped; only its validity counts.
+fn unpunycoded(absolute: &str) -> Option<String> {
+    let after = absolute.get("http:".len()..)?;
+    let start = absolute.len() - after.trim_start_matches(['/', '\\']).len();
+    let end = absolute[start..]
+        .find(['/', '\\', '?', '#'])
+        .map_or(absolute.len(), |n| start + n);
+    let authority = &absolute[start..end];
+    if !percent_encoding::percent_decode_str(authority).all(|byte| byte.is_ascii()) {
+        return None;
     }
-    let dot = |s: &str| s == "." || s.eq_ignore_ascii_case("%2e");
-    let dots = |s: &str| matches!(s.to_ascii_lowercase().as_str(), ".." | ".%2e" | "%2e." | "%2e%2e");
-    let segments: Vec<&str> = path[1..].split('/').collect();
-    let mut out: Vec<&str> = Vec::new();
-    for (i, segment) in segments.iter().enumerate() {
-        let last = i + 1 == segments.len();
-        if dots(segment) {
-            out.pop();
-            if last {
-                out.push("");
+    // The escapes of letters, digits, `-` and `.` decoded (the standard decodes them too): the structure stays.
+    let mut plain = String::with_capacity(authority.len());
+    let mut chars = authority.char_indices();
+    while let Some((at, c)) = chars.next() {
+        let decoded = (c == '%')
+            .then(|| authority.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+            .filter(|byte| byte.is_ascii_alphanumeric() || *byte == b'-' || *byte == b'.');
+        match decoded {
+            Some(byte) => {
+                plain.push(char::from(byte));
+                chars.nth(1);
             }
-        } else if dot(segment) {
-            if last {
-                out.push("");
-            }
-        } else {
-            out.push(segment);
+            None => plain.push(c),
         }
     }
-    Some((format!("/{}", out.join("/")), query.to_owned()))
+    let mut out = String::with_capacity(plain.len());
+    let mut rest = plain.as_str();
+    while let Some(at) = rest.to_ascii_lowercase().find("xn--") {
+        out.push_str(&rest[..at + 3]);
+        out.push('z');
+        rest = &rest[at + 4..];
+    }
+    out.push_str(rest);
+    Some(format!("{}{out}{}", &absolute[..start], &absolute[end..]))
 }
 
 /// The parameters of `query`: only the allowed names, each at most once, the required ones present.
@@ -481,6 +504,17 @@ mod tests {
         assert_eq!(path("//indexer:80/v1/head"), Some("/v1/head".into()));
         assert_eq!(path("//x"), Some("/".into()));
         assert_eq!(path("//x:y"), None);
+        // The review's cases (#1226): a backslash is a slash, an IPv6 host, more slashes, a malformed host.
+        assert_eq!(path("/v1\\head"), Some("/v1/head".into()));
+        assert_eq!(path("//[::1]/v1/head"), Some("/v1/head".into()));
+        assert_eq!(path("///indexer/v1/head"), Some("/v1/head".into()));
+        assert_eq!(path("//%zz/v1/head"), None);
+        assert_eq!(path("/\\indexer/v1/head"), Some("/v1/head".into()));
+        // Node keeps an ASCII `xn--` label without decoding it.
+        assert_eq!(path("//xn--a/v1/head"), Some("/v1/head".into()));
+        assert_eq!(path("//a.XN--/v1/head?x"), Some("/v1/head".into()));
+        assert_eq!(path("//xn--é/v1/head"), None);
+        assert_eq!(path("//%78n--/v1/head"), Some("/v1/head".into()));
         assert_eq!(path("v1/head"), None);
         assert_eq!(parse_target("/v1/head?a=1#b"), Some(("/v1/head".into(), "a=1".into())));
     }

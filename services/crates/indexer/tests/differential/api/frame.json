@@ -67,6 +67,62 @@
       },
       "body": "{\"version\":1,\"status\":\"error\",\"error\":\"GET only\",\"state\":\"loading\",\"head\":null}"
      }
+    },
+    {
+     "request": {
+      "target": "/v1\\head"
+     },
+     "answer": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "//[::1]/v1/head"
+     },
+     "answer": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "///indexer/v1/head"
+     },
+     "answer": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "//%zz/v1/head"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"bad request\",\"state\":\"loading\",\"head\":null}"
+     }
     }
    ]
   },
@@ -471,6 +527,286 @@
        "vary": "Origin"
       },
       "body": "{\"version\":1,\"status\":\"error\",\"error\":\"bad request\",\"state\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1\\head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1\\head?x=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter x\",\"state\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//[::1]/v1/head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//[::1]:8787/v1/head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//[zz]/v1/head"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"bad request\",\"state\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "///indexer/v1/head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "////indexer/v1/../v1/head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/\\indexer/v1/head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/\\/indexer/v1/head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//%zz/v1/head"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"bad request\",\"state\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//a%20b/v1/head"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"bad request\",\"state\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//user:pw@indexer/v1/head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//indexer:99999/v1/head"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"bad request\",\"state\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//1.2.3.4.5/v1/head"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"bad request\",\"state\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//0x7f.1/v1/head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//xn--a/v1/head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//%78n--/v1/head"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001},\"behind\":0,\"state\":\"ok\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"from_block\":1,\"contracts\":{\"challenge\":\"0x1111\",\"account\":\"0x2222\",\"missions\":\"0x3333\",\"economy\":\"0x4444\",\"collection\":\"0x5555\"},\"checks\":{\"definitions_excluded\":0}}"
+     }
+    },
+    {
+     "request": {
+      "target": "//xn--%C3%A9/v1/head"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"bad request\",\"state\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/%68ead"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/head%3Fx=1"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":9,\"hash\":\"0xb00900a\",\"timestamp\":1320001}}"
      }
     },
     {
