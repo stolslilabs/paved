@@ -221,6 +221,8 @@ same for everyone, from the date; prices by rarity; each offer once a day. The r
   then the Cobbles spent and the offer marked in one write of the purse, one copy of the plan added to the inventory.
   Emits the purse's `CobblesSpent` (reason `'SHOP_TILE'`, spender `Account`) and `TileBought { player_id, day, slot, plan,
   price }`. No village is needed (the inventory exists before the founding, as in the client's mock).
+- **The inventory's cap**: a plan's count stops at 4,095 (B2's open point 2), so a player who holds 4,095 copies of an offer
+  still pays and the count stays (the client's mock has no cap). Raised by the audit; left as B2's default, for the owner.
 - **`shop_offers(day) -> u32`** (view): the plans of any day's offers, drawn (the shop is predictable by design).
 
 **The refusals' order** is the client's mock (`buyTile` in `packages/app/src/data/mock/ledger.ts`: `shop-closed`,
@@ -244,7 +246,8 @@ pays its gas before a measure starts): the draw costs **54,359** L2 gas in relea
 | The day's first purchase (z60b) | 520,596 | 610,126 (+89,530) |
 
 The stored variant comes out ahead from about 5 purchases a day across all players (each player can make 3); it adds one
-storage diff a day. z62 fails if the draw ever becomes the cheaper, so the choice is checked at each run.
+storage diff a day (its L1 data gas is not in these figures). The audit's review of this choice: z62's assertion checks
+only that the draw costs more than a read; the table above is what weighs the first purchase's write. z62 fails if the draw ever becomes the cheaper, so the choice is checked at each run.
 
 ### Gas and sizes
 
@@ -252,8 +255,8 @@ Gas (L2 gas, snforge 0.64.0, 2026-12-03; the ceilings are the test profile's mea
 
 | Scenario | Test profile | Release | Ceiling |
 |---|---:|---:|---:|
-| z60, `buy_tile`, the day's offers stored (the purse and the inventory's page read and written) | 907,748 | 499,128 | 953,136 |
-| z60b, `buy_tile`, the day's first purchase (the offers drawn and stored) | 1,195,780 | 606,094 | 1,255,569 |
+| z60, `buy_tile`, the day's offers stored (the purse and the inventory's page read and written) | 902,368 | 498,758 | 947,487 |
+| z60b, `buy_tile`, the day's first purchase (the offers drawn and stored) | 1,190,400 | 605,724 | 1,249,920 |
 | z61, the `shop_offers` view | 322,982 | 135,796 | 339,132 |
 | z62, the draw alone (a storage read: 35,980 / 27,329) | 244,322 | 54,359 | 256,539 |
 

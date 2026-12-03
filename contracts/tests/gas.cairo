@@ -250,10 +250,10 @@ pub const CEILING_ACCOUNT_SET_VRF_PROVIDER: u128 = 283868;
 pub const CEILING_CHESTS_VIEW: u128 = 244298;
 pub const CEILING_ACCOUNT_VRF_PROVIDER: u128 = 136889;
 // z60 to z62: the daily tile shop (#1188, B4, `docs/architecture/village-rewards.md`, section 11,
-// 2026-12-03, test profile, snforge 0.64.0), measured + 5 %: buy_tile 907,748, the day's first
-// 1,195,780, the `shop_offers` view 322,982, the draw alone 244,322 (a storage read 35,980).
-pub const CEILING_BUY_TILE: u128 = 953136;
-pub const CEILING_BUY_TILE_FIRST: u128 = 1255569;
+// 2026-12-03, test profile, snforge 0.64.0), measured + 5 %: buy_tile 902,368, the day's first
+// 1,190,400, the `shop_offers` view 322,982, the draw alone 244,322 (a storage read 35,980).
+pub const CEILING_BUY_TILE: u128 = 947487;
+pub const CEILING_BUY_TILE_FIRST: u128 = 1249920;
 pub const CEILING_SHOP_OFFERS_VIEW: u128 = 339132;
 pub const CEILING_SHOP_OFFERS_DRAW: u128 = 256539;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
@@ -2285,7 +2285,9 @@ fn test_gas_z61_shop_offers_view() {
 /// offers stored once a day. Each is run 10 times in a loop (straight-line code pays its gas
 /// before the measure starts; a loop pays it each turn), and the mean reported. The draw costs
 /// more than the read, so the day's first purchase stores the offers (`ShopComponent`); if the
-/// draw became the cheaper, this test fails and the store should go.
+/// draw became the cheaper, this test fails and the store should go. It checks that condition
+/// only: the store also costs the day's first purchase a write, weighed in
+/// `village-rewards.md`, section 11 (z60 against z60b, both variants).
 #[test]
 fn test_gas_z62_shop_offers_draw_against_a_read() {
     let mut drawn: u32 = 0;

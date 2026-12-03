@@ -347,7 +347,8 @@ fn test_buy_tile_refusals_in_order() {
     #[feature("safe_dispatcher")]
     let refused = shop.buy_tile(TODAY, 2, cost);
     assert_eq!(*refused.unwrap_err().at(0), 'Shop: bought');
-    // Nothing moved
+    // Nothing moved, the day's offers not stored either
     assert_eq!(purse(account).cobbles, cost.into() - 1);
     assert_eq!(held(account, offer_at(drawn, 2)), 0);
+    assert_eq!(stored(account), 0);
 }

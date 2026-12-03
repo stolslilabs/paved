@@ -13,7 +13,6 @@
 pub mod ShopComponent {
     use paved::ports::ledger::LedgerPort;
     use paved::ports::stock::StockPort;
-    use paved::purse::errors as purse_errors;
     use paved::shop::errors;
     use paved::shop::rules::{
         DAY, SHOP_OFFERS, bought_on, day_offers, offer_at, offers, price, shop_field, slot_bit,
@@ -89,8 +88,8 @@ pub mod ShopComponent {
             let mut purse = Ledger::account(@contract, player_id);
             let bought = bought_on(purse.shop, day);
             assert(bought & slot_bit(slot) == 0, errors::BOUGHT);
-            assert(purse.cobbles >= cost.into(), purse_errors::NOT_ENOUGH_COBBLES);
-            // [Effect] The Cobbles and the offer, one write; the tile
+            // [Effect] The Cobbles (the debit refuses a short balance, the last refusal) and the
+            // offer, one write; the tile (a count at 4,095 stays there, as every add)
             Ledger::debit(ref contract, player_id, ref purse, cost, REASON_SHOP_TILE);
             purse.shop = shop_field(day, bought, slot);
             Ledger::set_account(ref contract, player_id, purse);
