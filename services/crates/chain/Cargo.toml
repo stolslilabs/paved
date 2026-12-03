@@ -23,6 +23,10 @@ tokio.workspace = true
 tracing.workspace = true
 axum = { workspace = true, optional = true, features = ["json"] }
 
+# The selectors of the events, derived from their names at build time (build.rs).
+[build-dependencies]
+sha3.workspace = true
+
 [dev-dependencies]
 paved-chain = { path = ".", features = ["fake-node"] }
 tokio = { workspace = true, features = ["test-util"] }
