@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# One check of the Paved indexer's GET /v1/head, run every minute by paved-indexer-watch.timer (as root).
+# One check of the Paved indexer's GET /v1/head, run every minute by paved-indexer-watch.timer (as root), and for the Rust
+# indexer by paved-services-indexer-watch.timer, which sets HEAD_URL, INDEXER_UNIT and STATE_DIR.
 #
-# What /v1/head answers (packages/indexer/src/server.ts, api.ts):
+# What /v1/head answers (packages/indexer/src/server.ts, api.ts; the Rust indexer answers the same, #1226):
 #   200 {"status":"ok","state":"ok","head":{"number":N,...},"behind":B,...}
 #   503 {"status":"loading"|"rewinding"|"halted","reason":"...","head":{...}|null}   (no "state" key on a 503)
 #   nothing: the process is down, or still waiting for the node (main.ts listens only after the chain id answered).
@@ -66,7 +67,7 @@ echo 0 >"$DIR/fails"
 
 case $status in
   halted)
-    say err "INDEXER HALTED: $(jq -r '.reason // "no reason given"' <<<"$body"). It is not restarted (a restart halts again); read 'journalctl -u paved-indexer', then rebuild (docs/client/indexer-hosting.md)."
+    say err "INDEXER HALTED: $(jq -r '.reason // "no reason given"' <<<"$body"). It is not restarted (a restart halts again); read 'journalctl -u $UNIT', then rebuild (docs/client/indexer-hosting.md, docs/client/indexer-switch.md)."
     exit 1
     ;;
   loading | rewinding)

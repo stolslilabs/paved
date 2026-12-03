@@ -1,0 +1,24 @@
+# One check of the Rust indexer's /v1/head (run every minute by paved-services-indexer-watch.timer): the same watch.sh as the
+# TypeScript indexer's, pointed at the other port and unit. Root: it may restart the indexer.
+[Unit]
+Description=Paved indexer watch, Rust (/v1/head)
+After=paved-services-indexer.service
+
+[Service]
+Type=oneshot
+Environment=HEAD_URL=http://127.0.0.1:8789/v1/head
+Environment=INDEXER_UNIT=paved-services-indexer.service
+Environment=STATE_DIR=/run/paved-services-indexer-watch
+ExecStart=/opt/paved-services/current/watch.sh
+RuntimeDirectory=paved-services-indexer-watch
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=30
+# A root script that reads loopback and runs `systemctl restart paved-services-indexer`: nothing else.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+LockPersonality=true

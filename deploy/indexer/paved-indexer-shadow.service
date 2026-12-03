@@ -1,0 +1,30 @@
+# The shadow run's comparison (#1227, I5): asks the TypeScript indexer (8787) and the Rust one (8789) the same requests and
+# appends the run to /var/lib/paved-indexer-shadow/report.jsonl; a difference fails the unit (exit 1) and prints it in the
+# journal. Run every hour by paved-indexer-shadow.timer; removed with the TypeScript indexer. Reads loopback only.
+[Unit]
+Description=Paved indexer shadow comparison (TypeScript vs Rust)
+After=paved-indexer.service paved-services-indexer.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=paved-indexer-shadow
+WorkingDirectory=/opt/paved-services/current
+# The script (scripts/services/shadow-compare.mts) imports Node's own modules only; the release holds a copy of it.
+ExecStart=/usr/bin/node /opt/paved-services/current/shadow-compare.mts \
+  --ts http://127.0.0.1:8787 --rust http://127.0.0.1:8789 \
+  --origin https://paved.bal7hazar.com --players 8 \
+  --report /var/lib/paved-indexer-shadow/report.jsonl
+# Up to about 170 pairs, each asked again while the two served blocks differ: minutes, not hours.
+TimeoutStartSec=20min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=

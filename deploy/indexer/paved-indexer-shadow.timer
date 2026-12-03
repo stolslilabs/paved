@@ -1,0 +1,10 @@
+[Unit]
+Description=Paved indexer shadow comparison, every hour
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
