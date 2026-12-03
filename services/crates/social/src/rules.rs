@@ -1,7 +1,7 @@
 //! The figures of the social rules (`services.md` 5): the service enforces these constants and serves them in
 //! `GET /v1/config`, so a client draws with what the service will check. Their values are game-core's (`social/chat.ts`,
-//! `follow.ts`, `guild.ts`, `presence.ts`); `services/fixtures/social-rules.json`, generated from game-core, is compared
-//! with `config()` by the tests, so the two cannot drift.
+//! `follow.ts`, `guild.ts`, `presence.ts`); `services/fixtures/social-rules.json`, generated from game-core's constants
+//! and refusal functions, is compared with `config()` by the tests, so the two cannot drift.
 
 use paved_protocol::wire::social::{GuildRights, SocialConfig};
 
@@ -38,6 +38,12 @@ pub const GUILD_RIGHTS: GuildRights = GuildRights {
 // Presence (`presence.ts`).
 pub const ONLINE_WINDOW_S: u32 = 300;
 
+// Retention (`social.md` 5.2, game-core's `CHAT_RETENTION_S`): the World 7 days, a guild 90 days, a private conversation
+// a year.
+pub const CHAT_RETENTION_WORLD_S: u32 = 7 * 86_400;
+pub const CHAT_RETENTION_GUILD_S: u32 = 90 * 86_400;
+pub const CHAT_RETENTION_PRIVATE_S: u32 = 365 * 86_400;
+
 /// The word list's version: 0 while the service serves none (the World's filter comes with S3, #1233).
 pub const WORD_LIST_VERSION: u32 = 0;
 
@@ -68,5 +74,8 @@ pub fn config() -> SocialConfig {
         guild_rights: GUILD_RIGHTS,
         online_window_s: ONLINE_WINDOW_S,
         word_list_version: WORD_LIST_VERSION,
+        chat_retention_world_s: CHAT_RETENTION_WORLD_S,
+        chat_retention_guild_s: CHAT_RETENTION_GUILD_S,
+        chat_retention_private_s: CHAT_RETENTION_PRIVATE_S,
     }
 }

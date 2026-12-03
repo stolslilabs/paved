@@ -133,7 +133,8 @@ of `social.md` (5.3), in `protocol`, with no call at all.
   `GUILD_REQUEST_MESSAGE_MAX` 100, `GUILD_KICK_REASON_MAX` 100, the guild name's 3 and 20), the intervals (`CHAT_WORLD_INTERVAL_S`
   5, `CHAT_WORLD_PER_MINUTE` 10, `CHAT_INTERVAL_S` 2, `GUILD_KICK_COOLDOWN_S`), the caps (`FOLLOW_LIMIT` 500,
   `GUILD_MAX_MEMBERS` 50), the levels (`CHAT_WORLD_MIN_LEVEL` 2), the ranks and their rights (`GUILD_RIGHTS`), `ONLINE_WINDOW_S`,
-  the word list's version, and the page sizes. The figures are the service's configuration; a client that shows a figure
+  the word list's version, the page sizes, and the messages' retention (the World 7 days, a guild 90, a private
+  conversation a year: `social.md` 5.2). The figures are the service's configuration; a client that shows a figure
   shows the served one. A client that draws before the answer uses none (the control is enabled, the service refuses).
 - **game-core's social rules stay**, for two uses only: the mock the client's pages and stories run on (`SocialSource` and its
   fakes), and the **parity fixtures**. They are never a runtime dependency of the service, and the client's real source (S7,

@@ -10,6 +10,13 @@ describe("the social rules' fixture", () => {
     expect(JSON.parse(readFileSync(SOCIAL_RULES_TARGET, "utf8"))).toEqual(socialRules());
   });
 
+  it("draws each figure from a refusal function at its constant's value", () => {
+    const { config, cases } = socialRules();
+    expect(cases.length).toBe(21);
+    const figure = (path: string): unknown => path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], config);
+    for (const c of cases) expect([c.figure, c.bound]).toEqual([c.figure, figure(c.figure)]);
+  });
+
   it("holds whole numbers only, as the service's u32 figures", () => {
     const { guild_rights, ...figures } = socialRules().config;
     for (const value of [...Object.values(figures), ...Object.values(guild_rights)]) {

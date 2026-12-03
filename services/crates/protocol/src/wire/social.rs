@@ -87,6 +87,10 @@ wire! {
         pub guild_rights: GuildRights,
         pub online_window_s: u32,
         pub word_list_version: u32,
+        /// How long the service keeps a conversation's messages (`social.md` 5.2): the World's, a guild's, a private one's.
+        pub chat_retention_world_s: u32,
+        pub chat_retention_guild_s: u32,
+        pub chat_retention_private_s: u32,
     }
 
     /// `GET /v1/words`: the word list the World's filter and the readers' clients apply, with its version.

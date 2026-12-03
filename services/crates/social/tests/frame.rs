@@ -129,6 +129,29 @@ fn config_equals_the_fixture_generated_from_game_core() {
     );
 }
 
+/// Each case is a figure as game-core's refusal function draws it, with the refusal's code: the bound is the figure the
+/// service serves, and the code one of `protocol`'s (the codes the service answers).
+#[test]
+fn each_refusal_case_of_the_fixture_is_a_served_figure_and_a_shared_code() {
+    let file = TempFile::new("cases");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let served: Value = serde_json::from_str(&server.request("GET", "/v1/config", None).1).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!("../../../fixtures/social-rules.json")).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 21);
+    for case in cases {
+        let figure = case["figure"].as_str().unwrap();
+        let value = figure.split('.').fold(&served, |v, key| &v[key]);
+        assert_eq!(
+            value, &case["bound"],
+            "{figure}: {} draws it otherwise",
+            case["function"]
+        );
+        let code: Result<ErrorCode, _> = serde_json::from_value(case["code"].clone());
+        assert!(code.is_ok(), "{figure}: {} is not a code of protocol's", case["code"]);
+    }
+}
+
 #[test]
 fn a_route_needing_a_session_refuses_without_one() {
     let file = TempFile::new("auth");
