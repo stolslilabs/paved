@@ -546,6 +546,10 @@ synstructure 0.14.0
   Licence: MIT
   Source:  https://github.com/mystor/synstructure
 
+termcolor 1.4.1
+  Licence: Unlicense OR MIT
+  Source:  https://github.com/BurntSushi/termcolor
+
 thiserror 2.0.21
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/dtolnay/thiserror
@@ -614,6 +618,14 @@ try-lock 0.2.5
   Licence: MIT
   Source:  https://github.com/seanmonstar/try-lock
 
+ts-rs 12.0.1
+  Licence: MIT
+  Source:  https://github.com/Aleph-Alpha/ts-rs
+
+ts-rs-macros 12.0.1
+  Licence: MIT
+  Source:  https://github.com/Aleph-Alpha/ts-rs
+
 typenum 1.20.1
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/paholg/typenum
@@ -681,6 +693,10 @@ web-sys 0.3.107
 web-time 1.1.0
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/daxpedda/web-time
+
+winapi-util 0.1.11
+  Licence: Unlicense OR MIT
+  Source:  https://github.com/BurntSushi/winapi-util
 
 windows-link 0.2.1
   Licence: MIT OR Apache-2.0

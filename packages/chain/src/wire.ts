@@ -1,0 +1,526 @@
+// Generated from services/crates/protocol/src/wire (#1219) by its tests/wire.rs: do not edit. After a change of a
+// wire type: PAVED_WIRE_WRITE=1 cargo test -p paved-protocol --test wire (in services/).
+
+/**
+ * The block every answer is read at.
+ */
+export type ApiHead = { number: number, hash: string, timestamp: number, };
+
+export type IndexerState = "loading" | "ok" | "rewinding" | "halted";
+
+/**
+ * The non-`ok` states, the `status` of a 503.
+ */
+export type Unavailable = "loading" | "rewinding" | "halted";
+
+export type OkStatus = "ok";
+
+export type ErrorStatus = "error";
+
+export type GameContract = "challenge";
+
+/**
+ * Every 200 answer carries these, then the rows of its route; `behind`: blocks between the served block and the tip.
+ */
+export type Envelope = { version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A 4xx or 500 answer.
+ */
+export type ErrorAnswer = { version: 1, status: ErrorStatus, error: string, state: IndexerState, head: ApiHead | null, };
+
+/**
+ * A 503 answer: the indexer is not `ok`.
+ */
+export type UnavailableAnswer = { version: 1, status: Unavailable, reason?: string, head: ApiHead | null, };
+
+/**
+ * `arena`, `vault` and `avatar` are absent for a deployment without them.
+ */
+export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, };
+
+export type HeadChecks = { definitions_excluded: number, };
+
+/**
+ * `GET /v1/head`.
+ */
+export type HeadAnswer = { state: OkStatus, chain_id: string, from_block: number, contracts: HeadContracts, checks: HeadChecks, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type TournamentSummary = { id: number, start_time: number, end_time: number, games_spawned: number, players: number, best_score: number, };
+
+/**
+ * `GET /v1/tournaments`: `next` is the next page's `before`.
+ */
+export type TournamentsAnswer = { tournaments: Array<TournamentSummary>, next: number | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type TournamentDetail = { games_finished: number, id: number, start_time: number, end_time: number, games_spawned: number, players: number, best_score: number, };
+
+/**
+ * A UTC day of Economy; `mean` to `closed_at` are null until `DayClosed`.
+ */
+export type DayEconomy = { games_purchased: number, games_recorded: number, games_settled: number, unsettled: Array<number>, unsettled_count: number, rewards: string, closed: boolean, mean: number | null, weight: number | null, prior: number | null, ema_after: number | null, closed_at: number | null, };
+
+/**
+ * `GET /v1/tournaments/{day}`.
+ */
+export type TournamentAnswer = { tournament: TournamentDetail, economy: DayEconomy, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `name` is the cached Cartridge username, display only.
+ */
+export type LeaderboardEntry = { rank: number, player_id: string, best_score: number, best_game_id: number, games_played: number, games_finished: number, finished_at: number, free: boolean, name: string | null, };
+
+/**
+ * `GET /v1/tournaments/{day}/leaderboard`: `next_offset` is the next page's `offset`.
+ */
+export type LeaderboardAnswer = { tournament_id: number, start_time: number, end_time: number, total: number, entries: Array<LeaderboardEntry>, next_offset: number | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type PlayerInfo = { player_id: string, name: string | null, created: number, };
+
+export type PlayerStats = { challenge_games: number, challenge_finished: number, best_score: number, paid_games: number, settled_games: number, rewards: string, };
+
+export type UnsettledGame = { game_id: number, day: number, expired: boolean, };
+
+/**
+ * `GET /v1/players/{id}`: every field null for a player the indexer does not know.
+ */
+export type PlayerAnswer = { player: PlayerInfo | null, stats: PlayerStats | null, unsettled: Array<UnsettledGame> | null, unsettled_count: number | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `score`, `counted_day_id` and `end_time` are null while the game runs.
+ */
+export type GameRow = { contract: GameContract, game_id: number, player_id: string, mode: number, start_time: number, day_id: number, over: boolean, score: number | null, counted_day_id: number | null, end_time: number | null, economy: GameEconomy | null, token_id: number | null, free: boolean, };
+
+/**
+ * A bought game's terms; `threshold` and `reward` are null until settled.
+ */
+export type GameEconomy = { day: number, stake: number, price: string, referrer: string | null, referral: string, burned: string, factor: number, reference: string, purchased_at: number, recorded: boolean, expired: boolean, settled: boolean, threshold: number | null, reward: string | null, };
+
+/**
+ * `GET /v1/players/{id}/games`: `next` is `<start_time>:<contract>:<game_id>`.
+ */
+export type PlayerGamesAnswer = { games: Array<GameRow>, next: string | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/games/{contract}/{id}`.
+ */
+export type GameAnswer = { game: GameRow, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/players/{id}/tournaments/{day}`.
+ */
+export type EntryAnswer = { tournament_id: number, entry: LeaderboardEntry | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type TaskTarget = { task_id: number, total: number, };
+
+export type CobblesKind = "daily" | "weekly";
+
+export type QuestDefinition = { quest_id: number, start_time: number, end_time: number, duration: number, interval: number, tasks: Array<TaskTarget>, conditions: Array<number>, defined_at: number, retired: boolean, retired_at: number | null, cobbles: number, cobbles_kind: CobblesKind | null, };
+
+export type AchievementDefinition = { achievement_id: number, start_time: number, end_time: number, tasks: Array<TaskTarget>, points: number, defined_at: number, retired: boolean, retired_at: number | null, cobbles: number, };
+
+/**
+ * `GET /v1/definitions`.
+ */
+export type DefinitionsAnswer = { quests: Array<QuestDefinition>, achievements: Array<AchievementDefinition>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type TaskProgress = { count: number, task_id: number, total: number, };
+
+export type PlayerQuest = { quest_id: number, interval_id: number, tasks: Array<TaskProgress>, completed: boolean, completed_at: number | null, retired: boolean, };
+
+/**
+ * `GET /v1/players/{id}/quests`.
+ */
+export type PlayerQuestsAnswer = { player_id: string, day: number, start_time: number, end_time: number, quests: Array<PlayerQuest>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type PlayerAchievement = { achievement_id: number, points: number, tasks: Array<TaskProgress>, completed: boolean, completed_at: number | null, retired: boolean, };
+
+/**
+ * `GET /v1/players/{id}/achievements`.
+ */
+export type PlayerAchievementsAnswer = { player_id: string, points: number, achievements: Array<PlayerAchievement>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/players/{id}/cobbles`.
+ */
+export type PlayerCobblesAnswer = { player_id: string, cobbles: number, credits: number, credits_claimed: number, credits_spent: number, achievements_claimed: Array<number>, skins_bought: number, skins_spent: number, xp: number, level: number, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type Pack = { pack_id: number, cobbles: number, price: string, active: boolean, };
+
+/**
+ * `GET /v1/packs`.
+ */
+export type PacksAnswer = { packs: Array<Pack>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type PackPurchase = { pack_id: number, cobbles: number, price: string, balance: number, referrer: string | null, referral: string, block: number, tx: number, idx: number, purchased_at: number, };
+
+/**
+ * `GET /v1/players/{id}/packs`: `next` is `<block>:<tx>:<idx>`.
+ */
+export type PlayerPacksAnswer = { player_id: string, purchases: Array<PackPurchase>, next: string | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type SkinPrice = { theme: number, plan: number, cobbles: number, };
+
+/**
+ * `GET /v1/skins`.
+ */
+export type SkinsAnswer = { theme: number | null, prices: Array<SkinPrice>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type OwnedSkins = { theme: number, plans: Array<number>, };
+
+/**
+ * `GET /v1/players/{id}/skins`.
+ */
+export type PlayerSkinsAnswer = { player_id: string, owned: Array<OwnedSkins>, active: Array<number>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type ReferralTotal = { count: number, total: string, };
+
+/**
+ * `GET /v1/players/{id}/referrals`.
+ */
+export type PlayerReferralsAnswer = { player_id: string, total: string, games: ReferralTotal, packs: ReferralTotal, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type PvpAttack = { attacker: string, id: number, defender: string, npc: boolean, target: number, tiles: number, score: number, stars: number, surrendered: boolean, gained: number, lost: number, opened_at: number, finished_at: number, };
+
+export type AttackSide = "attacker" | "defender";
+
+/**
+ * `GET /v1/players/{id}/attacks` and `/defences`.
+ */
+export type PlayerAttacksAnswer = { player_id: string, side: AttackSide, attacks: Array<PvpAttack>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/players/{id}/attacks/{n}`.
+ */
+export type PlayerAttackAnswer = { attack: PvpAttack, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type CobbleClaimKind = "quest" | "achievement";
+
+export type CobbleClaim = { kind: CobbleClaimKind, id: number, period: number, cobbles: number, claimed_at: number, };
+
+export type CreditClaim = { kind: CobblesKind, period: number, claimed_at: number, };
+
+/**
+ * `GET /v1/players/{id}/claims`.
+ */
+export type PlayerClaimsAnswer = { player_id: string, day: number, week: number | null, claims: Array<CobbleClaim>, credits: Array<CreditClaim>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type VaultClaimKind = "claim" | "collect";
+
+export type VaultClaim = { kind: VaultClaimKind, amount: string, recipient: string | null, block: number, tx: number, idx: number, transaction_hash: string, claimed_at: number, };
+
+/**
+ * `GET /v1/players/{id}/vault/claims`: `next` is `<block>:<tx>:<idx>`.
+ */
+export type PlayerVaultClaimsAnswer = { player_id: string, claimed: string, count: number, collected: string, collected_count: number, claims: Array<VaultClaim>, next: string | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type NameSource = "chain" | "cartridge";
+
+/**
+ * `GET /v1/names/{name}`: `player_id` and `source` are null for nobody known.
+ */
+export type NameHolderAnswer = { name: string, player_id: string | null, source: NameSource | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
+ * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
+ */
+export type ErrorCode = "empty" | "too-long" | "level-low" | "too-fast" | "per-minute" | "repeat" | "not-in-guild" | "not-yours" | "blocking" | "blocked" | "declined" | "not-author" | "rank-not-above" | "deleted" | "self" | "reported-already" | "reason" | "not-a-request" | "not-found" | "limit" | "unknown-player" | "in-guild" | "member-already" | "name-length" | "name-chars" | "name-taken" | "description-length" | "emblem" | "join-type" | "requirements" | "full" | "crowns-low" | "open" | "by-request" | "invite-only" | "request-pending" | "no-request" | "message-length" | "rank" | "kick-cooldown" | "reason-length" | "top-rank" | "bottom-rank" | "leader-must-transfer" | "announcement-empty" | "announcement-length" | "invited-already" | "invite-expired" | "unauthenticated" | "chain-behind" | "chain-unavailable" | "invalid" | "rate-limited" | "no-key" | "epoch-taken";
+
+/**
+ * Every refusal of the social service (a 4xx or 5xx, and the socket's `error` frame): `code` is stable, `detail`
+ * is for a human and never parsed; `retry_at` (seconds) when a rate limit lets the player try again.
+ */
+export type SocialError = { code: ErrorCode, detail: string, retry_at?: number, };
+
+/**
+ * `GET /v1/login`: the challenge to sign under `'Paved Social'` on `chain_id`.
+ */
+export type LoginChallenge = { chain_id: string, challenge: Login, };
+
+/**
+ * `POST /v1/login`, answered with a `Session`: `public_key` only for an account not deployed yet (`social.md`
+ * 5.3), checked against the counterfactual address.
+ */
+export type LoginRequest = { account: string, challenge: Login, signature: Signature, public_key?: string, };
+
+/**
+ * The bearer token, and its expiry (seconds), renewed while it is used. `POST /v1/logout` ends it.
+ */
+export type Session = { token: string, expires_at: number, };
+
+/**
+ * The lowest guild rank (0 Recruit to 4 Leader) each right needs (game-core's `GUILD_RIGHTS`).
+ */
+export type GuildRights = { invite: number, answer: number, post: number, kick: number, promote: number, settings: number, };
+
+/**
+ * `GET /v1/config`: the figures a client draws with (`services.md` 5); lengths in characters, times in seconds;
+ * a client reloads the word list (`GET /v1/words`) when `word_list_version` changes.
+ */
+export type SocialConfig = { chat_message_max: number, chat_world_min_level: number, chat_world_interval_s: number, chat_world_per_minute: number, chat_interval_s: number, chat_page_size: number, follow_limit: number, guild_max_members: number, guild_name_min: number, guild_name_max: number, guild_description_max: number, guild_announcement_max: number, guild_request_message_max: number, guild_kick_reason_max: number, guild_kick_cooldown_s: number, guild_invite_ttl_s: number, guild_rights: GuildRights, online_window_s: number, word_list_version: number, };
+
+/**
+ * `GET /v1/words`: the word list the World's filter and the readers' clients apply, with its version.
+ */
+export type WordList = { version: number, words: Array<string>, };
+
+/**
+ * A page of a list: `next` is the cursor of the following page (`?cursor=`), null at the end.
+ */
+export type Page<T> = { items: Array<T>, next: string | null, };
+
+/**
+ * A frame the client sends on the socket (`GET /v1/socket`): `auth` first, with the session's token; then the
+ * conversations it follows, `null` for every conversation of the player (the overview's badge).
+ */
+export type ClientFrame = { "type": "auth", token: string, } | { "type": "subscribe", conversation: string | null, } | { "type": "unsubscribe", conversation: string | null, };
+
+/**
+ * A frame the service sends on the socket: a new message, one deleted, a new guild epoch, or a refusal.
+ */
+export type ServerFrame = { "type": "message", message: ChatRow, } | { "type": "deleted", conversation: string, id: string, } | { "type": "epoch", guild: number, number: number, } | { "type": "error", error: SocialError, };
+
+/**
+ * A Stark ECDSA signature, as starknet.js's `{r, s}`.
+ */
+export type Signature = { r: string, s: string, };
+
+/**
+ * The preset `u256`: two `u128` halves; its JSON is starknet.js's, `{"low": "0x..", "high": "0x.."}`.
+ */
+export type U256 = { low: string, high: string, };
+
+/**
+ * The login's challenge (`social.md` 5.3): the service's origin, its random nonce, an expiry 5 minutes ahead.
+ */
+export type Login = { origin: string, nonce: string, expiry: string, };
+
+/**
+ * A World message (`social.md` 5.4): `text_hash` is `string_hash` of the text as written, before the word filter;
+ * `reply_to` the answered message's id, 0 for none; `counter` the sender's own.
+ */
+export type WorldMessage = { conversation: string, sender: string, text_hash: string, reply_to: string, at: string, counter: string, };
+
+/**
+ * An encrypted message's envelope (`messaging-encryption.md` 3.2): `epoch` 0 in a private conversation,
+ * `reader_version` 0 in a guild; `sealed` the SHA-256 of the nonce and the ciphertext, `commitment` the franking one.
+ */
+export type Message = { conversation: string, sender: string, epoch: string, sender_version: string, reader_version: string, at: string, counter: string, sealed: U256, commitment: U256, };
+
+/**
+ * A guild's epoch (`messaging-encryption.md` 3.2 and 6): `members` the SHA-256 of the sorted addresses, `wraps` of the
+ * wraps in the members' order, `key_commitment` section 6.4's.
+ */
+export type Epoch = { guild: string, number: string, block: string, members: U256, wraps: U256, key_commitment: U256, creator: string, at: string, };
+
+/**
+ * A messaging key bound to its account (`messaging-encryption.md` 3.1), with game-core's field names
+ * (`keyBindingTypedData`): the X25519 public key, its version, the time.
+ */
+export type MessagingKey = { account: string, public_key: U256, key_version: string, time: string, };
+
+/**
+ * A request to join a guild (`social.md` 6.3), signed by the player, redeemed by `Guild.accept_request`: `guild` the
+ * contract's address, `nonce` the player's.
+ */
+export type JoinRequest = { guild: string, guild_id: string, player: string, nonce: string, expiry: string, };
+
+/**
+ * An invitation (`social.md` 6.3), signed by an Officer or the Leader, redeemed by `Guild.accept_invitation`: `nonce`
+ * the invitee's.
+ */
+export type Invitation = { guild: string, guild_id: string, inviter: string, invitee: string, nonce: string, expiry: string, };
+
+/**
+ * A player as anyone sees them: the service's names and presence beside the indexer's chain facts. `look` the
+ * saved avatar (a felt, decimal), `league` 0 Wood to 22 Grand Master; `last_seen` (seconds) is null for a player
+ * who hides their presence (`services.md` 8.1). `GET /v1/players/{address}`.
+ */
+export type PublicProfile = { address: string, name: string | null, look: string | null, level: number, crowns: number, league: number, score: number, last_seen: number | null, };
+
+/**
+ * `GET /v1/players?q=&cursor=`: by name from the start of a word, whatever the case, or the one player of an
+ * address; a `Page<PublicProfile>`. `GET /v1/me/suggestions` and `GET /v1/me/mutes` answer the same page.
+ */
+export type PlayerQuery = { q: string, cursor: string | null, };
+
+/**
+ * A player on a follow list: since when (the follow, the later of a friendship's two, the block); `is_new` a
+ * follower who came after `POST /v1/me/followers/seen`.
+ */
+export type FollowRow = { profile: PublicProfile, since: number, is_new: boolean, };
+
+/**
+ * `GET /v1/me/follows`: the player's own lists, online first then the latest seen; `blocked` the latest first.
+ */
+export type FollowLists = { friends: Array<FollowRow>, following: Array<FollowRow>, followers: Array<FollowRow>, new_followers: number, blocked: Array<FollowRow>, };
+
+/**
+ * `GET /v1/players/{address}/follow`: another player as `me` sees them; never says whether they block `me`.
+ */
+export type FollowStatus = { following: boolean, follows_you: boolean, friend: boolean, blocking: boolean, followers: number, followed: number, };
+
+/**
+ * The player a write is about: `POST /v1/me/follow`, `/unfollow`, `/remove-follower`, `/block`, `/unblock`,
+ * `/mute` and `/unmute`.
+ */
+export type TargetRequest = { target: string, };
+
+/**
+ * `PUT /v1/me/presence`, and `GET` the same: a hidden player is served as never online, to everyone.
+ */
+export type PresenceSetting = { hidden: boolean, };
+
+export type ReportReason = "spam" | "scam" | "harassment" | "other";
+
+/**
+ * A message of an encrypted conversation as its reporter reveals it (`messaging-encryption.md` 8): its text and
+ * its franking key (hexadecimal), checked by the service against the commitment its sender signed.
+ */
+export type RevealedMessage = { id: string, text: string, franking_key: string, };
+
+/**
+ * `POST /v1/reports`: a message and why; in a guild's or a private conversation, `revealed` holds it and the 5
+ * before it, opened by the reporter (empty in the World, whose texts the service holds).
+ */
+export type ReportRequest = { conversation: string, message: string, reason: ReportReason, revealed: Array<RevealedMessage>, };
+
+export type ChatKind = "world" | "guild" | "private";
+
+/**
+ * A private conversation's standing for `me` (game-core's `PrivateStanding`).
+ */
+export type PrivateStanding = "open" | "request" | "declined" | "none";
+
+/**
+ * A message's author as a conversation shows them; `guild_tag` null in no guild.
+ */
+export type ChatAuthor = { address: string, name: string | null, look: string | null, level: number, league: number, guild_tag: string | null, };
+
+/**
+ * A sealed message (`messaging-encryption.md` 5 and 6.5): the signed `Message` (its `sealed` the SHA-256 of the
+ * nonce and the ciphertext), the answered message's id in clear, 24 bytes of nonce and 1,040 of ciphertext.
+ */
+export type SealedEnvelope = { message: Message, reply_to: string | null, nonce: string, ciphertext: string, signature: Signature, };
+
+/**
+ * What a message holds: the World's filtered text, or a sealed envelope its readers open.
+ */
+export type ChatBody = { "kind": "text", text: string, reply_to: string | null, } | { "kind": "sealed", envelope: SealedEnvelope, };
+
+/**
+ * One message as `me` is served it, oldest first in a page: `body` null once deleted; `may_delete` and
+ * `may_report` by the service's rules for `me`.
+ */
+export type ChatRow = { id: string, conversation: string, author: ChatAuthor, at: number, body: ChatBody | null, may_delete: boolean, may_report: boolean, };
+
+/**
+ * A conversation as the Chat tab lists it: its guild's id, or the other player of a private one.
+ */
+export type ConversationSummary = { id: string, kind: ChatKind, guild: number | null, other: PublicProfile | null, last: ChatRow | null, unread: number, };
+
+/**
+ * `GET /v1/chat`: the World, the guild's, the open private conversations by their last message; the strangers'
+ * requests, the latest first; the badge; whether `me` saw the encryption notice (`POST /v1/me/notice-seen`).
+ */
+export type ChatOverview = { conversations: Array<ConversationSummary>, requests: Array<ConversationSummary>, badge: number, notice_seen: boolean, };
+
+/**
+ * `GET /v1/conversations/{id}?before=`: the latest `chat_page_size` messages before the cursor, oldest first;
+ * `before` the older page's cursor. `write_refusal` why `me` may not write here at all; `next_send_at` (seconds)
+ * when the rate limits let `me` write. A conversation `me` may not read is `not-found`.
+ */
+export type ConversationPage = { conversation: ConversationSummary, messages: Array<ChatRow>, before: string | null, standing: PrivateStanding | null, awaits_reply: boolean, write_refusal: ErrorCode | null, next_send_at: number, };
+
+/**
+ * `POST /v1/conversations/world`, answered with the `ChatRow` kept: the signed message, the text whose
+ * `string_hash` is its `text_hash`, the signature.
+ */
+export type WorldPost = { message: WorldMessage, text: string, signature: Signature, };
+
+/**
+ * `POST /v1/conversations/{id}` for a guild's or a private conversation, answered with the `ChatRow` kept; a
+ * first message to a stranger becomes their request.
+ */
+export type SealedPost = { envelope: SealedEnvelope, };
+
+/**
+ * `POST /v1/conversations/{id}/answer`, a private request's; `POST /v1/guilds/{id}/requests/{player}/answer`
+ * and `POST /v1/me/invitations/{guild}/answer`, a guild's.
+ */
+export type AnswerRequest = { accept: boolean, };
+
+/**
+ * A messaging key bound to its account (`messaging-encryption.md` 3.1); `POST /v1/keys` publishes one,
+ * `accepted_at` (seconds) is the service's when served.
+ */
+export type KeyBinding = { binding: MessagingKey, signature: Signature, accepted_at: number | null, };
+
+/**
+ * `GET /v1/keys/{address}`: the account's bindings, the latest version last.
+ */
+export type KeyBindings = { address: string, bindings: Array<KeyBinding>, };
+
+/**
+ * An epoch key wrapped for one member's messaging key version (`messaging-encryption.md` 2.3): HPKE's `enc` and
+ * ciphertext.
+ */
+export type Wrap = { member: string, key_version: string, enc: string, ciphertext: string, };
+
+/**
+ * `POST /v1/guilds/{id}/epochs` (refused `epoch-taken` when another came first), and each item of
+ * `GET /v1/guilds/{id}/epochs?from=`, a `Page<EpochRecord>`: the signed epoch, its wraps in the members' order.
+ */
+export type EpochRecord = { epoch: Epoch, wraps: Array<Wrap>, signature: Signature, };
+
+/**
+ * `POST /v1/guilds/{id}/requests`: the player's signed request and its message; one pending at a time,
+ * `POST /v1/me/request/cancel` withdraws it.
+ */
+export type JoinRequestPost = { request: JoinRequest, message: string, signature: Signature, };
+
+/**
+ * A pending request as the ranks that answer it see it (`GET /v1/guilds/{id}/requests`, a `Page`), and as its
+ * player does: the signed request an officer redeems with `Guild.accept_request`.
+ */
+export type GuildRequestRow = { applicant: PublicProfile, message: string, sent_at: number, request: JoinRequest, signature: Signature, };
+
+/**
+ * `POST /v1/guilds/{id}/invitations`: an officer's or the leader's signed invitation.
+ */
+export type InvitationPost = { invitation: Invitation, signature: Signature, };
+
+/**
+ * An open invitation: what its invitee redeems with `Guild.accept_invitation` (`GET /v1/me/invitations`), and
+ * what the guild sent (`GET /v1/guilds/{id}/invitations`, the ranks that invite), each a `Page`.
+ */
+export type InvitationRow = { guild: number, inviter: PublicProfile, invitee: PublicProfile, sent_at: number, expires_at: number, invitation: Invitation, signature: Signature, };
+
+/**
+ * `GET /v1/guilds/{id}/description`, and `PUT` its `text` (the ranks with the settings' right).
+ */
+export type GuildDescription = { text: string, edited_at: number | null, };
+
+/**
+ * An announcement, plain text, pinned at the top of the guild's page; `author_name` as when posted.
+ */
+export type Announcement = { id: number, author: string, author_name: string | null, text: string, at: number, edited_at: number | null, };
+
+/**
+ * `GET /v1/guilds/{id}/announcements`: the latest 20, newest first, for its members; `unread` `me`'s, until
+ * `POST /v1/guilds/{id}/announcements/read`.
+ */
+export type Announcements = { announcements: Array<Announcement>, unread: number, };
+
+/**
+ * `POST /v1/guilds/{id}/announcements`, answered with the `Announcement`, and `PUT .../{n}` an edit by its author;
+ * `POST .../{n}/delete` removes one.
+ */
+export type AnnouncementPost = { text: string, };
+
+/**
+ * `GET /v1/me/guild`: `me`'s guild state on the service's side: the pending request, the open invitations newest
+ * first, the unread announcements, and the Guild tab's badge (for the ranks that answer, the requests too).
+ */
+export type MyGuild = { request: GuildRequestRow | null, invitations: Array<InvitationRow>, unread: number, badge: number, };

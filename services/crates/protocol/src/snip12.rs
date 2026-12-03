@@ -61,10 +61,13 @@ pub fn string_hash(text: &str) -> Felt {
 
 /// The preset `u256`: two `u128` halves; its JSON is starknet.js's, `{"low": "0x..", "high": "0x.."}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct U256 {
     #[serde(with = "hex128")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub low: u128,
     #[serde(with = "hex128")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub high: u128,
 }
 

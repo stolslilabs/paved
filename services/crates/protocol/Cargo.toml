@@ -15,9 +15,17 @@ starknet-curve = { version = "0.6.0", default-features = false }
 # Keccak-256, for SNIP-12's type hashes (starknet_keccak).
 sha3.workspace = true
 serde = { version = "1.0.229", default-features = false, features = ["std", "derive"] }
+# The TypeScript declaration of the wire types (packages/chain/src/wire.ts), derived only with the `ts` feature: the
+# services, the WASM and the Swift builds do not carry it.
+ts-rs = { version = "12.0.1", default-features = false, features = ["serde-compat"], optional = true }
+
+[features]
+ts = ["dep:ts-rs"]
 
 [dev-dependencies]
 serde_json.workspace = true
+# Itself with `ts`, so that `cargo test` compares the declaration with the committed one (tests/wire.rs).
+paved-protocol = { path = ".", features = ["ts"] }
 
 [lints]
 workspace = true
