@@ -1,0 +1,313 @@
+# The off-chain services in Rust: one workspace, two processes, a protocol crate shared with the clients (#1217, design)
+
+Design note for #1217 (F1 of the Services v1 plan, #1216). **Documents only**: no Rust, no TypeScript, no Cairo. It fixes the
+layout and the rules the plan's work issues (#1218 to #1238) follow, and it amends four older notes where the plan changes them
+(section 10).
+
+The owner's decisions bind (2026-12-03, #1216 and #1217; entries in `docs/programme/DECISIONS.md`):
+
+- **Rust for the off-chain services**: the indexer, for its performance, and the social service (chat, follows, guild requests,
+  moderation) with it.
+- **One Cargo workspace, two processes**: the indexer and the social service are deployed apart; the social features are not
+  split further.
+- **The social rules are the backend's**: the clients (the web one today, a Swift one later) show what the service answers and
+  carry no copy of the rules.
+- **What a client must do itself** (sign a message, encrypt and decrypt) lives in **one shared Rust crate**, built for the
+  services, for the web (WASM) and for Swift.
+
+The note's own open points keep their defaults until the owner answers on #1217 (section 12).
+
+Sources: #1216, #1217; `social.md` (#956), `messaging-encryption.md` (#998), `indexer.md`, `docs/client/indexer-hosting.md`,
+`accounts.md` (#918); `packages/indexer/src/server.ts` (the routes, main at `bc65c550b`), `packages/game-core/src/social/`
+(`chat.ts`, `follow.ts`, `guild.ts`, `presence.ts`, `search.ts`, `ranking.ts`, `e2e.ts`) and
+`packages/app/src/data/social-source.ts` (`SocialSource`, `FollowSource`, `GuildSource`, `ChatSource`).
+
+## 1. Summary
+
+- **One Cargo workspace, `services/`**, at the repository's root: the crates `protocol`, `chain`, `indexer` and `social`, and one
+  binary, `paved-services`, started with a role: `indexer`, `social` or `all`.
+- **Two processes in production**, one per role. The indexer's database is rebuilt from the chain and may be dropped; the social
+  one is not and carries retention, deletion on request and backups. A redeploy or a rebuild of one never cuts the other.
+  `all` is for development and the tests only.
+- **The social service reads the chain through the indexer's API** (membership, rank, level, crowns, names, key history), not
+  through the node. The node's RPC is kept for one thing: the signature check of a deployed account at login.
+- **The rules' authority is the social service.** It refuses with stable codes, and `GET /v1/config` serves the figures a client
+  needs to draw its interface. game-core's social rules stay the mock's and the source of the parity fixtures, never a runtime
+  dependency of the service.
+- **What a client must hold** (SNIP-12 typed data and signatures, the end-to-end encryption, the wire types) is the `protocol`
+  crate: WASM for the web client, UniFFI for the Swift one.
+- **The databases**: SQLite in WAL mode for both, one file each, as measured today (open point 1).
+- **Presence** gets a writer: the service writes `lastSeen` on an authenticated request or socket frame, at most once a minute per
+  player.
+
+## 2. The workspace
+
+```
+services/
+  Cargo.toml            the workspace: members, shared versions, lints (unsafe_code = "forbid", clippy unwrap_used and
+                        expect_used denied outside tests)
+  Cargo.lock            committed: every dependency pinned
+  rust-toolchain.toml   the toolchain, pinned (as .tool-versions pins Scarb)
+  crates/
+    protocol/           pure, no I/O
+    chain/              the RPC reader and the decoders
+    indexer/            the indexer: store, follow loop, read API
+    social/             the social service: store, login, rules, API, socket
+  bin/
+    paved-services/     the one binary: parses the role and the options, starts the role's tasks
+```
+
+Each crate, with its reason:
+
+| Crate | Holds | Depends on | Why apart |
+|---|---|---|---|
+| `protocol` | SNIP-12 typed data (Paved's domains and types: `Paved Social` login, `Message`, `Epoch`, the directory's binding, the guild's signed requests and invitations), the Stark signature check against a public key, the end-to-end encryption of `messaging-encryption.md` (X25519, HKDF, XChaCha20-Poly1305, HPKE wraps, franking), the wire types of the social API and the socket, the stable refusal codes, the word filter applied to a served list | nothing of the workspace; no I/O, no clock, no randomness of its own (the caller passes the random bytes and the time) | It is the one crate built three ways (native, `wasm32-unknown-unknown`, the Swift targets). Pure, it is tested with vectors only, and the same vectors run in game-core and in `Guild`'s Cairo tests |
+| `chain` | The JSON-RPC 0.10 reader (blocks, `starknet_getEvents` by range, the L1-accepted block, `call`), the strict event decoders checked against `contracts/abis/`, the deployment file of `contracts/deployments/` | `protocol` (felts, addresses) | The indexer's input, as `packages/indexer`'s `chain.ts`, `events.ts` and `deployment.ts` are today. The social service uses only its `call`, for `is_valid_signature` |
+| `indexer` | The store (tables, schema version, rewinds), the follow loop (by range below the L1-accepted block, block by block above it, the reorgs), the derived tables, the read API, the names' lookup, the rate limit | `chain`, `protocol` | Its database is disposable: everything in it comes from `chain` |
+| `social` | The store (follows, blocks, mutes, reports, messages, envelopes, the directory, epochs, requests, invitations, descriptions, announcements, sessions, presence), login and sessions, the rules, the HTTP API, the socket, moderation, retention and backups | `protocol`, `chain` (the login's `call` only), and the indexer's API over HTTP | Its database cannot be rebuilt (section 3) |
+| `paved-services` | `main`: the role, the options, the logs, the signals | `indexer`, `social` | One build, one artefact to ship and pin; the role picks what runs |
+
+**The binary with a role.** `paved-services --role indexer|social|all`, with each role's own options (the indexer's mirror
+`packages/indexer`'s: `--deployment`, `--rpc`, `--db`, `--port`, `--range`, `--concurrency`, `--depth`; the social service's:
+`--db`, `--port`, `--indexer-url`, `--rpc`, `--origin`, the session key's file). `all` runs both in one process on two ports, the
+social service pointed at the local indexer: one command for a developer and for the end-to-end tests. In production each systemd
+unit runs one role (section 3).
+
+**The folder's name** is `services/` (open point 2): what it holds is the off-chain services, as `contracts/` holds the contracts
+and `packages/` the TypeScript packages. `crates/` is a level inside it.
+
+**The repository's rules for the Rust code** (#1216's constraints, set in #1218): `cargo fmt --check`, `cargo clippy -- -D
+warnings` and `cargo test` of the touched crates in the check and in CI; no `unsafe` outside generated bindings (UniFFI's); no
+`unwrap` or `expect` on a path that handles a request or a block; every dependency pinned by `Cargo.lock`, named in its pull
+request with its licence, and added to the third-party notices; nothing fetched at run time from a third party but the chain's
+RPC and the names' lookup the indexer already has.
+
+## 3. Two processes, not one
+
+| | Indexer | Social service |
+|---|---|---|
+| Its data | Derived from the chain, rebuilt by `rebuild` | Players' own: messages, follows, reports; not on chain, not rebuildable |
+| Losing the database | A rebuild (minutes, section 9) | Data lost: backups each day, restored by hand |
+| Its pace | The blocks' | The players' (sockets, writes) |
+| Its surface | Read-only `GET` | Public writes, logins, a socket |
+| A redeploy | Often with a schema change and a rebuild, during which it answers 503 `loading` | Must keep the sockets short: a restart drops them and the clients reconnect |
+
+So the two never share a process in production: a rebuild of the indexer (503 for minutes) must not take the chat down, and a
+restart of the social service (sockets dropped) must not set the indexer back. They share the host (`social.md`, open point 7),
+the TLS proxy and the allowed origin, each with its own subdomain, unit, user, database file and memory cap.
+
+**While the indexer is down**, the social service keeps serving what it holds (messages, follows) and refuses only what needs a
+chain fact it cannot read: a guild action, a World message from a player whose level it has not cached (section 5,
+`chain-unavailable`). It caches the facts it read for a short time (a player's level and guild, a minute), never as the truth.
+
+## 4. The social service reads the chain through the indexer
+
+Every chain fact the service checks is one the indexer already serves or will serve (I8, #1230): a player's guild and rank, the
+guild's members and join type, a player's level and crowns, the player names, the accounts' key history (`OwnerAdded`,
+`OwnerRemoved`). Reading them from the indexer:
+
+- is **cheaper**: one local HTTP request instead of one or more `call`s to the node, which is rate-limited and paid;
+- gives **one view of the chain**: the client lists the guild's members from the indexer, and the service checks a rank against
+  the same rows; through the node they could disagree for the blocks the indexer has not read yet;
+- keeps the **service small**: no event follower of its own, no reorg handling.
+
+The service passes the indexer's served block with each check it makes; a fact older than the block the client acted on (the
+client sends the block it read, as `head.number` of the indexer's envelope) is read again, then refused with `chain-behind` if the
+indexer is still behind it.
+
+**The fallback is the RPC, for one check**: a deployed account's signature at login, `is_valid_signature` (`social.md`, 5.3). It
+cannot come from the indexer, which reads events, not account classes. An account not deployed yet keeps the counterfactual check
+of `social.md` (5.3), in `protocol`, with no call at all.
+
+## 5. The rules' authority
+
+- **The service decides.** Every rule of `chat.ts`, `follow.ts` and `guild.ts` that a write must pass is enforced in `social`,
+  in Rust. A refusal is an HTTP 4xx (or a socket frame) with a **stable code**: `{ "code": "rate-limited", "detail": "..." }`.
+  The codes are those of game-core's refusal types where one exists (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
+  `GuildRefusal`: `self`, `blocking`, `blocked`, `limit`, `rank`, `rank-not-above`, `top-rank`, `bottom-rank`, ...), so a client
+  maps them to the same texts it shows today; the new ones are the service's (`unauthenticated`, `chain-behind`,
+  `chain-unavailable`, `not-found`, `invalid`). The list is `protocol`'s, an enum with its strings; a code is never renamed, only
+  added.
+- **`GET /v1/config`** serves the figures a client draws with, so the interface shows a counter, a disabled button or a wait
+  before it asks: the lengths (`CHAT_MESSAGE_MAX` 200, `GUILD_DESCRIPTION_MAX` 150, `GUILD_ANNOUNCEMENT_MAX` 500,
+  `GUILD_REQUEST_MESSAGE_MAX` 100, `GUILD_KICK_REASON_MAX` 100, the guild name's 3 and 20), the intervals (`CHAT_WORLD_INTERVAL_S`
+  5, `CHAT_WORLD_PER_MINUTE` 10, `CHAT_INTERVAL_S` 2, `GUILD_KICK_COOLDOWN_S`), the caps (`FOLLOW_LIMIT` 500,
+  `GUILD_MAX_MEMBERS` 50), the levels (`CHAT_WORLD_MIN_LEVEL` 2), the ranks and their rights (`GUILD_RIGHTS`), `ONLINE_WINDOW_S`,
+  the word list's version, and the page sizes. The figures are the service's configuration; a client that shows a figure
+  shows the served one. A client that draws before the answer uses none (the control is enabled, the service refuses).
+- **game-core's social rules stay**, for two uses only: the mock the client's pages and stories run on (`SocialSource` and its
+  fakes), and the **parity fixtures**. They are never a runtime dependency of the service, and the client's real source (S7,
+  #1237) does not call them to decide anything.
+- **The parity fixtures**: `contracts/fixtures/social.json` (`social.md`, section 7) gains the follow and chat cases beside the
+  guild ones. The same file is replayed by game-core's tests (against the mock's rules), by `social`'s tests (against the
+  service's) and by `Guild`'s snforge tests (the guild cases). A rule changed in one place fails the others' replay in CI. The
+  `protocol` crate has its own vectors (SNIP-12 hashes, signatures, envelopes), replayed by game-core's `e2e.ts` tests while the
+  mock keeps its TypeScript copy.
+- **What the clients still check** before sending, for the interface only: the length counter and the wait, from `/v1/config`.
+  A check skipped or wrong in a client is caught by the service; no rule is enforced only in a client (#1216's acceptance). The
+  one exception is the text of an encrypted message, which the service cannot read (`messaging-encryption.md`, section 7): the
+  readers' clients check its length and filter its words after opening it, with `protocol`'s code and the served word list.
+
+## 6. What the clients hold: the `protocol` crate
+
+A client must sign (the login's challenge, each message, each signed request) and must seal and open the encrypted messages; a
+service cannot do it for them. That code is written once, in `protocol`:
+
+- **The web client** loads it as WASM (`wasm-bindgen`), in the chat's lazy chunk (the bundle rule of the client), from F5
+  (#1221). It replaces game-core's `e2e.ts` in the client's real source; the mock keeps `e2e.ts` until S7 (#1237) decides whether
+  it uses the WASM too.
+- **The Swift client** links it through UniFFI, built in CI from F6 (#1222).
+- **The services** link it natively: the social service checks the signatures and the envelopes' format with the same code the
+  clients sign and seal with.
+
+What `protocol` does not hold: the rules (section 5), the HTTP client, the storage of keys. It holds one mechanism a reader
+needs after opening an encrypted message, which the service cannot read: the length check and the word filter, applied with the
+limit and the list the service serves (`/v1/config`), never with figures of its own. Each client keeps its keys in its own
+store (the browser's, the keychain) and passes the bytes; the crate takes the random bytes from the caller, so it has no platform
+dependency.
+
+## 7. The databases
+
+Default (open point 1): **SQLite in WAL mode for both, one file each**, as the TypeScript indexer runs today (`node:sqlite`, about
+130 MB resident on Sepolia, `indexer-hosting.md`). One replica of each process is the plan's assumption: a few thousand sockets
+at once at most for 10,000 daily players (`social.md`, 5.2), which one process holds.
+
+- The **indexer's** file keeps the schema version and the refusal of an older schema, as today; `rebuild` empties it.
+- The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
+  online backup; restored by hand once before the service opens (S6, #1236).
+- **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
+  `social`, so the move is one implementation, not a rewrite; it is not built now.
+
+## 8. The API's rules
+
+- **Versioned under `/v1`**, both processes; a breaking change is a `/v2` beside it.
+- **The indexer's envelope is kept** answer for answer (`version`, `status`, `head`, `behind`, then the rows; 503 with the state
+  while `loading`, `rewinding` or `halted`), so `IndexerClient` does not change (#1216's acceptance, I4 #1226).
+- **The social service's errors** are `{ "code", "detail" }` (section 5): `code` stable, `detail` for a human, never parsed.
+- **Lists use cursors**: an opaque `cursor` in, `next` out (null at the end), with a `limit` capped by the route. The indexer's
+  existing `before` and `offset` parameters stay where they are, for `IndexerClient`.
+- **One WebSocket, for messages only**: the World, the player's guild and private conversations, the typing and read marks if
+  they come. Everything else, presence included, is polled or fetched, as today.
+- **Authentication**: the session token of `social.md` (5.3) as a bearer header, and as the socket's first frame.
+- **The same allowed origin and TLS** as the indexer's (`indexer-hosting.md`, section 3); the social service adds its rate limits
+  per player and per address.
+
+### 8.1 Presence
+
+`ONLINE_WINDOW_S = 300` in game-core reads a `lastSeen` nobody writes. The service writes it:
+
+- on an **authenticated request or socket frame**, at most **once a minute per player** (a write skipped when the stored value is
+  under 60 seconds old), so presence costs one small write a minute per active player;
+- "online" is `now - lastSeen < ONLINE_WINDOW_S`, served with the profile and the friends' list; the window is in `/v1/config`;
+- **a player can hide it** (open point 3): a setting stored in the service; a hidden player is served as never online, to
+  everyone, and their `lastSeen` is not served.
+
+### 8.2 Who serves what
+
+Each feature of `social.md`'s table (section 2), with its crate and process:
+
+| Feature (`social.md`, section 2) | Crate | Process | Note |
+|---|---|---|---|
+| The guild, its members, ranks, join type, requirements, leader (on chain) | `chain`, `indexer` | indexer | The `Guild` source (I8, #1230); the writes are the client's transactions |
+| Join requests and invitations (signed, held while they wait) | `protocol` (typed data), `social` | social | S5 (#1235); the signature checked by the service and redeemed by `Guild` |
+| The guild's name and emblem (on chain) | `indexer` | indexer | From the creation's and settings' events |
+| The guild's tag | `protocol` | the clients | A pure function of the id |
+| The guild's description and announcements | `social` | social | S5; the author's rank read from the indexer |
+| Follows | `social` | social | S2 (#1232) |
+| Blocks, mutes, reports | `social` | social | S2, S6 (#1236) |
+| Messages: the World | `protocol` (signature), `social` | social | S3 (#1233), the socket |
+| Messages: the guild, private (end-to-end encrypted) | `protocol` (sealing, in the clients), `social` (envelopes) | social | S4 (#1234), with the directory and the epochs |
+| The guild's log | `indexer` (the events), `social` (the announcements' lines) | both | The client merges the two lists, as the mock does |
+| Search, suggestions, ranking of guilds | `indexer` | indexer | I8 |
+| Search of players, suggestions of players to follow | `indexer` (names, levels), `social` (who follows whom) | both | S2: the service asks the indexer for the names and adds its own |
+| Presence | `social` | social | S2, section 8.1 |
+| Login and sessions | `protocol` (SNIP-12), `chain` (`call`), `social` | social | S1 (#1231) |
+| `GET /v1/config` | `social` | social | S1 |
+| The key history (`OwnerAdded`, `OwnerRemoved`) | `chain`, `indexer` | indexer | I8; read by the service and by the clients' directory checks |
+| The word filter: World / encrypted | `social` / `protocol` in the readers' clients | social / clients | `messaging-encryption.md`, section 7 |
+
+Each route of today's indexer (`packages/indexer/src/server.ts`, main at `bc65c550b`) is served by the `indexer` crate in the
+indexer process, answer for answer (I4, #1226), from the tables of I3 (#1225):
+
+| Route | Data from |
+|---|---|
+| `GET /v1/head` | the follow loop's state |
+| `GET /v1/names/{name}` | the player names (`PLAYER-RENAME`) |
+| `GET /v1/tournaments`, `/v1/tournaments/{day}`, `/v1/tournaments/{day}/leaderboard` | the Challenge's games and scores by day |
+| `GET /v1/packs`, `GET /v1/skins`, `GET /v1/definitions` | Cobbles' packs, skins' prices, the quests' and achievements' definitions |
+| `GET /v1/players/{id}` | the player (level, XP, name, totals) |
+| `GET /v1/players/{id}/quests`, `/achievements`, `/cobbles`, `/skins`, `/packs` | the progression and the Cobbles ledger |
+| `GET /v1/players/{id}/games`, `/tournaments/{day}` | the player's games |
+| `GET /v1/players/{id}/attacks`, `/defences`, `/attacks/{n}` | the PvP attacks |
+| `GET /v1/players/{id}/referrals`, `/claims`, `/vault/claims` | the economy: referrals, claims, the Vault's USDC claims |
+| `GET /v1/games/{contract}/{id}` | one game |
+
+The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
+I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.
+
+## 9. The measures the plan owes
+
+Each with its command, machine and date when taken, against today's figure where one exists:
+
+| Measure | Today (TypeScript, Sepolia) | Taken in |
+|---|---|---|
+| The workspace's build and test peak memory, before any cap goes in `AGENTS.md` (`/usr/bin/time -v cargo build`, `cargo test`) | none | #1218 (F2) |
+| The cost of a signature check and of a SNIP-12 hash in `protocol`, native and WASM | none | #1219 (F3) |
+| The cost of sealing and opening an envelope and a guild's epoch, native and WASM (against `messaging-encryption.md` 6.6's 110 to 204 ms in `@noble`) | 110 to 204 ms per epoch | #1220 (F4), #1221 (F5) |
+| **The WASM chunk's size**, gzip, against the chat chunk's budget (`bun run budget`) | the `@noble` code in the chat chunk | #1221 (F5) |
+| The Swift binding's size per target | none | #1222 (F6) |
+| **The indexer's catch-up speed**: blocks a minute by range and above the L1 block, RPC calls per 1,000 blocks | 29,460 blocks/min by range, 81 blocks/min one at a time above the L1 block (`indexer-hosting.md`, 2026-10-14) | #1225 (I3) |
+| **The indexer's memory**: peak RSS of a catch-up and of a long run | about 131 MB (`indexer-hosting.md`) | #1225 (I3), again in #1227 (I5)'s shadow run |
+| The answers' latency and rate, against `indexer-hosting.md`'s load figures | `indexer-hosting.md`, section 4 | #1226 (I4) |
+| **The social service's memory**, idle and with sockets | none | #1231 (S1), #1233 (S3) |
+| **The sockets held** by one process at a given memory and CPU | none (`social.md` estimates a few thousand) | #1233 (S3), the load measure of #1238 (Z1) |
+| Both processes on the production host under load | none | #1238 (Z1) |
+
+## 10. The notes this one amends
+
+Each amended paragraph carries "Amended 2026-12-03 (#1217)":
+
+- `social.md`, sections 1, 5.2, 5.3 and 7: the service is Rust, the rules are its own (game-core keeps the mock and the
+  fixtures), and it reads the chain through the indexer.
+- `messaging-encryption.md`, sections 2.4 and 7: the `protocol` crate replaces `e2e.ts` in the clients and in the service.
+- `indexer.md`: its opening says what is built and names the Rust rewrite; the sponsors' route and table, gone since D-20, are
+  marked removed.
+- `docs/client/indexer-hosting.md`: points at Z1 (#1238), which hosts the two Rust processes and replaces the Node unit.
+
+## 11. The guild ranks: 3 or 5
+
+`social.md`'s contract (sections 3.3 and 6.1) has three ranks; game-core and the validated client have five since GUILD-PAGE (the
+owner's choice of 2026-11-05):
+
+| `social.md` (`members.rank`) | Rights |
+|---|---|
+| 0 none | |
+| 1 Member | joins, leaves, accepts an invitation |
+| 2 Officer | accepts requests, invites, kicks a Member (20 minutes between kicks), posts announcements |
+| 3 Leader | all, the settings, promote and demote, `make_leader`, `disband` |
+
+| game-core (`GUILD_RANK`) | Rights (`GUILD_RIGHTS`) |
+|---|---|
+| 0 Recruit | joins, leaves |
+| 1 Member | invites |
+| 2 Veteran | answers the requests, posts announcements |
+| 3 Officer | kicks and promotes up to Veteran (strictly below their own rank) |
+| 4 Leader | all, the settings and the Officers' ranks |
+
+Not the same numbering either: game-core's 0 is a rank (Recruit), `social.md`'s 0 is "no guild". **For the owner to settle before
+`Guild` (#1195) is built** (open point 5). Default: five, since the client is validated on them; `social.md`'s contract section is
+then corrected in #1195 (a `u8` rank has the room; "no guild" moves to the member felt's `guild = 0` alone).
+
+## 12. Open points (defaults until the owner answers on #1217)
+
+1. **The databases.** Default: SQLite in WAL mode for both, one file each, one replica each. Alternative: PostgreSQL for the
+   social service, if more than one replica is wanted.
+2. **The folder's name.** Default `services/`. Alternative: `crates/`.
+3. **Presence can be hidden** by a player's setting. Default: yes, stored in the service.
+4. **Push notifications** (a native client needs them for private messages). Default: out of this plan, designed with the Swift
+   client.
+5. **Guild ranks**: three (`social.md`) or five (game-core, the client). Default: five; `social.md`'s contract section corrected
+   in #1195.
+
+Out of this note: the key service of the accounts (`accounts.md`, as designed), and the engine's rules for a Swift client (#1216,
+open point 4).

@@ -117,6 +117,16 @@ vectors. **The note takes HPKE.**
 
 ### 2.4 The libraries (checked)
 
+> **Amended 2026-12-03 (#1217, the owner's decision of #1216: what a client must do itself lives in one shared Rust crate).**
+> The scheme of this note (the keys, the algorithms, the HPKE wraps, the envelope, the franking) is unchanged; its
+> implementation moves. The **`protocol` crate** of the Rust workspace `services/` (`services.md`, sections 2 and 6) implements
+> it once, for the social service (native), the web client (WASM, #1221) and the Swift client (UniFFI, #1222), built in #1220.
+> It **replaces game-core's `e2e.ts` in the clients' real source** and in the service. `e2e.ts` and the `@noble` packages below
+> stay for the mock (#997) and as the TypeScript side of the shared vectors: the same RFC and envelope vectors run in the crate
+> and in game-core's tests. The Rust libraries the crate takes are chosen, read and named with their licences and audits in
+> #1220, as this section did for `@noble`; the checks below (the low-order points, the tag at the ciphertext's end, the
+> labels as bytes) are requirements on them too.
+
 - **Taken**: `@noble/curves` 2.4.0, `@noble/hashes` 2.4.0, `@noble/ciphers` 2.4.0. All three are already in the lockfile
   (`@noble/ciphers` 2.4.0 at the top level; `@noble/curves` and `@noble/hashes` 2.4.0 through `ox` 1.8.5), so a client PR
   adds them to game-core's dependencies, pinned exactly, with no new package. One major version for the three: they are
@@ -141,8 +151,9 @@ vectors. **The note takes HPKE.**
   (2024), Kudelski and Trail of Bits earlier; `@noble/ciphers` by Cure53 at 1.0.0 (2024, everything in scope);
   `@noble/hashes` by Cure53 (2022; `sha2`, `hmac` and `hkdf` in scope). The versions taken are past their audits; each
   README links its changes since.
-- **Bundled, never fetched**: they are npm packages in the build. The same code runs
-  in the client and the service (game-core).
+- **Bundled, never fetched**: they are npm packages in the build. ~~The same code runs in the client and the service
+  (game-core).~~ Since 2026-12-03 (#1217) the code shared by the clients and the service is the `protocol` crate (above);
+  the `@noble` code runs in the mock only.
 
 ## 3. The directory: who has which public key
 
@@ -387,13 +398,16 @@ member (open point 5).
 
 - **It stores** envelopes and epochs, never a private or guild text, never a private key. The World stays as `social.md`
   says.
-- **It checks**: the session; the sender's signature over `Message` or `Epoch`; the membership and the rank, from the
-  chain; the rate limits (game-core); the envelope's size (exactly 24 bytes of nonce and 1,040 of ciphertext); the time
+- **It checks** (amended 2026-12-03, #1217: in Rust, the signature with the `protocol` crate, the chain facts through the
+  indexer's API, the rules its own, `services.md` sections 4 and 5): the session; the sender's signature over `Message` or
+  `Epoch`; the membership and the rank, from the chain (read from the indexer); the rate limits; the envelope's size (exactly 24 bytes of nonce and 1,040 of ciphertext); the time
   within 5 minutes of its clock; the counter above the sender's last in that conversation.
 
-  It cannot check the 200-character limit or the text's rules: the clients do, with game-core's rules, and a reader shows a
-  text over the limit as unreadable.
-- **The word filter** moves to the readers' clients (game-core's `filterWords`), with the list served by the service.
+  It cannot check the 200-character limit or the text's rules: the clients do, with the `protocol` crate's checks and the
+  limit served by `GET /v1/config` (game-core's rules on the mock; amended 2026-12-03, #1217), and a reader shows a text
+  over the limit as unreadable.
+- **The word filter** moves to the readers' clients (the `protocol` crate's filter; game-core's `filterWords` on the mock;
+  amended 2026-12-03, #1217), with the list served by the service.
   Every reader gets the same text, since the list is the same. The World's filter stays in the service.
 - **New endpoints**: the directory (publish and read bindings), and the guilds' epochs (publish, read, and the request to
   start one). The sealed ring is the key service's (#918), not the social service's.
