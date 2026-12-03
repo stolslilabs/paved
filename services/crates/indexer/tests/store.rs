@@ -261,3 +261,20 @@ async fn a_malformed_known_event_halts() {
     assert!(indexer.store().tip().unwrap().is_none());
     assert_eq!(indexer.store().dump().unwrap()["events"], serde_json::json!([]));
 }
+
+/// A known event whose fields break a rule beyond their types (a task id 0, as `events.ts` refuses it) halts the same.
+#[tokio::test]
+async fn a_task_id_0_halts() {
+    let node = FakeNode::start(1).await;
+    node.with(|n| n.mine(vec![vec![event(Source::Missions, "QuestProgressed", &[0xa1, 0], &[1])]]));
+    let file = File::new("task-0");
+    let mut indexer = indexer(&node, &file, false);
+    indexer.settle().await.unwrap();
+    assert_eq!(indexer.status, Status::Halted);
+    assert!(
+        indexer.reason.contains("QuestProgressed: task id 0"),
+        "{}",
+        indexer.reason
+    );
+    assert_eq!(indexer.store().dump().unwrap()["events"], serde_json::json!([]));
+}

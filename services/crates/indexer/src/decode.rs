@@ -5,19 +5,43 @@
 //! `ByteArray` its full 31-byte words then a pending word no wider than its length (at most 30), a `Span` its length then
 //! that many items. Anything else is a `Malformed` event, and the indexer halts on it.
 //!
-//! `Transfer` is Collection's mint only, and decides what enters the block log: from 0, a token id below `TOKEN_LIMIT`,
-//! not 0; a past Tutorial game's token (at or above `TUTORIAL_OFFSET`) is skipped. The other rules of one field beyond
-//! its type (a task id other than 0, a quest's number of tasks, a player name's text) come with the decoder of its
-//! family of tables.
+//! Then each field's own rules, every one `events.ts`'s `decode` has (`rules`): a task id other than 0, 1 to 3 tasks, at
+//! most 7 conditions, the kinds, pack ids, skins (theme, plan, price) and XP sources in their ranges, the XP total and level on the curve,
+//! a skin word of 19 bytes, a claim of some amount, a rename's count other than 0 and its text a player name. `Transfer`
+//! is Collection's mint only, and decides what enters the block log: from 0, a token id below `TOKEN_LIMIT`, not 0; a
+//! past Tutorial game's token (at or above `TUTORIAL_OFFSET`) is skipped.
 
 use std::fmt;
 
 use paved_chain::events::{Indexed, STRUCTS, felt};
 
+use crate::player_name::name_key;
+
 /// The first token id of a past Tutorial game (D-21): its mint is skipped.
 pub const TUTORIAL_OFFSET: u64 = 1 << 32;
 /// The first token id that belongs to no game contract, past or present.
 pub const TOKEN_LIMIT: u64 = 1 << 33;
+
+pub const MAX_TASKS: u64 = 3;
+pub const MAX_CONDITIONS: u64 = 7;
+pub const MAX_PACK_ID: u64 = 8;
+pub const SKIN_PRICES: std::ops::RangeInclusive<u64> = 50..=100;
+/// The bytes of a `SkinsActivated` word: one theme per plan.
+pub const SKIN_PLANS: u32 = 19;
+pub const XP_SOURCES: u64 = 4;
+/// The XP saturates at 2^27 - 1 (`MAX_XP` of `level/curve.cairo`).
+pub const MAX_XP: u64 = 0x7ff_ffff;
+/// Level `L` starts at `LEVEL_STEP x L (L - 1) / 2` XP (`level/curve.cairo`).
+pub const LEVEL_STEP: u64 = 100;
+
+/// The level of `xp` XP: the highest `L` with `LEVEL_STEP x L (L - 1) / 2 <= xp`; 1 at 0 XP.
+pub fn level_of(xp: u64) -> u64 {
+    let mut level = 1;
+    while LEVEL_STEP * (level + 1) * level / 2 <= xp {
+        level += 1;
+    }
+    level
+}
 
 /// The largest day id: the API's bound (`api.ts`'s `MAX_TOURNAMENT_ID`), so that no indexed day exceeds it.
 pub const MAX_TOURNAMENT_ID: u64 = (((1u64 << 53) - 1) / 86_400) - 1;
@@ -58,7 +82,129 @@ pub fn check(event: Indexed, keys: &[String], data: &[String]) -> Result<bool, M
     if event == Indexed::Transfer {
         return mint(keys);
     }
+    rules(event, keys, data).map_err(|why| Malformed(format!("{name}: {why}")))?;
     Ok(true)
+}
+
+/// A felt of the event, as a number (saturated at u64::MAX: every rule bounds a field far below it); 0 when absent.
+fn number(felts: &[String], at: usize) -> u64 {
+    let value = felts.get(at).and_then(|v| felt(v)).unwrap_or_default();
+    u64::from_str_radix(value.trim_start_matches("0x"), 16).unwrap_or(u64::MAX)
+}
+
+/// The rules of the fields beyond their types, as `events.ts`'s `decode`; the types and the shape are checked already.
+fn rules(event: Indexed, keys: &[String], data: &[String]) -> Result<(), String> {
+    use Indexed::*;
+    let (key, datum) = (|at| number(keys, at), |at| number(data, at));
+    let within = |value: u64, range: std::ops::RangeInclusive<u64>, what: &str| {
+        if range.contains(&value) {
+            Ok(())
+        } else {
+            Err(format!("{what} {value}, expected {} to {}", range.start(), range.end()))
+        }
+    };
+    let tasks = |at: usize| -> Result<usize, String> {
+        let count = datum(at);
+        within(count, 1..=MAX_TASKS, "tasks")?;
+        for i in 0..count as usize {
+            if datum(at + 1 + 2 * i) == 0 {
+                return Err("task id 0".into());
+            }
+        }
+        Ok(at + 1 + 2 * count as usize)
+    };
+    match event {
+        QuestProgressed | AchievementProgressed if key(2) == 0 => Err("task id 0".into()),
+        QuestDefined => {
+            let next = tasks(4)?;
+            within(datum(next), 0..=MAX_CONDITIONS, "conditions")
+        }
+        AchievementDefined => tasks(2).map(drop),
+        QuestCobblesSet => within(datum(1), 0..=2, "kind"),
+        CobblesClaimed => within(datum(0), 1..=6, "kind"),
+        CreditClaimed => within(datum(0), 1..=2, "kind"),
+        PackSet => within(key(1), 1..=MAX_PACK_ID, "pack id"),
+        PackBought => within(datum(0), 1..=MAX_PACK_ID, "pack id"),
+        SkinPriced => {
+            skin(key(1), key(2))?;
+            if datum(0) == 0 {
+                Ok(())
+            } else {
+                within(datum(0), SKIN_PRICES, "price")
+            }
+        }
+        SkinBought => {
+            skin(datum(0), datum(1))?;
+            within(datum(2), SKIN_PRICES, "price")
+        }
+        CobblesSpent if datum(2) == 0 => Err("0 cobbles".into()),
+        SkinsActivated if bits(&data.first().and_then(|v| felt(v)).unwrap_or_default()) > 8 * SKIN_PLANS => {
+            Err(format!("an active word wider than {SKIN_PLANS} bytes"))
+        }
+        XpGained => {
+            within(datum(0), 1..=XP_SOURCES, "source")?;
+            let (xp, total, level) = (datum(1), datum(2), datum(3));
+            if total > MAX_XP || xp > total {
+                return Err(format!("xp {xp} of a total {total}, above the ceiling or the total"));
+            }
+            if level != level_of(total) {
+                return Err(format!(
+                    "level {level}, the curve gives {} for {total} XP",
+                    level_of(total)
+                ));
+            }
+            Ok(())
+        }
+        Claimed if datum(0) == 0 && datum(1) == 0 => Err("amount 0".into()),
+        Collected if datum(1) == 0 && datum(2) == 0 => Err("amount 0".into()),
+        Renamed => renamed(data),
+        _ => Ok(()),
+    }
+}
+
+/// A skin: a theme other than 0 (the default, which has no skin) and a plan of 1 to `SKIN_PLANS`.
+fn skin(theme: u64, plan: u64) -> Result<(), String> {
+    if theme == 0 {
+        return Err("theme 0 is the default, it has no skin".into());
+    }
+    if plan == 0 || plan > u64::from(SKIN_PLANS) {
+        return Err(format!("plan {plan}, expected 1 to {SKIN_PLANS}"));
+    }
+    Ok(())
+}
+
+/// `Renamed`'s data: its name (a ByteArray of at most one full word, strict UTF-8, a player name), cobbles, a count
+/// other than 0.
+fn renamed(data: &[String]) -> Result<(), String> {
+    let words = number(data, 0) as usize;
+    if words > 1 {
+        return Err(format!("a name of {words} full words"));
+    }
+    let length = number(data, 2 + words) as usize;
+    let mut bytes = Vec::new();
+    for (at, size) in (1..=words).map(|at| (at, 31)).chain([(1 + words, length)]) {
+        let word = number_bytes(data.get(at).map(String::as_str).unwrap_or("0x0"));
+        bytes.extend_from_slice(&word[32 - size..]);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "a name that is not UTF-8".to_owned())?;
+    if name_key(&text).is_none() {
+        return Err(format!("{text:?} is not a player name"));
+    }
+    if number(data, 4 + words) == 0 {
+        return Err("count 0".into());
+    }
+    Ok(())
+}
+
+/// A felt's 32 bytes, big-endian.
+fn number_bytes(value: &str) -> [u8; 32] {
+    let digits = felt(value).unwrap_or_default();
+    let digits = format!("{:0>64}", digits.trim_start_matches("0x"));
+    let mut out = [0u8; 32];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&digits[2 * i..2 * i + 2], 16).unwrap_or(0);
+    }
+    out
 }
 
 /// Collection's `Transfer` (keys from, to, token id low, high; their widths checked): a mint of a game's token.

@@ -121,12 +121,37 @@ fn every_member_type_is_known() {
     }
 }
 
-/// The vectors `differential.test.ts` writes with `events.ts`'s verdicts: each event as the fake node's builders write
-/// it, one member short or long, and each felt as wide as u64 or u128. This indexer's routing and check agree on each.
+/// The vectors of a sample, in order: `differential.test.ts`'s `mutations`.
+fn mutations(keys: &[String], data: &[String], values: &[String]) -> Vec<(Vec<String>, Vec<String>)> {
+    let with = |list: &[String], at: usize, value: &String| {
+        let mut list = list.to_vec();
+        list[at] = value.clone();
+        list
+    };
+    let mut out = vec![(keys.to_vec(), data.to_vec())];
+    if !data.is_empty() {
+        out.push((keys.to_vec(), data[..data.len() - 1].to_vec()));
+    }
+    if keys.len() > 1 {
+        out.push((keys[..keys.len() - 1].to_vec(), data.to_vec()));
+    }
+    let longer = |list: &[String]| [list, &["0x0".to_owned()]].concat();
+    out.push((keys.to_vec(), longer(data)));
+    out.push((longer(keys), data.to_vec()));
+    for value in values {
+        out.extend((1..keys.len()).map(|i| (with(keys, i, value), data.to_vec())));
+        out.extend((0..data.len()).map(|i| (keys.to_vec(), with(data, i, value))));
+    }
+    out
+}
+
+/// The vectors `differential.test.ts` derives from its samples, with `events.ts`'s verdicts (i indexed, s skipped, r
+/// refused): each event as built, one member short or long, each felt replaced by a small value or a u64's or u128's
+/// width. This indexer's routing and check give the same verdict on each.
 #[test]
 fn the_verdicts_are_the_typescript_decoders() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/differential/vectors/decode.json");
-    let vectors: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let fixture: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let list = |value: &serde_json::Value| -> Vec<String> {
         value
             .as_array()
@@ -135,24 +160,32 @@ fn the_verdicts_are_the_typescript_decoders() {
             .map(|v| v.as_str().unwrap().to_owned())
             .collect()
     };
-    let mut disagreements = Vec::new();
-    for vector in vectors.as_array().unwrap() {
-        let name = vector["source"].as_str().unwrap();
+    let values = list(&fixture["values"]);
+    let mut verdicts = fixture["verdicts"].as_str().unwrap().chars();
+    let (mut count, mut disagreements) = (0, Vec::new());
+    for sample in fixture["samples"].as_array().unwrap() {
+        let name = sample["source"].as_str().unwrap();
         let source = paved_chain::Source::ALL.into_iter().find(|s| s.name() == name).unwrap();
-        let (keys, data) = (list(&vector["keys"]), list(&vector["data"]));
-        let ours = match paved_chain::events::route(source, keys.first().map(String::as_str)) {
-            Ok(Some(event)) => match check(event, &keys, &data) {
-                Ok(true) => "indexed",
-                Ok(false) => "skipped",
-                Err(_) => "refused",
-            },
-            Ok(None) => "skipped",
-            Err(_) => "refused",
-        };
-        if ours != vector["verdict"] {
-            disagreements.push(format!("{}: {ours}, events.ts {}", vector["case"], vector["verdict"]));
+        for (keys, data) in mutations(&list(&sample["keys"]), &list(&sample["data"]), &values) {
+            let ours = match paved_chain::events::route(source, keys.first().map(String::as_str)) {
+                Ok(Some(event)) => match check(event, &keys, &data) {
+                    Ok(true) => 'i',
+                    Ok(false) => 's',
+                    Err(_) => 'r',
+                },
+                Ok(None) => 's',
+                Err(_) => 'r',
+            };
+            let theirs = verdicts.next().expect("a verdict for each vector");
+            count += 1;
+            if ours != theirs {
+                disagreements.push(format!(
+                    "{name} keys {keys:?} data {data:?}: {ours}, events.ts {theirs}"
+                ));
+            }
         }
     }
-    assert!(vectors.as_array().unwrap().len() > 300);
+    assert_eq!(verdicts.next(), None, "as many vectors as verdicts");
+    assert!(count > 1500, "{count} vectors");
     assert!(disagreements.is_empty(), "{}", disagreements.join("\n"));
 }

@@ -3,6 +3,7 @@
 
 pub mod decode;
 pub mod follow;
+pub mod player_name;
 pub mod store;
 
 use axum::{Router, http::header, response::IntoResponse, routing::get};

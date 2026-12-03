@@ -14,7 +14,7 @@ import { Indexer, type Depth } from "./indexer.ts";
 import { Store } from "./store.ts";
 import { ACCOUNT, CHALLENGE, COLLECTION, ECONOMY, FakeNode, MISSIONS, ev, unknownEvent, type FakeEvent, type FakeTransaction } from "./testing/fake-node.ts";
 import { CONFIG, settle } from "./testing/setup.ts";
-import { DecodeError, SELECTORS, decode, type Source } from "./events.ts";
+import { DecodeError, decode, type Source } from "./events.ts";
 
 const DIR = fileURLToPath(new URL("../../../services/crates/indexer/tests/differential/", import.meta.url));
 const WRITE = process.env.PAVED_WRITE_DIFFERENTIAL === "1";
@@ -85,9 +85,11 @@ describe("the differential scenarios (#1225)", () => {
   }
 });
 
-// The payload check (services/crates/indexer/src/decode.rs, tests/decode.rs): one event of each indexed name, as the fake
-// node's builders write it, then the same event one member short, one long, and with each felt as wide as u64 and u128 (a
-// type's bound); with this decoder's verdict. The Rust indexer must give the same verdict for each.
+// The payload check (services/crates/indexer/src/decode.rs, tests/decode.rs): one event of each indexed name as the fake
+// node's builders write it (a few names for Renamed's rules), and from each the vectors `mutations` derives: one member
+// short or long, and each felt replaced by each of VALUES (small values for the fields' ranges, then a u64's and a u128's
+// width). The fixture holds the samples, the values and this decoder's verdict of each vector in order, one letter: i
+// indexed, s skipped, r refused. The Rust indexer derives the same vectors and must give the same verdicts.
 const A = 0xa1n;
 const SAMPLES: FakeEvent[] = [
   ev.spawned("challenge", 1, A),
@@ -125,45 +127,48 @@ const SAMPLES: FakeEvent[] = [
   ev.vaultClaimed(A, 10n ** 6n),
   ev.vaultCollected(A, 0xb2, 10n ** 6n),
   ev.renamed(A, "ada", 5, 1),
+  ev.renamed(A, "Ada Lovelace-II", 5, 2),
+  ev.renamed(A, "Δέλτα", 5, 1),
+  ev.renamed(A, "Ада", 5, 1),
+  ev.renamed(A, "ab", 5, 1),
+  ev.renamed(A, "adaΔ", 5, 1),
+  ev.renamed(A, "ada  b", 5, 1),
+  ev.renamed(A, "ada😀", 5, 1),
+  ev.renamed(A, "a".repeat(31), 5, 1),
   ev.built("challenge", 1),
 ];
+const VALUES = [0n, 2n, 3n, 9n, 101n, 1n << 64n, 1n << 128n].map((v) => `0x${v.toString(16)}`);
 
-function verdict(event: FakeEvent): "indexed" | "skipped" | "refused" {
+function verdict(event: FakeEvent): "i" | "s" | "r" {
   try {
-    return decode(event.source, event.keys, event.data) === null ? "skipped" : "indexed";
+    return decode(event.source, event.keys, event.data) === null ? "s" : "i";
   } catch (error) {
-    if (error instanceof DecodeError) return "refused";
+    if (error instanceof DecodeError) return "r";
     throw error;
   }
 }
 
-function vectors() {
-  const wide = (bits: number) => `0x${(1n << BigInt(bits)).toString(16)}`;
-  const out: { case: string; source: Source; keys: string[]; data: string[]; verdict: string }[] = [];
-  const add = (label: string, event: FakeEvent) => out.push({ case: label, ...event, verdict: verdict(event) });
-  for (const event of SAMPLES) {
-    const name = Object.entries(SELECTORS).find(([, selector]) => selector === event.keys[0])?.[0] ?? event.keys[0]!;
-    add(`${name} as built`, event);
-    if (event.data.length > 0) add(`${name} one datum short`, { ...event, data: event.data.slice(0, -1) });
-    if (event.keys.length > 1) add(`${name} one key short`, { ...event, keys: event.keys.slice(0, -1) });
-    add(`${name} one datum long`, { ...event, data: [...event.data, "0x0"] });
-    add(`${name} one key long`, { ...event, keys: [...event.keys, "0x0"] });
-    for (const bits of [64, 128]) {
-      event.keys.forEach((_, i) => {
-        if (i > 0) add(`${name} key ${i} as 2^${bits}`, { ...event, keys: event.keys.map((k, j) => (j === i ? wide(bits) : k)) });
-      });
-      event.data.forEach((_, i) =>
-        add(`${name} datum ${i} as 2^${bits}`, { ...event, data: event.data.map((d, j) => (j === i ? wide(bits) : d)) }),
-      );
-    }
+/** The vectors of a sample, in order (tests/decode.rs's `mutations` is the same). */
+function mutations(event: FakeEvent): FakeEvent[] {
+  const out: FakeEvent[] = [event];
+  if (event.data.length > 0) out.push({ ...event, data: event.data.slice(0, -1) });
+  if (event.keys.length > 1) out.push({ ...event, keys: event.keys.slice(0, -1) });
+  out.push({ ...event, data: [...event.data, "0x0"] }, { ...event, keys: [...event.keys, "0x0"] });
+  for (const value of VALUES) {
+    for (let i = 1; i < event.keys.length; i++) out.push({ ...event, keys: event.keys.map((k, j) => (j === i ? value : k)) });
+    for (let i = 0; i < event.data.length; i++) out.push({ ...event, data: event.data.map((d, j) => (j === i ? value : d)) });
   }
   return out;
 }
 
 describe("the payload check's vectors (#1225)", () => {
   test("each vector keeps this decoder's verdict", () => {
-    const out = vectors();
-    if (WRITE) writeFileSync(VECTORS, `${JSON.stringify(out, null, 1)}\n`);
-    expect(out).toEqual(JSON.parse(readFileSync(VECTORS, "utf8")));
+    const fixture = {
+      samples: SAMPLES.map(({ source, keys, data }) => ({ source, keys, data })),
+      values: VALUES,
+      verdicts: SAMPLES.flatMap(mutations).map(verdict).join(""),
+    };
+    if (WRITE) writeFileSync(VECTORS, `${JSON.stringify(fixture)}\n`);
+    expect(fixture).toEqual(JSON.parse(readFileSync(VECTORS, "utf8")));
   });
 });
