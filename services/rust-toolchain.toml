@@ -1,0 +1,5 @@
+# The Rust toolchain of the services, pinned as .tool-versions pins Scarb (#1218). rustup reads this file in services/.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

@@ -99,6 +99,8 @@ export interface Plan {
   reach: string[];
   /** contracts/** changed: `scarb fmt --check`. */
   contracts: boolean;
+  /** services/** (or its notices script) changed: the Rust workspace's fmt, clippy, tests and notices. */
+  services: boolean;
   /** The Vercel projects whose inputs changed (scripts/vercel/ignore-build.sh --paths). */
   vercel: Array<"client" | "storybook">;
   /** The guard tooling itself changed (scripts/check, scripts/vercel, .githooks): its own tests run. */
@@ -151,6 +153,7 @@ export function plan(files: string[], pkgs: Pkg[] = workspace(), inputs = { clie
     touched: [...touched].sort(),
     reach: [...reach].sort(),
     contracts: files.some((f) => f.startsWith("contracts/")),
+    services: files.some((f) => f.startsWith("services/") || f.startsWith("scripts/services/")),
     vercel: (["client", "storybook"] as const).filter((v) => files.some((f) => isInput(f, inputs[v]))),
     guards: files.some((f) => f.startsWith("scripts/check/") || f.startsWith("scripts/ci/") || f.startsWith("scripts/vercel/") || f.startsWith(".githooks/")),
   };

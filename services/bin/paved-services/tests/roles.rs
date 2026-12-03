@@ -1,0 +1,141 @@
+//! Starts the built binary in each role on free ports, asks `GET /v1/health` of each service, then stops it with SIGTERM
+//! and expects a clean exit. Unix only (SIGTERM through `kill`).
+
+// A test crate: its helpers fail the test by panicking (clippy.toml allows it inside the `#[test]` functions only).
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// A ceiling, not a wait: each step returns as soon as its state is there.
+const CEILING: Duration = Duration::from_secs(20);
+const SECRET: &str = "https://rpc.example/v1/key-of-the-provider";
+
+fn start(role: &str) -> (Child, Receiver<String>) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_paved-services"))
+        .args(["--role", role, "--host", "127.0.0.1", "--port", "0"])
+        .env("PAVED_RPC_URL", SECRET)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let stderr = child.stderr.take().expect("stderr is piped");
+    let (send, lines) = channel();
+    thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    (child, lines)
+}
+
+/// The addresses of the `listening` lines, by role, read until `n` are there.
+fn listening(lines: &Receiver<String>, n: usize, log: &mut Vec<String>) -> Vec<(String, SocketAddr)> {
+    let deadline = Instant::now() + CEILING;
+    let mut out = Vec::new();
+    while out.len() < n {
+        let line = lines
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .expect("a listening line");
+        if line.contains("listening") {
+            let field = |key: &str| {
+                line.split(key)
+                    .nth(1)
+                    .and_then(|r| r.split_whitespace().next())
+                    .map(str::to_owned)
+            };
+            let role = field("role=").expect("a role field");
+            let addr = field("addr=").expect("an addr field").parse().expect("an address");
+            out.push((role, addr));
+        }
+        log.push(line);
+    }
+    out
+}
+
+fn get(addr: SocketAddr, path: &str) -> String {
+    let mut stream = TcpStream::connect_timeout(&addr, CEILING).expect("the service accepts");
+    stream.set_read_timeout(Some(CEILING)).expect("a read timeout");
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+    )
+    .expect("the request is sent");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("an answer");
+    answer
+}
+
+fn terminate(child: &mut Child) -> ExitStatus {
+    let status = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(status.success());
+    let deadline = Instant::now() + CEILING;
+    loop {
+        if let Some(status) = child.try_wait().expect("the child is waited") {
+            return status;
+        }
+        assert!(Instant::now() < deadline, "the binary did not stop on SIGTERM");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn health_then_sigterm(role: &str, expected: &[&str]) {
+    let (mut child, lines) = start(role);
+    let mut log = Vec::new();
+    let services = listening(&lines, expected.len(), &mut log);
+    assert_eq!(services.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>(), expected);
+    for (served, addr) in &services {
+        let answer = get(*addr, "/v1/health");
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        assert!(
+            answer.ends_with(&format!(r#"{{"status":"ok","role":"{served}"}}"#)),
+            "{answer}"
+        );
+        assert!(
+            get(*addr, "/health").starts_with("HTTP/1.1 404"),
+            "the routes are under /v1 only"
+        );
+    }
+    assert!(terminate(&mut child).success());
+    log.extend(lines.iter());
+    let log = log.join("\n");
+    assert!(log.contains("SIGTERM: stopping") && log.contains("stopped"), "{log}");
+    assert!(
+        !log.contains("key-of-the-provider"),
+        "the RPC URL is never logged: {log}"
+    );
+}
+
+#[test]
+fn the_indexer_answers_its_health() {
+    health_then_sigterm("indexer", &["indexer"]);
+}
+
+#[test]
+fn the_social_service_answers_its_health() {
+    health_then_sigterm("social", &["social"]);
+}
+
+#[test]
+fn all_runs_both_on_two_ports() {
+    health_then_sigterm("all", &["indexer", "social"]);
+}
+
+#[test]
+fn an_unknown_role_exits_with_an_error() {
+    let out = Command::new(env!("CARGO_BIN_EXE_paved-services"))
+        .args(["--role", "chat"])
+        .output()
+        .expect("runs");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("invalid value 'chat'"));
+}
