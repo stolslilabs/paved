@@ -48,8 +48,6 @@ export interface PeriodProgress {
   claimed: bigint;
   /** The period's free-game credit is claimed. */
   credit: boolean;
-  /** Bit `step` is the period's milestone `step`, claimed (#1191). */
-  milestones: number;
 }
 
 /** `Missions.quest_cobbles(quest_id)`: `cobbles` 0 is a quest with none (`kind` null then). */
@@ -75,7 +73,7 @@ export interface AchievementCobbles {
 export const COBBLE_VIEW_FIELDS = {
   "paved::systems::account::Purse": ["cobbles", "xp", "estate", "shop"],
   "paved::systems::missions::Record": ["credits", "games", "forests", "wonders", "big", "high", "achievementsClaimed"],
-  "paved::systems::missions::Progress": ["games", "structures", "forests", "points", "claimed", "credit", "milestones"],
+  "paved::systems::missions::Progress": ["games", "structures", "forests", "points", "claimed", "credit"],
   "paved::systems::missions::QuestCobbles": ["cobbles", "kind", "task", "total", "start", "interval"],
   "paved::systems::missions::AchievementCobbles": ["cobbles", "task", "total"],
 };
@@ -116,7 +114,6 @@ export const periodProgress = (s: Struct): PeriodProgress => ({
   points: int(s.points),
   claimed: word(s.claimed),
   credit: s.credit === true,
-  milestones: int(s.milestones),
 });
 
 export const questCobbles = (questId: number, s: Struct): QuestCobbles => ({
@@ -150,4 +147,4 @@ export interface FakeCobblePlayer {
 }
 
 export const NO_ACCOUNT: CobbleAccount = { cobbles: 0, credits: 0, games: 0, forests: 0, wonders: 0, big: 0, high: 0, achievementsClaimed: 0n, xp: 0 };
-export const NO_PROGRESS: PeriodProgress = { games: 0, structures: 0, forests: 0, points: 0, claimed: 0n, credit: false, milestones: 0 };
+export const NO_PROGRESS: PeriodProgress = { games: 0, structures: 0, forests: 0, points: 0, claimed: 0n, credit: false };

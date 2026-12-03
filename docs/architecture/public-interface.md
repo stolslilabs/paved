@@ -1601,12 +1601,11 @@ tutorial on chain".
 
 | Contract | New | Notes |
 |---|---|---|
-| `Missions`, `IMissionsMilestones` | `list_quest(quest_id)` (owner), `claim_milestone(kind, period, step)`, `claim_tutorial_step(step)`, `tutorial(player_id) -> Tutorial { claimed: u8, reached: u8 }`, `set_challenge_off(off)` (owner), `challenge_off()`, `set_village(village)` (owner, once), `village()` | refusals: `'Missions: no milestone'`, `'Missions: milestone claimed'`, `'Missions: not reached'`; `'Tutorial: no step'`, `'Tutorial: step claimed'`, `'Tutorial: step locked'`, `'Tutorial: step not done'`; `'Missions: village already set'`, `'Missions: village is zero'`, `'Missions: village not set'` |
+| `Missions`, `IMissionsMilestones` | `list_quest(quest_id)` (owner), `claim_milestone(kind, period, step)`, `claim_tutorial_step(step)`, `tutorial(player_id) -> Tutorial { claimed: u8, reached: u8 }`, `milestones(player_id, kind, period) -> MilestonePeriod { done: u8, claimed: u8 }`, `set_challenge_off(off)` (owner), `challenge_off()`, `set_village(village)` (owner, once), `village()` | refusals: `'Missions: no milestone'`, `'Missions: milestone claimed'`, `'Missions: not reached'`; `'Tutorial: no step'`, `'Tutorial: step claimed'`, `'Tutorial: step locked'`, `'Tutorial: step not done'`; `'Missions: village already set'`, `'Missions: village is zero'`, `'Missions: village not set'` |
 | `Missions`, `IHerald::report_outcome` | mode 2, a Challenge game over: the tally of `paved::quests::encode` in `outcome`'s low half | `Challenge`'s game over now calls it in place of `report` |
-| `Missions`, `Progress` | `milestones: u8` after `credit` (bits `[88, 96)` of the slot) | `day_progress` and `week_progress` return it; `@paved/chain`'s `PeriodProgress.milestones` |
 | `Missions`, `claim_daily_credit`, `claim_weekly_credit` | with `challenge_off`: the week pays 60 Cobbles (`BonusClaimed`) in place of a credit and counts the PvP weeklies; the day is refused `'Setup: no live quest'` | unchanged otherwise |
 | `Account`, `IFacts`, `IFactsCredit` | `facts(player_id) -> u32` (bit 2 a chest opened, bit 4 a tile bought, the level from bit 8); `credit_facts(player_id, cobbles) -> felt252` (a reporter: the credit, then the balance in the low 64 bits and the facts above) | |
-| `Village`, `IFacts` | `facts(player_id) -> u32`: 1 once a slot holds a layout with a tile | a view |
+| `Village`, `IFacts` | `facts(player_id) -> u32`: 1 once the player has saved a layout with a tile, kept when it is emptied later | a view |
 
 New events of `Missions`, known by name to the indexer and read by no table yet: `QuestListed { quest_id, kind }`,
 `MilestoneClaimed { player_id, kind, period, step, cobbles, balance }`, `TutorialStepClaimed { player_id, step, cobbles,

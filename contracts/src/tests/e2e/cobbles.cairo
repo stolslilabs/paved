@@ -96,7 +96,9 @@ fn free_game() -> (TestStore, setup::Systems, setup::Context, u32) {
 
 /// A paid game over writes the day, the week and the account from its tally (7.2).
 #[test]
-#[available_gas(l2_gas: 184844055)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 185,526,044 + 5 %.
+#[available_gas(l2_gas: 194802347)]
 fn test_cobbles_e2e_paid_game_over_writes_the_ledger() {
     let (store, systems, context) = cobbles_game();
     end_with(store, @systems, context.game_id, 4500, GameImpl::counts_of(2, 1, 1, 1));
@@ -106,15 +108,7 @@ fn test_cobbles_e2e_paid_game_over_writes_the_ledger() {
     assert_eq!(store.game(context.game_id).score, 4450);
     assert_eq!(
         day,
-        Progress {
-            games: 1,
-            structures: 2,
-            forests: 1,
-            points: 4450,
-            claimed: 0,
-            credit: false,
-            milestones: 0,
-        },
+        Progress { games: 1, structures: 2, forests: 1, points: 4450, claimed: 0, credit: false },
     );
     // [Info] Day 14 is in week 1 (Monday 1970-01-12 is day 11)
     assert_eq!(cobbles(@systems).week_progress(p, 1), day);

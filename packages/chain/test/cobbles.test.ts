@@ -62,9 +62,9 @@ describe("the Cobbles views follow Account.json and Missions.json", () => {
     expect(calls.map((c) => [BigInt(c.contractAddress), c.entrypoint, c.calldata.map(Number)])).toEqual([[6n, "purse", [5]], [3n, "record", [5]]]);
   });
 
-  test("day_progress and week_progress: the sums, the claimed quests, the credit and the milestones", async () => {
-    const { views: v, calls } = views(() => ["0x2", "0x9", "0x1", "0x12c", `0x${(1n << 5n).toString(16)}`, "0x1", "0x2"]);
-    expect(await v.dayProgress(PLAYER, 20733)).toEqual({ games: 2, structures: 9, forests: 1, points: 300, claimed: 32n, credit: true, milestones: 2 });
+  test("day_progress and week_progress: the sums, the claimed quests and the credit", async () => {
+    const { views: v, calls } = views(() => ["0x2", "0x9", "0x1", "0x12c", `0x${(1n << 5n).toString(16)}`, "0x1"]);
+    expect(await v.dayProgress(PLAYER, 20733)).toEqual({ games: 2, structures: 9, forests: 1, points: 300, claimed: 32n, credit: true });
     await v.weekProgress(PLAYER, 2961);
     expect(calls.map((c) => [c.entrypoint, c.calldata.map(Number)])).toEqual([["day_progress", [5, 20733]], ["week_progress", [5, 2961]]]);
   });

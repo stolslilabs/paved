@@ -55,7 +55,12 @@ use paved::mocks::facts::{IFactsMockDispatcher, IFactsMockDispatcherTrait};
 use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
 use paved::ports::estate::{IEstateDispatcher, IEstateDispatcherTrait};
-use paved::ports::herald::{IHeraldDispatcher, IHeraldDispatcherTrait, OutcomeTrait};
+use paved::ports::facts::{
+    IFactsCreditDispatcher, IFactsCreditDispatcherTrait, IFactsDispatcher, IFactsDispatcherTrait,
+};
+use paved::ports::herald::{
+    IHeraldDispatcher, IHeraldDispatcherTrait, MODE_CHALLENGE, Outcome, OutcomeTrait,
+};
 use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsTrait};
 use paved::schedule::clock::{
     KIND_EXPEDITION, Schedule, default_of, starts_at as schedule_starts_at,
@@ -173,7 +178,7 @@ pub const CEILING_VAULT_CLAIM: u128 = 2008713;
 // (`docs/measures/baseline.md`, "After cobbles v1, part 1"): +645,916 each, +722,746 on k. x and y
 // are g and k in a week (+940,298 on x); z1 to z6, the claims, the free spawn and a free game over.
 pub const CEILING_CLOSING_IN_A_WEEK: u128 = 4538712;
-pub const CEILING_FULL_REPORT_IN_A_WEEK: u128 = 4874485;
+pub const CEILING_FULL_REPORT_IN_A_WEEK: u128 = 5148278;
 // #1182 (A4): measured 1023086: the claim's call to the purse, or the level's to `Missions`.
 pub const CEILING_CLAIM_QUEST: u128 = 1138535;
 // #1182 (A4): measured 934796: the claim's call to the purse, or the level's to `Missions`.
@@ -221,7 +226,7 @@ pub const CEILING_MM_NEXT: u128 = 3517780;
 pub const CEILING_MM_START: u128 = 4860290;
 // #1190 (B6): z20 and z32 measured again (6,198,616 and 7,624,132): a win's settlement grants the
 // spoils in `Account` (one call) and reports through `Missions.report_outcome` (`Herald`).
-pub const CEILING_MM_SETTLE: u128 = 6508547;
+pub const CEILING_MM_SETTLE: u128 = 7006511;
 pub const CEILING_MM_RELEASE: u128 = 2091957;
 // XP-LEVEL (#641): every game over credits its XP in the account write it already made, with one
 // `XpGained` (+128,110 on g, i, l, s, x and z6, +148,710 on k and y); every call that reads the
@@ -292,7 +297,7 @@ pub const CEILING_ACTIVE_LAYOUT_VIEW: u128 = 502897;
 pub const CEILING_ARENA_START: u128 = 27433584;
 pub const CEILING_ARENA_MOVE: u128 = 8116006;
 pub const CEILING_ARENA_END: u128 = 16437746;
-pub const CEILING_ARENA_SURRENDER: u128 = 3449284;
+pub const CEILING_ARENA_SURRENDER: u128 = 3770758;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4868005;
@@ -318,7 +323,7 @@ pub const CEILING_AVATAR_RENAME_PAID: u128 = 4860068;
 // with a reward and a reset. Measured on the VPS (snforge 0.64.0, test profile) + 5 %, rounded up.
 // PVP-ATTACKS (#643): z32 measured again (6,140,608): the hold given back first, read by both
 // rolls.
-pub const CEILING_MM_SETTLE_SEASON_END: u128 = 8005339;
+pub const CEILING_MM_SETTLE_SEASON_END: u128 = 8506033;
 // z34 to z42: every other new call of LEAGUES, measured alone (+ 5 %; z32 to z35 and z38 again
 // after the calendar seasons, whose table of 200 events a binary search reads): the season clock
 // set, the views `current_season`, `season_clock`, `league_record`, `league`, and `Setup`'s
@@ -338,8 +343,11 @@ pub const CEILING_CREDIT_LEAGUE: u128 = 678752;
 // #1190 (B6): z40 measured again (1,121,339): `report_outcome` (`Herald`) reads the two league
 // groups it carries. #1191 (B7): measured 1,288,224 (+166,885): an attack's report reads the
 // player's tutorial slot, and the first one writes its steps 3 and 4 there (once in a life; z20,
-// z32, z70 and z71 carry the same, z71 reset to measured + 5 %).
-pub const CEILING_REPORT_PVP: u128 = 1352636;
+// z32, z70 and z71 carry the same, z71 reset to measured + 5 %). Then measured 1,595,590: the
+// report reads the day's and the week's live quests (`live`) and counts the quests it completes
+// (#1191, the milestones' tally); z20, z32 and z71 reset to measured + 5 % with it (6,672,867,
+// 8,100,983, 3,591,198), y too (4,903,121: the week's live quests read by a Challenge report).
+pub const CEILING_REPORT_PVP: u128 = 1675370;
 pub const CEILING_PVP_PROGRESS: u128 = 207493;
 // #1182 (A4): measured 1670926: the claim's call to the purse, or the level's to `Missions`.
 pub const CEILING_CLAIM_PVP_QUEST: u128 = 1754473;
@@ -439,14 +447,31 @@ impl ScenarioImpl of ScenarioTrait {
 // z73 of a week (its 3 weeklies and the PvP sums), z74 `claim_tutorial_step` that reads both
 // `Village`'s and `Account`'s facts (two calls, the most a step's claim makes), z75 one whose
 // facts are known (one call, the purse), z76 `list_quest`, z77 a week's bonus Cobbles with no
-// `Challenge`. Measured 2,821,978, 1,742,304, 1,937,996, 1,517,021, 1,560,225 and 1,759,158: z72
-// and z74 write the tutorial's slot for the first time, z75 adds its claimed bit.
-pub const CEILING_CLAIM_MILESTONE_DAY: u128 = 2963077;
-pub const CEILING_CLAIM_MILESTONE_WEEK: u128 = 1829420;
-pub const CEILING_TUTORIAL_TWO_CALLS: u128 = 2034896;
-pub const CEILING_TUTORIAL_ONE_CALL: u128 = 1592873;
-pub const CEILING_LIST_QUEST: u128 = 1638237;
-pub const CEILING_WEEKLY_BONUS: u128 = 1847116;
+// `Challenge`. Measured 955,678, 803,179, 2,045,776, 1,607,131, 1,578,810 and 1,469,906: a
+// milestone's claim reads its period's one slot (`MilestoneComponent`); z72 also writes the
+// tutorial's slot for the first time (step 7), z74 too.
+pub const CEILING_CLAIM_MILESTONE_DAY: u128 = 1003462;
+pub const CEILING_CLAIM_MILESTONE_WEEK: u128 = 843338;
+pub const CEILING_TUTORIAL_TWO_CALLS: u128 = 2148065;
+pub const CEILING_TUTORIAL_ONE_CALL: u128 = 1687488;
+pub const CEILING_LIST_QUEST: u128 = 1657751;
+// #1191 (B7, test profile): z78 and z79, `Missions.report_outcome` of a Challenge game over (the
+// `Herald`, mode 2) with its period's live quests known (warm) and to compute (cold, the period's
+// first report); z80 to z88, every other new entry point and view: `set_village`, `village`,
+// `set_challenge_off`, `challenge_off`, `tutorial`, `milestones`, `Account.facts`,
+// `Account.credit_facts`, `Village.facts`. Measured + 5 %.
+pub const CEILING_HERALD_CHALLENGE_WARM: u128 = 2976531;
+pub const CEILING_HERALD_CHALLENGE_COLD: u128 = 4742039;
+pub const CEILING_SET_VILLAGE: u128 = 314622;
+pub const CEILING_VILLAGE_VIEW: u128 = 135419;
+pub const CEILING_SET_CHALLENGE_OFF: u128 = 284172;
+pub const CEILING_CHALLENGE_OFF_VIEW: u128 = 133938;
+pub const CEILING_TUTORIAL_VIEW: u128 = 162407;
+pub const CEILING_MILESTONES_VIEW: u128 = 192248;
+pub const CEILING_ACCOUNT_FACTS: u128 = 349592;
+pub const CEILING_CREDIT_FACTS: u128 = 570186;
+pub const CEILING_VILLAGE_FACTS: u128 = 143966;
+pub const CEILING_WEEKLY_BONUS: u128 = 1543402;
 
 fn report(name: ByteArray, gas: u128, ceiling: u128) {
     println!("GAS {}: {}", name, gas);
@@ -2807,4 +2832,108 @@ fn test_gas_z77_weekly_bonus() {
     cobbles.claim_weekly_credit(COBBLES_WEEK);
     let after = get_available_gas();
     report("z77_weekly_bonus", before - after, CEILING_WEEKLY_BONUS);
+}
+
+/// A paid Challenge game over's tally (`paved::quests::encode`): 30 structures, 5 forests,
+/// 20,050 points.
+const FULL_TALLY: u128 = 0x80000000000000000000000000000000
+    + 20050
+    + 30 * 0x10000000000
+    + 5 * 0x1000000000000;
+
+/// The gas of `Missions.report_outcome` of a Challenge game over at `time`, from `Challenge`, after
+/// the cobbles scenario's game over (day 13).
+fn herald_challenge_gas(time: u64) -> u128 {
+    let (systems, _, _) = cobbles_scenario();
+    let missions = systems.missions.contract_address;
+    start_cheat_block_timestamp_global(time);
+    start_cheat_caller_address(missions, systems.challenge.contract_address);
+    let outcome = Outcome { mode: MODE_CHALLENGE, tally: FULL_TALLY, ..Default::default() };
+    let herald = IHeraldDispatcher { contract_address: missions };
+    let before = get_available_gas();
+    herald.report_outcome(ANYONE().into(), outcome.pack(), 0);
+    let after = get_available_gas();
+    before - after
+}
+
+/// z78. A Challenge game over's report on day 13, its live quests known: the entries built, the
+/// day's and the week's slots, the two live reads, 4 dailies and 3 weeklies completed (the
+/// milestones' two slots).
+#[test]
+fn test_gas_z78_herald_challenge_warm() {
+    let gas = herald_challenge_gas(COBBLES_TIME + 60);
+    report("z78_herald_challenge_warm", gas, CEILING_HERALD_CHALLENGE_WARM);
+}
+
+/// z79. z78 on day 14, the day's first report: its live dailies computed from the list and kept.
+#[test]
+fn test_gas_z79_herald_challenge_cold() {
+    let gas = herald_challenge_gas(COBBLES_TIME + DAY);
+    report("z79_herald_challenge_cold", gas, CEILING_HERALD_CHALLENGE_COLD);
+}
+
+/// z80 to z85. The new owner calls and views of `Missions`.
+#[test]
+fn test_gas_z80_to_z85_missions_wiring_and_views() {
+    let (systems, _, _) = cobbles_scenario();
+    let missions = systems.missions.contract_address;
+    let milestones = milestones_of(@systems);
+    start_cheat_caller_address(missions, OWNER());
+    let before = get_available_gas();
+    milestones.set_village(ANYONE());
+    let after = get_available_gas();
+    report("z80_set_village", before - after, CEILING_SET_VILLAGE);
+    let before = get_available_gas();
+    milestones.village();
+    let after = get_available_gas();
+    report("z81_village_view", before - after, CEILING_VILLAGE_VIEW);
+    let before = get_available_gas();
+    milestones.set_challenge_off(true);
+    let after = get_available_gas();
+    report("z82_set_challenge_off", before - after, CEILING_SET_CHALLENGE_OFF);
+    let before = get_available_gas();
+    milestones.challenge_off();
+    let after = get_available_gas();
+    report("z83_challenge_off_view", before - after, CEILING_CHALLENGE_OFF_VIEW);
+    let before = get_available_gas();
+    milestones.tutorial(PLAYER().into());
+    let after = get_available_gas();
+    report("z84_tutorial_view", before - after, CEILING_TUTORIAL_VIEW);
+    let before = get_available_gas();
+    let period = milestones.milestones(PLAYER().into(), DAILY, COBBLES_DAY);
+    let after = get_available_gas();
+    assert(period.done == 4, 'Gas: 4 dailies done');
+    report("z85_milestones_view", before - after, CEILING_MILESTONES_VIEW);
+}
+
+/// z86 and z87. `Account`'s facts: the view (the chests' and the purse's slots), and the credit
+/// with them, from `Missions` (a reporter).
+#[test]
+fn test_gas_z86_z87_account_facts() {
+    let systems = tutorial_scenario();
+    let account = systems.account.contract_address;
+    let before = get_available_gas();
+    let facts = IFactsDispatcher { contract_address: account }.facts(PLAYER().into());
+    let after = get_available_gas();
+    assert(facts == 0x306, 'Gas: facts');
+    report("z86_account_facts", before - after, CEILING_ACCOUNT_FACTS);
+    start_cheat_caller_address(account, systems.missions.contract_address);
+    let before = get_available_gas();
+    IFactsCreditDispatcher { contract_address: account }.credit_facts(PLAYER().into(), 10);
+    let after = get_available_gas();
+    report("z87_credit_facts", before - after, CEILING_CREDIT_FACTS);
+}
+
+/// z88. `Village.facts` after a save: one read.
+#[test]
+fn test_gas_z88_village_facts() {
+    let (layout, page) = largest_layout();
+    let village = layout_village(1, page);
+    village.save_layout(0, encode_layout(layout.span().slice(0, 8)).span());
+    let facts = IFactsDispatcher { contract_address: village.contract_address };
+    let before = get_available_gas();
+    let value = facts.facts(PLAYER().into());
+    let after = get_available_gas();
+    assert(value == 1, 'Gas: a layout saved');
+    report("z88_village_facts", before - after, CEILING_VILLAGE_FACTS);
 }

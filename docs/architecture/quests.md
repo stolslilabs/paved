@@ -616,41 +616,57 @@ multicall of the definitions Setup does not hold, recorded as `definitions_tx`.
 ## As built: milestones and the tutorial on chain (#1191, Contracts v2 B7)
 
 `Missions` holds what the client's `rules/quests.ts` and `rules/tutorial.ts` decide: a day's and a week's milestones, the
-tutorial's eight steps, and a week's bonus Cobbles when the deployment has no `Challenge`. The rules are pure modules
-(`contracts/src/missions/milestones.cairo`, `tutorial.cairo`), the state and the claims are `MissionsComponent`'s, and what the
-tutorial needs from other contracts is a port (`Facts`, `contracts/src/ports/facts.cairo`). Parity with game-core is one fixture
-read by both sides: `contracts/fixtures/missions.json` (the milestones, the bonus, the steps, 168 milestone claims and 360
-tutorial claims with their refusals), `paved::tests::milestones` and `packages/game-core/__tests__/missions-parity.test.ts`.
-No difference was found.
+tutorial's eight steps, and a week's bonus Cobbles when the deployment has no `Challenge`. Three components, each with its own
+storage, events and ports, assembled in `Missions` (`contracts-v2.md`, section 1):
 
-### The quests done of a period
+| Component | Storage | Ports it needs | What it does |
+|---|---|---|---|
+| `MissionsComponent` (`components/missions.cairo`) | the ledger, the lists, `live`, `challenge_off` | `Access`, `Purse`, `Spoils`, `Milestones`, `Tutorial` | the reports; it counts the quests a report completes |
+| `MilestoneComponent` (`components/milestone.cairo`) | `periods` | `Purse`, `Tutorial` | the quests done of a period, the milestones' claims |
+| `TutorialComponent` (`components/tutorial.cairo`) | `tutorials` | `Purse`, `Facts`, `Games` | the steps known completed, the steps' claims |
+
+The ports `Milestones`, `Tutorial` and `Games` (`ports/milestones.cairo`, `ports/tutorial.cairo`) are local in `Missions`;
+`Facts` (`ports/facts.cairo`) is remote (`Village`, `Account`). The pure rules are `contracts/src/missions/milestones.cairo` and
+`tutorial.cairo`. Parity with game-core is one fixture read by both sides: `contracts/fixtures/missions.json` (the milestones,
+the bonus, the steps, 168 milestone claims and 360 tutorial claims with their refusals), `paved::tests::milestones` and
+`packages/game-core/__tests__/missions-parity.test.ts`. No difference was found.
+
+### The quests done of a period: a tally kept by the reports
 
 - **Listed quests.** A quest pays nothing itself since #869 and #976, so the owner lists it for its period with no cobbles:
   `list_quest(quest_id)` makes the same checks and the same copy as `set_quest_cobbles` (one task the ledger sums, a daily or
   weekly schedule, no condition) and puts the id in its kind's list, with `cobbles` 0 (`QuestListed`). `claim_quest` refuses
   it (`'Setup: no cobbles'`); `set_quest_cobbles(id, 0)` and `retire_quest` take it out of the list. A quest with cobbles is
   listed too and counts the same.
-- **Counted at the claim, not at the report** (open point 1). A quest is done in a period when the period's sum of its task
-  reaches its total; the reports already write those sums (`Progress` for tasks 1 to 4, `PvpProgress` for 19 to 22). So the
-  claim of a milestone reads the kind's list, its live quests' copies and the period's sums, and counts. The report is
-  unchanged: no counter, no loop over the quests, no write. quiver stays (event mode), as the issue's default: a completion
-  hook would need its storage mode, whose report cost is `quests.md`'s "Cost" (3.24M to 6.46M L2 gas).
-  The cost moves to the claim, at most 15 copies read (`MAX_LISTED`) and one PvP slot, a few times a period:
-  z72 (a day's milestone) is 2,821,978 L2 gas in the test profile, about z3's daily credit (2,526,724), which reads the same.
+- **Counted at the report that completes it** (proposal 1). A quest is done in a period when the period's sum of its task
+  reaches its total. A report already reads and writes the period's sums (`Progress` for tasks 1 to 4, `PvpProgress` for 19
+  to 22); it compares them before and after with the period's live quests and adds the quests whose total it crossed to the
+  period's tally (`MilestonePeriod.done`, through the `Milestones` port: one read and one write, only when one was crossed).
+  A quest is counted once: a later report starts above its total.
+- **The live quests of a period** (`live`, one felt per kind and period, `pack_live`: up to 6 entries of a task and a total)
+  are computed from the kind's list by the period's first report that needs them, whoever makes it, and kept; every other
+  report reads that one felt. A period with no live quest keeps nothing (the empty list is one read). A listing's change
+  clears the current period's felt: the next report computes it again, and a quest completed before it was listed is not
+  counted (game-core's indexer counts what it sees; reported, the owner lists before the period starts).
+- quiver stays (event mode), as open point 1's default: its completion hook needs its storage mode, whose report cost is
+  "Cost" above (3.24M to 6.46M L2 gas). The tally costs a game over +131,907 L2 gas with no quest listed (the two lists read)
+  and an attack's report +307,366 (the same, and the tutorial's slot written by a player's first attack); with quests live,
+  z78 and z79 below.
 - **`claim_milestone(kind, period, step)`**: `kind` 1 a day (`period` its day number), 2 a week (its week number, Monday 00:00
-  UTC from `WEEK_START`). Day: 3 done 10 Cobbles, 5 done 15; week: 3 done 50, 5 done 100. A bit per step in the period's
-  `Progress` (`milestones`, bits `[88, 96)`). Refusals in game-core's order: `'Missions: no milestone'`, `'Missions: milestone
-  claimed'`, `'Missions: not reached'`. A week counts its PvP weeklies (Raider, Stars). One call, the purse. A day's milestone
-  is the tutorial's step 7 (`MilestoneClaimed`).
+  UTC from `WEEK_START`). Day: 3 done 10 Cobbles, 5 done 15; week: 3 done 50, 5 done 100. The claim reads the period's one
+  slot (`MilestonePeriod`: `done` and `claimed`, a bit per step). Refusals in game-core's order: `'Missions: no milestone'`,
+  `'Missions: milestone claimed'`, `'Missions: not reached'`. One call, the purse. A day's milestone is the tutorial's step 7
+  (`Tutorial` port). `milestones(player_id, kind, period)` reads the slot (`MilestoneClaimed`).
 
 ### The tutorial
 
 - **One slot per player** (`tutorials`, a `u16`): the steps claimed `[0, 8)` and the steps known completed `[8, 16)`.
-- **Where each fact lives**: step 2 (a Challenge game finished) is the record's lifetime games; steps 3 and 4 (an attack
-  settled, won) are written into the slot by the attack's report, once in a life; step 7 by the claim of a day's milestone.
-  Step 1 (a layout saved with a tile) is `Village`'s (`IFacts::facts`, a view over the three slots' heads); steps 5, 6 and 8
-  (a chest opened, a tile bought, level 3) are `Account`'s. The actions themselves tell nobody: the claim reads the facts it
-  needs and does not know yet, and keeps them.
+- **Where each fact lives**: step 2 (a Challenge game finished) is the record's lifetime games (`Games` port, no call);
+  steps 3 and 4 (an attack settled, won) are told by the attack's report and step 7 by the claim of a day's milestone
+  (`Tutorial` port), each written once in a life. Step 1 (a layout saved with a tile) is `Village`'s: `LayoutComponent`
+  keeps `saved`, written by the first save with a tile and never cleared, so a layout emptied later keeps the step
+  (`IFacts::facts`, a view of one slot). Steps 5, 6 and 8 (a chest opened, a tile bought, level 3) are `Account`'s. The
+  claim reads the facts it needs and does not know yet, and keeps them.
 - **At most two calls.** `Account` is the purse a claim credits, so its facts come back with the credit
   (`IFactsCredit::credit_facts`, one call, a reporter only, the balance in the low 64 bits and the facts above): the check
   follows the call and reverts the whole claim when a step is short. `Village`'s is a view. A claim whose facts are known
@@ -669,6 +685,8 @@ No difference was found.
   weeklies; a day's credit is refused (`'Setup: no live quest'`: the day has no bonus since #869). Every other rule is the
   same with or without it, and the Challenge's quests still count when it is there. `paved::tests::milestones` deploys no
   `Challenge`.
+- Reported, not settled (game-core's rules): the tutorial's step 2 is a Challenge game and its step 7 a day's milestone, whose
+  dailies are the Challenge's, so without the Challenge a player cannot get past step 1.
 
 ### The `Herald`'s Challenge mode
 
@@ -683,15 +701,16 @@ No difference was found.
 
 | Scenario | Main | This change |
 |---|---:|---:|
-| A closing move in its day, its game over reported (g) | 3,835,733 | 3,900,809 |
-| The same with every entry (k) | 4,347,743 | 4,304,519 |
-| A free game over (z6) | 1,934,153 | 2,006,988 |
-| An attack's report, the first (z40: the tutorial's slot written) | 1,121,339 | 1,288,224 |
-| `claim_daily_credit` (z3) / `claim_weekly_credit` (z4) | 2,378,338 / 1,484,433 | 2,526,724 / 1,599,999 |
-| `claim_milestone`, a day (z72) / a week (z73) | | 2,821,978 / 1,742,304 |
-| `claim_tutorial_step`, two calls (z74) / one call (z75) | | 1,937,996 / 1,517,021 |
-| `list_quest` (z76) | | 1,560,225 |
-| A week's bonus with no `Challenge` (z77) | | 1,759,158 |
+| A closing move in its day, its game over reported, no quest listed (g) | 3,835,733 | 4,032,716 |
+| The same in a week (x) | 4,130,315 | 4,480,821 |
+| An attack's report, the player's first (z40) | 1,121,339 | 1,595,590 |
+| `Missions.report_outcome` of a Challenge game, 7 quests completed: live known (z78) / the day's first (z79) | | 2,834,791 / 4,516,227 |
+| `claim_milestone`, a day (z72, the tutorial's slot written) / a week (z73) | | 955,678 / 803,179 |
+| `claim_tutorial_step`, two calls (z74) / one call (z75) | | 2,045,776 / 1,607,131 |
+| `list_quest` (z76) | | 1,578,810 |
+| A week's bonus with no `Challenge` (z77) | | 1,469,906 |
+| `set_village` (z80), `set_challenge_off` (z82) | | 299,640, 270,640 |
+| Views: `village` (z81), `challenge_off` (z83), `tutorial` (z84), `milestones` (z85) | | 128,970, 127,560, 154,673, 183,093 |
+| `Account.facts` (z86), `Account.credit_facts` (z87), `Village.facts` (z88) | | 332,944, 543,034, 137,110 |
 
-Sizes (release CASM, `scripts/class-sizes.sh`): `Missions` 37,222 -> 44,818 (54.7 % of the cap), `Account` 25,233 -> 26,632,
-`Village` 10,827 -> 11,311, `Challenge` 16,519 -> 16,234; each under 73,728.
+Each has its ceiling in `contracts/tests/gas.cairo` (measured + 5 %).

@@ -6,7 +6,9 @@
 //! one these tests run.
 
 use paved::chests::packing::{Chests, ChestsPacking};
+use paved::components::milestone::MilestoneComponent;
 use paved::components::missions::MissionsComponent;
+use paved::components::tutorial::TutorialComponent;
 use paved::level::curve::XP_ATTACK;
 use paved::missions::milestones::milestone_refusal;
 use paved::missions::tutorial::{
@@ -249,9 +251,9 @@ fn test_day_milestones_count_the_dailies_done() {
             @array![
                 (
                     missions,
-                    Missions::Event::MissionsEvent(
-                        MissionsComponent::Event::MilestoneClaimed(
-                            MissionsComponent::MilestoneClaimed {
+                    Missions::Event::MilestoneEvent(
+                        MilestoneComponent::Event::MilestoneClaimed(
+                            MilestoneComponent::MilestoneClaimed {
                                 player_id: PLAYER().into(),
                                 kind: DAILY,
                                 period: DAY_N,
@@ -271,9 +273,8 @@ fn test_day_milestones_count_the_dailies_done() {
     game(missions, T + 120, 0, 2500, 0);
     as_player(missions).claim_milestone(DAILY, DAY_N, 1);
     assert_eq!(cobbles(account), 25);
-    let progress = IMissionsCobblesDispatcher { contract_address: missions }
-        .day_progress(PLAYER().into(), DAY_N);
-    assert_eq!(progress.milestones, 3);
+    let period = as_player(missions).milestones(PLAYER().into(), DAILY, DAY_N);
+    assert_eq!((period.done, period.claimed), (5, 3));
     // [Check] A day's milestone is the tutorial's step 7
     assert_eq!(as_player(missions).tutorial(PLAYER().into()).reached, STEP_MILESTONE);
 }
@@ -522,9 +523,9 @@ fn test_tutorial_steps_in_order_from_their_facts() {
             @array![
                 (
                     missions,
-                    Missions::Event::MissionsEvent(
-                        MissionsComponent::Event::TutorialStepClaimed(
-                            MissionsComponent::TutorialStepClaimed {
+                    Missions::Event::TutorialEvent(
+                        TutorialComponent::Event::TutorialStepClaimed(
+                            TutorialComponent::TutorialStepClaimed {
                                 player_id: PLAYER().into(), step: 8, cobbles: 50, balance: 180,
                             },
                         ),
@@ -614,4 +615,56 @@ fn test_herald_reports_a_challenge_game_with_no_call() {
             .report_outcome(PLAYER().into(), paid.pack(), 0),
         'Quest: not reporter',
     );
+}
+
+// The quests done, counted by the reports
+
+fn done(missions: ContractAddress, kind: u8, period: u64) -> u8 {
+    IMissionsMilestonesDispatcher { contract_address: missions }
+        .milestones(PLAYER().into(), kind, period)
+        .done
+}
+
+#[test]
+fn test_reports_count_each_quest_once_when_completed() {
+    let (missions, _, _) = world();
+    // [Effect] A game completes Daily Run (1) and Builder (6): 2 done in the day; the week's
+    // Builder (15, 30 structures) is not done
+    game(missions, T, 8, 0, 0);
+    assert_eq!(done(missions, DAILY, DAY_N), 2);
+    assert_eq!(done(missions, WEEKLY, WEEK_N), 0);
+    // [Effect] Another game adds nothing done twice: the fifth family (18) needs 3 games
+    game(missions, T + 1, 8, 0, 0);
+    assert_eq!(done(missions, DAILY, DAY_N), 2);
+    game(missions, T + 2, 14, 0, 0);
+    assert_eq!(done(missions, DAILY, DAY_N), 3);
+    assert_eq!(done(missions, WEEKLY, WEEK_N), 1);
+    // [Effect] An attack completes nothing of the day; the 10th completes Raider (20), the 8th
+    // of 2 stars Stars (21)
+    let mut i: u64 = 0;
+    while i < 10 {
+        attack(missions, T + 10 + i, 2);
+        i += 1;
+    }
+    assert_eq!(done(missions, DAILY, DAY_N), 3);
+    assert_eq!(done(missions, WEEKLY, WEEK_N), 3);
+}
+
+#[test]
+fn test_a_listing_change_counts_from_the_next_report() {
+    let (missions, _, _) = world();
+    let view = IMissionsMilestonesDispatcher { contract_address: missions };
+    // [Setup] Point Chaser (12) unlisted, then a game of 5,000 points: not counted
+    start_cheat_block_timestamp_global(T);
+    start_cheat_caller_address(missions, OWNER());
+    IMissionsCobblesDispatcher { contract_address: missions }.set_quest_cobbles(12, 0);
+    stop_cheat_caller_address(missions);
+    game(missions, T, 0, 5000, 0);
+    assert_eq!(view.milestones(PLAYER().into(), DAILY, DAY_N).done, 1);
+    // [Effect] Listed again, it counts from the next report that completes it
+    start_cheat_caller_address(missions, OWNER());
+    view.list_quest(12);
+    stop_cheat_caller_address(missions);
+    game(missions, T + 1, 8, 0, 0);
+    assert_eq!(view.milestones(PLAYER().into(), DAILY, DAY_N).done, 2);
 }

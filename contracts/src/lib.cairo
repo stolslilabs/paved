@@ -154,6 +154,7 @@ pub mod ports {
     pub mod herald;
     pub mod ledger;
     pub mod matchup;
+    pub mod milestones;
     pub mod mint;
     pub mod missions;
     pub mod purchase;
@@ -163,6 +164,7 @@ pub mod ports {
     pub mod spoils;
     pub mod stars;
     pub mod stock;
+    pub mod tutorial;
 }
 
 pub mod components {
@@ -180,6 +182,7 @@ pub mod components {
     pub mod layout;
     pub mod leagueable;
     pub mod level;
+    pub mod milestone;
     pub mod missions;
     pub mod ownable;
     pub mod pack;
@@ -192,6 +195,7 @@ pub mod components {
     pub mod shop;
     pub mod skin;
     pub mod stock;
+    pub mod tutorial;
 }
 
 pub mod systems {

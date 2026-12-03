@@ -3717,7 +3717,7 @@ export class MockLedger {
   }
 
   private progress(stored: StoredPeriod | undefined): PeriodProgress {
-    return { games: 0, structures: 0, forests: 0, points: 0, claimed: BigInt(stored?.claimed ?? "0"), credit: stored?.credit ?? false, milestones: stored?.milestones ?? 0 };
+    return { games: 0, structures: 0, forests: 0, points: 0, claimed: BigInt(stored?.claimed ?? "0"), credit: stored?.credit ?? false };
   }
 
   private period(p: StoredPlayer, weekly: boolean, period: number): StoredPeriod {

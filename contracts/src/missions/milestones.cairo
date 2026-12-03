@@ -12,6 +12,37 @@ pub const MILESTONE_STEPS: u8 = 2;
 /// 1; #1191 open point 2's default). The day has none (#869).
 pub const BONUS_COBBLES: u32 = 60;
 
+/// A player's day or week for its milestones (one slot, key `(player_id, kind, period)`): the
+/// quests done in it, counted by the reports that complete them, and the milestones claimed (bit
+/// `step`). Layout: `done` [0, 8) · `claimed` [8, 16).
+#[derive(Copy, Drop, Debug, PartialEq, Serde, Default)]
+pub struct MilestonePeriod {
+    pub done: u8,
+    pub claimed: u8,
+}
+
+pub impl MilestonePeriodPacking of starknet::storage_access::StorePacking<MilestonePeriod, u16> {
+    fn pack(value: MilestonePeriod) -> u16 {
+        value.done.into() + value.claimed.into() * 0x100
+    }
+
+    fn unpack(value: u16) -> MilestonePeriod {
+        MilestonePeriod {
+            done: (value & 0xff).try_into().unwrap(), claimed: (value / 0x100).try_into().unwrap(),
+        }
+    }
+}
+
+/// `done` quests more, stopped at 255.
+pub fn add_done(done: u8, count: u8) -> u8 {
+    let sum: u16 = done.into() + count.into();
+    if sum > 255 {
+        255
+    } else {
+        sum.try_into().unwrap()
+    }
+}
+
 /// Milestone `step` of a period of `kind`: the quests of that period to have done, and the Cobbles
 /// it pays. `None`: no such milestone. Daily: 3 done give 10, 5 give 15; weekly: 3 give 50, 5 give
 /// 100.
@@ -65,7 +96,7 @@ pub fn milestone_refusal(kind: u8, step: u8, done: u32, claimed: u8) -> felt252 
 #[cfg(test)]
 mod tests {
     use paved::missions::rules::{DAILY, WEEKLY};
-    use super::{MILESTONE_STEPS, milestone};
+    use super::{MILESTONE_STEPS, MilestonePeriod, MilestonePeriodPacking, add_done, milestone};
 
     #[test]
     fn test_milestones_of_game_core() {
@@ -77,5 +108,14 @@ mod tests {
         assert_eq!(milestone(WEEKLY, MILESTONE_STEPS), Option::None);
         assert_eq!(milestone(0, 0), Option::None);
         assert_eq!(milestone(3, 0), Option::None);
+    }
+
+    #[test]
+    fn test_period_packing_and_saturation() {
+        let period = MilestonePeriod { done: 255, claimed: 3 };
+        assert_eq!(MilestonePeriodPacking::unpack(MilestonePeriodPacking::pack(period)), period);
+        assert_eq!(add_done(254, 1), 255);
+        assert_eq!(add_done(255, 3), 255);
+        assert_eq!(add_done(2, 3), 5);
     }
 }

@@ -232,9 +232,8 @@ fn round_trip_achievement(value: AchievementCobbles) {
 }
 
 #[test]
-// #1188 (B4): the purse's `shop` field, measured 2,450,169 + 5 %. #1191 (B7): a day's
-// `milestones` field and its round trip, measured 2,704,127 + 5 %.
-#[available_gas(l2_gas: 2839334)]
+// #1188 (B4): the purse's `shop` field, measured 2,450,169 + 5 %.
+#[available_gas(l2_gas: 2572678)]
 fn test_cobbles_packing_round_trips_at_zero_one_and_maximum() {
     let m16 = Bounded::<u16>::MAX;
     let m32 = Bounded::<u32>::MAX;
@@ -273,24 +272,15 @@ fn test_cobbles_packing_round_trips_at_zero_one_and_maximum() {
     round_trip_account(Account { xp: XP_FIELD_MAX, ..Default::default() });
     round_trip_progress(Default::default());
     round_trip_progress(
-        Progress {
-            games: 1, structures: 1, forests: 1, points: 1, claimed: 1, credit: true, milestones: 1,
-        },
+        Progress { games: 1, structures: 1, forests: 1, points: 1, claimed: 1, credit: true },
     );
     round_trip_progress(
         Progress {
-            games: m16,
-            structures: m16,
-            forests: m16,
-            points: m32,
-            claimed: m64,
-            credit: true,
-            milestones: Bounded::<u8>::MAX,
+            games: m16, structures: m16, forests: m16, points: m32, claimed: m64, credit: true,
         },
     );
     round_trip_progress(Progress { points: m32, ..Default::default() });
     round_trip_progress(Progress { credit: true, ..Default::default() });
-    round_trip_progress(Progress { milestones: Bounded::<u8>::MAX, ..Default::default() });
     round_trip_quest(Default::default());
     round_trip_quest(
         QuestCobbles { cobbles: 1, kind: 1, task: 1, total: 1, start: 1, interval: 1 },
@@ -786,7 +776,9 @@ fn test_cobbles_claim_quest_refusals() {
 
 /// A weekly quest is claimed for its week; a week before a quest's start is not live.
 #[test]
-#[available_gas(l2_gas: 105796663)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 112,460,539 + 5 %.
+#[available_gas(l2_gas: 118083566)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_claim_weekly_quest() {
     let setup = fresh_setup();
@@ -903,7 +895,9 @@ fn complete_day(setup: ContractAddress, player: ContractAddress, day: u64) {
 }
 
 #[test]
-#[available_gas(l2_gas: 112137630)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 119,321,448 + 5 %.
+#[available_gas(l2_gas: 125287521)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_daily_credit_on_every_rotation() {
     let setup = fresh_setup();
@@ -944,7 +938,9 @@ fn test_cobbles_daily_credit_on_every_rotation() {
 /// Each live daily missing by one count fails the day's credit: Daily Run (no game cannot be),
 /// so the three rotating quests of day 14 (% 3 == 2: 7, 10, 13), one player each.
 #[test]
-#[available_gas(l2_gas: 109115843)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 112,283,904 + 5 %.
+#[available_gas(l2_gas: 117898100)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_daily_credit_missing_one_quest_by_one() {
     let setup = fresh_setup();
@@ -977,7 +973,9 @@ fn test_cobbles_daily_credit_needs_a_live_quest() {
 }
 
 #[test]
-#[available_gas(l2_gas: 111917207)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 118,266,632 + 5 %.
+#[available_gas(l2_gas: 124179964)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_weekly_credit() {
     let setup = fresh_setup();
@@ -1044,7 +1042,9 @@ fn test_cobbles_A1_no_cobble_minted_outside_a_claim() {
 /// (player, achievement), and the credit per (player, day) and (player, week); no path clears a
 /// bit. Another period, or another player, has its own bit.
 #[test]
-#[available_gas(l2_gas: 124926308)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 132,274,647 + 5 %.
+#[available_gas(l2_gas: 138888380)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_A2_no_double_claim() {
     let setup = fresh_setup();
@@ -1085,7 +1085,9 @@ fn test_cobbles_A2_no_double_claim() {
 /// ledger: a player cannot claim from another's progress, and a claim moves nothing between
 /// accounts.
 #[test]
-#[available_gas(l2_gas: 100234868)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 100,764,199 + 5 %.
+#[available_gas(l2_gas: 105802409)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_A3_no_transfer_path() {
     let setup = fresh_setup();
@@ -1107,7 +1109,9 @@ fn test_cobbles_A3_no_transfer_path() {
 /// A5: a credit falls only in `spend_credit`, by one, when positive, from an allowlisted reporter;
 /// it is earned only by a credit claim, once per period.
 #[test]
-#[available_gas(l2_gas: 104688398)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 108,522,822 + 5 %.
+#[available_gas(l2_gas: 113948964)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_A5_a_credit_is_spent_once() {
     let setup = fresh_setup();
@@ -1192,15 +1196,7 @@ fn test_cobbles_report_writes_the_ledger() {
     let day = cobbles_of(setup).day_progress(p, time / DAY);
     assert_eq!(
         day,
-        Progress {
-            games: 1,
-            structures: 3,
-            forests: 2,
-            points: 1200,
-            claimed: 0,
-            credit: false,
-            milestones: 0,
-        },
+        Progress { games: 1, structures: 3, forests: 2, points: 1200, claimed: 0, credit: false },
     );
     assert_eq!(cobbles_of(setup).week_progress(p, 3), day);
     let account = account_of(setup, p);

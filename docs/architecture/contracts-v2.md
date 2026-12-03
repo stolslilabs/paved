@@ -584,14 +584,15 @@ call (its outcome carries both villages' new peaks); only a season's close keeps
 
 ## 15. Missions without the Challenge (B7, #1191)
 
-`MissionsComponent` gains the milestones of a day and of a week, the tutorial's eight steps and a week's bonus Cobbles when the
-deployment has no `Challenge` (`set_challenge_off`); its pure rules are `contracts/src/missions/milestones.cairo` and
-`tutorial.cairo`. A new port, `Facts` (`ports/facts.cairo`): the tutorial reads `Village`'s facts by a view and `Account`'s with
-the claim's credit (`IFactsCredit::credit_facts`), so a step's claim makes at most two calls and a milestone's one. `Challenge`
-reports its game over through the `Herald` (`MODE_CHALLENGE`, its tally), so the rows "a game over" and "claim a quest, a
-milestone" of section 5 hold as planned: one call each. The quests done of a period are counted at the milestone's claim from
-the sums the reports already write, so a report adds no work. The design, the parity and the measures are in
-`docs/architecture/quests.md`, "As built: milestones and the tutorial on chain".
+Two new components in `Missions`: `MilestoneComponent` (the quests done of a day and of a week, the milestones' claims) and
+`TutorialComponent` (the tutorial's eight steps); `MissionsComponent` gains the listed quests, the bonus Cobbles when the
+deployment has no `Challenge` (`set_challenge_off`) and the `Herald`'s Challenge mode. The pure rules are
+`contracts/src/missions/milestones.cairo` and `tutorial.cairo`. New ports: `Milestones` (a report that completes a quest counts
+it), `Tutorial` (a step's action told once), `Games` (the lifetime games), all three local in `Missions`; `Facts` remote
+(`Village`'s facts by a view, `Account`'s with the claim's credit, `IFactsCredit::credit_facts`), so a step's claim makes at most
+two calls and a milestone's one. `Challenge` reports its game over through the `Herald` (`MODE_CHALLENGE`, its tally), so the
+rows "a game over" and "claim a quest, a milestone" of section 5 hold as planned: one call each. The design, the parity and the
+measures are in `docs/architecture/quests.md`, "As built: milestones and the tutorial on chain".
 
 - **Sizes** (release CASM, main `76aa8ada6` against this change): `Missions` 37,222 -> 44,818 (54.7 % of the cap); `Account`
   25,233 -> 26,632; `Village` 10,827 -> 11,311; `Challenge` 16,519 -> 16,234.

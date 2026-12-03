@@ -209,7 +209,8 @@ fn save_cases(from: u32, to: u32) {
     assert!(index > from);
 }
 
-/// `Village`'s fact for the tutorial (#1191): a layout saved with a tile placed, in any slot.
+/// `Village`'s fact for the tutorial (#1191): a layout saved with a tile placed, kept when the
+/// slot is emptied later.
 #[test]
 fn test_facts_a_layout_saved() {
     let host = host();
@@ -225,6 +226,11 @@ fn test_facts_a_layout_saved() {
         assert_eq!(view.facts(player.into()), 0);
         start_cheat_caller_address(host, player);
         view.save_layout(2, encode(case.tiles.span()).span());
+        assert_eq!(view.facts(player.into()), FACT_LAYOUT_SAVED);
+        // The slot emptied (the Town Hall alone): the fact stays
+        let empty: Array<LayoutTile> = array![];
+        view.save_layout(2, encode(empty.span()).span());
+        assert_eq!(view.layout(player.into(), 2).tiles, 0);
         assert_eq!(view.facts(player.into()), FACT_LAYOUT_SAVED);
         saved = true;
         index += 1;
