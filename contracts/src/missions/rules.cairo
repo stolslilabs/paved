@@ -27,8 +27,8 @@ pub const CLAIM_STORY: u8 = 3;
 pub const CLAIM_LEAGUE: u8 = 4;
 /// A season's reward by the league held at its end (#644): `id` the league, `period` the season.
 pub const CLAIM_SEASON: u8 = 5;
-/// A village reward taken as Cobbles (#642, `docs/architecture/village-rewards.md`): `id` 0,
-/// `period` the reward's index. Paid by `Rewards`, an allowlisted reporter.
+/// A village reward taken as Cobbles (#642): retired with `Rewards` (#1187, a chest's Cobbles are
+/// credited in `Account`); kept so the kind is never given to another claim.
 pub const CLAIM_REWARD: u8 = 6;
 /// The cobbles of the first, second and third star of a Story level (#548): 30 per level at most.
 pub const STAR_COBBLES: u8 = 5;

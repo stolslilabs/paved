@@ -184,7 +184,7 @@ fields of both.
 | `Purse` | `spend(player, order) -> u32` (balance after), `credit(player, order) -> u32`, `level(player) -> u8` | `order`: cobbles `u32`, reason `u8`, minimum player level `u8` (0: none) | `Account` | `Avatar` (items, skins, rename), `Matchmaker` (`next`), `Missions` (claims), `Trial` (the Puzzle's day prize), `Voyage`, `Colossus`, `Guild`, `Tournament` (event claims) |
 | `Stock` | as built by #1186 (B2): `add(player, plan, n) -> u16`, `add_plans(player, plans: u64, count)`, `has_all(player, counts: Span<felt252>) -> bool`, `inventory(player)`; no `take` (a layout uses tiles, it does not spend them), no remote side | `plans`: a plan code a byte, low first; `counts`: pages of the inventory | `Account` | none: the chests and the shop that add tiles live in `Account` |
 | `Estate` | as built by #1186 (B2): `estate(player) -> Estate { level: u8, slots: u8, bought: u8, inventory: Span<felt252> }` | the inventory's pages: 20 counters of 12 bits per felt, by plan id (`village-v2.md`); the active slot is `Village`'s own (#1189) | `Account` | `Village` (save, activate a layout: one read of everything it checks) |
-| `Spoils` | `grant(player, spoils)` | XP `u32`, chest kind `u8` (0 none, 1 basic, 2 rare, 3 epic), source `u8`, league `u8` (the caller's knowledge, for the chest's Cobble chance), cobbles `u32` | `Account` | `Story`, `Arena`, `Voyage` |
+| `Spoils` | `grant(player, spoils)` | XP `u32`, chest kind `u8` (0 none, 1 basic, 2 rare, 3 epic), source `u8`, league `u8` (the caller's knowledge, for the chest's Cobble chance), cobbles `u32`; as built by #1185 (B1) and #1187 (B3, the chest) | `Account` | `Story`, `Arena`, `Voyage` |
 | `Herald` | `report(player, outcome)` | mode `u8`, the tally of `quests::encode` `u128`, stars `u8`, flags `u8` (won, three stars, new star, surrendered, free game) | `Missions` | `Challenge`, `Trial`, `Story`, `Arena`, `Voyage`, `Colossus` |
 | `Organiser` | `enter(player, entry) -> felt252` (the game's seed), `record(player, result)` | `entry`: event kind `u8`, period `u32`, round `u8`; `result`: the same, game id `u32`, score `u32` | `Tournament`, `Guild` (the Joust) | `Trial` (the event kind picks the address) |
 | `Roster` | `member(player) -> felt252` | guild id `u32`, rank `u8`, week joined `u32` | `Guild` | none: the Joust lives in `Guild` |
@@ -533,6 +533,24 @@ In `Account`: `StockComponent` (the inventory) and `HallComponent` (the founding
 `Stock` port (local only) and the `Estate` port (`IEstate::estate`, `Village`'s one read). The storage, the measure that put the
 Town Hall in the purse's felt, the gas and the sizes are in `docs/architecture/village-v2.md`. The two rows of section 3 above
 are as built: the counters are 12 bits (the issue's), 20 a felt, not 16 bits and 15 a felt.
+
+## 12. The chests in `Account`, `Rewards` removed (B3, #1187)
+
+`ChestComponent` (`components/chest.cairo`, its rules and slot in `contracts/src/chests/`) and `DrawableComponent` in
+`Account`; the chest field of the `Spoils` port (section 3) is read: `ISpoils::grant` grants the XP and the cobbles, then
+queues the chest. `open_chest` and `claim_chest` use `Purse`, `Stock` and `Draw`, all local: the row "open or claim a
+chest" of section 5's calls is as built (0 calls between the game's contracts, the VRF's one). `Rewards` is gone, with
+`Missions`' `RewardsRemote` and `IMissionsRewards`. The design, the slot, the gas and the parity are in
+`docs/architecture/village-rewards.md`.
+
+- **Sizes** (release CASM, `scripts/class-sizes.sh`, main `2b315198d` against this change): `Account` 14,665 -> 22,097
+  (27.0 % of the cap); `Missions` 37,849 -> 36,766; `Rewards` 10,771 -> gone. The map's estimate for the chests (about
+  10,000) holds: they cost 7,432.
+- **Gas** (test profile; release): grant with a chest 873,615 (474,785); open basic 1,736,089 (950,986), rare 1,935,110
+  (1,021,725), epic 2,228,523 (1,266,373); claim 774,516 (442,206). `open_chest()` opens the oldest pending chest: the
+  issue's `open_chest(index)` let a player send a revealed word to the chest of its choice (`village-rewards.md`, section 4). Every game over reporting to `Missions` 45,780 less (no v1 `rewards`
+  read). A grant with no chest (z22) 471,828 -> 496,418 (release 289,138): the chest's code moves it though rank 0 returns at
+  once (`village-rewards.md`, section 9).
 
 ## How it was measured
 

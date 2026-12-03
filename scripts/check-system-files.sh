@@ -34,7 +34,6 @@ LEGACY = {
     "collection.cairo": "unchanged by #1178",
     "economy.cairo": "unchanged by #1178",
     "matchmaker.cairo": "not yet planned",
-    "rewards.cairo": "goes with the v1 rewards (#1178)",
     "vault.cairo": "unchanged by #1178",
     "village.cairo": "the village v2, #1189 (B5)",
 }

@@ -282,6 +282,102 @@
   },
   {
     "type": "impl",
+    "name": "AccountChestsImpl",
+    "interface_name": "paved::systems::account::IAccountChests"
+  },
+  {
+    "type": "struct",
+    "name": "paved::chests::packing::Chests",
+    "members": [
+      {
+        "name": "pending",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "count",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "today",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "rank",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "plans",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "cobbles",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "opened",
+        "type": "core::integer::u32"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "paved::systems::account::IAccountChests",
+    "items": [
+      {
+        "type": "function",
+        "name": "open_chest",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "claim_chest",
+        "inputs": [
+          {
+            "name": "choice",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "chests",
+        "inputs": [
+          {
+            "name": "player_id",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::chests::packing::Chests"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_vrf_provider",
+        "inputs": [
+          {
+            "name": "provider",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
     "name": "AccountPacksImpl",
     "interface_name": "paved::systems::account::IAccountPacks"
   },
@@ -560,6 +656,28 @@
         "inputs": [],
         "outputs": [],
         "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "DrawableImpl",
+    "interface_name": "paved::components::drawable::IDrawable"
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::drawable::IDrawable",
+    "items": [
+      {
+        "type": "function",
+        "name": "vrf_provider",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
       }
     ]
   },
@@ -947,6 +1065,170 @@
   },
   {
     "type": "event",
+    "name": "paved::components::chest::ChestComponent::ChestGranted",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "rank",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "league",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "origin",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "index",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::chest::ChestComponent::ChestDropped",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "rank",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "origin",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "reason",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::chest::ChestComponent::ChestOpened",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "rank",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "origin",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "plans",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "cobbles",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::chest::ChestComponent::ChestClaimed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "plan",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "copies",
+        "type": "core::integer::u16",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::chest::ChestComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "ChestGranted",
+        "type": "paved::components::chest::ChestComponent::ChestGranted",
+        "kind": "nested"
+      },
+      {
+        "name": "ChestDropped",
+        "type": "paved::components::chest::ChestComponent::ChestDropped",
+        "kind": "nested"
+      },
+      {
+        "name": "ChestOpened",
+        "type": "paved::components::chest::ChestComponent::ChestOpened",
+        "kind": "nested"
+      },
+      {
+        "name": "ChestClaimed",
+        "type": "paved::components::chest::ChestComponent::ChestClaimed",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::drawable::DrawableComponent::VrfProviderSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "provider",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::drawable::DrawableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "VrfProviderSet",
+        "type": "paved::components::drawable::DrawableComponent::VrfProviderSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::systems::account::Account::EconomySet",
     "kind": "struct",
     "members": [
@@ -995,6 +1277,16 @@
       {
         "name": "HallEvent",
         "type": "paved::components::hall::HallComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "ChestEvent",
+        "type": "paved::components::chest::ChestComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "DrawableEvent",
+        "type": "paved::components::drawable::DrawableComponent::Event",
         "kind": "flat"
       },
       {

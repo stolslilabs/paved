@@ -174,7 +174,7 @@ Part of the Contracts v2 plan (#1178). Supersedes #734, whose owner decisions (2
   `u32` [0, 32), chest kind `u8` [32, 40), source `u8` [40, 48), league `u8` [48, 56), cobbles `u32` [56, 88). Its remote side is
   `ISpoils::grant(player_id, spoils) -> u64` on `Account` (`LevelComponent`), behind `Account`'s reporters, and returns the
   cobbles after it. It takes the source (2 Story, 3 an attack), the XP (at most `MAX_GRANT_XP` 100) and the cobbles, all in
-  one write of the purse's slot; the chest is refused until #1187 (B3). A grant of nothing writes and emits nothing.
+  one write of the purse's slot; the chest is queued by #1187 (B3, `village-rewards.md`) after it. A grant of nothing writes and emits nothing.
 - **Story uses it now**: `Missions.credit_story` sends its stars' cobbles and XP in one `grant` (it made one `IPurse::credit`
   call before, so the call count is unchanged), and emits its `CobblesClaimed` per star with the balance `grant` returns.
 - **`XpGained`** is `LevelComponent`'s, emitted by `Account` (flat: selector, keys and data unchanged). The indexer takes it from

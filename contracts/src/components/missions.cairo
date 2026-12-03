@@ -27,19 +27,15 @@ pub mod MissionsComponent {
     };
     use paved::missions::rules::{
         ACHIEVEMENT_COBBLES_MAX, ACHIEVEMENT_COBBLES_MIN, CLAIM_ACHIEVEMENT, CLAIM_QUEST,
-        CLAIM_REWARD, CLAIM_SEASON, CLAIM_STORY, DAY, MAX_ACHIEVEMENT_TOTAL, MAX_COBBLE_ID,
-        MAX_QUEST_TOTAL, QUEST_COBBLES_MAX, QUEST_COBBLES_MIN, STAR_COBBLES, WEEKLY, assert_tasks,
-        bit, is_pvp_task, schedule_kind, week_of,
+        CLAIM_SEASON, CLAIM_STORY, DAY, MAX_ACHIEVEMENT_TOTAL, MAX_COBBLE_ID, MAX_QUEST_TOTAL,
+        QUEST_COBBLES_MAX, QUEST_COBBLES_MIN, STAR_COBBLES, WEEKLY, assert_tasks, bit, is_pvp_task,
+        schedule_kind, week_of,
     };
     use paved::ports::access::AccessPort;
     use paved::ports::purse::PursePort;
-    use paved::ports::rewards::RewardsPort;
     use paved::ports::spoils::{Spoils as RunSpoils, SpoilsPort};
     use paved::purse::errors;
     use paved::systems::missions::{AchievementCobbles, Progress, PvpProgress, QuestCobbles, Record};
-    use paved::systems::rewards::{
-        GRANTS_CHALLENGE, GRANTS_PVP, GRANTS_STORY, SOURCE_CHALLENGE, SOURCE_PVP, SOURCE_STORY,
-    };
     use quiver_achievement::component::AchievementComponent;
     use quiver_achievement::component::AchievementComponent::InternalTrait as AchievementInternalTrait;
     use quiver_achievement::store::AchievementTracking;
@@ -172,7 +168,6 @@ pub mod MissionsComponent {
         impl Access: AccessPort<TContractState>,
         impl Purse: PursePort<TContractState>,
         impl Spoils: SpoilsPort<TContractState>,
-        impl Rewards: RewardsPort<TContractState>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
         // Definitions (`IMissions`)
@@ -302,10 +297,6 @@ pub mod MissionsComponent {
                 let mut record = self.records.read(player_id);
                 record.add(achievements);
                 self.records.write(player_id, record);
-            }
-            // [Interaction] The village reward of the game over (#642)
-            if GRANTS_CHALLENGE {
-                Rewards::grant(ref contract, player_id, SOURCE_CHALLENGE);
             }
         }
 
@@ -659,10 +650,6 @@ pub mod MissionsComponent {
                     );
                 star += 1;
             }
-            // [Interaction] The village reward of a run that gained a star (#642)
-            if GRANTS_STORY {
-                Rewards::grant(ref contract, player_id, SOURCE_STORY);
-            }
             total
         }
 
@@ -732,10 +719,6 @@ pub mod MissionsComponent {
                 week.add(stars);
                 self.pvp_weeks.write(key, week);
             }
-            // [Interaction] The village reward of the attack (#642)
-            if GRANTS_PVP {
-                Rewards::grant(ref contract, player_id, SOURCE_PVP);
-            }
         }
 
         #[inline(always)]
@@ -769,34 +752,6 @@ pub mod MissionsComponent {
         #[inline(always)]
         fn league_groups(self: @ComponentState<TContractState>, player_id: felt252) -> u8 {
             self.league_groups.read(player_id)
-        }
-
-        // The village rewards (`IMissionsRewards`)
-
-        /// Credits `player_id` `cobbles` (not 0) for its reward `index` taken as Cobbles: an
-        /// allowlisted reporter only. Returns the balance after it.
-        #[inline(always)]
-        fn credit_reward(
-            ref self: ComponentState<TContractState>, player_id: felt252, index: u32, cobbles: u8,
-        ) -> u64 {
-            // [Check] Caller is a reporter (`Rewards`), cobbles to credit
-            let mut contract = self.get_contract_mut();
-            Access::assert_reporter(@contract, get_caller_address());
-            assert(cobbles != 0, errors::INVALID_COBBLES);
-            // [Interaction] The cobbles, to the purse
-            let balance = Purse::credit(ref contract, player_id, cobbles.into());
-            self
-                .emit(
-                    CobblesClaimed {
-                        player_id,
-                        kind: CLAIM_REWARD,
-                        id: 0,
-                        period: index.into(),
-                        cobbles,
-                        balance,
-                    },
-                );
-            balance
         }
     }
 

@@ -14,18 +14,20 @@ use openzeppelin_interfaces::upgrades::{
 use openzeppelin_interfaces::votes::{IVotesDispatcher, IVotesDispatcherTrait};
 use openzeppelin_upgrades::UpgradeableComponent;
 use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
+use paved::level::curve::XP_ATTACK;
+use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsTrait};
 use paved::systems::account::{
-    IAccountDispatcher, IAccountDispatcherTrait, IAccountPacksDispatcher,
-    IAccountPacksDispatcherTrait, PackPacking, PursePacking,
+    ChestsPacking, IAccountChestsDispatcher, IAccountChestsDispatcherTrait, IAccountDispatcher,
+    IAccountDispatcherTrait, IAccountPacksDispatcher, IAccountPacksDispatcherTrait, PackPacking,
+    PursePacking,
 };
 use paved::systems::avatar::{IAvatarSkinsDispatcher, IAvatarSkinsDispatcherTrait};
 use paved::systems::economy::IEconomyDispatcherTrait;
 use paved::systems::missions::{
     AchievementCobblesPacking, DAILY, DAY, IMissionsCobblesDispatcher,
     IMissionsCobblesDispatcherTrait, IMissionsDispatcher, IMissionsDispatcherTrait,
-    IMissionsLeagueDispatcher, IMissionsLeagueDispatcherTrait, IMissionsRewardsDispatcher,
-    IMissionsRewardsDispatcherTrait, ProgressPacking, PvpProgressPacking, QuestCobblesPacking,
-    RecordPacking, WEEKLY, WEEK_START,
+    IMissionsLeagueDispatcher, IMissionsLeagueDispatcherTrait, ProgressPacking, PvpProgressPacking,
+    QuestCobblesPacking, RecordPacking, WEEKLY, WEEK_START,
 };
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
 use paved::tests::e2e::cobbles_ledger::{REPORTER, fresh_setup, paid_report};
@@ -398,13 +400,20 @@ fn test_upgrade_layout_pins_setup_components_by_name() {
     let league = IMissionsLeagueDispatcher { contract_address: setup };
     league.report_pvp(player, 3);
     league.report_league(player, 1);
-    IMissionsRewardsDispatcher { contract_address: setup }.credit_reward(player, 1, 100);
     stop_cheat_caller_address(setup);
+    // An attack's spoils on `Account` (`Missions` its reporter): 100 cobbles and a basic chest
+    start_cheat_caller_address(account, setup);
+    let spoils = Spoils {
+        chest: 1, source: XP_ATTACK, league: 4, cobbles: 100, ..Default::default(),
+    };
+    ISpoilsDispatcher { contract_address: account }.grant(player, spoils.pack());
+    stop_cheat_caller_address(account);
     // The owner's settings: the spenders, a pack, a skin's price
     let admin = IAccountDispatcher { contract_address: account };
     let packs = IAccountPacksDispatcher { contract_address: account };
     let skins = IAvatarSkinsDispatcher { contract_address: avatar };
     start_cheat_caller_address(account, OWNER());
+    IAccountChestsDispatcher { contract_address: account }.set_vrf_provider(ANYONE());
     admin.set_spender(ANYONE(), true);
     admin.set_spender(avatar, true);
     packs.set_pack(1, 100, 1_000_000, true);
@@ -434,6 +443,13 @@ fn test_upgrade_layout_pins_setup_components_by_name() {
         raw_entry(account, selector!("packs"), array![1]) == PackPacking::pack(packs.pack(1)),
         'Pin: packs',
     );
+    // [Chest] the chests, the VRF provider (`Account`, #1187)
+    let chests = ChestsPacking::pack(
+        IAccountChestsDispatcher { contract_address: account }.chests(player),
+    );
+    assert(chests != 0, 'Pin: chests written');
+    assert(raw_entry(account, selector!("chests"), array![player]) == chests, 'Pin: chests');
+    assert(raw(account, selector!("vrf_provider")) == ANYONE().into(), 'Pin: vrf_provider');
     // [Skin] the prices, the owned skins, the active skins (`Avatar`)
     assert(raw_entry(avatar, selector!("skin_prices"), array![1, 1]) == 50, 'Pin: skin_prices');
     assert(raw_entry(avatar, selector!("skins"), array![player, 1]) == 0x2, 'Pin: skins');

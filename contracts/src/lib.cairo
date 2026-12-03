@@ -100,6 +100,12 @@ pub mod level {
     pub mod curve;
 }
 
+pub mod chests {
+    pub mod errors;
+    pub mod packing;
+    pub mod rules;
+}
+
 pub mod estate {
     pub mod errors;
     pub mod inventory;
@@ -132,7 +138,6 @@ pub mod ports {
     pub mod purchase;
     pub mod purse;
     pub mod replay;
-    pub mod rewards;
     pub mod spoils;
     pub mod stars;
     pub mod stock;
@@ -142,6 +147,7 @@ pub mod components {
     pub mod bucketable;
     pub mod campaigns;
     pub mod challenge;
+    pub mod chest;
     pub mod crownable;
     pub mod deckable;
     pub mod drawable;
@@ -175,7 +181,6 @@ pub mod systems {
     pub mod faucet;
     pub mod matchmaker;
     pub mod missions;
-    pub mod rewards;
     pub mod story;
     pub mod token;
     pub mod vault;
@@ -219,6 +224,7 @@ pub mod tests {
     pub mod campaigns_component;
     pub mod challenge_component;
     pub mod challenge_vrf;
+    pub mod chests;
     pub mod collection;
     pub mod deck_walk;
     pub mod differential;
@@ -241,7 +247,6 @@ pub mod tests {
     pub mod oracle;
     pub mod owners;
     pub mod properties;
-    pub mod rewards;
     pub mod schedulable;
     pub mod seed;
     pub mod setup;

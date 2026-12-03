@@ -36,7 +36,6 @@ pub const INVALID_STARS: felt252 = 'Setup: invalid stars';
 pub const SKIN_NOT_OWNED: felt252 = 'Setup: skin not owned';
 pub const INVALID_XP_SOURCE: felt252 = 'Setup: invalid xp source';
 pub const INVALID_XP: felt252 = 'Setup: invalid xp';
-pub const SPOILS_UNSUPPORTED: felt252 = 'Setup: spoils unsupported';
 pub const NOT_SPENDER: felt252 = 'Setup: not spender';
 pub const INVALID_KIND: felt252 = 'Setup: invalid kind';
 /// `Account`'s credit (`IPurse::credit`, `ISpoils::grant`): the message quiver's reporter

@@ -57,9 +57,10 @@ use paved::schedule::clock::{
 };
 use paved::seed::SeedSource;
 use paved::systems::account::{
-    IAccountDispatcher, IAccountDispatcherTrait, IAccountEstateDispatcher,
-    IAccountEstateDispatcherTrait, IAccountLevelDispatcher, IAccountLevelDispatcherTrait,
-    IAccountPacksDispatcher, IAccountPacksDispatcherTrait, Purse, PursePacking, XP_ATTACK,
+    IAccountChestsDispatcher, IAccountChestsDispatcherTrait, IAccountDispatcher,
+    IAccountDispatcherTrait, IAccountEstateDispatcher, IAccountEstateDispatcherTrait,
+    IAccountLevelDispatcher, IAccountLevelDispatcherTrait, IAccountPacksDispatcher,
+    IAccountPacksDispatcherTrait, Purse, PursePacking, XP_ATTACK,
 };
 use paved::systems::avatar::{
     IAvatarDispatcher, IAvatarDispatcherTrait, IAvatarNameDispatcher, IAvatarNameDispatcherTrait,
@@ -219,8 +220,12 @@ pub const CEILING_MM_RELEASE: u128 = 2091957;
 // call to `Missions` for the XP is gone). Measured 467,658 each (test profile, snforge 0.64.0,
 // the grant alone on a deployed `Account`, the slot empty or holding cobbles alike) + 5 %. z23,
 // the view, now one local read: measured 234,056 + 5 % (it was 427,408 with A4's call).
-pub const CEILING_GRANT: u128 = 491041;
-pub const CEILING_GRANT_LEVEL_UP: u128 = 491041;
+// Chests (#1187, B3): z22 and z22b grant no chest, yet measured 496,538 (469,638 on the same
+// branch with the chest's grant taken out of `ISpoils::grant`): the chest's code in `Account`
+// moves the grant's cost even when rank 0 returns at once (a non-inlined queue, or a gas
+// withdrawal at its head, gave the same figure to 1 %). Reset to measured + 5 %.
+pub const CEILING_GRANT: u128 = 521365;
+pub const CEILING_GRANT_LEVEL_UP: u128 = 521365;
 pub const CEILING_PLAYER_LEVEL: u128 = 245759;
 // z46 to z49: the inventory, the Town Hall and the layout slots (#1186, B2, 2026-12-02, test
 // profile), measured + 5 %: found 1,057,037, upgrade_town_hall 482,856, buy_layout_slot 446,952,
@@ -229,6 +234,19 @@ pub const CEILING_FOUND: u128 = 1109889;
 pub const CEILING_UPGRADE_TOWN_HALL: u128 = 506999;
 pub const CEILING_BUY_LAYOUT_SLOT: u128 = 469300;
 pub const CEILING_ESTATE: u128 = 279898;
+// z52 to z59: the chests (#1187, B3, 2026-12-03, test profile, snforge 0.64.0), measured + 5 %:
+// grant with a chest 873,615, open basic 1,736,089, rare 1,935,110, epic 2,228,523 (the VRF
+// mock's draw included), claim 774,516; `Account.set_vrf_provider` 270,350, the `chests` view
+// 232,664, `vrf_provider` 130,370. The openings move by up to 200,000 with the layout of
+// `Account`'s code (`village-rewards.md`, section 9).
+pub const CEILING_GRANT_CHEST: u128 = 917296;
+pub const CEILING_OPEN_BASIC: u128 = 1822894;
+pub const CEILING_OPEN_RARE: u128 = 2031866;
+pub const CEILING_OPEN_EPIC: u128 = 2339950;
+pub const CEILING_CLAIM_CHEST: u128 = 813242;
+pub const CEILING_ACCOUNT_SET_VRF_PROVIDER: u128 = 283868;
+pub const CEILING_CHESTS_VIEW: u128 = 244298;
+pub const CEILING_ACCOUNT_VRF_PROVIDER: u128 = 136889;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4868005;
@@ -278,8 +296,8 @@ pub const CEILING_MM_CLOSE_SEASON: u128 = 2232708;
 // VILLAGE-REWARDS (#642, `docs/architecture/village-rewards.md`): every game over reads `Setup`'s
 // `rewards` to grant a village reward (none is set here: +48,580 on g, i and k, +48,980 on x), and
 // `buy_skin` reads the skin's minimum tier (+66,430 on z11). Measured on the VPS against main the
-// same way (snforge 0.64.0, test profile); those five ceilings are reset to measured + 5 %. The
-// calls of `Rewards` are measured in `src/tests/rewards.cairo` (`test_rewards_gas_*`).
+// same way (snforge 0.64.0, test profile); those five ceilings are reset to measured + 5 %.
+// `Rewards` left with #1187 (B3): the chests are `Account`'s, z52 to z56 below.
 // SCHEDULABLE (#1183): the calendar's reads on a host that embeds the component, by a call (the
 // call's own cost included; `owner`, a call and one felt read, gives that base). Every read is one
 // felt; before the switch it decodes the schedule in force, after it the next one. Measured on the
@@ -2058,4 +2076,145 @@ fn test_gas_z51_story_set_engine_class() {
     let after = get_available_gas();
     assert(host.engine_class() == engine.try_into().unwrap(), 'Gas: class not set');
     report("z51_story_set_engine_class", before - after, CEILING_STORY_SET_ENGINE_CLASS);
+}
+
+// The chests (#1187, B3, `docs/architecture/village-rewards.md`): `Account` alone with the VRF
+// mock, `PLAYER`'s chests granted before the window by `REPORTER`.
+
+fn chest_account() -> ContractAddress {
+    let class = declare("Account").unwrap().contract_class();
+    let (account, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let (provider, _) = declare("MockVrfProvider")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![])
+        .unwrap();
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }
+        .set_reporter('REPORTER'.try_into().unwrap(), true);
+    IAccountChestsDispatcher { contract_address: account }.set_vrf_provider(provider);
+    start_cheat_caller_address(account, 'REPORTER'.try_into().unwrap());
+    account
+}
+
+/// An attack's spoils of 20 XP and a chest of `rank` at league 22.
+fn chest_spoils(rank: u8) -> felt252 {
+    Spoils { xp: 20, chest: rank, source: XP_ATTACK, league: 22, cobbles: 0 }.pack()
+}
+
+/// `PLAYER` opens its oldest chest, of `rank`, in a transaction of its own.
+fn open_chest_gas(rank: u8) -> u128 {
+    let account = chest_account();
+    ISpoilsDispatcher { contract_address: account }.grant(PLAYER().into(), chest_spoils(rank));
+    start_cheat_caller_address(account, PLAYER());
+    start_cheat_transaction_hash_global('CHEST');
+    let chests = IAccountChestsDispatcher { contract_address: account };
+    let before = get_available_gas();
+    chests.open_chest();
+    let after = get_available_gas();
+    assert(chests.chests(PLAYER().into()).rank == rank, 'Gas: chest open');
+    before - after
+}
+
+/// z52. `ISpoils::grant` of an attack's XP with an epic chest: the purse's slot read and written
+/// (`XpGained`), then the chests' slot read and written (`ChestGranted`), on an account that holds
+/// one chest already.
+#[test]
+fn test_gas_z52_grant_chest() {
+    let account = chest_account();
+    let spoils = ISpoilsDispatcher { contract_address: account };
+    spoils.grant(PLAYER().into(), chest_spoils(1));
+    let before = get_available_gas();
+    spoils.grant(PLAYER().into(), chest_spoils(3));
+    let after = get_available_gas();
+    let chests = IAccountChestsDispatcher { contract_address: account }.chests(PLAYER().into());
+    assert(chests.count == 2, 'Gas: two chests');
+    report("z52_grant_chest", before - after, CEILING_GRANT_CHEST);
+}
+
+/// z53. `open_chest` of a basic chest: the slot read, the VRF draw (the one call), one plan drawn,
+/// the Cobbles' roll, the slot written, `ChestOpened`.
+#[test]
+fn test_gas_z53_open_basic() {
+    report("z53_open_basic", open_chest_gas(1), CEILING_OPEN_BASIC);
+}
+
+/// z54. `open_chest` of a rare chest: two plans drawn.
+#[test]
+fn test_gas_z54_open_rare() {
+    report("z54_open_rare", open_chest_gas(2), CEILING_OPEN_RARE);
+}
+
+/// z55. `open_chest` of an epic chest: three plans drawn.
+#[test]
+fn test_gas_z55_open_epic() {
+    report("z55_open_epic", open_chest_gas(3), CEILING_OPEN_EPIC);
+}
+
+/// z56. `claim_chest` of an open epic chest's third plan: the slot read and written, the
+/// inventory's page read and written, `ChestClaimed`. No call.
+#[test]
+fn test_gas_z56_claim_chest() {
+    let account = chest_account();
+    ISpoilsDispatcher { contract_address: account }.grant(PLAYER().into(), chest_spoils(3));
+    start_cheat_caller_address(account, PLAYER());
+    start_cheat_transaction_hash_global('CHEST');
+    let chests = IAccountChestsDispatcher { contract_address: account };
+    chests.open_chest();
+    let before = get_available_gas();
+    chests.claim_chest(2);
+    let after = get_available_gas();
+    assert(chests.chests(PLAYER().into()).rank == 0, 'Gas: chest claimed');
+    report("z56_claim_chest", before - after, CEILING_CLAIM_CHEST);
+}
+
+/// z57. `Account.set_vrf_provider`, by the owner: the owner read, the provider written,
+/// `VrfProviderSet`.
+#[test]
+fn test_gas_z57_account_set_vrf_provider() {
+    let class = declare("Account").unwrap().contract_class();
+    let (account, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let provider: ContractAddress = 'PROVIDER'.try_into().unwrap();
+    start_cheat_caller_address(account, OWNER());
+    let chests = IAccountChestsDispatcher { contract_address: account };
+    let before = get_available_gas();
+    chests.set_vrf_provider(provider);
+    let after = get_available_gas();
+    let view = paved::components::drawable::IDrawableDispatcher { contract_address: account };
+    assert(
+        paved::components::drawable::IDrawableDispatcherTrait::vrf_provider(view) == provider,
+        'Gas: provider set',
+    );
+    report("z57_account_set_vrf_provider", before - after, CEILING_ACCOUNT_SET_VRF_PROVIDER);
+}
+
+/// z58. The `chests` view of a player with two pending chests and one open: the slot read.
+#[test]
+fn test_gas_z58_chests_view() {
+    let account = chest_account();
+    let spoils = ISpoilsDispatcher { contract_address: account };
+    spoils.grant(PLAYER().into(), chest_spoils(3));
+    spoils.grant(PLAYER().into(), chest_spoils(1));
+    spoils.grant(PLAYER().into(), chest_spoils(2));
+    start_cheat_caller_address(account, PLAYER());
+    start_cheat_transaction_hash_global('CHEST');
+    let chests = IAccountChestsDispatcher { contract_address: account };
+    chests.open_chest();
+    let before = get_available_gas();
+    let view = chests.chests(PLAYER().into());
+    let after = get_available_gas();
+    assert(view.count == 2 && view.rank == 3, 'Gas: two pending, one open');
+    report("z58_chests_view", before - after, CEILING_CHESTS_VIEW);
+}
+
+/// z59. `Account.vrf_provider` (`IDrawable`): one read.
+#[test]
+fn test_gas_z59_account_vrf_provider() {
+    let account = chest_account();
+    let view = paved::components::drawable::IDrawableDispatcher { contract_address: account };
+    let before = get_available_gas();
+    let provider = paved::components::drawable::IDrawableDispatcherTrait::vrf_provider(view);
+    let after = get_available_gas();
+    assert(provider.is_non_zero(), 'Gas: a provider');
+    report("z59_account_vrf_provider", before - after, CEILING_ACCOUNT_VRF_PROVIDER);
 }

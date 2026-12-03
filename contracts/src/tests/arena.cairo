@@ -1,7 +1,7 @@
 //! The PvP attacks (`systems/arena.cairo`, `docs/architecture/pvp-attacks.md`, #643): the attack's
 //! start on the opponent drawn in `Matchmaker` (its shield, the hold of the 0-star cost), the
 //! snapshot of the defender's village, each move (the territory, the fit, the next tile drawn by
-//! the VRF), the finish (the replay, the stars, the crowns settled, the village reward granted),
+//! the VRF), the finish (the replay, the stars, the crowns settled),
 //! quitting (a surrender, and an attack left open), a move after the end, a second attack while one
 //! is open, the NPC villages on their Story level, the storage pinned by name, the gas of each
 //! call, and the pieces alone (`DeckableComponent`, `RecordableComponent`, the hold of
@@ -50,14 +50,7 @@ use paved::systems::matchmaker::{
     IMatchmakerDispatcherTrait, IMatchmakerSafeDispatcher, IMatchmakerSafeDispatcherTrait,
     Matchmaker,
 };
-use paved::systems::missions::{
-    IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsRewardsDispatcher,
-    IMissionsRewardsDispatcherTrait,
-};
-use paved::systems::rewards::{
-    DAILY_CAP, IRewardsAdminDispatcher, IRewardsAdminDispatcherTrait, IRewardsDispatcher,
-    IRewardsDispatcherTrait,
-};
+use paved::systems::missions::{IMissionsDispatcher, IMissionsDispatcherTrait};
 use paved::systems::story::{IStoryDispatcher, IStoryDispatcherTrait, StoryTile};
 use paved::systems::village::{
     IVillageAdminDispatcher, IVillageAdminDispatcherTrait, IVillageDispatcher,
@@ -120,7 +113,6 @@ struct World {
     crowns: ICrownableDispatcher,
     village: IVillageDispatcher,
     story: IStoryDispatcher,
-    rewards: IRewardsDispatcher,
     setup: ContractAddress,
     /// The purse of `setup` (`Missions`), where the villages and "Next" spend (#1182).
     account: ContractAddress,
@@ -135,7 +127,7 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
 
 /// Every system an attack touches, wired as the deployment will: `Arena` an operator of
 /// `Matchmaker`, `Matchmaker` a reporter of `Missions` and a spender of `Account` (`Setup` until
-/// #1182), `Rewards` granted by `Missions`, `Village` a spender of `Account` with `PLACER` placing;
+/// #1182), `Village` a spender of `Account` with `PLACER` placing;
 /// `OPERATOR` joins the villages. No village yet.
 fn world() -> World {
     start_cheat_block_timestamp_global(START);
@@ -150,10 +142,6 @@ fn world() -> World {
         "Arena",
         array![OWNER().into(), matchmaker.into(), village.into(), story.into(), provider.into()],
     );
-    let rewards = deploy(
-        "Rewards",
-        array![OWNER().into(), setup.into(), village.into(), provider.into(), DAILY_CAP.into()],
-    );
     let world = World {
         arena: IArenaDispatcher { contract_address: arena },
         admin: IArenaAdminDispatcher { contract_address: arena },
@@ -161,7 +149,6 @@ fn world() -> World {
         crowns: ICrownableDispatcher { contract_address: matchmaker },
         village: IVillageDispatcher { contract_address: village },
         story: IStoryDispatcher { contract_address: story },
-        rewards: IRewardsDispatcher { contract_address: rewards },
         setup,
         account,
         provider,
@@ -174,16 +161,11 @@ fn world() -> World {
     start_cheat_caller_address(setup, OWNER());
     let setup_admin = IMissionsDispatcher { contract_address: setup };
     setup_admin.set_reporter(matchmaker, true);
-    setup_admin.set_reporter(rewards, true);
-    IMissionsRewardsDispatcher { contract_address: setup }.set_rewards(rewards);
     stop_cheat_caller_address(setup);
     start_cheat_caller_address(account, OWNER());
     IAccountDispatcher { contract_address: account }.set_spender(matchmaker, true);
     IAccountDispatcher { contract_address: account }.set_spender(village, true);
     stop_cheat_caller_address(account);
-    start_cheat_caller_address(rewards, OWNER());
-    IRewardsAdminDispatcher { contract_address: rewards }.set_granter(setup, true);
-    stop_cheat_caller_address(rewards);
     start_cheat_caller_address(village, OWNER());
     IVillageAdminDispatcher { contract_address: village }.set_placer(PLACER(), true);
     stop_cheat_caller_address(village);
@@ -515,7 +497,7 @@ fn test_arena_start_on_a_village_never_founded_skips_it() {
 // The moves
 
 #[test]
-fn test_arena_attack_finishes_settles_and_rewards() {
+fn test_arena_attack_finishes_and_settles() {
     let world = started();
     let target = world.arena.attack(ALICE()).target;
     let mut spy = spy_events();
@@ -533,8 +515,6 @@ fn test_arena_attack_finishes_settles_and_rewards() {
     assert_eq!(world.crowns.crowns(ALICE()), 1000 + prize);
     assert_eq!(world.crowns.crowns(BOB()), 1000 - prize);
     assert_eq!(world.crowns.held(ALICE()), 0);
-    // The village reward of the attack (#642), granted through `Missions.report_pvp`
-    assert_eq!(world.rewards.grants(ALICE().into()).pending, 1);
     // The replay's source
     let moves = IRecordableDispatcher { contract_address: world.arena.contract_address }
         .moves(ALICE(), 1);

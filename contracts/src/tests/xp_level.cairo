@@ -237,9 +237,9 @@ fn test_xp_grant_refusals() {
     assert_eq!(
         error_of(safe.grant(player, spoils(XP_ATTACK, MAX_GRANT_XP + 1))), 'Setup: invalid xp',
     );
-    // [Check] No chest before #1187; a felt over 88 bits does not unpack
-    let chest = Spoils { xp: 5, chest: 1, source: XP_ATTACK, ..Default::default() }.pack();
-    assert_eq!(error_of(safe.grant(player, chest)), 'Setup: spoils unsupported');
+    // [Check] A chest's rank, 1 to 3 (#1187); a felt over 88 bits does not unpack
+    let chest = Spoils { xp: 5, chest: 4, source: XP_ATTACK, ..Default::default() }.pack();
+    assert_eq!(error_of(safe.grant(player, chest)), 'Chest: invalid rank');
     assert_eq!(error_of(safe.grant(player, 0x10000000000000000000000)), 'Spoils: invalid');
     stop_cheat_caller_address(account);
     assert_eq!(level_view(setup).player_level(player).xp, 0);

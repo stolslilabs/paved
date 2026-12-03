@@ -51,20 +51,20 @@ pub mod LevelComponent {
         /// Grants `player_id` the spoils of one game over (`paved::ports::spoils`, #1185): an
         /// allowlisted reporter only, from a source that gives XP, at most `MAX_GRANT_XP`. The XP
         /// (stopped at `XP_CAP`) and the cobbles are added in one read and one write of the
-        /// purse's slot; `XpGained` says what XP was kept. The chest is refused until #1187 (B3)
-        /// reads it. A grant of nothing writes nothing. Returns the cobbles after it.
+        /// purse's slot; `XpGained` says what XP was kept. The chest is `ChestComponent`'s
+        /// (#1187), granted by the host after this. A grant of nothing writes nothing. Returns the
+        /// cobbles after it.
         #[inline(always)]
         fn grant(
             ref self: ComponentState<TContractState>, player_id: felt252, spoils: Spoils,
         ) -> u64 {
-            // [Check] Caller is a reporter, a source, an amount, no chest yet
+            // [Check] Caller is a reporter, a source, an amount
             let mut contract = self.get_contract_mut();
             Access::assert_reporter(@contract, get_caller_address());
             assert(
                 spoils.source == XP_ATTACK || spoils.source == XP_STORY, errors::INVALID_XP_SOURCE,
             );
             assert(spoils.xp <= MAX_GRANT_XP, errors::INVALID_XP);
-            assert(spoils.chest == 0, errors::SPOILS_UNSUPPORTED);
             // [Effect] The XP and the cobbles, in one write of the slot
             let mut purse = Ledger::account(@contract, player_id);
             let kept = purse.add_xp(spoils.xp);

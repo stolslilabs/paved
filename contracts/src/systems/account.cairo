@@ -1,8 +1,8 @@
 //! `Account`, what a player owns (#1182, Contracts v2 A4; `docs/architecture/contracts-v2.md`): the
 //! Cobbles ledger (cobbles v1, P-61, `docs/architecture/cobbles-v1.md`), the level (#641) and the
 //! cobble packs. Split from `Setup` with `Missions` (the quests and achievements); the skins went
-//! to `Avatar`. Later issues add the inventory, the Town Hall, the chests and the tile shop here,
-//! so a purchase or a chest never leaves it.
+//! to `Avatar`. The inventory, the Town Hall and the chests are here, and the tile shop will be, so
+//! a purchase or a chest never leaves it.
 //!
 //! This file holds the assembly only (`contracts-v2.md`, section 6): the records and the
 //! interfaces its ABI names, the components, the storage and the events, the constructor, the
@@ -17,12 +17,16 @@
 //! - `StockComponent` (`components/stock.cairo`): the inventory, the tiles a player holds (#1186).
 //! - `HallComponent` (`components/hall.cairo`): the founding, the Town Hall and the layout slots
 //!   bought, in the purse's slot (#1186); the `Estate` port's owner (`paved::ports::estate`).
+//! - `ChestComponent` (`components/chest.cairo`): the chests a game over grants (with the XP, one
+//!   `Spoils` grant), opened with one VRF draw (`DrawableComponent`) and claimed into the
+//!   inventory (#1187).
 //!
-//! Ports: `Ledger`, `Purse`, `Access`, `Stock` local; `Economy` (a pack's sale) remote. Its
+//! Ports: `Ledger`, `Purse`, `Access`, `Stock`, `Draw` local; `Economy` (a pack's sale) remote. Its
 //! callers:
 //! `Missions` credits (claims, a Story star, a season's reward), `Avatar`, `Matchmaker` and
 //! `Village` spend (`IPurse`).
 
+pub use paved::chests::packing::{Chests, ChestsPacking};
 pub use paved::level::curve::{
     LEVEL_CAP, LEVEL_STEP, MAX_GRANT_XP, STAR_XP, XP_ATTACK, XP_CAP, XP_STORY, attack_xp,
     level_floor, level_of,
@@ -125,6 +129,24 @@ pub trait IAccountEstate<TContractState> {
     fn buy_layout_slot(ref self: TContractState, slot: u8, confirmed_price: u32);
 }
 
+/// The chests (#1187, B3, `docs/architecture/village-rewards.md`): granted with a game over's
+/// spoils (`paved::ports::spoils::ISpoils::grant`), opened and claimed by the caller. Opening makes
+/// one call, the VRF's (the client puts `request_random(Account, Salt(draw_salt('CHEST', player,
+/// opened)))` first in the multicall); claiming makes none.
+#[starknet::interface]
+pub trait IAccountChests<TContractState> {
+    /// Opens the caller's oldest pending chest: its plans drawn, its Cobbles (if any) credited
+    /// (`'Chest: chest open'`, `'Chest: no chest'`, in that order). Emits `ChestOpened`.
+    fn open_chest(ref self: TContractState);
+    /// Takes the plan `choice` (0 first) of the caller's open chest into its inventory
+    /// (`'Chest: none open'`, `'Chest: invalid choice'`). Emits `ChestClaimed`.
+    fn claim_chest(ref self: TContractState, choice: u8);
+    /// A player's chests: the pending queue, the PvP chests granted today, the open chest.
+    fn chests(self: @TContractState, player_id: felt252) -> Chests;
+    /// Sets the VRF provider of the openings: the owner only, never zero. Emits `VrfProviderSet`.
+    fn set_vrf_provider(ref self: TContractState, provider: ContractAddress);
+}
+
 /// The player's XP and level (#641, #1185, `docs/architecture/xp-level.md`): credited by the
 /// allowlisted reporters only (a Story star through `Missions`, a game over by
 /// `paved::ports::spoils::ISpoils::grant`), stopped at `XP_CAP`; the level is computed from the
@@ -142,6 +164,8 @@ pub mod Account {
     use core::num::traits::Zero;
     use openzeppelin_interfaces::upgrades::IUpgradeable;
     use openzeppelin_upgrades::UpgradeableComponent;
+    use paved::components::chest::ChestComponent;
+    use paved::components::drawable::DrawableComponent;
     use paved::components::hall::HallComponent;
     use paved::components::level::LevelComponent;
     use paved::components::ownable::OwnableComponent;
@@ -150,6 +174,7 @@ pub mod Account {
     use paved::components::purse::PurseComponent;
     use paved::components::stock::StockComponent;
     use paved::ports::access::AccessPort;
+    use paved::ports::draw::DrawPort;
     use paved::ports::economy::EconomyPort;
     use paved::ports::estate::{Estate, IEstate};
     use paved::ports::ledger::LedgerPort;
@@ -163,7 +188,10 @@ pub mod Account {
 
     // Local imports
 
-    use super::{IAccount, IAccountEstate, IAccountLevel, IAccountPacks, Pack, PlayerLevel, Purse};
+    use super::{
+        Chests, IAccount, IAccountChests, IAccountEstate, IAccountLevel, IAccountPacks, Pack,
+        PlayerLevel, Purse,
+    };
 
     // Components
 
@@ -183,6 +211,12 @@ pub mod Account {
     impl StockInternalImpl = StockComponent::InternalImpl<ContractState>;
     component!(path: HallComponent, storage: hall, event: HallEvent);
     impl HallInternalImpl = HallComponent::InternalImpl<ContractState>;
+    component!(path: ChestComponent, storage: chest, event: ChestEvent);
+    impl ChestInternalImpl = ChestComponent::InternalImpl<ContractState>;
+    component!(path: DrawableComponent, storage: drawable, event: DrawableEvent);
+    #[abi(embed_v0)]
+    impl DrawableImpl = DrawableComponent::DrawableImpl<ContractState>;
+    impl DrawableInternalImpl = DrawableComponent::InternalImpl<ContractState>;
 
     // Storage
 
@@ -207,6 +241,12 @@ pub mod Account {
         /// No storage: the purse's slot.
         #[substorage(v0)]
         hall: HallComponent::Storage,
+        /// `chests`.
+        #[substorage(v0)]
+        chest: ChestComponent::Storage,
+        /// `vrf_provider`, `vrf_last_draw_tx`.
+        #[substorage(v0)]
+        drawable: DrawableComponent::Storage,
         /// The `Economy` of the packs' sales; written once by the owner.
         economy: ContractAddress,
     }
@@ -230,6 +270,10 @@ pub mod Account {
         StockEvent: StockComponent::Event,
         #[flat]
         HallEvent: HallComponent::Event,
+        #[flat]
+        ChestEvent: ChestComponent::Event,
+        #[flat]
+        DrawableEvent: DrawableComponent::Event,
         EconomySet: EconomySet,
     }
 
@@ -307,11 +351,37 @@ pub mod Account {
         }
     }
 
-    /// The `Spoils` port's remote side (#1185): one grant per game over.
+    /// The `Spoils` port's remote side (#1185, #1187): one grant per game over, its XP and
+    /// cobbles (the level checks the caller), then its chest.
     #[abi(embed_v0)]
     impl AccountSpoilsImpl of ISpoils<ContractState> {
         fn grant(ref self: ContractState, player_id: felt252, spoils: felt252) -> u64 {
-            self.level.grant(player_id, SpoilsTrait::unpack(spoils))
+            let spoils = SpoilsTrait::unpack(spoils);
+            let cobbles = self.level.grant(player_id, spoils);
+            self.chest.grant(player_id, spoils);
+            cobbles
+        }
+    }
+
+    #[abi(embed_v0)]
+    impl AccountChestsImpl of IAccountChests<ContractState> {
+        fn open_chest(ref self: ContractState) {
+            self.chest.open_chest();
+        }
+
+        fn claim_chest(ref self: ContractState, choice: u8) {
+            self.chest.claim_chest(choice);
+        }
+
+        fn chests(self: @ContractState, player_id: felt252) -> Chests {
+            self.chest.chests(player_id)
+        }
+
+        /// The wiring's setter (`docs/architecture/contracts-v2.md`, section 6).
+        fn set_vrf_provider(ref self: ContractState, provider: ContractAddress) {
+            // The owner; the component refuses zero
+            self.ownable.assert_only_owner();
+            self.drawable.set_provider(provider);
         }
     }
 
@@ -410,6 +480,16 @@ pub mod Account {
         #[inline(always)]
         fn inventory(self: @ContractState, player_id: felt252) -> Span<felt252> {
             self.stock.inventory(player_id)
+        }
+    }
+
+    /// The VRF provider of `DrawableComponent` (#1187): a chest's opening.
+    impl DrawLocal of DrawPort<ContractState> {
+        #[inline(always)]
+        fn draw_random(
+            ref self: ContractState, kind: felt252, key: felt252, index: u32,
+        ) -> felt252 {
+            self.drawable.draw_random(kind, key, index)
         }
     }
 

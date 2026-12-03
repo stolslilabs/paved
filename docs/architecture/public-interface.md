@@ -1446,6 +1446,40 @@ Events of `Account` (`HallComponent`, flat variants: the selector is the name), 
 
 The indexer knows the three by name and skips them (`IGNORED`); it applies the `CobblesSpent` emitted with them.
 
+## The chests (#1187, Contracts v2 B3): granted with the spoils, opened, claimed (`Account`); `Rewards` removed
+
+Built from `docs/architecture/village-rewards.md`. Not deployed yet. `open_chest` and `claim_chest` act for their caller
+(`player_id` the caller's address); opening calls the VRF's provider and nothing else, claiming calls nothing.
+
+### `Account` (`paved::systems::account::IAccountChests`, impl `AccountChestsImpl`; `paved::ports::spoils::ISpoils`, impl `AccountSpoilsImpl`)
+
+| Entry point | Who | What | Errors |
+|---|---|---|---|
+| `ISpoils::grant(player_id, spoils)` | a reporter of `Account` | as #1185, and now the chest: `chest` 1 basic, 2 rare, 3 epic (0 none) and `league` of the packed spoils queue a chest (origin PvP for the source `XP_ATTACK`, Story for `XP_STORY`); a PvP chest after the day's 3, or any chest past 8 pending, is dropped with `ChestDropped` | as #1185; `'Chest: invalid rank'` above 3 (the former `'Setup: spoils unsupported'` is gone) |
+| `open_chest()` | any account | its oldest pending chest opened (never a chest of its choice, so a revealed draw cannot be moved to another chest): one VRF draw, `draw_salt('CHEST', player, opened)`, gives its distinct plans (as many as its rank) and its Cobbles (10, or 0), credited at once | `'Chest: chest open'`, `'Chest: no chest'`, the VRF's (`'VRF: no provider'`, `'VRF: one draw per tx'`, `'VRF: not first consume'`) |
+| `claim_chest(choice: u8)` | any account | the plan `choice` (0 first) of its open chest into its inventory; the chest closed | `'Chest: none open'`, `'Chest: invalid choice'` |
+| `chests(player_id: felt252) -> Chests` (view) | anyone | `Chests { pending: u64, count: u8, day: u32, today: u8, rank: u8, plans: u32, cobbles: u8, opened: u32 }`: the queue (a byte an entry, the oldest low: rank [0, 2), league [2, 7), origin [7]), the PvP chests granted today, the open chest (its plans a byte each, the first low; 0 none) and the openings so far | |
+| `set_vrf_provider(provider)` | the owner | the provider of the openings | `'Ownable: caller is not owner'`, `'VRF: provider is zero'` |
+| `vrf_provider() -> ContractAddress` (view, `IDrawable`) | anyone | | |
+
+The client opens with `[request_random(Account, Source::Salt(vrfSalt('CHEST', player, chests.opened))), open_chest()]`. No VRF provider is set on `Account` by its constructor or by today's `scripts/deploy.sh`: the owner's `set_vrf_provider` must come before the first opening.
+
+Events of `Account` (`ChestComponent`, flat variants; `DrawableComponent`'s `VrfProviderSet`):
+
+| Event | Keys | Data |
+|---|---|---|
+| `ChestGranted` | `player_id: felt252` | `rank: u8`, `league: u8`, `origin: u8` (0 PvP, 1 Story), `index: u8` (its place in the queue at the grant; later openings move it down) |
+| `ChestDropped` | `player_id: felt252` | `rank: u8`, `origin: u8`, `reason: u8` (1 the day's cap, 2 a full queue) |
+| `ChestOpened` | `player_id: felt252` | `rank: u8`, `origin: u8`, `plans: u32`, `cobbles: u8` (credited to the purse) |
+| `ChestClaimed` | `player_id: felt252` | `plan: u8`, `copies: u16` (held after it) |
+
+The indexer knows the four by name and skips them (`IGNORED`).
+
+**Removed**: the `Rewards` contract and its ABI (`contracts/abis/Rewards.json`; `@paved/chain` keeps a frozen copy for the
+v1 village's client, `packages/chain/src/legacy/rewards-v1.abi.json`), and `Missions`' `IMissionsRewards` (`set_rewards`,
+`rewards`, `credit_reward`) with its event `RewardsSet`. A game over no longer grants a v1 reward. `CobblesClaimed`'s kind
+6 (a v1 reward taken as Cobbles) is retired.
+
 ## Breaking change #1211 (Contracts v2 A7): `Challenge` and `Story` on the `Engine` class
 
 `Challenge` and `Story` run their moves through `Engine`, a declared class reached by library call

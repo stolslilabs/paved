@@ -151,12 +151,12 @@ CAIRO
 expect fail "an impl of a trait not named <Name>Port fails" "$root" "\`fn credit\`"
 
 root="$(fixture legacy </dev/null)"
-printf '#[starknet::contract]\nmod Rewards {}\n' >"$root/contracts/src/systems/rewards.cairo"
-expect fail "a legacy file that passes must leave LEGACY" "$root" "rewards.cairo passes now; remove it from LEGACY"
+printf '#[starknet::contract]\nmod Vault {}\n' >"$root/contracts/src/systems/vault.cairo"
+expect fail "a legacy file that passes must leave LEGACY" "$root" "vault.cairo passes now; remove it from LEGACY"
 
 root="$(fixture gone </dev/null)"
-rm "$root/contracts/src/systems/rewards.cairo"
-expect fail "a legacy file that no longer exists must leave LEGACY" "$root" "rewards.cairo is in LEGACY but not in"
+rm "$root/contracts/src/systems/vault.cairo"
+expect fail "a legacy file that no longer exists must leave LEGACY" "$root" "vault.cairo is in LEGACY but not in"
 
 root="$(fixture looped <<'CAIRO'
 #[starknet::contract]
