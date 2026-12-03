@@ -252,7 +252,7 @@ Each with its command, machine and date when taken, against today's figure where
 | Measure | Today (TypeScript, Sepolia) | Taken in |
 |---|---|---|
 | The workspace's build and test peak memory, before any cap goes in `AGENTS.md` (`/usr/bin/time -v cargo build`, `cargo test`) | none | #1218 (F2) |
-| The cost of a signature check and of a SNIP-12 hash in `protocol`, native and WASM | none | #1219 (F3) |
+| The cost of a signature check and of a SNIP-12 hash in `protocol`, native and WASM | none; taken: see below | #1219 (F3) |
 | The cost of sealing and opening an envelope and a guild's epoch, native and WASM (against `messaging-encryption.md` 6.6's 110 to 204 ms in `@noble`) | 110 to 204 ms per epoch | #1220 (F4), #1221 (F5) |
 | **The WASM chunk's size**, gzip, against the chat chunk's budget (`bun run budget`) | the `@noble` code in the chat chunk | #1221 (F5) |
 | The Swift binding's size per target | none | #1222 (F6) |
@@ -262,6 +262,12 @@ Each with its command, machine and date when taken, against today's figure where
 | **The social service's memory**, idle and with sockets | none | #1231 (S1), #1233 (S3) |
 | **The sockets held** by one process at a given memory and CPU | none (`social.md` estimates a few thousand) | #1233 (S3), the load measure of #1238 (Z1) |
 | Both processes on the production host under load | none | #1238 (Z1) |
+
+**Taken in #1219** (2026-12-03, the VPS, 8 cores, load average 8 to 15 from other work, so upper bounds): a release build of
+a small harness over `protocol`, three runs each; a hash is one `WorldMessage`'s message hash, its text's `string_hash`
+included, a check one `verify` of a valid signature. Native: 149 to 196 µs a hash, 0.57 to 1.60 ms a check. WASM
+(`wasm32-unknown-unknown`, release, in Node v24.21.0): 0.75 to 1.31 ms a hash, 3.8 to 11.0 ms a check. The harness is not
+committed; F5 (#1221) measures the WASM in the browser.
 
 ## 10. The notes this one amends
 
