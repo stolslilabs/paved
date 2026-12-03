@@ -15,15 +15,9 @@ use paved_chain::selector;
 use paved_chain::throttle::{Options as ThrottleOptions, Throttle};
 use paved_indexer::follow::{Depth, Indexer, Options};
 use paved_indexer::store::{Config, Store};
-use rusqlite::types::Value as SqlValue;
 use serde_json::Value;
-use std::path::Path;
 
 /// The fake node's contracts: the five, and the optional ones a scenario names (`options.contracts`).
-/// The tables this crate fills: the block log. It grows with each family of tables the store ports; the differential test
-/// compares these, and the API's golden test takes the others from the TypeScript dump.
-pub const PORTED: &[&str] = &["blocks", "events", "day_closes"];
-
 fn addresses(scenario: &Value) -> Addresses {
     let named = |name: &str, address: &str| {
         scenario["options"]["contracts"]
@@ -100,35 +94,6 @@ pub fn options(scenario: &Value) -> Options {
         recheck_depth: number("recheck", 10),
         // Every step checks the window again: no clock in the outcome.
         recheck_every: Duration::ZERO,
-    }
-}
-
-/// The tables of a scenario's TypeScript dump (`<scenario>.dump.json`) that this store does not fill yet, written into the
-/// database at `db` in place of its own: the read API is then asked about the same rows as the TypeScript one.
-pub fn load_unported(scenario: &Path, db: &str) {
-    let dump = scenario.with_extension("dump.json");
-    let dump: Value = serde_json::from_str(&std::fs::read_to_string(&dump).unwrap()).unwrap();
-    let db = rusqlite::Connection::open(db).unwrap();
-    for (table, rows) in dump["tables"].as_object().unwrap() {
-        if PORTED.contains(&table.as_str()) {
-            continue;
-        }
-        db.execute(&format!("DELETE FROM {table}"), []).unwrap();
-        for row in rows.as_array().unwrap() {
-            let row = row.as_object().unwrap();
-            let columns: Vec<&str> = row.keys().map(String::as_str).collect();
-            let marks = vec!["?"; columns.len()].join(", ");
-            let values = row.values().map(|value| match value {
-                Value::Null => SqlValue::Null,
-                Value::Number(n) => n
-                    .as_i64()
-                    .map_or_else(|| SqlValue::Real(n.as_f64().unwrap()), SqlValue::Integer),
-                Value::String(s) => SqlValue::Text(s.clone()),
-                other => panic!("{table}: a value {other}"),
-            });
-            let sql = format!("INSERT INTO {table} ({}) VALUES ({marks})", columns.join(", "));
-            db.execute(&sql, rusqlite::params_from_iter(values)).unwrap();
-        }
     }
 }
 

@@ -1,5 +1,6 @@
 {
  "status": "halted",
+ "reason": "undecodable event of challenge in block 6 (transaction 0, event 1): unknown event of challenge: selector 0x13257a90c76617d2ab53f316f486a6e1f77534af5d4b5b6109afd2e4e954b0c",
  "served": null,
  "tables": {
   "players": [

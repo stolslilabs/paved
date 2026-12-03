@@ -1,5 +1,6 @@
 {
  "status": "ok",
+ "reason": "",
  "served": 16,
  "tables": {
   "players": [
