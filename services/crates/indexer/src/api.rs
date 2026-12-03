@@ -14,6 +14,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Router;
@@ -286,34 +287,45 @@ impl AnswerCache {
         self.answers.is_empty()
     }
 
-    /// The rows of `target` at the served block (after `rewinds` rewinds, and `names` batches of names written): kept
-    /// ones, or read by `read` (and kept if they fit).
-    pub fn read(
-        &mut self,
-        served: &Header,
-        (rewinds, names): (u64, u64),
-        target: &str,
-        read: impl FnOnce() -> Result<String, Failure>,
-    ) -> Result<String, Failure> {
-        let same = self
-            .block
+    /// Whether the cache holds the answers of `served` at this epoch (`rewinds` rewinds, `names` batches of names
+    /// written).
+    fn holds(&self, served: &Header, (rewinds, names): (u64, u64)) -> bool {
+        self.block
             .as_ref()
-            .is_some_and(|(block, at, named)| block.same_block(served) && *at == rewinds && *named == names);
-        if !same {
+            .is_some_and(|(block, at, named)| block.same_block(served) && *at == rewinds && *named == names)
+    }
+
+    /// Empties the cache unless it holds the answers of `served` at this epoch.
+    fn at(&mut self, served: &Header, (rewinds, names): (u64, u64)) {
+        if !self.holds(served, (rewinds, names)) {
             self.answers.clear();
             self.order.clear();
             self.bytes = 0;
             self.block = Some((served.clone(), rewinds, names));
         }
-        if let Some(rows) = self.answers.get(target) {
+    }
+
+    /// The kept rows of `target` at the served block and epoch, if any (counted as a hit or a miss).
+    pub fn get(&mut self, served: &Header, epoch: (u64, u64), target: &str) -> Option<String> {
+        self.at(served, epoch);
+        let kept = self.answers.get(target).cloned();
+        if kept.is_some() {
             self.hits += 1;
-            return Ok(rows.clone());
+        } else {
+            self.misses += 1;
         }
-        self.misses += 1;
-        let rows = read()?;
+        kept
+    }
+
+    /// Keeps the rows of `target` read at the served block and epoch, if they fit (the oldest answers go first), and if
+    /// that block and epoch are still the cache's: rows read while the next block was served are not kept.
+    pub fn keep(&mut self, served: &Header, epoch: (u64, u64), target: &str, rows: &str) {
+        if !self.holds(served, epoch) {
+            return;
+        }
         let bytes = rows.encode_utf16().count();
-        if bytes > self.max_entry {
-            return Ok(rows);
+        if bytes > self.max_entry || self.answers.contains_key(target) {
+            return;
         }
         while self.bytes + bytes > self.max_bytes {
             let Some((oldest, size)) = self.order.pop_front() else {
@@ -322,20 +334,36 @@ impl AnswerCache {
             self.answers.remove(&oldest);
             self.bytes -= size;
         }
-        self.answers.insert(target.to_owned(), rows.clone());
+        self.answers.insert(target.to_owned(), rows.to_owned());
         self.order.push_back((target.to_owned(), bytes));
         self.bytes += bytes;
+    }
+
+    /// The rows of `target`: kept ones, or read by `read` (and kept if they fit).
+    pub fn read(
+        &mut self,
+        served: &Header,
+        epoch: (u64, u64),
+        target: &str,
+        read: impl FnOnce() -> Result<String, Failure>,
+    ) -> Result<String, Failure> {
+        if let Some(rows) = self.get(served, epoch, target) {
+            return Ok(rows);
+        }
+        let rows = read()?;
+        self.keep(served, epoch, target, &rows);
         Ok(rows)
     }
 }
 
 // --- answers ---------------------------------------------------------------------------------------------
 
-/// The read API's state: the serving state the follow loop publishes, a read-only connection to its database, the
-/// answer cache, the limiter and the allowed origins.
+/// The read API's state: the serving state the follow loop publishes, read-only connections to its database (taken in
+/// turn, so the reads of several requests run at once), the answer cache, the limiter and the allowed origins.
 pub struct Api {
     serving: watch::Receiver<Serving>,
-    db: Mutex<Connection>,
+    readers: Vec<Mutex<Connection>>,
+    next: AtomicUsize,
     pub cache: Mutex<AnswerCache>,
     limiter: Option<Mutex<RateLimiter>>,
     origins: HashSet<String>,
@@ -351,12 +379,30 @@ impl Api {
     pub fn new(serving: watch::Receiver<Serving>, db: Connection, options: &Options) -> Api {
         Api {
             serving,
-            db: Mutex::new(db),
+            readers: vec![Mutex::new(db)],
+            next: AtomicUsize::new(0),
             cache: Mutex::new(AnswerCache::new(AnswerCache::MAX_BYTES, AnswerCache::MAX_ENTRY)),
             limiter: RateLimiter::new(options.rate, options.burst).map(Mutex::new),
             origins: options.allowed_origins.iter().cloned().collect(),
             names: None,
         }
+    }
+
+    /// The API with one more read-only connection.
+    pub fn with_reader(mut self, db: Connection) -> Api {
+        self.readers.push(Mutex::new(db));
+        self
+    }
+
+    /// A free reader, else the next one in turn (waited for).
+    fn reader(&self) -> std::sync::MutexGuard<'_, Connection> {
+        for reader in &self.readers {
+            if let Ok(db) = reader.try_lock() {
+                return db;
+            }
+        }
+        let n = self.next.fetch_add(1, Ordering::Relaxed) % self.readers.len();
+        lock(&self.readers[n])
     }
 
     /// The API with the names' resolver: the player rows carry the Cartridge usernames of its cache.
@@ -408,7 +454,7 @@ impl Api {
             r#"{{"version":{API_VERSION},"status":"ok","head":{},"behind":{behind}"#,
             head_of(Some(served))
         );
-        let db = lock(&self.db);
+        let db = self.reader();
         let rows = match read {
             None => head_rows(&db, served)?,
             Some(read) => {
@@ -419,7 +465,16 @@ impl Api {
                 };
                 let names = self.names.as_deref();
                 let epoch = (serving.rewinds, names.map_or(0, Resolver::generation));
-                lock(&self.cache).read(served, epoch, &target, || read(&db, served, names))?
+                // The cache is not held while reading: other requests are answered meanwhile.
+                let kept = lock(&self.cache).get(served, epoch, &target);
+                match kept {
+                    Some(rows) => rows,
+                    None => {
+                        let rows = read(&db, served, names)?;
+                        lock(&self.cache).keep(served, epoch, &target, &rows);
+                        rows
+                    }
+                }
             }
         };
         let inner = rows.strip_prefix('{').unwrap_or("}");
@@ -549,6 +604,9 @@ mod tests {
         assert_eq!((cache.len(), cache.bytes), (0, 0)); // a rewind: emptied, and the new rows too long to keep
         cache.read(&block(2, "0xb"), (1, 0), "b", rows("{x}")).unwrap();
         assert_eq!(cache.len(), 1);
+        // Rows read at a block no longer the cache's are not kept.
+        cache.keep(&at, (0, 0), "z", "{old}");
+        assert_eq!(cache.get(&block(2, "0xb"), (1, 0), "z"), None);
         // Names written: the answers kept before lack them.
         assert_eq!(cache.read(&block(2, "0xb"), (1, 1), "b", rows("{y}")).unwrap(), "{y}");
     }

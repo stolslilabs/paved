@@ -88,9 +88,12 @@ pub fn start(
         chain_id: setup.deployment.chain_id.clone(),
     };
     let mut indexer = Indexer::new(chain(&setup)?, store, &config, setup.follow).map_err(|e| e.to_string())?;
-    // The API's own connection, read-only: the follow loop is the one writer.
-    let reader = Connection::open_with_flags(&setup.db, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
-    let mut api = Api::new(indexer.serving(), reader, &setup.api);
+    // The API's own connections, read-only (the follow loop is the one writer), one per core: their reads run at once.
+    let reader = || Connection::open_with_flags(&setup.db, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string());
+    let mut api = Api::new(indexer.serving(), reader()?, &setup.api);
+    for _ in 1..std::thread::available_parallelism().map_or(1, usize::from) {
+        api = api.with_reader(reader()?);
+    }
     // Display names (N1): looked up in the background, cached in the database. Never in the follow loop.
     let resolver = match &setup.names {
         None => None,
