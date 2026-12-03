@@ -72,6 +72,8 @@ const REVIEWED: Record<string, { reads: string[]; why: string }> = {
     why: "ROOT, then deploy.sh devnet (the devnet scenario only, PAVED_DEVNET)",
   },
   "packages/app/scripts/direction-renders.ts": { reads: [], why: "a capture script run by hand: not part of the app's build" },
+  "packages/indexer/test/rust/paths.ts": { reads: [], why: "the Rust builds of a harness run by hand (test:rust): not the test task's" },
+  "packages/indexer/vitest.rust.config.ts": { reads: [], why: "a harness run by hand (test:rust): not the test task's" },
 };
 
 /** The text of a source without its comments (a `//` to the end of the line, the lines of a block comment). */
