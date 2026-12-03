@@ -710,6 +710,10 @@
           {
             "name": "outcome",
             "type": "core::felt252"
+          },
+          {
+            "name": "rival_id",
+            "type": "core::felt252"
           }
         ],
         "outputs": [],

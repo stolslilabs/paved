@@ -16,7 +16,7 @@ the `Engine` class), #1189 (B5, the layouts), #1185 (B1, the XP) and #1187 (B3, 
 |---|---:|---|
 | `Arena.start(defender)` | 2 | one read of the defender's snapshot (`Village.active_layout`, or `Story.level` for an NPC), then one `Matchmaker.start_attack` (the drawn match checked, the shield, the hold, the start, or the match cancelled); one VRF word gives the whole deck; the board is laid by one library call to `Engine` |
 | `Arena.play(discard, orientation, x, y)` | 0 | the tile in hand built or discarded by one library call to `Engine` on the attack's game (placement, assessment, the running score); the next tile enters the view |
-| the end (the last `play`, or `surrender`) | 1 from `Arena`, 2 from `Matchmaker` | the stars from the score against the snapshot's; `Matchmaker.settle(attacker, stars)` moves the crowns and the shield, then one `Account.grant` (`Spoils`: the stars' XP, the chest, the league) and one `Missions.report` (`Herald`: the attack, its stars, the win, the three stars) |
+| the end (the last `play`, or `surrender`) | 1 from `Arena`, 2 from `Matchmaker` | the stars from the score against the snapshot's; `Matchmaker.settle(attacker, stars)` moves the crowns and the shield, then one `Account.grant` (`Spoils`: the stars' XP, the chest, the league) and one `Missions.report_outcome` (`Herald`: the attack, its stars, the win, the three stars, the league groups reached) |
 
 - **No replay.** Each move runs on chain on the engine, so the running score is the attack's score (section 7).
 - **The deck from one VRF word**, extended by Poseidon, as game-core's `attackDeck`: the order is fixed at the start.
@@ -115,8 +115,11 @@ The last move (the deck played out) or `surrender`:
      settlement (the chest's chance of Cobbles). A 0-star attack has no spoils: no call.
    - **one `Missions.report_outcome`** (`Herald`): the mode (attack), the stars and the flags (won, three stars) in
      one felt; `Missions` counts the PvP tasks and the day's and week's PvP ledger (v1's `report_pvp`, which goes).
-3. **Rare paths keep their own calls**: a season's close pays its league credit (`credit_league`), and a village entering
-   a league group for the first time in the season reports it (`report_league`), as v1.
+3. **A league group reached rides on the `Herald`'s call**: the outcome carries the attacker's new peak and the defender's
+   (`league`, `rival_league`, 0 when no village entered a group the season had not reached) and the defender's id, and
+   `Missions` counts them in the same call (v1 called `report_league` once per village). Only the issue's exception keeps
+   its own call: a season's close pays its league credit (`credit_league`). An NPC attack, which counts for no task while
+   `MISSIONS_COUNT_NPC` is false, calls `Missions` only when the attacker entered a group (`FLAG_UNCOUNTED`).
 
 An attack on an NPC village moves the attacker's crowns only, and reports nothing to `Account` or `Missions` while
 `MISSIONS_COUNT_NPC` is false (v1's rule: an NPC attack gave no reward). The call counts of the acceptance are those of
@@ -172,15 +175,17 @@ walked, no move is stored.
 **Calls**, counted in `paved::tests::arena` (each callee mocked once at an address with no contract, so a second call, or a
 call to anything else there, fails): `start` 2 (`Village.active_layout` or `Story.level`, then `Matchmaker.start_attack`;
 the VRF provider apart), each `play` 0, the end 1 from `Arena` (`settle`) and 2 from `Matchmaker` on a win (`Account.grant`,
-`Missions.report_outcome`), 1 at 0 stars (no spoils). `test_arena_calls_start_2_play_0_end_1`, `test_matchmaker_end_calls_2`.
+`Missions.report_outcome`), 1 at 0 stars (no spoils), and the same when a village enters a league group in the season
+(`test_matchmaker_end_calls_2_when_a_league_group_is_reached`: Alice 390 to 422, Bob 390 to 410 by a defence).
+`test_arena_calls_start_2_play_0_end_1`, `test_matchmaker_end_calls_2`.
 
 **Sizes** (release CASM, `scripts/class-sizes.sh`, main `632c9b63a` against this change; the line is 73,728):
 
 | Class | Main | This change |
 |---|---:|---:|
 | `Arena` | 65,994 | 18,065 |
-| `Matchmaker` | 35,613 | 36,514 |
-| `Missions` | 36,766 | 36,945 |
+| `Matchmaker` | 35,613 | 36,512 |
+| `Missions` | 36,766 | 37,222 |
 
 Open point 1, `Arena` and `Village` in one class: the two classes are 18,065 and 10,827 on `Engine`; merged they would share
 the owner, the upgrade, the engine's host and the dispatchers (a few thousand felts), so about 25,000 to 29,000, far under the
@@ -191,14 +196,14 @@ against v1's (`paved::tests::arena` at `632c9b63a`, its committed ceilings' meas
 
 | Call | v1 | v2 | |
 |---|---:|---:|---|
-| `start`, a layout of 26 tiles | 13,182,634 | 26,653,292 (z68) | the deck of 32 ordered (37 Poseidons) and written, the board laid by `Engine` on a kept game |
+| `start`, a layout of 26 tiles | 13,182,634 | 26,127,222 (z68) | the deck of 32 ordered (37 Poseidons) and written, the board laid by `Engine` on a kept game |
 | a move | 4,281,619 | 7,729,529 (z69) | the engine's whole move (placement, assessment) instead of a fit check and a VRF draw |
-| the end (the last move) | 245,468,090 | 15,616,607 (z70) | no replay; `settle` with the spoils and the report |
-| `surrender` | 3,281,829 | 3,193,611 (z71) | |
+| the end (the last move) | 245,468,090 | 15,654,996 (z70) | no replay; `settle` with the spoils and the report |
+| `surrender` | 3,281,829 | 3,118,820 (z71) | |
 | a whole attack of 26 moves | about 366,000,000 | about 235,000,000 | start + 25 moves + the end |
 
-`Matchmaker.settle` (z20) 4,996,496 -> 6,160,227 and across a season's end (z32) 6,140,608 -> 7,585,743: the spoils' call to
-`Account` (XP and chest in one grant); `report_outcome` (z40) 1,096,190, under the ceiling `report_pvp` had.
+`Matchmaker.settle` (z20) 4,996,496 -> 6,198,616 and across a season's end (z32) 6,140,608 -> 7,624,132: the spoils' call to
+`Account` (XP and chest in one grant); `report_outcome` (z40) 1,121,339, under the ceiling `report_pvp` had.
 
 **Parity**: `contracts/fixtures/attack.json` (`packages/game-core/scripts/attack-fixture.ts`): 21 decks from a random word
 (the starters at level 1, the Town Hall alone at levels 1 to 10, NPC decks with no slots), 144 star cases round the

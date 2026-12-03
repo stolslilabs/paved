@@ -211,9 +211,9 @@ pub const CEILING_MM_JOIN: u128 = 908127;
 pub const CEILING_MM_SEARCH: u128 = 2922327;
 pub const CEILING_MM_NEXT: u128 = 3517780;
 pub const CEILING_MM_START: u128 = 4860290;
-// #1190 (B6): z20 and z32 measured again (6,160,227 and 7,585,743): a win's settlement grants the
+// #1190 (B6): z20 and z32 measured again (6,198,616 and 7,624,132): a win's settlement grants the
 // spoils in `Account` (one call) and reports through `Missions.report_outcome` (`Herald`).
-pub const CEILING_MM_SETTLE: u128 = 6468239;
+pub const CEILING_MM_SETTLE: u128 = 6508547;
 pub const CEILING_MM_RELEASE: u128 = 2091957;
 // XP-LEVEL (#641): every game over credits its XP in the account write it already made, with one
 // `XpGained` (+128,110 on g, i, l, s, x and z6, +148,710 on k and y); every call that reads the
@@ -277,12 +277,12 @@ pub const CEILING_ACTIVE_LAYOUT_VIEW: u128 = 502897;
 // z68 to z71: the attack v2 (#1190, B6, `docs/architecture/pvp-attacks.md`, test profile, snforge
 // 0.64.0), measured + 5 %: the start on a layout of 26 tiles (a Town Hall at level 10, a deck of
 // 32), a move (a stop beside the Town Hall), the end (the 26th move of a deck of 26, with
-// `Matchmaker.settle`, the spoils and the report), and a surrender: 26,653,292, 7,729,529,
-// 15,616,607 and 3,193,611 (2026-12-03).
-pub const CEILING_ARENA_START: u128 = 27985957;
+// `Matchmaker.settle`, the spoils and the report), and a surrender: 26,127,222, 7,729,529,
+// 15,654,996 and 3,118,820 (2026-12-03).
+pub const CEILING_ARENA_START: u128 = 27433584;
 pub const CEILING_ARENA_MOVE: u128 = 8116006;
-pub const CEILING_ARENA_END: u128 = 16397438;
-pub const CEILING_ARENA_SURRENDER: u128 = 3353292;
+pub const CEILING_ARENA_END: u128 = 16437746;
+pub const CEILING_ARENA_SURRENDER: u128 = 3274761;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4868005;
@@ -308,7 +308,7 @@ pub const CEILING_AVATAR_RENAME_PAID: u128 = 4860068;
 // with a reward and a reset. Measured on the VPS (snforge 0.64.0, test profile) + 5 %, rounded up.
 // PVP-ATTACKS (#643): z32 measured again (6,140,608): the hold given back first, read by both
 // rolls.
-pub const CEILING_MM_SETTLE_SEASON_END: u128 = 7965031;
+pub const CEILING_MM_SETTLE_SEASON_END: u128 = 8005339;
 // z34 to z42: every other new call of LEAGUES, measured alone (+ 5 %; z32 to z35 and z38 again
 // after the calendar seasons, whose table of 200 events a binary search reads): the season clock
 // set, the views `current_season`, `season_clock`, `league_record`, `league`, and `Setup`'s
@@ -325,7 +325,9 @@ pub const CEILING_MM_LEAGUE: u128 = 1202309;
 // #1188 (B4): measured 646,430 (+11,294 on main): the purse's `shop` field, packed and unpacked
 // with every write of the slot. Reset to measured + 5 %.
 pub const CEILING_CREDIT_LEAGUE: u128 = 678752;
-pub const CEILING_REPORT_PVP: u128 = 1121073;
+// #1190 (B6): z40 measured again (1,121,339): `report_outcome` (`Herald`) reads the two league
+// groups it carries.
+pub const CEILING_REPORT_PVP: u128 = 1177406;
 pub const CEILING_PVP_PROGRESS: u128 = 207493;
 // #1182 (A4): measured 1670926: the claim's call to the purse, or the level's to `Missions`.
 pub const CEILING_CLAIM_PVP_QUEST: u128 = 1754473;
@@ -1683,7 +1685,7 @@ fn test_gas_z40_report_pvp() {
     let herald = IHeraldDispatcher { contract_address: setup };
     let three = OutcomeTrait::attack(3).pack();
     let before = get_available_gas();
-    herald.report_outcome(PLAYER().into(), three);
+    herald.report_outcome(PLAYER().into(), three, 0);
     let after = get_available_gas();
     report("z40_report_pvp", before - after, CEILING_REPORT_PVP);
 }
@@ -1694,7 +1696,7 @@ fn test_gas_z41_pvp_progress() {
     let setup = setup_for_leagues();
     let league = IMissionsLeagueDispatcher { contract_address: setup };
     IHeraldDispatcher { contract_address: setup }
-        .report_outcome(PLAYER().into(), OutcomeTrait::attack(3).pack());
+        .report_outcome(PLAYER().into(), OutcomeTrait::attack(3).pack(), 0);
     let before = get_available_gas();
     let day = league.pvp_progress(PLAYER().into(), 1, START_MM / DAY);
     let after = get_available_gas();
@@ -1715,7 +1717,7 @@ fn test_gas_z42_claim_pvp_quest() {
     let cobbles = IMissionsCobblesDispatcher { contract_address: setup };
     cobbles.set_quest_cobbles(50, 10);
     IHeraldDispatcher { contract_address: setup }
-        .report_outcome(PLAYER().into(), OutcomeTrait::attack(3).pack());
+        .report_outcome(PLAYER().into(), OutcomeTrait::attack(3).pack(), 0);
     start_cheat_caller_address(setup, PLAYER());
     let before = get_available_gas();
     cobbles.claim_quest(50, START_MM / DAY);

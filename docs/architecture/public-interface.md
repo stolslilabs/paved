@@ -1565,9 +1565,11 @@ attack started, or the match cancelled when not `playable`) replaces `start_atta
 `cancel_match`; `settle(attacker, stars)` keeps its signature and calls `Account.grant` (the `Spoils` of the stars; none at 0
 stars) and `Missions.report_outcome` (the `Herald`). `Matchmaker` must be a reporter of `Account`.
 
-`Missions`: `report_outcome(player_id, outcome: felt252)` (`IHerald`, a reporter only: `outcome` is the tally in the low half,
-then `mode` [0, 8), `stars` [8, 16), `flags` [16, 24) in the high half; mode 1 an attack, flags 1 won, 2 three stars; another
-mode `'Herald: invalid mode'`) replaces `report_pvp(player_id, stars)`.
+`Missions`: `report_outcome(player_id, outcome: felt252, rival_id: felt252)` (`IHerald`, a reporter only: `outcome` is the
+tally in the low half, then `mode` [0, 8), `stars` [8, 16), `flags` [16, 24), `league` [24, 32), `rival_league` [32, 40) in the
+high half; mode 1 an attack; flags 1 won, 2 three stars, 32 uncounted (groups only); `league` and `rival_league` the new peak
+of the player and of `rival_id` when each entered a league group, 0 none; another mode `'Herald: invalid mode'`) replaces
+`report_pvp(player_id, stars)`; `Matchmaker.settle` no longer calls `report_league` (kept for other reporters).
 
 **Removed**: `Arena.expire`, `Arena.deck`, `Arena.moves` (the moves are the `AttackPlayed` events), `Matchmaker.cancel_match`,
 `Missions.report_pvp`. `@paved/chain` keeps the frozen v1 `Arena` ABI (`packages/chain/src/legacy/`) for the v1 client.

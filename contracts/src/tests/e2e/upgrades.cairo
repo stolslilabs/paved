@@ -400,7 +400,7 @@ fn test_upgrade_layout_pins_setup_components_by_name() {
     start_cheat_caller_address(setup, REPORTER());
     let league = IMissionsLeagueDispatcher { contract_address: setup };
     IHeraldDispatcher { contract_address: setup }
-        .report_outcome(player, OutcomeTrait::attack(3).pack());
+        .report_outcome(player, OutcomeTrait::attack(3).pack(), 0);
     league.report_league(player, 1);
     stop_cheat_caller_address(setup);
     // An attack's spoils on `Account` (`Missions` its reporter): 100 cobbles and a basic chest

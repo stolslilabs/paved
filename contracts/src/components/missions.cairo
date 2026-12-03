@@ -32,7 +32,7 @@ pub mod MissionsComponent {
         schedule_kind, week_of,
     };
     use paved::ports::access::AccessPort;
-    use paved::ports::herald::{FLAG_THREE_STARS, FLAG_WON, MODE_ATTACK, Outcome};
+    use paved::ports::herald::{FLAG_THREE_STARS, FLAG_UNCOUNTED, FLAG_WON, MODE_ATTACK, Outcome};
     use paved::ports::purse::PursePort;
     use paved::ports::spoils::{Spoils as RunSpoils, SpoilsPort};
     use paved::purse::errors;
@@ -688,13 +688,28 @@ pub mod MissionsComponent {
         /// (`MODE_ATTACK`, `Matchmaker`'s) counts the PvP missions of its stars (0 to 3) and
         /// flags; the other modes are refused until their issues build them.
         #[inline(always)]
-        fn herald(ref self: ComponentState<TContractState>, player_id: felt252, outcome: Outcome) {
+        fn herald(
+            ref self: ComponentState<TContractState>,
+            player_id: felt252,
+            outcome: Outcome,
+            rival_id: felt252,
+        ) {
             // [Check] Caller is a reporter (`Matchmaker`), an attack, at most three stars
             let mut contract = self.get_contract_mut();
             Access::assert_reporter(@contract, get_caller_address());
             assert(outcome.mode == MODE_ATTACK, errors::INVALID_MODE);
             let stars = outcome.stars;
             assert(stars <= 3, errors::INVALID_STARS);
+            // [Effect] The league groups either player reached (#917), in the same call (#1190)
+            if outcome.league != 0 {
+                self.reach_league(player_id, outcome.league);
+            }
+            if outcome.rival_league != 0 {
+                self.reach_league(rival_id, outcome.rival_league);
+            }
+            if outcome.flags & FLAG_UNCOUNTED != 0 {
+                return;
+            }
             // [Effect] quiver's progress, for the player the reporter names
             let mut quests: Array<QuestProgress> = array![
                 QuestProgress { task_id: constants::TASK_PVP_ATTACK, count: 1 },
@@ -742,8 +757,16 @@ pub mod MissionsComponent {
         #[inline(always)]
         fn report_league(ref self: ComponentState<TContractState>, player_id: felt252, league: u8) {
             // [Check] Caller is a reporter (`Matchmaker`); `groups_of` refuses a league past Legend
-            let mut contract = self.get_contract_mut();
-            Access::assert_reporter(@contract, get_caller_address());
+            let contract = self.get_contract();
+            Access::assert_reporter(contract, get_caller_address());
+            self.reach_league(player_id, league);
+        }
+
+        /// `player_id` reached `league`: when its group passes the most the player has reached
+        /// in a lifetime, that count rises to it, with quiver's progress of task 23. The caller
+        /// has checked the reporter.
+        fn reach_league(ref self: ComponentState<TContractState>, player_id: felt252, league: u8) {
+            // `groups_of` refuses a league past Legend
             let groups = groups_of(league);
             // [Effect] A group never reached before: the lifetime count, then quiver's progress
             let had = self.league_groups.read(player_id);
@@ -751,6 +774,7 @@ pub mod MissionsComponent {
                 return;
             }
             self.league_groups.write(player_id, groups);
+            let mut contract = self.get_contract_mut();
             let mut achievement = Achievement::get_component_mut(ref contract);
             achievement.progress(player_id, constants::TASK_LEAGUE_REACHED, (groups - had).into());
         }

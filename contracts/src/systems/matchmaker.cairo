@@ -121,8 +121,9 @@ pub trait IMatchmaker<TContractState> {
     /// Settles the started attack of `attacker` with its stars (0 to 3): the hold given back
     /// (`CrownsReleased`), the crowns move and the match ends; then (#1190) one call to `Account`
     /// (`Spoils`: the stars' XP and chest, the attacker's league; none at 0 stars) and one to
-    /// `Missions` (`Herald`: the attack, its stars and flags), not for an NPC attack while
-    /// `MISSIONS_COUNT_NPC` is false. An operator only. Emits `CrownsSettled`.
+    /// `Missions` (`Herald`: the attack, its stars and flags, and the league groups either village
+    /// reached), the spoils not for an NPC attack while `MISSIONS_COUNT_NPC` is false. An operator
+    /// only. Emits `CrownsSettled`.
     fn settle(ref self: TContractState, attacker: ContractAddress, stars: u8) -> Settlement;
     /// Sets a village's crowns, after its season roll; the leagues it reaches count for no
     /// league mission (only a settlement reports them). An operator only.
@@ -182,7 +183,9 @@ pub mod Matchmaker {
     };
     use paved::matchmaker::crowns::{Settlement, cost_of, offer_of};
     use paved::matchmaker::leagues::{MISSIONS_COUNT_NPC, POOL_CROWNS_CAP, groups_of, league_of};
-    use paved::ports::herald::{IHeraldDispatcher, IHeraldDispatcherTrait, OutcomeTrait};
+    use paved::ports::herald::{
+        FLAG_UNCOUNTED, IHeraldDispatcher, IHeraldDispatcherTrait, OutcomeTrait,
+    };
     use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, SpoilsTrait};
     use paved::systems::account::{IPurseDispatcher, IPurseDispatcherTrait};
     use paved::systems::missions::{
@@ -513,7 +516,6 @@ pub mod Matchmaker {
             let npc = is_npc_address(defender);
             let season = self.seasonable.season_now();
             let mut credits: Array<Credit> = array![];
-            let mut groups: Array<(ContractAddress, u8)> = array![];
             self.roll_village(attacker, season, ref credits);
             if !npc {
                 self.roll_village(defender, season, ref credits);
@@ -527,29 +529,37 @@ pub mod Matchmaker {
                 self.bucketable.follow(defender, pool_crowns(outcome.defender));
             }
             // [Effect] The attack counted, the leagues reached; the match ends
-            self.climb_village(attacker, outcome.attacker, true, ref groups);
-            if !npc {
-                self.climb_village(defender, outcome.defender, false, ref groups);
-            }
+            let peak = self.climb_village(attacker, outcome.attacker, true);
+            let rival_peak = if npc {
+                0
+            } else {
+                self.climb_village(defender, outcome.defender, false)
+            };
             self
                 .write_match(
                     attacker, Match { opponent: Zero::zero(), offer: 0, cost: 0, started: false },
                 );
-            // [Interaction] The Cobbles owed and the groups reached for the first time this season
-            // (rare paths, in `Missions`); then (#1190, an attack on an NPC only if
-            // `MISSIONS_COUNT_NPC`) the spoils of the stars, one call to `Account` (none at 0
-            // stars), and the attack's report, one call to `Missions`
+            // [Interaction] The Cobbles a season's close owes (a rare path, in `Missions`); then
+            // (#1190) the spoils of the stars, one call to `Account` (none at 0 stars, none for an
+            // NPC attack while `MISSIONS_COUNT_NPC` is false), and one call to `Missions`: the
+            // attack's report (`Herald`), which carries the league groups either village reached
+            // for the first time this season. An NPC attack not counted reports only a group
             self.pay(credits);
-            self.report_groups(groups);
-            if !npc || MISSIONS_COUNT_NPC {
-                let player_id: felt252 = attacker.into();
-                let spoils = spoils(stars, league_of(outcome.attacker));
-                if stars != 0 {
-                    ISpoilsDispatcher { contract_address: self.purse.read() }
-                        .grant(player_id, spoils.pack());
-                }
+            let counted = !npc || MISSIONS_COUNT_NPC;
+            let player_id: felt252 = attacker.into();
+            if counted && stars != 0 {
+                ISpoilsDispatcher { contract_address: self.purse.read() }
+                    .grant(player_id, spoils(stars, league_of(outcome.attacker)).pack());
+            }
+            let mut report = OutcomeTrait::attack(stars);
+            report.league = peak;
+            report.rival_league = rival_peak;
+            if !counted {
+                report.flags += FLAG_UNCOUNTED;
+            }
+            if counted || peak != 0 {
                 IHeraldDispatcher { contract_address: self.missions.read() }
-                    .report_outcome(player_id, OutcomeTrait::attack(stars).pack());
+                    .report_outcome(player_id, report.pack(), defender.into());
             }
             outcome
         }
@@ -858,35 +868,22 @@ pub mod Matchmaker {
         }
 
         /// Records a settled `village` at `crowns` (#644): its attack counted if `attack`, the
-        /// leagues it reached. When they enter a group the season had not reached, the village and
-        /// its new peak are appended to `groups`, for `Missions`' lifetime league missions (#917).
+        /// leagues it reached. Returns its new peak when it enters a group the season had not
+        /// reached (for `Missions`' lifetime league missions, #917, in the `Herald`'s report), else
+        /// 0.
         fn climb_village(
-            ref self: ContractState,
-            village: ContractAddress,
-            crowns: u32,
-            attack: bool,
-            ref groups: Array<(ContractAddress, u8)>,
-        ) {
+            ref self: ContractState, village: ContractAddress, crowns: u32, attack: bool,
+        ) -> u8 {
             let reached = self.leagueable.climb(village, crowns, attack);
             if reached.len() == 0 {
-                return;
+                return 0;
             }
             let before = *reached.at(0).league - 1;
             let peak = *reached.at(reached.len() - 1).league;
             if groups_of(peak) > groups_of(before) {
-                groups.append((village, peak));
-            }
-        }
-
-        /// Reports each village's new peak in `groups` to `Missions` (`report_league`, `Matchmaker`
-        /// a reporter there), which counts the groups reached for the first time in a lifetime.
-        fn report_groups(ref self: ContractState, groups: Array<(ContractAddress, u8)>) {
-            if groups.len() == 0 {
-                return;
-            }
-            let missions = IMissionsLeagueDispatcher { contract_address: self.missions.read() };
-            for (village, league) in groups {
-                missions.report_league(village.into(), league);
+                peak
+            } else {
+                0
             }
         }
 

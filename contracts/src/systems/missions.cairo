@@ -488,8 +488,10 @@ pub mod Missions {
     /// (`PvpProgress`) and quiver's `QuestProgressed` for tasks 19 to 22.
     #[abi(embed_v0)]
     impl MissionsHeraldImpl of IHerald<ContractState> {
-        fn report_outcome(ref self: ContractState, player_id: felt252, outcome: felt252) {
-            self.missions.herald(player_id, OutcomeTrait::unpack(outcome));
+        fn report_outcome(
+            ref self: ContractState, player_id: felt252, outcome: felt252, rival_id: felt252,
+        ) {
+            self.missions.herald(player_id, OutcomeTrait::unpack(outcome), rival_id);
         }
     }
 

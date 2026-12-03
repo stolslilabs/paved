@@ -1369,7 +1369,7 @@ fn pvp_report(setup: ContractAddress, player: ContractAddress, time: u64, stars:
     start_cheat_block_timestamp_global(time);
     start_cheat_caller_address(setup, REPORTER());
     IHeraldDispatcher { contract_address: setup }
-        .report_outcome(player.into(), OutcomeTrait::attack(stars).pack());
+        .report_outcome(player.into(), OutcomeTrait::attack(stars).pack(), 0);
     stop_cheat_caller_address(setup);
 }
 
@@ -1496,14 +1496,14 @@ fn test_cobbles_report_pvp_by_a_reporter_only_and_saturates() {
     let herald = IHeraldSafeDispatcher { contract_address: setup };
     let three = OutcomeTrait::attack(3).pack();
     as_caller(setup, ANYONE());
-    assert_eq!(error_of(herald.report_outcome(PLAYER().into(), three)), 'Quest: not reporter');
+    assert_eq!(error_of(herald.report_outcome(PLAYER().into(), three, 0)), 'Quest: not reporter');
     stop_cheat_caller_address(setup);
     as_caller(setup, REPORTER());
     let four = OutcomeTrait::attack(4).pack();
-    assert_eq!(error_of(herald.report_outcome(PLAYER().into(), four)), 'Setup: invalid stars');
+    assert_eq!(error_of(herald.report_outcome(PLAYER().into(), four, 0)), 'Setup: invalid stars');
     // #1190: a mode not built yet is refused
-    let other = Outcome { mode: 2, tally: 0, stars: 0, flags: 0 }.pack();
-    assert_eq!(error_of(herald.report_outcome(PLAYER().into(), other)), 'Herald: invalid mode');
+    let other = Outcome { mode: 2, ..Default::default() }.pack();
+    assert_eq!(error_of(herald.report_outcome(PLAYER().into(), other, 0)), 'Herald: invalid mode');
     stop_cheat_caller_address(setup);
     // Before week 0 there is no week: the day only
     pvp_report(setup, PLAYER(), DAY, 1);

@@ -31,6 +31,9 @@ use paved::estate::rules::hall_byte;
 use paved::level::curve::XP_ATTACK;
 use paved::matchmaker::crowns::{Settlement, cost_of, offer_of, prize_of};
 use paved::mocks::vrf::MockVrfProvider::MOCK_TAG;
+use paved::ports::herald::{
+    FLAG_UNCOUNTED, IHeraldDispatcher, IHeraldDispatcherTrait, MODE_ATTACK, Outcome, OutcomeTrait,
+};
 use paved::ports::spoils::Spoils;
 use paved::systems::account::{IAccountDispatcher, IAccountDispatcherTrait, Purse, PursePacking};
 use paved::systems::arena::Arena::Event as ArenaEvent;
@@ -1175,6 +1178,74 @@ fn test_matchmaker_end_calls_2() {
     matchmaker.start_attack(CAROL(), defender, true);
     mock_call(MISSIONS_X(), selector!("report_outcome"), (), 1);
     matchmaker.settle(CAROL(), 0);
+}
+
+/// Season 1 starts at the March equinox of 2027 (`matchmaker_system`'s `SEASON_START`).
+const SEASON_START: u64 = 1805574281;
+
+/// A `Matchmaker` calling `Account` and `Missions` at addresses with no contract, its season clock
+/// set; Alice and Bob joined and given `alice` and `bob` crowns in season 1 (no season to close),
+/// their shields released, and Alice's attack on Bob started.
+fn league_matchmaker(alice: u32, bob: u32) -> IMatchmakerDispatcher {
+    start_cheat_block_timestamp_global(START);
+    let provider = deploy("MockVrfProvider", array![]);
+    let address = deploy(
+        "Matchmaker",
+        array![OWNER().into(), MISSIONS_X().into(), ACCOUNT_X().into(), provider.into()],
+    );
+    let matchmaker = IMatchmakerDispatcher { contract_address: address };
+    start_cheat_caller_address(address, OWNER());
+    let admin = IMatchmakerAdminDispatcher { contract_address: address };
+    admin.set_operator(OPERATOR(), true);
+    admin.set_season_clock(SEASON_START);
+    start_cheat_block_timestamp_global(SEASON_START);
+    start_cheat_caller_address(address, OPERATOR());
+    matchmaker.join(ALICE());
+    matchmaker.join(BOB());
+    matchmaker.set_crowns(ALICE(), alice);
+    matchmaker.set_crowns(BOB(), bob);
+    start_cheat_block_timestamp_global(SEASON_START + INITIAL_SHIELD);
+    matchmaker.release_shields(2);
+    tx('S1');
+    start_cheat_caller_address(address, ALICE());
+    assert(matchmaker.search() == BOB(), 'not bob');
+    start_cheat_caller_address(address, OPERATOR());
+    matchmaker.start_attack(ALICE(), BOB(), true);
+    matchmaker
+}
+
+/// A league group reached in a settlement rides on the `Herald`'s one call: a win that enters a
+/// group still makes 2 calls from `Matchmaker`, a defence that enters one makes 1 (#1190's review).
+#[test]
+fn test_matchmaker_end_calls_2_when_a_league_group_is_reached() {
+    // Alice 390 (Unranked) wins 3 stars on Bob 420: 422, Bronze III, her first group
+    let matchmaker = league_matchmaker(390, 420);
+    mock_call(ACCOUNT_X(), selector!("grant"), 20_u64, 1);
+    mock_call(MISSIONS_X(), selector!("report_outcome"), (), 1);
+    let outcome = matchmaker.settle(ALICE(), 3);
+    assert_eq!(outcome.attacker, 422);
+    // Bob 390 defends against Alice 400: Alice's 0-star cost goes to Bob, 410, his first group
+    let matchmaker = league_matchmaker(400, 390);
+    mock_call(MISSIONS_X(), selector!("report_outcome"), (), 1);
+    let outcome = matchmaker.settle(ALICE(), 0);
+    assert!(outcome.defender >= 400);
+}
+
+/// `Missions` counts the groups the `Herald`'s report carries, the player's and its rival's, and
+/// no task of an uncounted game.
+#[test]
+fn test_herald_reports_the_league_groups() {
+    let world = world();
+    let report = Outcome {
+        mode: MODE_ATTACK, tally: 0, stars: 3, flags: FLAG_UNCOUNTED, league: 1, rival_league: 4,
+    };
+    start_cheat_caller_address(world.missions, world.matchmaker.contract_address);
+    IHeraldDispatcher { contract_address: world.missions }
+        .report_outcome(ALICE().into(), report.pack(), BOB().into());
+    let league = IMissionsLeagueDispatcher { contract_address: world.missions };
+    assert_eq!(league.league_groups(ALICE().into()), 1);
+    assert_eq!(league.league_groups(BOB().into()), 2);
+    assert_eq!(league.pvp_progress(ALICE().into(), DAILY, START / DAY), Default::default());
 }
 
 // Storage pinned by name (`docs/architecture/upgrades.md`)
