@@ -15,38 +15,51 @@ use paved_chain::selector;
 use paved_chain::throttle::{Options as ThrottleOptions, Throttle};
 use paved_indexer::follow::{Depth, Indexer, Options};
 use paved_indexer::store::{Config, Store};
+use rusqlite::types::Value as SqlValue;
 use serde_json::Value;
+use std::path::Path;
 
-fn addresses() -> Addresses {
+/// The fake node's contracts: the five, and the optional ones a scenario names (`options.contracts`).
+/// The tables this crate fills: the block log. It grows with each family of tables the store ports; the differential test
+/// compares these, and the API's golden test takes the others from the TypeScript dump.
+pub const PORTED: &[&str] = &["blocks", "events", "day_closes"];
+
+fn addresses(scenario: &Value) -> Addresses {
+    let named = |name: &str, address: &str| {
+        scenario["options"]["contracts"]
+            .as_array()
+            .is_some_and(|names| names.iter().any(|n| n == name))
+            .then(|| address.into())
+    };
     Addresses {
         challenge: fake::CHALLENGE.into(),
         account: fake::ACCOUNT.into(),
         missions: fake::MISSIONS.into(),
         economy: fake::ECONOMY.into(),
         collection: Some(fake::COLLECTION.into()),
-        arena: None,
-        vault: None,
-        avatar: None,
+        arena: named("arena", fake::ARENA),
+        vault: named("vault", fake::VAULT),
+        avatar: named("avatar", fake::AVATAR),
     }
 }
 
-/// `testing/setup.ts`'s CONFIG: the fake node's contracts, from block 1.
-pub fn config() -> Config {
+/// `testing/setup.ts`'s CONFIG: the fake node's contracts, from block 1 (with the scenario's optional ones).
+pub fn config(scenario: &Value) -> Config {
     Config {
-        addresses: addresses(),
+        addresses: addresses(scenario),
         from: 1,
         chain_id: fake::CHAIN_ID.into(),
     }
 }
 
-pub fn chain(node: &FakeNode) -> Chain {
+pub fn chain(node: &FakeNode, scenario: &Value) -> Chain {
     let rpc = HttpRpc::new(node.url(), Duration::from_secs(5)).unwrap();
     let options = ThrottleOptions {
         base_wait: Duration::from_millis(1),
         max_wait: Duration::from_millis(5),
         ..ThrottleOptions::new(8)
     };
-    Chain::new(rpc, &addresses(), Throttle::new(options))
+    Chain::new(rpc, &addresses(scenario), Throttle::new(options))
 }
 
 fn source(name: &str) -> Source {
@@ -90,11 +103,40 @@ pub fn options(scenario: &Value) -> Options {
     }
 }
 
+/// The tables of a scenario's TypeScript dump (`<scenario>.dump.json`) that this store does not fill yet, written into the
+/// database at `db` in place of its own: the read API is then asked about the same rows as the TypeScript one.
+pub fn load_unported(scenario: &Path, db: &str) {
+    let dump = scenario.with_extension("dump.json");
+    let dump: Value = serde_json::from_str(&std::fs::read_to_string(&dump).unwrap()).unwrap();
+    let db = rusqlite::Connection::open(db).unwrap();
+    for (table, rows) in dump["tables"].as_object().unwrap() {
+        if PORTED.contains(&table.as_str()) {
+            continue;
+        }
+        db.execute(&format!("DELETE FROM {table}"), []).unwrap();
+        for row in rows.as_array().unwrap() {
+            let row = row.as_object().unwrap();
+            let columns: Vec<&str> = row.keys().map(String::as_str).collect();
+            let marks = vec!["?"; columns.len()].join(", ");
+            let values = row.values().map(|value| match value {
+                Value::Null => SqlValue::Null,
+                Value::Number(n) => n
+                    .as_i64()
+                    .map_or_else(|| SqlValue::Real(n.as_f64().unwrap()), SqlValue::Integer),
+                Value::String(s) => SqlValue::Text(s.clone()),
+                other => panic!("{table}: a value {other}"),
+            });
+            let sql = format!("INSERT INTO {table} ({}) VALUES ({marks})", columns.join(", "));
+            db.execute(&sql, rusqlite::params_from_iter(values)).unwrap();
+        }
+    }
+}
+
 /// The indexer after the scenario's steps, its store at `db` (`:memory:` for one in memory), and its node.
 pub async fn replay(scenario: &Value, db: &str) -> (Indexer, FakeNode) {
     let node = FakeNode::start(1).await;
     let store = Store::open(db, false).unwrap();
-    let mut indexer = Indexer::new(chain(&node), store, &config(), options(scenario)).unwrap();
+    let mut indexer = Indexer::new(chain(&node, scenario), store, &config(scenario), options(scenario)).unwrap();
     for step in scenario["steps"].as_array().unwrap() {
         let (kind, value) = step.as_object().unwrap().iter().next().unwrap();
         match kind.as_str() {

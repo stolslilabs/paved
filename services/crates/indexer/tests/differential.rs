@@ -3,7 +3,7 @@
 //! tables this crate fills must equal the scenario's `.dump.json`, which `@paved/indexer` writes and checks against
 //! itself (`packages/indexer/src/differential.test.ts`). The replay is `common/mod.rs`'s.
 //!
-//! `PORTED` grows with each family of tables; the dump's other tables are compared once their family is ported.
+//! `common::PORTED` grows with each family of tables; the dump's other tables are compared once their family is ported.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -13,9 +13,6 @@ use std::path::{Path, PathBuf};
 
 use paved_indexer::store::TABLES;
 use serde_json::Value;
-
-/// The tables this crate fills: the block log.
-const PORTED: &[&str] = &["blocks", "events", "day_closes"];
 
 fn dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/differential")
@@ -57,7 +54,7 @@ async fn every_scenario_gives_the_typescript_indexers_tables() {
         theirs.sort();
         ours.sort_unstable();
         assert_eq!(theirs, ours, "{name}: the tables");
-        for table in PORTED {
+        for table in common::PORTED {
             assert_eq!(
                 outcome["tables"][table], expected["tables"][table],
                 "{name}: the table {table}"

@@ -1,0 +1,1552 @@
+{
+ "groups": [
+  {
+   "about": "A fresh indexer, loading: a player route is 503, a bad one 400 or 404.",
+   "scenario": null,
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1"
+     },
+     "answer": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0xa1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"player_id must be 0x and 64 hex digits\",\"state\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?day=x"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"day must be a whole number\",\"state\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/nope"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"loading\",\"head\":null}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "A player, its stats and unsettled games, its name on chain; the id's forms.",
+   "scenario": "player.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":{\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"created\":1003601,\"name\":\"李小龙\"},\"stats\":{\"challenge_games\":3,\"challenge_finished\":2,\"best_score\":120,\"paid_games\":2,\"settled_games\":1,\"rewards\":\"231000000000000000000\"},\"unsettled\":[{\"game_id\":3,\"day\":11,\"expired\":true}],\"unsettled_count\":1}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":{\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"created\":1003601,\"name\":null},\"stats\":{\"challenge_games\":1,\"challenge_finished\":1,\"best_score\":90,\"paid_games\":0,\"settled_games\":0,\"rewards\":\"0\"},\"unsettled\":[],\"unsettled_count\":0}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000c3"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":{\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000c3\",\"created\":1014401,\"name\":\"Élodie\"},\"stats\":{\"challenge_games\":0,\"challenge_finished\":0,\"best_score\":0,\"paid_games\":0,\"settled_games\":0,\"rewards\":\"0\"},\"unsettled\":[],\"unsettled_count\":0}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000f9"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":null,\"stats\":null,\"unsettled\":null,\"unsettled_count\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":{\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"created\":1003601,\"name\":\"李小龙\"},\"stats\":{\"challenge_games\":3,\"challenge_finished\":2,\"best_score\":120,\"paid_games\":2,\"settled_games\":1,\"rewards\":\"231000000000000000000\"},\"unsettled\":[{\"game_id\":3,\"day\":11,\"expired\":true}],\"unsettled_count\":1}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000A1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":{\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"created\":1003601,\"name\":\"李小龙\"},\"stats\":{\"challenge_games\":3,\"challenge_finished\":2,\"best_score\":120,\"paid_games\":2,\"settled_games\":1,\"rewards\":\"231000000000000000000\"},\"unsettled\":[{\"game_id\":3,\"day\":11,\"expired\":true}],\"unsettled_count\":1}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0xa1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"player_id must be 0x and 64 hex digits\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0xgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"player_id must be 0x and 64 hex digits\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x0800000000000000000000000000000000000000000000000000000000000001"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":null,\"stats\":null,\"unsettled\":null,\"unsettled_count\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"player_id is not a felt\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1?x=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter x\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/nope"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests/x"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/%30x00000000000000000000000000000000000000000000000000000000000000a1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"player_id must be 0x and 64 hex digits\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "Quests, achievements, claims: the day of the served block by default, a day given, the days refused.",
+   "scenario": "player.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"day\":12,\"start_time\":1036800,\"end_time\":1123200,\"quests\":[{\"quest_id\":1,\"interval_id\":12,\"tasks\":[{\"task_id\":1,\"total\":3,\"count\":1},{\"task_id\":2,\"total\":1,\"count\":1}],\"completed\":false,\"completed_at\":null,\"retired\":false},{\"quest_id\":2,\"interval_id\":1,\"tasks\":[{\"task_id\":1,\"total\":10,\"count\":8}],\"completed\":false,\"completed_at\":null,\"retired\":false}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?day=11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"day\":11,\"start_time\":950400,\"end_time\":1036800,\"quests\":[{\"quest_id\":1,\"interval_id\":11,\"tasks\":[{\"task_id\":1,\"total\":3,\"count\":3},{\"task_id\":2,\"total\":1,\"count\":1}],\"completed\":true,\"completed_at\":1010801,\"retired\":false},{\"quest_id\":2,\"interval_id\":1,\"tasks\":[{\"task_id\":1,\"total\":10,\"count\":8}],\"completed\":false,\"completed_at\":null,\"retired\":false},{\"quest_id\":3,\"interval_id\":0,\"tasks\":[{\"task_id\":3,\"total\":1,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?day=12"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"day\":12,\"start_time\":1036800,\"end_time\":1123200,\"quests\":[{\"quest_id\":1,\"interval_id\":12,\"tasks\":[{\"task_id\":1,\"total\":3,\"count\":1},{\"task_id\":2,\"total\":1,\"count\":1}],\"completed\":false,\"completed_at\":null,\"retired\":false},{\"quest_id\":2,\"interval_id\":1,\"tasks\":[{\"task_id\":1,\"total\":10,\"count\":8}],\"completed\":false,\"completed_at\":null,\"retired\":false}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/quests?day=11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"day\":11,\"start_time\":950400,\"end_time\":1036800,\"quests\":[{\"quest_id\":1,\"interval_id\":11,\"tasks\":[{\"task_id\":1,\"total\":3,\"count\":0},{\"task_id\":2,\"total\":1,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false},{\"quest_id\":2,\"interval_id\":1,\"tasks\":[{\"task_id\":1,\"total\":10,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false},{\"quest_id\":3,\"interval_id\":0,\"tasks\":[{\"task_id\":3,\"total\":1,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?day=0"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"day\":0,\"start_time\":0,\"end_time\":86400,\"quests\":[{\"quest_id\":1,\"interval_id\":0,\"tasks\":[{\"task_id\":1,\"total\":3,\"count\":0},{\"task_id\":2,\"total\":1,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?day=104249991373"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"day\":104249991373,\"start_time\":9007199254627200,\"end_time\":9007199254713600,\"quests\":[{\"quest_id\":1,\"interval_id\":104249991373,\"tasks\":[{\"task_id\":1,\"total\":3,\"count\":0},{\"task_id\":2,\"total\":1,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false},{\"quest_id\":2,\"interval_id\":14892855909,\"tasks\":[{\"task_id\":1,\"total\":10,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?day=104249991374"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"day must be from 0 to 104249991373\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?day=01"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"day must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?day=-1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"day must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?day="
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"day must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?day=1&day=2"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"parameter day given twice\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/quests?limit=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter limit\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/achievements"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"points\":30,\"achievements\":[{\"achievement_id\":1,\"points\":10,\"tasks\":[{\"task_id\":3,\"total\":2,\"count\":2}],\"completed\":true,\"completed_at\":1010801,\"retired\":false},{\"achievement_id\":2,\"points\":20,\"tasks\":[{\"task_id\":8,\"total\":1,\"count\":1}],\"completed\":true,\"completed_at\":1036800,\"retired\":false},{\"achievement_id\":3,\"points\":5,\"tasks\":[{\"task_id\":1,\"total\":1,\"count\":1},{\"task_id\":4,\"total\":2,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/achievements"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"points\":20,\"achievements\":[{\"achievement_id\":1,\"points\":10,\"tasks\":[{\"task_id\":3,\"total\":2,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false},{\"achievement_id\":2,\"points\":20,\"tasks\":[{\"task_id\":8,\"total\":1,\"count\":1}],\"completed\":true,\"completed_at\":1036800,\"retired\":false},{\"achievement_id\":3,\"points\":5,\"tasks\":[{\"task_id\":1,\"total\":1,\"count\":0},{\"task_id\":4,\"total\":2,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000f9/achievements"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000f9\",\"points\":0,\"achievements\":[{\"achievement_id\":1,\"points\":10,\"tasks\":[{\"task_id\":3,\"total\":2,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false},{\"achievement_id\":2,\"points\":20,\"tasks\":[{\"task_id\":8,\"total\":1,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false},{\"achievement_id\":3,\"points\":5,\"tasks\":[{\"task_id\":1,\"total\":1,\"count\":0},{\"task_id\":4,\"total\":2,\"count\":0}],\"completed\":false,\"completed_at\":null,\"retired\":false}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/achievements?day=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter day\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/claims"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"day\":12,\"week\":1,\"claims\":[{\"kind\":\"achievement\",\"id\":1,\"period\":0,\"cobbles\":3,\"claimed_at\":1014401},{\"kind\":\"quest\",\"id\":1,\"period\":12,\"cobbles\":5,\"claimed_at\":1046801},{\"kind\":\"quest\",\"id\":2,\"period\":1,\"cobbles\":15,\"claimed_at\":1046801}],\"credits\":[{\"kind\":\"daily\",\"period\":12,\"claimed_at\":1039601},{\"kind\":\"weekly\",\"period\":1,\"claimed_at\":1039601}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/claims?day=11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"day\":11,\"week\":1,\"claims\":[{\"kind\":\"quest\",\"id\":1,\"period\":11,\"cobbles\":5,\"claimed_at\":1014401},{\"kind\":\"achievement\",\"id\":1,\"period\":0,\"cobbles\":3,\"claimed_at\":1014401},{\"kind\":\"quest\",\"id\":2,\"period\":1,\"cobbles\":15,\"claimed_at\":1046801}],\"credits\":[{\"kind\":\"weekly\",\"period\":1,\"claimed_at\":1039601}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/claims?day=3"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"day\":3,\"week\":null,\"claims\":[{\"kind\":\"achievement\",\"id\":1,\"period\":0,\"cobbles\":3,\"claimed_at\":1014401}],\"credits\":[]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/claims?day=11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"day\":11,\"week\":1,\"claims\":[],\"credits\":[{\"kind\":\"daily\",\"period\":11,\"claimed_at\":1003601}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/claims?day=x"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"day must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "Cobbles, skins, packs, referrals and the Vault's claims; the cursors.",
+   "scenario": "player.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/cobbles"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"cobbles\":58,\"credits\":1,\"credits_claimed\":2,\"credits_spent\":1,\"achievements_claimed\":[1],\"skins_bought\":2,\"skins_spent\":110,\"xp\":50,\"level\":1}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/cobbles"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"cobbles\":50,\"credits\":0,\"credits_claimed\":1,\"credits_spent\":1,\"achievements_claimed\":[],\"skins_bought\":0,\"skins_spent\":0,\"xp\":0,\"level\":1}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000f9/cobbles"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000f9\",\"cobbles\":0,\"credits\":0,\"credits_claimed\":0,\"credits_spent\":0,\"achievements_claimed\":[],\"skins_bought\":0,\"skins_spent\":0,\"xp\":0,\"level\":1}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/cobbles?x=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter x\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/skins"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"owned\":[{\"theme\":1,\"plans\":[1,2]}],\"active\":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/skins"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"owned\":[],\"active\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/packs"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"purchases\":[{\"pack_id\":1,\"cobbles\":50,\"price\":\"5000000\",\"balance\":108,\"referrer\":null,\"referral\":\"0\",\"block\":8,\"tx\":2,\"idx\":1,\"purchased_at\":1025201},{\"pack_id\":2,\"cobbles\":100,\"price\":\"9000000\",\"balance\":108,\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000d4\",\"referral\":\"450000\",\"block\":5,\"tx\":2,\"idx\":1,\"purchased_at\":1014401}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/packs?limit=1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"purchases\":[{\"pack_id\":1,\"cobbles\":50,\"price\":\"5000000\",\"balance\":108,\"referrer\":null,\"referral\":\"0\",\"block\":8,\"tx\":2,\"idx\":1,\"purchased_at\":1025201}],\"next\":\"8:2:1\"}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/packs?limit=1&before=8:2:1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"purchases\":[{\"pack_id\":2,\"cobbles\":100,\"price\":\"9000000\",\"balance\":108,\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000d4\",\"referral\":\"450000\",\"block\":5,\"tx\":2,\"idx\":1,\"purchased_at\":1014401}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/packs?before=5:2:1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"purchases\":[],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/packs?before=0:0:0"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"purchases\":[],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/packs"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"purchases\":[{\"pack_id\":1,\"cobbles\":50,\"price\":\"5000000\",\"balance\":50,\"referrer\":null,\"referral\":\"0\",\"block\":5,\"tx\":3,\"idx\":1,\"purchased_at\":1014401}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/packs?limit=0"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"limit must be from 1 to 100\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/packs?limit=101"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"limit must be from 1 to 100\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/packs?limit=100"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"purchases\":[{\"pack_id\":1,\"cobbles\":50,\"price\":\"5000000\",\"balance\":108,\"referrer\":null,\"referral\":\"0\",\"block\":8,\"tx\":2,\"idx\":1,\"purchased_at\":1025201},{\"pack_id\":2,\"cobbles\":100,\"price\":\"9000000\",\"balance\":108,\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000d4\",\"referral\":\"450000\",\"block\":5,\"tx\":2,\"idx\":1,\"purchased_at\":1014401}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/packs?before=5:2"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"before must be <block>:<tx>:<idx>\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/packs?before=05:2:1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"before must be <block>:<tx>:<idx>\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000d4/referrals"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000d4\",\"total\":\"550000\",\"games\":{\"count\":1,\"total\":\"100000\"},\"packs\":{\"count\":1,\"total\":\"450000\"}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/referrals"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"total\":\"7000\",\"games\":{\"count\":1,\"total\":\"7000\"},\"packs\":{\"count\":0,\"total\":\"0\"}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/referrals"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"total\":\"0\",\"games\":{\"count\":0,\"total\":\"0\"},\"packs\":{\"count\":0,\"total\":\"0\"}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/vault/claims"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"claimed\":\"1361129467683753853853498429727074345824\",\"count\":2,\"collected\":\"250000\",\"collected_count\":1,\"claims\":[{\"kind\":\"claim\",\"amount\":\"1361129467683753853853498429727072845824\",\"recipient\":null,\"block\":8,\"tx\":0,\"idx\":0,\"transaction_hash\":\"0x0000000000000000000000000000000000000000000000000000000007000900\",\"claimed_at\":1025201},{\"kind\":\"collect\",\"amount\":\"250000\",\"recipient\":\"0x00000000000000000000000000000000000000000000000000000000000000e5\",\"block\":7,\"tx\":1,\"idx\":0,\"transaction_hash\":\"0x0000000000000000000000000000000000000000000000000000000007000801\",\"claimed_at\":1021601},{\"kind\":\"claim\",\"amount\":\"1500000\",\"recipient\":null,\"block\":6,\"tx\":4,\"idx\":1,\"transaction_hash\":\"0x0000000000000000000000000000000000000000000000000000000007000704\",\"claimed_at\":1018001}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/vault/claims?limit=1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"claimed\":\"1361129467683753853853498429727074345824\",\"count\":2,\"collected\":\"250000\",\"collected_count\":1,\"claims\":[{\"kind\":\"claim\",\"amount\":\"1361129467683753853853498429727072845824\",\"recipient\":null,\"block\":8,\"tx\":0,\"idx\":0,\"transaction_hash\":\"0x0000000000000000000000000000000000000000000000000000000007000900\",\"claimed_at\":1025201}],\"next\":\"8:0:0\"}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/vault/claims?limit=1&before=8:0:0"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"claimed\":\"1361129467683753853853498429727074345824\",\"count\":2,\"collected\":\"250000\",\"collected_count\":1,\"claims\":[{\"kind\":\"collect\",\"amount\":\"250000\",\"recipient\":\"0x00000000000000000000000000000000000000000000000000000000000000e5\",\"block\":7,\"tx\":1,\"idx\":0,\"transaction_hash\":\"0x0000000000000000000000000000000000000000000000000000000007000801\",\"claimed_at\":1021601}],\"next\":\"7:1:0\"}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/vault/claims"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"claimed\":\"0\",\"count\":0,\"collected\":\"0\",\"collected_count\":0,\"claims\":[],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/vault/claims?before=x"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"before must be <block>:<tx>:<idx>\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/vault"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/vault/nope"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "Games, attacks and defences, one attack, a tournament's entry.",
+   "scenario": "player.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/games"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"games\":[{\"contract\":\"challenge\",\"game_id\":4,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1040000,\"day_id\":12,\"over\":true,\"score\":60,\"counted_day_id\":12,\"end_time\":1041000,\"economy\":null,\"token_id\":null,\"free\":true},{\"contract\":\"challenge\",\"game_id\":3,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1008000,\"day_id\":11,\"over\":false,\"score\":null,\"counted_day_id\":null,\"end_time\":null,\"economy\":{\"day\":11,\"stake\":2,\"price\":\"4000000\",\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"referral\":\"7000\",\"burned\":\"107000000000000000000\",\"factor\":10000,\"reference\":\"107000000000000000000\",\"purchased_at\":1007201,\"recorded\":true,\"expired\":true,\"settled\":false,\"threshold\":null,\"reward\":null},\"token_id\":null,\"free\":false},{\"contract\":\"challenge\",\"game_id\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1003000,\"day_id\":11,\"over\":true,\"score\":120,\"counted_day_id\":11,\"end_time\":1010000,\"economy\":{\"day\":11,\"stake\":1,\"price\":\"2000000\",\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000d4\",\"referral\":\"100000\",\"burned\":\"107000000000000000000\",\"factor\":10000,\"reference\":\"107000000000000000000\",\"purchased_at\":1003601,\"recorded\":true,\"expired\":false,\"settled\":true,\"threshold\":100,\"reward\":\"231000000000000000000\"},\"token_id\":1,\"free\":false}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/games"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"games\":[{\"contract\":\"challenge\",\"game_id\":2,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"mode\":1,\"start_time\":1003100,\"day_id\":11,\"over\":true,\"score\":90,\"counted_day_id\":11,\"end_time\":1010100,\"economy\":null,\"token_id\":null,\"free\":true}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000f9/games"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"games\":[],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/games?contract=challenge"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"games\":[{\"contract\":\"challenge\",\"game_id\":4,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1040000,\"day_id\":12,\"over\":true,\"score\":60,\"counted_day_id\":12,\"end_time\":1041000,\"economy\":null,\"token_id\":null,\"free\":true},{\"contract\":\"challenge\",\"game_id\":3,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1008000,\"day_id\":11,\"over\":false,\"score\":null,\"counted_day_id\":null,\"end_time\":null,\"economy\":{\"day\":11,\"stake\":2,\"price\":\"4000000\",\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"referral\":\"7000\",\"burned\":\"107000000000000000000\",\"factor\":10000,\"reference\":\"107000000000000000000\",\"purchased_at\":1007201,\"recorded\":true,\"expired\":true,\"settled\":false,\"threshold\":null,\"reward\":null},\"token_id\":null,\"free\":false},{\"contract\":\"challenge\",\"game_id\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1003000,\"day_id\":11,\"over\":true,\"score\":120,\"counted_day_id\":11,\"end_time\":1010000,\"economy\":{\"day\":11,\"stake\":1,\"price\":\"2000000\",\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000d4\",\"referral\":\"100000\",\"burned\":\"107000000000000000000\",\"factor\":10000,\"reference\":\"107000000000000000000\",\"purchased_at\":1003601,\"recorded\":true,\"expired\":false,\"settled\":true,\"threshold\":100,\"reward\":\"231000000000000000000\"},\"token_id\":1,\"free\":false}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/games?contract=tutorial"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"contract must be challenge\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/games?limit=1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"games\":[{\"contract\":\"challenge\",\"game_id\":4,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1040000,\"day_id\":12,\"over\":true,\"score\":60,\"counted_day_id\":12,\"end_time\":1041000,\"economy\":null,\"token_id\":null,\"free\":true}],\"next\":\"1040000:challenge:4\"}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/games?limit=1&before=1040000:challenge:4"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"games\":[{\"contract\":\"challenge\",\"game_id\":3,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1008000,\"day_id\":11,\"over\":false,\"score\":null,\"counted_day_id\":null,\"end_time\":null,\"economy\":{\"day\":11,\"stake\":2,\"price\":\"4000000\",\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"referral\":\"7000\",\"burned\":\"107000000000000000000\",\"factor\":10000,\"reference\":\"107000000000000000000\",\"purchased_at\":1007201,\"recorded\":true,\"expired\":true,\"settled\":false,\"threshold\":null,\"reward\":null},\"token_id\":null,\"free\":false}],\"next\":\"1008000:challenge:3\"}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/games?before=1008000:challenge:3&contract=challenge"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"games\":[{\"contract\":\"challenge\",\"game_id\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1003000,\"day_id\":11,\"over\":true,\"score\":120,\"counted_day_id\":11,\"end_time\":1010000,\"economy\":{\"day\":11,\"stake\":1,\"price\":\"2000000\",\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000d4\",\"referral\":\"100000\",\"burned\":\"107000000000000000000\",\"factor\":10000,\"reference\":\"107000000000000000000\",\"purchased_at\":1003601,\"recorded\":true,\"expired\":false,\"settled\":true,\"threshold\":100,\"reward\":\"231000000000000000000\"},\"token_id\":1,\"free\":false}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/games?before=1008000:challenge:4294967296"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"before must be <start_time>:<contract>:<game_id>\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/games?before=1008000:challenge:0"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"before must be <start_time>:<contract>:<game_id>\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/games?before=x"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"before must be <start_time>:<contract>:<game_id>\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/attacks"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"side\":\"attacker\",\"attacks\":[{\"attacker\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"id\":2,\"defender\":\"0x00000000000000000000000000000000000000000000000000000000000000c3\",\"npc\":false,\"target\":1000,\"tiles\":20,\"score\":400,\"stars\":1,\"surrendered\":false,\"gained\":3,\"lost\":0,\"opened_at\":1018001,\"finished_at\":1021601},{\"attacker\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"id\":1,\"defender\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"npc\":false,\"target\":1200,\"tiles\":24,\"score\":1100,\"stars\":2,\"surrendered\":false,\"gained\":20,\"lost\":0,\"opened_at\":1014401,\"finished_at\":1018001}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/attacks"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"side\":\"attacker\",\"attacks\":[{\"attacker\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"id\":1,\"defender\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"npc\":false,\"target\":1000,\"tiles\":20,\"score\":10,\"stars\":0,\"surrendered\":false,\"gained\":0,\"lost\":2,\"opened_at\":1025201,\"finished_at\":1025201}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/defences"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"side\":\"defender\",\"attacks\":[{\"attacker\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"id\":1,\"defender\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"npc\":false,\"target\":1000,\"tiles\":20,\"score\":10,\"stars\":0,\"surrendered\":false,\"gained\":0,\"lost\":2,\"opened_at\":1025201,\"finished_at\":1025201},{\"attacker\":\"0x00000000000000000000000000000000000000000000000000000000000000c3\",\"id\":1,\"defender\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"npc\":true,\"target\":900,\"tiles\":20,\"score\":0,\"stars\":0,\"surrendered\":true,\"gained\":0,\"lost\":5,\"opened_at\":1014401,\"finished_at\":1018001}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/defences"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"side\":\"defender\",\"attacks\":[{\"attacker\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"id\":1,\"defender\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"npc\":false,\"target\":1200,\"tiles\":24,\"score\":1100,\"stars\":2,\"surrendered\":false,\"gained\":20,\"lost\":0,\"opened_at\":1014401,\"finished_at\":1018001}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/attacks?limit=1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"side\":\"attacker\",\"attacks\":[{\"attacker\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"id\":2,\"defender\":\"0x00000000000000000000000000000000000000000000000000000000000000c3\",\"npc\":false,\"target\":1000,\"tiles\":20,\"score\":400,\"stars\":1,\"surrendered\":false,\"gained\":3,\"lost\":0,\"opened_at\":1018001,\"finished_at\":1021601}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/defences?limit=1&before=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter before\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/attacks/1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"attack\":{\"attacker\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"id\":1,\"defender\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"npc\":false,\"target\":1200,\"tiles\":24,\"score\":1100,\"stars\":2,\"surrendered\":false,\"gained\":20,\"lost\":0,\"opened_at\":1014401,\"finished_at\":1018001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/attacks/2"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"attack\":{\"attacker\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"id\":2,\"defender\":\"0x00000000000000000000000000000000000000000000000000000000000000c3\",\"npc\":false,\"target\":1000,\"tiles\":20,\"score\":400,\"stars\":1,\"surrendered\":false,\"gained\":3,\"lost\":0,\"opened_at\":1018001,\"finished_at\":1021601}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/attacks/3"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"attack not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000c3/attacks/1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"attack\":{\"attacker\":\"0x00000000000000000000000000000000000000000000000000000000000000c3\",\"id\":1,\"defender\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"npc\":true,\"target\":900,\"tiles\":20,\"score\":0,\"stars\":0,\"surrendered\":true,\"gained\":0,\"lost\":5,\"opened_at\":1014401,\"finished_at\":1018001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/attacks/x"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"id must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/attacks/4294967296"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"id must be from 0 to 4294967295\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/attacks/1?x=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter x\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/attacks/1/x"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/attacks/"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"id must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/tournaments/11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"entry\":{\"rank\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"best_score\":120,\"best_game_id\":1,\"games_played\":2,\"games_finished\":1,\"finished_at\":1010000,\"free\":false,\"name\":\"李小龙\"}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/tournaments/11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"entry\":{\"rank\":2,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"best_score\":90,\"best_game_id\":2,\"games_played\":1,\"games_finished\":1,\"finished_at\":1010100,\"free\":true,\"name\":null}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/tournaments/12"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":12,\"entry\":{\"rank\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"best_score\":60,\"best_game_id\":4,\"games_played\":1,\"games_finished\":1,\"finished_at\":1041000,\"free\":true,\"name\":\"李小龙\"}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000f9/tournaments/11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"entry\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/tournaments/0"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":0,\"entry\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/tournaments/x"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"id must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/tournaments/104249991374"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"id must be from 0 to 104249991373\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/tournaments"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "Halted: a player route is 503 with the reason.",
+   "scenario": "halt-unknown.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1"
+     },
+     "answer": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"halted\",\"reason\":\"undecodable event of challenge in block 6 (transaction 0, event 1): unknown event of challenge: selector 0x13257a90c76617d2ab53f316f486a6e1f77534af5d4b5b6109afd2e4e954b0c\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/games?limit=0"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"limit must be from 1 to 100\",\"state\":\"halted\",\"head\":null}"
+     }
+    }
+   ]
+  }
+ ]
+}

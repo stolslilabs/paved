@@ -5,8 +5,11 @@
 pub mod api;
 pub mod decode;
 pub mod follow;
+pub mod json;
 pub mod player_name;
+pub mod players;
 pub mod queries;
+pub mod quests;
 pub mod ratelimit;
 pub mod store;
 

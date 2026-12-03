@@ -1,0 +1,1196 @@
+{
+ "about": "The player's routes (#1226 part 2): two days of games, purchases, credits, cobbles, packs, skins, quests, achievements, attacks, the Vault's claims and names; every optional contract.",
+ "options": {
+  "depth": 1000,
+  "contracts": [
+   "arena",
+   "vault",
+   "avatar"
+  ]
+ },
+ "steps": [
+  {
+   "interval": 3600
+  },
+  {
+   "mine": [
+    [
+     [
+      {
+       "source": "account",
+       "name": "PackSet",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x32",
+        "0x4c4b40",
+        "0x1"
+       ]
+      },
+      {
+       "source": "account",
+       "name": "PackSet",
+       "keys": [
+        "0x2"
+       ],
+       "data": [
+        "0x64",
+        "0x895440",
+        "0x1"
+       ]
+      },
+      {
+       "source": "account",
+       "name": "PackSet",
+       "keys": [
+        "0x3"
+       ],
+       "data": [
+        "0x1f4",
+        "0x2625a00",
+        "0x0"
+       ]
+      },
+      {
+       "source": "avatar",
+       "name": "SkinPriced",
+       "keys": [
+        "0x1",
+        "0x1"
+       ],
+       "data": [
+        "0x32"
+       ]
+      },
+      {
+       "source": "avatar",
+       "name": "SkinPriced",
+       "keys": [
+        "0x1",
+        "0x2"
+       ],
+       "data": [
+        "0x3c"
+       ]
+      },
+      {
+       "source": "avatar",
+       "name": "SkinPriced",
+       "keys": [
+        "0x2",
+        "0x1"
+       ],
+       "data": [
+        "0x46"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "missions",
+       "name": "QuestDefined",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x0",
+        "0x0",
+        "0x15180",
+        "0x15180",
+        "0x2",
+        "0x1",
+        "0x3",
+        "0x2",
+        "0x1",
+        "0x0"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "QuestDefined",
+       "keys": [
+        "0x2"
+       ],
+       "data": [
+        "0x54600",
+        "0x0",
+        "0x93a80",
+        "0x93a80",
+        "0x1",
+        "0x1",
+        "0xa",
+        "0x0"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "QuestDefined",
+       "keys": [
+        "0x3"
+       ],
+       "data": [
+        "0xf4240",
+        "0xfb770",
+        "0x0",
+        "0x0",
+        "0x1",
+        "0x3",
+        "0x1",
+        "0x1",
+        "0x1"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "QuestCobblesSet",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x5",
+        "0x1"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "QuestCobblesSet",
+       "keys": [
+        "0x2"
+       ],
+       "data": [
+        "0xf",
+        "0x2"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "AchievementDefined",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x0",
+        "0x0",
+        "0x1",
+        "0x3",
+        "0x2",
+        "0xa"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "AchievementDefined",
+       "keys": [
+        "0x2"
+       ],
+       "data": [
+        "0x0",
+        "0x0",
+        "0x1",
+        "0x8",
+        "0x1",
+        "0x14"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "AchievementDefined",
+       "keys": [
+        "0x3"
+       ],
+       "data": [
+        "0x0",
+        "0x1e8480",
+        "0x2",
+        "0x1",
+        "0x1",
+        "0x4",
+        "0x2",
+        "0x5"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "AchievementCobblesSet",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x3"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "missions",
+       "name": "CreditClaimed",
+       "keys": [
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0x1"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x1",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4df8",
+        "0x1e8480"
+       ]
+      },
+      {
+       "source": "economy",
+       "name": "Purchased",
+       "keys": [
+        "0x1",
+        "0xa1"
+       ],
+       "data": [
+        "0xb",
+        "0x1",
+        "0x1e8480",
+        "0x0",
+        "0xd4",
+        "0x186a0",
+        "0x0",
+        "0x155cc0",
+        "0x0",
+        "0x5ccec5d16f6cc0000",
+        "0x0",
+        "0x927c0",
+        "0x0",
+        "0xd3bc4ee26fd6aa340000",
+        "0x0",
+        "0x2710",
+        "0x5ccec5d16f6cc0000",
+        "0x270801d946c940000",
+        "0x0"
+       ]
+      },
+      {
+       "source": "collection",
+       "name": "Transfer",
+       "keys": [
+        "0x0",
+        "0xa1",
+        "0x1",
+        "0x0"
+       ],
+       "data": []
+      }
+     ],
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x2",
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4e5c",
+        "0x0"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "CreditSpent",
+       "keys": [
+        "0xb2"
+       ],
+       "data": [
+        "0x2",
+        "0x0"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "missions",
+       "name": "QuestProgressed",
+       "keys": [
+        "0xa1",
+        "0x1"
+       ],
+       "data": [
+        "0x2"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "QuestProgressed",
+       "keys": [
+        "0xa1",
+        "0x2"
+       ],
+       "data": [
+        "0x1"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "AchievementProgressed",
+       "keys": [
+        "0xa1",
+        "0x3"
+       ],
+       "data": [
+        "0x1"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "XpGained",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x14",
+        "0x14",
+        "0x1"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x3",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf6180",
+        "0x1e8480"
+       ]
+      },
+      {
+       "source": "economy",
+       "name": "Purchased",
+       "keys": [
+        "0x3",
+        "0xa1"
+       ],
+       "data": [
+        "0xb",
+        "0x2",
+        "0x3d0900",
+        "0x0",
+        "0xb2",
+        "0x1b58",
+        "0x0",
+        "0x2ab980",
+        "0x0",
+        "0x5ccec5d16f6cc0000",
+        "0x0",
+        "0x124f80",
+        "0x0",
+        "0xd3bc4ee26fd6aa340000",
+        "0x0",
+        "0x2710",
+        "0x5ccec5d16f6cc0000",
+        "0x270801d946c940000",
+        "0x0"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x1",
+        "0xa1",
+        "0xb"
+       ],
+       "data": [
+        "0x1",
+        "0x78",
+        "0xf4df8",
+        "0xf6950"
+       ]
+      },
+      {
+       "source": "economy",
+       "name": "Recorded",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x78",
+        "0x0"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x2",
+        "0xb2",
+        "0xb"
+       ],
+       "data": [
+        "0x1",
+        "0x5a",
+        "0xf4e5c",
+        "0xf69b4"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "missions",
+       "name": "QuestProgressed",
+       "keys": [
+        "0xa1",
+        "0x1"
+       ],
+       "data": [
+        "0x5"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "AchievementProgressed",
+       "keys": [
+        "0xa1",
+        "0x3"
+       ],
+       "data": [
+        "0x1"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "AchievementProgressed",
+       "keys": [
+        "0xa1",
+        "0x1"
+       ],
+       "data": [
+        "0x1"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "XpGained",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x2",
+        "0x1e",
+        "0x32",
+        "0x1"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "missions",
+       "name": "CobblesClaimed",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x1",
+        "0xb",
+        "0x5",
+        "0x5"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "missions",
+       "name": "CobblesClaimed",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x2",
+        "0x1",
+        "0x0",
+        "0x3",
+        "0x8"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "economy",
+       "name": "Sold",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x895440",
+        "0x0",
+        "0xd4",
+        "0x6ddd0",
+        "0x0",
+        "0x3567e0",
+        "0x0",
+        "0x11170",
+        "0x0",
+        "0xf4240",
+        "0x0",
+        "0x3b9aca00",
+        "0x0",
+        "0x61a8",
+        "0x0"
+       ]
+      },
+      {
+       "source": "account",
+       "name": "PackBought",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x2",
+        "0x64",
+        "0x895440",
+        "0xd4",
+        "0x6c"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "economy",
+       "name": "Sold",
+       "keys": [
+        "0xb2"
+       ],
+       "data": [
+        "0x4c4b40",
+        "0x0",
+        "0x0",
+        "0x0",
+        "0x0",
+        "0x3567e0",
+        "0x0",
+        "0x11170",
+        "0x0",
+        "0xf4240",
+        "0x0",
+        "0x3b9aca00",
+        "0x0",
+        "0x61a8",
+        "0x0"
+       ]
+      },
+      {
+       "source": "account",
+       "name": "PackBought",
+       "keys": [
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0x32",
+        "0x4c4b40",
+        "0x0",
+        "0x32"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "arena",
+       "name": "AttackOpened",
+       "keys": [
+        "0xa1",
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0x0",
+        "0x1e",
+        "0x4b0",
+        "0x18"
+       ]
+      },
+      {
+       "source": "arena",
+       "name": "AttackOpened",
+       "keys": [
+        "0xc3",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x1",
+        "0x1e",
+        "0x384",
+        "0x14"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "arena",
+       "name": "AttackFinished",
+       "keys": [
+        "0xa1",
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0x7",
+        "0x44c",
+        "0x2",
+        "0x0",
+        "0x14",
+        "0x0"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "arena",
+       "name": "AttackFinished",
+       "keys": [
+        "0xc3",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x7",
+        "0x0",
+        "0x0",
+        "0x1",
+        "0x0",
+        "0x5"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "account",
+       "name": "CobblesSpent",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x8888",
+        "0x534b494e",
+        "0x32",
+        "0x3a"
+       ]
+      },
+      {
+       "source": "avatar",
+       "name": "SkinBought",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x1",
+        "0x32",
+        "0x3a"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "arena",
+       "name": "AttackOpened",
+       "keys": [
+        "0xa1",
+        "0xc3"
+       ],
+       "data": [
+        "0x2",
+        "0x0",
+        "0x1e",
+        "0x3e8",
+        "0x14"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "vault",
+       "name": "Paid",
+       "keys": [
+        "0xe"
+       ],
+       "data": [
+        "0x927c0",
+        "0x0",
+        "0x1",
+        "0x0"
+       ]
+      },
+      {
+       "source": "vault",
+       "name": "Claimed",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x16e360",
+        "0x0"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "avatar",
+       "name": "SkinsActivated",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x1"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "vault",
+       "name": "Collected",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0xe5",
+        "0x3d090",
+        "0x0"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "avatar",
+       "name": "Renamed",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x0",
+        "0x4d6f737379204d61736f6e",
+        "0xb",
+        "0x0",
+        "0x1"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "avatar",
+       "name": "Renamed",
+       "keys": [
+        "0xc3"
+       ],
+       "data": [
+        "0x0",
+        "0xc3896c6f646965",
+        "0x7",
+        "0x0",
+        "0x1"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "arena",
+       "name": "AttackFinished",
+       "keys": [
+        "0xa1",
+        "0xc3"
+       ],
+       "data": [
+        "0x2",
+        "0x7",
+        "0x190",
+        "0x1",
+        "0x0",
+        "0x3",
+        "0x0"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "vault",
+       "name": "Claimed",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x0",
+        "0x4"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "avatar",
+       "name": "Renamed",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x0",
+        "0xe69d8ee5b08fe9be99",
+        "0x9",
+        "0x32",
+        "0x2"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "economy",
+       "name": "Sold",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x4c4b40",
+        "0x0",
+        "0x0",
+        "0x0",
+        "0x0",
+        "0x3567e0",
+        "0x0",
+        "0x11170",
+        "0x0",
+        "0xf4240",
+        "0x0",
+        "0x3b9aca00",
+        "0x0",
+        "0x61a8",
+        "0x0"
+       ]
+      },
+      {
+       "source": "account",
+       "name": "PackBought",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x32",
+        "0x4c4b40",
+        "0x0",
+        "0x6c"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "account",
+       "name": "CobblesSpent",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x8888",
+        "0x534b494e",
+        "0x3c",
+        "0x30"
+       ]
+      },
+      {
+       "source": "avatar",
+       "name": "SkinBought",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x2",
+        "0x3c",
+        "0x30"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "account",
+       "name": "CobblesSpent",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x8888",
+        "0x52454e414d45",
+        "0xa",
+        "0x26"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "arena",
+       "name": "AttackOpened",
+       "keys": [
+        "0xb2",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x0",
+        "0x1e",
+        "0x3e8",
+        "0x14"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "arena",
+       "name": "AttackFinished",
+       "keys": [
+        "0xb2",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x7",
+        "0xa",
+        "0x0",
+        "0x0",
+        "0x0",
+        "0x2"
+       ]
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "settle": true
+  },
+  {
+   "mine": [
+    [],
+    [],
+    [],
+    [
+     [
+      {
+       "source": "missions",
+       "name": "CreditClaimed",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xc",
+        "0x1"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "missions",
+       "name": "CreditClaimed",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x2",
+        "0x1",
+        "0x2"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x4",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xc",
+        "0xfde80",
+        "0x0"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "CreditSpent",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x4",
+        "0x1"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "missions",
+       "name": "QuestProgressed",
+       "keys": [
+        "0xa1",
+        "0x1"
+       ],
+       "data": [
+        "0x1"
+       ]
+      },
+      {
+       "source": "missions",
+       "name": "QuestProgressed",
+       "keys": [
+        "0xa1",
+        "0x2"
+       ],
+       "data": [
+        "0x9"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "economy",
+       "name": "DayClosed",
+       "keys": [
+        "0xb"
+       ],
+       "data": [
+        "0x405389",
+        "0x15",
+        "0x3cbae0",
+        "0x3567e0"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "economy",
+       "name": "Settled",
+       "keys": [
+        "0x1",
+        "0xa1"
+       ],
+       "data": [
+        "0xb",
+        "0x78",
+        "0x64",
+        "0xc85c4dc1c0b3c0000"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x4",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x3c",
+        "0xfde80",
+        "0xfe268"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "economy",
+       "name": "Recorded",
+       "keys": [
+        "0x3"
+       ],
+       "data": [
+        "0x0",
+        "0x1"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "missions",
+       "name": "CobblesClaimed",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x1",
+        "0xc",
+        "0x5",
+        "0x2b"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "missions",
+       "name": "CobblesClaimed",
+       "keys": [
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0x2",
+        "0x1",
+        "0xf",
+        "0x3a"
+       ]
+      }
+     ]
+    ],
+    [],
+    []
+   ]
+  },
+  {
+   "settle": true
+  }
+ ]
+}
