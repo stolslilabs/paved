@@ -12,6 +12,7 @@ whole suite is the CI's job on the pull request, gated by paths. Pre-push hooks 
 |---|---|---|
 | Contracts (`contracts/`, package `paved`, toolchain pinned by `.tool-versions`) | `snforge test <filter>` with the module path of what changed, e.g. `snforge test paved::types::` | Measure first. Linux: `prlimit --as=16106127360 -- /usr/bin/time -v snforge test <filter>` (15 GiB cap, from VmPeak). macOS: `/usr/bin/time -l snforge test <filter>`, no cap (see "On the Mac (P-33)") |
 | Client package `@paved/game-core`, `@paved/chain`, `@paved/renderer`, `@paved/ui`, `@paved/app`, `@paved/indexer` | `bun run test --filter <package>` | Node: see "Node test peaks" below. Cap: `NODE_OPTIONS=--max-old-space-size=<MB>`, never `prlimit --as` |
+| Services (`services/`, Rust, toolchain pinned by `services/rust-toolchain.toml`) | In `services/`: `cargo test -p <crate>`, e.g. `cargo test -p paved-services`; the whole check is `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` | Cold build 402 MB RSS (largest process; 1.2 GB summed over the tree), tests 213 MB (see "Services peaks" below). No cap: one cargo run at a time, under `nice -n 10` |
 
 **Slow profile for a loaded machine.** `PAVED_TEST_SLOW` multiplies every wait ceiling of `@paved/app`'s tests (the vitest
 `testTimeout`, Testing Library's `asyncUtilTimeout`, each explicit `{ timeout }` and per-test timeout of the load-bound route
@@ -63,6 +64,22 @@ Example: `NODE_OPTIONS=--max-old-space-size=1536 bun run test --filter @paved/ap
 package's tests change a lot.
 
 Client production build (Sepolia, VPS, 2026-10-11, commit 1235607): peak RSS 1.06 GB, 8 s; measured by the owner.
+
+Services peaks (VPS, 8 cores, 2026-12-03, rustc 1.98.1, the workspace of #1218: 5 crates, 58 third-party crates;
+`/usr/bin/time -v nice -n 10 <command>` in `services/`, after `cargo fetch`, so no download in the figures; load average
+about 8 during the runs). `/usr/bin/time` reports the largest process of the tree (a `rustc`):
+
+| Run | Peak RSS (largest process) | Wall time |
+|---|---|---|
+| `cargo build --workspace --locked`, cold (`cargo clean` first) | 402,192 kB (392.8 MiB) | 21.8 s |
+| `cargo test --workspace --locked`, after that build (builds the test targets, runs 8 tests) | 213,080 kB (208.1 MiB) | 2.4 s |
+| `cargo test --workspace --locked`, cold (`cargo clean` first) | 393,528 kB (384.3 MiB) | 26.8 s |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings`, after the cold test | 330,248 kB (322.5 MiB) | 13.0 s |
+
+The `rustc` processes run in parallel (one per crate, up to the core count), so the sum over the tree is higher than
+the largest process: the cold build's sum, sampled every 0.2 s over every `cargo`, `rustc` and build-script process
+(`ps -e -o rss=,comm=`, no other cargo run on the machine), peaked at 1,202,680 kB (1.15 GiB). Re-measure when the workspace gains a large dependency (a database driver, the WASM
+or Swift builds).
 
 Memory figures and the VPS/Mac rule:
 
@@ -122,7 +139,8 @@ On the Mac (P-33, organisation rule set by the Overseer on 2026-10-09 from the P
 ## Before you push
 
 - `check-run -- bun run check` (alias `check:pr`) mirrors the CI's fast jobs on what the branch touches since its merge base with
-  `origin/main`: the contracts' format (`scarb fmt --check`, skipped when scarb is absent), lint, typecheck, the guard tests, the
+  `origin/main`: the contracts' format (`scarb fmt --check`, skipped when scarb is absent), the services' `cargo fmt --check`,
+  `cargo clippy` and `cargo test` and their notices' check (when `services/` changed; skipped when cargo is absent), lint, typecheck, the guard tests, the
   unit tests of the touched packages and their dependents (heap caps of the table above), the Vercel builds of the projects whose
   inputs changed (Sepolia env), and `bun run budget` (limit, measured size, margin). Its last line is the summary. A CORE change of
   `contracts/abis` or `contracts/deployments` runs the indexer's, chain's and game-core's tests: most failed CI jobs came from there.

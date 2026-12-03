@@ -1,0 +1,33 @@
+# The off-chain services (docs/architecture/services.md, #1217): four crates and one binary with a role (#1218).
+[workspace]
+resolver = "3"
+members = ["crates/protocol", "crates/chain", "crates/indexer", "crates/social", "bin/paved-services"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98.1"
+license = "MIT"
+publish = false
+
+# Shared versions; every one is pinned by Cargo.lock and named in THIRD_PARTY_NOTICES.
+[workspace.dependencies]
+paved-protocol = { path = "crates/protocol" }
+paved-chain = { path = "crates/chain" }
+paved-indexer = { path = "crates/indexer" }
+paved-social = { path = "crates/social" }
+# The HTTP and async stack every service inherits (#1218, open point 1): tokio and axum.
+axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "derive", "env"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+warnings = "deny"
+
+# No unwrap or expect outside tests (clippy.toml allows them in tests).
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

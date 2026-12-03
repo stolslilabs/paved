@@ -19,6 +19,18 @@ test("a docs-only change touches no package and builds no Vercel project", () =>
   assert.deepEqual(p.reach, []);
   assert.deepEqual(p.vercel, []);
   assert.equal(p.contracts, false);
+  assert.equal(p.services, false);
+});
+
+test("a services change runs the Rust checks only: no package, no contracts, no Vercel project", () => {
+  for (const file of ["services/bin/paved-services/src/main.rs", "services/Cargo.lock", "scripts/services/notices.sh"]) {
+    const p = at([file]);
+    assert.equal(p.services, true, file);
+    assert.deepEqual(p.touched, []);
+    assert.equal(p.contracts, false);
+    assert.deepEqual(p.vercel, []);
+  }
+  assert.equal(at(["packages/indexer/src/main.ts", "contracts/src/lib.cairo"]).services, false);
 });
 
 test("a CORE change of the ABIs touches the indexer, chain and game-core, and reaches the app", () => {

@@ -27,6 +27,7 @@ jobs:
       pull-requests: read
     outputs:
       contracts: ${{ steps.filter.outputs.contracts }}
+      services: ${{ steps.filter.outputs.services }}
       indexer: ${{ steps.filter.outputs.indexer }}
       client: ${{ steps.filter.outputs.client }}
       e2e: ${{ steps.filter.outputs.e2e }}
@@ -65,6 +66,11 @@ jobs:
               - '.tool-versions'
               - '.github/workflows/**'
               - '.github/actions/**'
+            # The Rust services (#1218): the workspace, its notices script, this workflow.
+            services:
+              - 'services/**'
+              - 'scripts/services/**'
+              - '.github/workflows/test.yaml'
             indexer:
               - 'packages/indexer/**'
               # What the indexer reads from the contracts: the ABIs its decoders are tested against and the
@@ -247,6 +253,56 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: snforge test
         shell: bash
+
+  # The Rust services (services/, #1218): format, lint, tests, the notices, and the licence and advisory check. The
+  # toolchain is services/rust-toolchain.toml's (rustup reads it there); `bun run check` runs the same commands but
+  # cargo-deny.
+  services:
+    needs: changes
+    if: needs.changes.outputs.services == 'true'
+    runs-on: ubuntu-latest
+    name: Services (Rust)
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: services
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      CARGO_DENY_VERSION: 0.22.2
+      # sha256 of cargo-deny-0.22.2-x86_64-unknown-linux-musl.tar.gz, as its release publishes it.
+      CARGO_DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version && cargo --version
+      # The registry and the build, keyed on the toolchain and the lockfile.
+      # actions/cache v4.2.4
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            services/target
+          key: services-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('services/rust-toolchain.toml') }}-${{ hashFiles('services/Cargo.lock') }}
+          restore-keys: services-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('services/rust-toolchain.toml') }}-
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Third-party notices are current
+        run: sh ../scripts/services/notices.sh --check
+      - name: Licences and advisories (cargo-deny)
+        run: |
+          archive="cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL -o "$RUNNER_TEMP/$archive.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$archive.tar.gz"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/$archive.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$archive/cargo-deny" check
 
   indexer:
     needs: changes
@@ -636,7 +692,7 @@ jobs:
     runs-on: ubuntu-latest
     name: ci
     if: always()
-    needs: [changes, check, build, abis, test, indexer, client, client-app, client-storybook, wrap-sweep, e2e, signer, vercel]
+    needs: [changes, check, build, abis, test, services, indexer, client, client-app, client-storybook, wrap-sweep, e2e, signer, vercel]
     steps:
       - name: Require every job to have succeeded or been skipped
         run: |
