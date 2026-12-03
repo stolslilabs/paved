@@ -72,6 +72,8 @@ export const OUTSIDE: Array<{ prefix: string; packages: string[] }> = [
   { prefix: "contracts/src/tests/golden/", packages: ["@paved/game-core"] },
   { prefix: "contracts/src/tests/differential.cairo", packages: ["@paved/game-core"] },
   { prefix: "contracts/src/tests/schedulable.cairo", packages: ["@paved/game-core"] },
+  // The protocol crate's SNIP-12 vectors (#1219), replayed by game-core's and chain's tests.
+  { prefix: "services/fixtures/", packages: ["@paved/chain", "@paved/game-core"] },
 ];
 /** Root files every package reads: a change of one touches them all. */
 const EVERYTHING = ["bun.lock", "package.json", "turbo.json", "tsconfig.base.json"];
