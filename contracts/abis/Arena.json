@@ -39,10 +39,6 @@
         "type": "core::bool"
       },
       {
-        "name": "parcels",
-        "type": "core::integer::u8"
-      },
-      {
         "name": "target",
         "type": "core::integer::u32"
       },

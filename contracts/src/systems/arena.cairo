@@ -1,19 +1,22 @@
 //! `Arena`, the PvP attacks (#643, part of #637; `docs/architecture/pvp-attacks.md`).
 //!
-//! An attack plays the defender's placed tiles, drawn one by one by Cartridge's VRF, in the
-//! defender's territory (owner decisions of 2026-10-20: the deck and the territory are the
-//! defender's; a true random draw for every tile, one transaction per tile; no characters and no
-//! abilities). It is composed of small pieces (owner decision of 2026-10-21): `DrawableComponent`
-//! (the VRF, #638), `DeckableComponent` (the deck copied at the start and the tiles drawn) and
-//! `RecordableComponent` (the moves, the replay's source). This system holds what joins them: the
-//! attacks, the snapshot of the defender's village, the check of a move, the finish's replay, and
-//! the calls to `Matchmaker`, of which it is an operator:
+//! An attack plays the defender's placed tiles, drawn one by one by Cartridge's VRF, round the
+//! defender's Town Hall (owner decisions of 2026-10-20: the deck is the defender's; a true random
+//! draw for every tile, one transaction per tile; no characters and no abilities; since #1189
+//! (B5) the village is the defender's active layout). It is composed of small pieces (owner
+//! decision of 2026-10-21): `DrawableComponent` (the VRF, #638), `DeckableComponent` (the deck
+//! copied at the start and the tiles drawn) and `RecordableComponent` (the moves, the replay's
+//! source). This system holds what joins them: the attacks, the snapshot of the defender's
+//! village, the check of a move, the finish's replay, and the calls to `Matchmaker`, of which it
+//! is an operator:
 //!
 //! - `start()` fixes the opponent the attacker drew there (`search`, `next`), which shields it and
-//!   holds the attacker's 0-star cost; the defender's village is snapshotted (its tiles' plans, its
-//!   parcel count, its score); the first tile is drawn;
-//! - `play(discard, orientation, x, y)` records the move of the tile in hand, checked for the cell
-//!   and its fit against the tiles already there (no structure engine), and draws the next tile;
+//!   holds the attacker's 0-star cost; the defender's active layout is snapshotted (its tiles'
+//!   plans, its score; its Town Hall on the board), in one read of `Village`; the first tile is
+//!   drawn;
+//! - `play(discard, orientation, x, y)` records the move of the tile in hand, checked for a free
+//!   cell and its fit against the tiles already there (no structure engine), and draws the next
+//!   tile;
 //!   the last move finishes the attack: the moves are replayed once in a new game, scored, and
 //!   `Matchmaker.settle` gives the hold back, moves the crowns and reports the attack to
 //!   `Missions`, which grants the village reward (#642);
@@ -42,8 +45,6 @@ pub const ATTACK_TIMEOUT: u64 = 0;
 pub const NPC_ATTACKS: bool = true;
 /// The id of the first tile a Story level places before its first draw (`Story`'s `PLACED_ID`).
 pub const PLACED_ID: u32 = 200;
-/// The cells a village holds before its first parcel (`Village`'s `START_CELLS`).
-pub const START_CELLS: u8 = 9;
 
 /// No attack yet.
 pub const STATUS_NONE: u8 = 0;
@@ -63,16 +64,15 @@ pub fn draw_index(id: u32, n: u8) -> u32 {
 }
 
 /// An attacker's last attack: its number (from 1), status, defender, whether the defender is an
-/// NPC, the snapshot (the defender's parcels and score at the start), the board its moves are
-/// checked on, the tiles a Story level placed there, the start's time, and once ended its score
-/// and stars.
+/// NPC, the snapshot's target (the defender's score at the start), the board its moves are checked
+/// on, the tiles placed there before the first draw (a Story level's, or the Town Hall's three
+/// cells beside its starter), the start's time, and once ended its score and stars.
 #[derive(Copy, Drop, Serde, Debug, PartialEq)]
 pub struct Attack {
     pub id: u32,
     pub status: u8,
     pub defender: ContractAddress,
     pub npc: bool,
-    pub parcels: u8,
     pub target: u32,
     pub board: u32,
     pub placed: u8,
@@ -99,8 +99,8 @@ pub trait IArena<TContractState> {
     /// attack's number.
     fn start(ref self: TContractState) -> u32;
     /// Plays the tile in hand of the caller's open attack (`'Arena: no attack'`): discarded, or
-    /// built turned to `orientation` (1 to 4) at `(x, y)`: in the snapshot's territory
-    /// (`'Arena: outside territory'`), free (`'Tile: already exists'`), fitting the tiles there
+    /// built turned to `orientation` (1 to 4) at `(x, y)`: free (`'Tile: already exists'`),
+    /// fitting the tiles there
     /// (`'Tile: no neighbors'`, `'Tile: cannot place'`). Emits `AttackPlayed`; draws the next tile,
     /// or, after the last, replays the attack and settles it (`AttackFinished`). Returns the stars
     /// once finished, 0 before.
@@ -151,10 +151,12 @@ pub mod Arena {
     use paved::structure::state::StructuresTrait;
     use paved::systems::matchmaker::{IMatchmakerDispatcher, IMatchmakerDispatcherTrait, MAX_NPC};
     use paved::systems::story::{IStoryDispatcher, IStoryDispatcherTrait};
-    use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait, is_start_cell};
+    use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
     use paved::types::mode::Mode;
     use paved::types::orientation::Orientation;
     use paved::types::plan::Plan;
+    use paved::village::packing::decode;
+    use paved::village::rules::{absolute, town_hall};
     use starknet::storage::{
         Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
         StoragePointerWriteAccess,
@@ -162,7 +164,7 @@ pub mod Arena {
     use starknet::{ClassHash, ContractAddress, get_block_timestamp, get_caller_address};
     use super::{
         ATTACK_KIND, ATTACK_TIMEOUT, Attack, IArena, IArenaAdmin, NPC_ATTACKS, NpcLevel, PLACED_ID,
-        START_CELLS, STATUS_FINISHED, STATUS_OPEN, STATUS_SKIPPED, STATUS_SURRENDERED, draw_index,
+        STATUS_FINISHED, STATUS_OPEN, STATUS_SKIPPED, STATUS_SURRENDERED, draw_index,
     };
 
     pub mod errors {
@@ -174,7 +176,6 @@ pub mod Arena {
         pub const INVALID_NPC: felt252 = 'Arena: invalid npc';
         pub const INVALID_ORIENTATION: felt252 = 'Arena: invalid orientation';
         pub const INVALID_POSITION: felt252 = 'Arena: invalid position';
-        pub const OUTSIDE_TERRITORY: felt252 = 'Arena: outside territory';
         pub const TILE_EXISTS: felt252 = 'Tile: already exists';
         pub const NO_TIMEOUT: felt252 = 'Arena: no timeout';
         pub const NOT_EXPIRED: felt252 = 'Arena: not expired';
@@ -185,7 +186,6 @@ pub mod Arena {
     const TWO_POW_8: u128 = 0x100;
     const TWO_POW_32: u128 = 0x100000000;
     const TWO_POW_40: u128 = 0x10000000000;
-    const TWO_POW_48: u128 = 0x1000000000000;
     const TWO_POW_56: u128 = 0x100000000000000;
     const TWO_POW_88: u128 = 0x10000000000000000000000;
     const TWO_POW_96: u128 = 0x1000000000000000000000000;
@@ -229,10 +229,10 @@ pub mod Arena {
         #[substorage(v0)]
         recordable: RecordableComponent::Storage,
         /// An attacker's last attack (`attack_word`): `id` [0, 32) · `status` [32, 40) · `npc`
-        /// [40, 48) · `parcels` [48, 56) · `target` [56, 88) · `board` [88, 120) · `placed`
-        /// [120, 128) in the low half; `started_at` [0, 64) · `score` [64, 96) · `stars` [96,
-        /// 104)
-        /// in the high half.
+        /// [40, 48) · `target` [56, 88) · `board` [88, 120) · `placed` [120, 128) in the low
+        /// half (bits [48, 56) held v1's parcels, free since #1189); `started_at` [0, 64) ·
+        /// `score`
+        /// [64, 96) · `stars` [96, 104) in the high half.
         attacks: Map<ContractAddress, felt252>,
         /// An attacker's last defender (an address does not fit beside the fields).
         attack_defenders: Map<ContractAddress, ContractAddress>,
@@ -362,7 +362,6 @@ pub mod Arena {
                     status: STATUS_SKIPPED,
                     defender: drawn,
                     npc: is_npc_address(drawn),
-                    parcels: 0,
                     target: 0,
                     board: 0,
                     placed: 0,
@@ -382,7 +381,7 @@ pub mod Arena {
             let mut store: Store = StoreImpl::new();
             let board = store.uuid();
             let npc = is_npc_address(defender);
-            let (plans, parcels, target, placed) = if npc {
+            let (plans, target, placed) = if npc {
                 self.snapshot_npc(defender, board, store)
             } else {
                 self.snapshot_village(defender, board, store)
@@ -393,7 +392,6 @@ pub mod Arena {
                 status: STATUS_OPEN,
                 defender,
                 npc,
-                parcels,
                 target,
                 board,
                 placed,
@@ -423,13 +421,10 @@ pub mod Arena {
                     .recordable
                     .append(attacker, id, AttackMove { plan, discard, orientation: 0, x: 0, y: 0 });
             } else {
-                // [Check] The cell: an orientation, a position in the snapshot's territory, free,
-                // fitting the tiles of the board (no structure engine)
+                // [Check] The cell: an orientation, a free position, fitting the tiles of the
+                // board (no structure engine)
                 assert(orientation >= 1 && orientation <= 4, errors::INVALID_ORIENTATION);
                 assert_position(x, y);
-                if !attack.npc {
-                    self.assert_territory(attack, x, y);
-                }
                 let (there, _) = StoreImpl::tile_at(attack.board, x, y);
                 assert(there.is_zero(), errors::TILE_EXISTS);
                 let around = NeighborhoodTrait::read(attack.board, x, y);
@@ -588,35 +583,53 @@ pub mod Arena {
             self.emit(WiringSet { matchmaker, village, story });
         }
 
-        /// Open point 7 (the snapshot, proposed): the defender's village as it is now. Its
-        /// territory needs no copy, it only grows: the parcel count is kept, and a cell is in it if
-        /// it is one of the 9 of the start or a parcel up to that count. The deck is the plans of
-        /// its placed tiles; the target its score. Its starter goes on the board. Returns the
-        /// plans, the parcels, the target and the placed tiles (0: a village places none).
+        /// The snapshot (#1189, B5): the defender's active layout as it is now, in one read of
+        /// `Village`. The deck is the plans of its tiles; the target its score. Its Town Hall goes
+        /// on the board: its south-west cell the starter, the three others placed. Returns the
+        /// plans, the target and the placed tiles.
         fn snapshot_village(
             ref self: ContractState, defender: ContractAddress, board: u32, store: Store,
-        ) -> (Array<u8>, u8, u32, u8) {
+        ) -> (Array<u8>, u32, u8) {
             let village = IVillageDispatcher { contract_address: self.village.read() };
-            let info = village.village(defender.into());
-            assert(info.tiles != 0, errors::EMPTY_VILLAGE);
-            let mut tiles = village.tiles(defender.into()).span();
-            let starter = *tiles.pop_front().unwrap();
+            let layout = village.active_layout(defender.into());
+            assert(layout.tiles != 0, errors::EMPTY_VILLAGE);
+            let mut hall = town_hall();
+            let starter = *hall.pop_front().unwrap();
             write_board_tile(
-                store, board, 1, starter.plan, starter.orientation, starter.x, starter.y,
+                store,
+                board,
+                1,
+                starter.plan,
+                starter.orientation,
+                absolute(starter.x),
+                absolute(starter.y),
             );
-            let mut plans: Array<u8> = array![];
-            for tile in tiles {
-                plans.append(*tile.plan);
+            let mut index: u32 = 0;
+            for tile in hall {
+                write_board_tile(
+                    store,
+                    board,
+                    PLACED_ID + index,
+                    *tile.plan,
+                    *tile.orientation,
+                    absolute(*tile.x),
+                    absolute(*tile.y),
+                );
+                index += 1;
             }
-            (plans, info.cells - START_CELLS, info.score, 0)
+            let mut plans: Array<u8> = array![];
+            for tile in decode(layout.packed) {
+                plans.append(tile.plan);
+            }
+            (plans, layout.score, index.try_into().unwrap())
         }
 
         /// Open point 5 (proposed): an NPC village is attacked on its Story level: its plans are
-        /// the deck, its starter and placed tiles go on the board, the board has no territory, and
-        /// its target is the stars' target.
+        /// the deck, its starter and placed tiles go on the board, and its target is the stars'
+        /// target.
         fn snapshot_npc(
             ref self: ContractState, defender: ContractAddress, board: u32, store: Store,
-        ) -> (Array<u8>, u8, u32, u8) {
+        ) -> (Array<u8>, u32, u8) {
             assert(NPC_ATTACKS, errors::NO_NPC_LEVEL);
             let npc_id: felt252 = defender.into();
             let npc = self.npc_level(npc_id.try_into().unwrap());
@@ -641,10 +654,10 @@ pub mod Arena {
                 );
                 index += 1;
             }
-            (level.plans, 0, level.target, index.try_into().unwrap())
+            (level.plans, level.target, index.try_into().unwrap())
         }
 
-        /// Whether `defender` can be attacked: a player's village with a placed tile, or an NPC
+        /// Whether `defender` can be attacked: a player's active layout with a tile, or an NPC
         /// with a Story level that exists (open point 5).
         fn is_playable(self: @ContractState, defender: ContractAddress) -> bool {
             if is_npc_address(defender) {
@@ -660,18 +673,7 @@ pub mod Arena {
                 return story.level(npc.campaign, npc.level).target != 0;
             }
             let village = IVillageDispatcher { contract_address: self.village.read() };
-            village.village(defender.into()).tiles != 0
-        }
-
-        /// A cell of the snapshot's territory: one of the 9 of the start, or a parcel bought before
-        /// the attack's start.
-        fn assert_territory(self: @ContractState, attack: Attack, x: u32, y: u32) {
-            if is_start_cell(x, y) {
-                return;
-            }
-            let village = IVillageDispatcher { contract_address: self.village.read() };
-            let parcel = village.parcel_of(attack.defender.into(), x, y);
-            assert(parcel != 0 && parcel <= attack.parcels, errors::OUTSIDE_TERRITORY);
+            village.active_layout(defender.into()).tiles != 0
         }
 
         /// Replays an attack once in a new game of this contract, as `Story` replays a run: the
@@ -774,7 +776,6 @@ pub mod Arena {
                 status: ((low / TWO_POW_32) & MASK_8).try_into().unwrap(),
                 defender: self.attack_defenders.read(attacker),
                 npc: (low / TWO_POW_40) & MASK_8 == 1,
-                parcels: ((low / TWO_POW_48) & MASK_8).try_into().unwrap(),
                 target: ((low / TWO_POW_56) & MASK_32).try_into().unwrap(),
                 board: ((low / TWO_POW_88) & MASK_32).try_into().unwrap(),
                 placed: ((low / (TWO_POW_88 * TWO_POW_32)) & MASK_8).try_into().unwrap(),
@@ -793,7 +794,6 @@ pub mod Arena {
             let low: u128 = attack.id.into()
                 + attack.status.into() * TWO_POW_32
                 + npc * TWO_POW_40
-                + attack.parcels.into() * TWO_POW_48
                 + attack.target.into() * TWO_POW_56
                 + attack.board.into() * TWO_POW_88
                 + attack.placed.into() * TWO_POW_88 * TWO_POW_32;

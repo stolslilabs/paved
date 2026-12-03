@@ -113,6 +113,12 @@ pub mod estate {
     pub mod starters;
 }
 
+pub mod village {
+    pub mod errors;
+    pub mod packing;
+    pub mod rules;
+}
+
 pub mod shop {
     pub mod errors;
     pub mod rules;
@@ -159,6 +165,7 @@ pub mod components {
     pub mod engine_host;
     pub mod hall;
     pub mod hostable;
+    pub mod layout;
     pub mod leagueable;
     pub mod level;
     pub mod missions;
@@ -211,6 +218,7 @@ pub mod mocks {
     pub mod challenge_host;
     pub mod drawer;
     pub mod engine_host;
+    pub mod layout_host;
     pub mod reentrant_token;
     pub mod router;
     pub mod schedule_host;

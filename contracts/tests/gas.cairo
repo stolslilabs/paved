@@ -45,6 +45,7 @@ use paved::constants::{self, CENTER};
 use paved::engine::{
     Board, BoardTile, IEngineHostDispatcher, IEngineHostDispatcherTrait, MoveRandom, ReplayMove,
 };
+use paved::estate::inventory::{add as stock_add, copies as stock_copies, locate as stock_locate};
 use paved::estate::rules::hall_byte;
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
 use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
@@ -84,13 +85,16 @@ use paved::systems::missions::{
     IMissionsLeagueDispatcherTrait, IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait,
 };
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
+use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
 use paved::types::mode::Mode;
 use paved::types::orientation::Orientation;
 use paved::types::plan::Plan;
+use paved::village::packing::{LayoutTile, encode as encode_layout};
 use quiver_achievement::types::task::AchievementTask;
 use quiver_achievement::types::window::AchievementWindow;
 use quiver_quest::types::schedule::QuestSchedule;
 use quiver_quest::types::task::QuestTask;
+use snforge_std::fs::{FileParser, FileTrait};
 use snforge_std::{
     CheatSpan, ContractClassTrait, DeclareResultTrait, cheat_caller_address, declare,
     interact_with_state, map_entry_address, start_cheat_block_timestamp_global,
@@ -256,6 +260,15 @@ pub const CEILING_BUY_TILE: u128 = 947487;
 pub const CEILING_BUY_TILE_FIRST: u128 = 1249920;
 pub const CEILING_SHOP_OFFERS_VIEW: u128 = 339132;
 pub const CEILING_SHOP_OFFERS_DRAW: u128 = 256539;
+// z63 to z67: the village's layouts (#1189, B5, `docs/architecture/village-v2.md`, section 10,
+// 2026-12-03, test profile, snforge 0.64.0), measured + 5 %: save_layout of 8 tiles at 9 slots
+// 52,456,284, 16 at 17 slots 89,668,415, 26 at 27 slots 147,825,940; activate_layout 285,970;
+// the active_layout view of 26 tiles 478,949.
+pub const CEILING_SAVE_LAYOUT_9: u128 = 55079099;
+pub const CEILING_SAVE_LAYOUT_17: u128 = 94151836;
+pub const CEILING_SAVE_LAYOUT_27: u128 = 155217237;
+pub const CEILING_ACTIVATE_LAYOUT: u128 = 300269;
+pub const CEILING_ACTIVE_LAYOUT_VIEW: u128 = 502897;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4868005;
@@ -2316,4 +2329,127 @@ fn test_gas_z62_shop_offers_draw_against_a_read() {
     println!("GAS z62_draw: {}", draw);
     assert(draw > read, 'Gas: the draw is cheaper');
     report("z62_shop_offers_draw", draw, CEILING_SHOP_OFFERS_DRAW);
+}
+
+// The village's layouts (#1189, B5, `docs/architecture/village-v2.md`): `Village` on the `Engine`
+// class, `Account` alone as its estate, `PLAYER`'s purse and inventory written by the test. The
+// layouts are game-core's (`contracts/fixtures/village.json`): its first layout of 26 tiles (a
+// Town Hall at level 10, 27 slots) and its first 8 and 16 tiles (a prefix of the canonical order
+// is a layout of its own), saved at 9, 17 and 27 slots.
+
+#[derive(Drop, Serde)]
+struct VillageFixture {
+    cases: Array<u32>,
+    origin: u8,
+    town_hall: Array<u8>,
+    version: u8,
+}
+
+/// The fixture's first valid layout of 26 tiles, and the inventory it is checked against (a page).
+fn largest_layout() -> (Array<LayoutTile>, felt252) {
+    let fixture = FileParser::<VillageFixture>::parse_json(@FileTrait::new("fixtures/village.json"))
+        .unwrap();
+    let values = fixture.cases.span();
+    let mut at: u32 = 0;
+    loop {
+        let n = *values.at(at + 3);
+        let next = at + 4 + 4 * n + 19;
+        if *values.at(at) == 27 && *values.at(at + 1) == 0 && n == 26 {
+            let mut tiles: Array<LayoutTile> = array![];
+            let mut i: u32 = 0;
+            while i != n {
+                let base = at + 4 + 4 * i;
+                tiles
+                    .append(
+                        LayoutTile {
+                            plan: (*values.at(base)).try_into().unwrap(),
+                            orientation: (*values.at(base + 1)).try_into().unwrap(),
+                            x: (*values.at(base + 2)).try_into().unwrap(),
+                            y: (*values.at(base + 3)).try_into().unwrap(),
+                        },
+                    );
+                i += 1;
+            }
+            let mut page: felt252 = 0;
+            let mut plan: u8 = 1;
+            while plan <= 19 {
+                let held: u16 = (*values.at(at + 4 + 4 * n + plan.into() - 1)).try_into().unwrap();
+                page = stock_add(page, stock_copies(held, stock_locate(plan).unwrap().1));
+                plan += 1;
+            }
+            break (tiles, page);
+        }
+        at = next;
+    }
+}
+
+/// `Village` reading `Account`'s estate, `PLAYER` founded at Town Hall `level` with `page`; the
+/// caller of `Village` is `PLAYER`.
+fn layout_village(level: u8, page: felt252) -> IVillageDispatcher {
+    let account = estate_account(Purse { cobbles: 0, xp: 0, estate: hall_byte(level, 0), shop: 0 });
+    let stock = map_entry_address(selector!("stock"), array![PLAYER().into(), 0].span());
+    store_felts(account, stock, array![page].span());
+    let class = declare("Village").unwrap().contract_class();
+    let (village, _) = class
+        .deploy(@array![OWNER().into(), account.into(), setup::engine_class()])
+        .unwrap();
+    start_cheat_caller_address(village, PLAYER());
+    IVillageDispatcher { contract_address: village }
+}
+
+/// The gas of a save of the first `tiles` of the largest layout at Town Hall `level`.
+fn save_gas(level: u8, tiles: u32) -> u128 {
+    let (layout, page) = largest_layout();
+    let village = layout_village(level, page);
+    let packed = encode_layout(layout.span().slice(0, tiles));
+    let before = get_available_gas();
+    village.save_layout(0, packed.span());
+    let after = get_available_gas();
+    assert(village.active_layout(PLAYER().into()).tiles.into() == tiles, 'Gas: saved');
+    before - after
+}
+
+/// z63. `save_layout` of 8 tiles at 9 slots (level 1): the packing, the one call (`estate`), the
+/// check in one pass and the walk, the one library call (the engine lays 8 tiles round the Town
+/// Hall), the head and one felt written, `LayoutSaved`.
+#[test]
+fn test_gas_z63_save_layout_9() {
+    report("z63_save_layout_9", save_gas(1, 8), CEILING_SAVE_LAYOUT_9);
+}
+
+/// z64. `save_layout` of 16 tiles at 17 slots (level 5): two felts.
+#[test]
+fn test_gas_z64_save_layout_17() {
+    report("z64_save_layout_17", save_gas(5, 16), CEILING_SAVE_LAYOUT_17);
+}
+
+/// z65. `save_layout` of 26 tiles at 27 slots (level 10): three felts.
+#[test]
+fn test_gas_z65_save_layout_27() {
+    report("z65_save_layout_27", save_gas(10, 26), CEILING_SAVE_LAYOUT_27);
+}
+
+/// z66. `activate_layout` of a saved slot: its head read, the active slot written, no call.
+#[test]
+fn test_gas_z66_activate_layout() {
+    let (layout, page) = largest_layout();
+    let village = layout_village(10, page);
+    village.save_layout(0, encode_layout(layout.span()).span());
+    let before = get_available_gas();
+    village.activate_layout(0);
+    let after = get_available_gas();
+    report("z66_activate_layout", before - after, CEILING_ACTIVATE_LAYOUT);
+}
+
+/// z67. `active_layout` of 26 tiles, the attack's one read: the active slot, the head, three felts.
+#[test]
+fn test_gas_z67_active_layout_view() {
+    let (layout, page) = largest_layout();
+    let village = layout_village(10, page);
+    village.save_layout(0, encode_layout(layout.span()).span());
+    let before = get_available_gas();
+    let active = village.active_layout(PLAYER().into());
+    let after = get_available_gas();
+    assert(active.tiles == 26, 'Gas: 26 tiles');
+    report("z67_active_layout_view", before - after, CEILING_ACTIVE_LAYOUT_VIEW);
 }
