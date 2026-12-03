@@ -228,10 +228,6 @@ pub trait IMissionsLeague<TContractState> {
         season: u32,
         cobbles: u8,
     ) -> u64;
-    /// The PvP missions' progress of `player_id`'s attack settled with `stars` (0 to 3), from an
-    /// allowlisted reporter only (`Matchmaker`): the PvP day and week sums (`PvpProgress`), and
-    /// quiver's `QuestProgressed` for tasks 19 to 22 (the entries that count).
-    fn report_pvp(ref self: TContractState, player_id: felt252, stars: u8);
     /// `player_id` reached `league` in a settlement (#917), from an allowlisted reporter only
     /// (`Matchmaker`): when its group (`groups_of`) passes the most the player has reached in a
     /// lifetime, that count rises to it, with quiver's `AchievementProgressed` for task 23 by the
@@ -255,6 +251,7 @@ pub mod Missions {
     use paved::components::missions::MissionsComponent;
     use paved::components::ownable::OwnableComponent;
     use paved::ports::access::AccessPort;
+    use paved::ports::herald::{IHerald, OutcomeTrait};
     use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait, PursePort};
     use paved::ports::spoils::{
         ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsPort, SpoilsTrait,
@@ -486,6 +483,18 @@ pub mod Missions {
         }
     }
 
+    /// The `Herald` port's remote side (#1190): a game over's report, one packed felt. An attack's
+    /// (`MODE_ATTACK`, from `Matchmaker`) counts the PvP missions: the PvP day and week sums
+    /// (`PvpProgress`) and quiver's `QuestProgressed` for tasks 19 to 22.
+    #[abi(embed_v0)]
+    impl MissionsHeraldImpl of IHerald<ContractState> {
+        fn report_outcome(
+            ref self: ContractState, player_id: felt252, outcome: felt252, rival_id: felt252,
+        ) {
+            self.missions.herald(player_id, OutcomeTrait::unpack(outcome), rival_id);
+        }
+    }
+
     #[abi(embed_v0)]
     impl MissionsLeagueImpl of IMissionsLeague<ContractState> {
         fn credit_league(
@@ -497,10 +506,6 @@ pub mod Missions {
             cobbles: u8,
         ) -> u64 {
             self.missions.credit_league(player_id, kind, league, season, cobbles)
-        }
-
-        fn report_pvp(ref self: ContractState, player_id: felt252, stars: u8) {
-            self.missions.report_pvp(player_id, stars);
         }
 
         fn report_league(ref self: ContractState, player_id: felt252, league: u8) {
