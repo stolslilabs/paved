@@ -32,6 +32,7 @@ pub mod MissionsComponent {
         schedule_kind, week_of,
     };
     use paved::ports::access::AccessPort;
+    use paved::ports::herald::{FLAG_THREE_STARS, FLAG_WON, MODE_ATTACK, Outcome};
     use paved::ports::purse::PursePort;
     use paved::ports::spoils::{Spoils as RunSpoils, SpoilsPort};
     use paved::purse::errors;
@@ -683,13 +684,16 @@ pub mod MissionsComponent {
             balance
         }
 
-        /// The PvP missions' progress of `player_id`'s attack settled with `stars` (0 to 3), from
-        /// an allowlisted reporter only.
+        /// A game over's report (`Herald`, #1190), from an allowlisted reporter only. An attack's
+        /// (`MODE_ATTACK`, `Matchmaker`'s) counts the PvP missions of its stars (0 to 3) and
+        /// flags; the other modes are refused until their issues build them.
         #[inline(always)]
-        fn report_pvp(ref self: ComponentState<TContractState>, player_id: felt252, stars: u8) {
-            // [Check] Caller is a reporter (`Matchmaker`), at most three stars
+        fn herald(ref self: ComponentState<TContractState>, player_id: felt252, outcome: Outcome) {
+            // [Check] Caller is a reporter (`Matchmaker`), an attack, at most three stars
             let mut contract = self.get_contract_mut();
             Access::assert_reporter(@contract, get_caller_address());
+            assert(outcome.mode == MODE_ATTACK, errors::INVALID_MODE);
+            let stars = outcome.stars;
             assert(stars <= 3, errors::INVALID_STARS);
             // [Effect] quiver's progress, for the player the reporter names
             let mut quests: Array<QuestProgress> = array![
@@ -700,9 +704,11 @@ pub mod MissionsComponent {
                     .append(
                         QuestProgress { task_id: constants::TASK_PVP_STARS, count: stars.into() },
                     );
+            }
+            if outcome.flags & FLAG_WON != 0 {
                 quests.append(QuestProgress { task_id: constants::TASK_PVP_WIN, count: 1 });
             }
-            if stars == 3 {
+            if outcome.flags & FLAG_THREE_STARS != 0 {
                 quests.append(QuestProgress { task_id: constants::TASK_PVP_THREE_STARS, count: 1 });
             }
             let mut quest = Quest::get_component_mut(ref contract);

@@ -1541,6 +1541,37 @@ picks, `rules/starters.ts`). No deployment and no indexer reads `Village` yet.
 territory (`'Arena: outside territory'` is gone): the board is the defender's Town Hall, the deck its active layout's plans.
 `@paved/chain` keeps frozen copies of the v1 `Village` and `Arena` ABIs (`packages/chain/src/legacy/`) for the v1 client.
 
+## The attack v2 (#1190, Contracts v2 B6): round the Town Hall (`Arena`); the end through `Matchmaker` to `Account` and `Missions`
+
+The design is `docs/architecture/pvp-attacks.md`. `Arena` plays each move on the `Engine` class (#1180) and makes no call on a
+move; its rules are `AttacksComponent`'s (`paved::attack`).
+
+| Entry point | Who | What | Errors |
+|---|---|---|---|
+| `constructor(owner, matchmaker, village, story, provider, engine_class)` | deployment | the wiring, the VRF provider, the class of `Engine` | `'Arena: address is zero'`, `'Engine: class is zero'`, `'Engine: wrong class'` |
+| `start(defender) -> u32` | any account | its attack on `defender`, the opponent it drew in `Matchmaker`: the snapshot (one view of `Village` or `Story`), then `Matchmaker.start_attack`; the deck ordered by the start's VRF word (the client puts `request_random(Arena, Salt(vrfSalt('ATTACK', attacker, id)))` first, `id` the attack's number); a defender with no layout saved, or an NPC with no level, is skipped (`AttackSkipped`, the match cancelled). Returns the attack's number | `'Arena: attack open'`, `'Matchmaker: nothing drawn'`, `'Matchmaker: not the drawn'`, `'Matchmaker: attack started'` |
+| `play(discard: bool, orientation: u8, x: u32, y: u32) -> u8` | the attacker | the tile in hand discarded or built (the engine's checks); no VRF request. The last move ends the attack; returns its stars, 0 before | `'Arena: no attack'`, `'Tile: already exists'`, `'Tile: no neighbors'`, `'Tile: cannot place'`, `'Engine: invalid orientation'`, `'Engine: invalid position'` |
+| `surrender()` | the attacker | ends its open attack at 0 stars, its score kept | `'Arena: no attack'` |
+| `attack(attacker) -> Attack` (view) | anyone | `Attack { id: u32, status: u8 (0 none, 1 open, 2 finished, 3 surrendered, 4 skipped), defender, npc: bool, target: u32, game: u32, size: u8, played: u8, started_at: u64, score: u32, stars: u8 }` | |
+| `queue(attacker) -> Array<u8>` (view) | anyone | the plans in view: the tile in hand and the next two (empty: no attack open) | |
+| `npc_level(npc_id) -> NpcLevel`, `set_npc_level`, `set_wiring`, `wiring`, `set_vrf_provider`, `set_engine_class`, `engine_class` | anyone; the owner | as v1, and as `Story`'s engine class | `'Ownable: caller is not owner'`, `'Arena: invalid npc'`, `'Arena: address is zero'` |
+
+Events of `Arena` (flat variants): `AttackOpened`, `AttackFinished`, `AttackSkipped` unchanged; `AttackPlayed` (key `attacker`;
+`id: u32`, `index: u8`, `plan: u8`, `discard: bool`, `orientation: u8`, `x: u32`, `y: u32`, `score: u32`, the running score);
+`TileDrawn` (key `attacker`; `id: u32`, `draw: u8`, `plan: u8`): a tile entering the view, three at the start, one a move.
+
+`Matchmaker`: `start_attack(attacker, defender, playable: bool) -> Match` (an operator: `defender` the drawn opponent, the
+attack started, or the match cancelled when not `playable`) replaces `start_attack(attacker) -> (ContractAddress, u8)` and
+`cancel_match`; `settle(attacker, stars)` keeps its signature and calls `Account.grant` (the `Spoils` of the stars; none at 0
+stars) and `Missions.report_outcome` (the `Herald`). `Matchmaker` must be a reporter of `Account`.
+
+`Missions`: `report_outcome(player_id, outcome: felt252)` (`IHerald`, a reporter only: `outcome` is the tally in the low half,
+then `mode` [0, 8), `stars` [8, 16), `flags` [16, 24) in the high half; mode 1 an attack, flags 1 won, 2 three stars; another
+mode `'Herald: invalid mode'`) replaces `report_pvp(player_id, stars)`.
+
+**Removed**: `Arena.expire`, `Arena.deck`, `Arena.moves` (the moves are the `AttackPlayed` events), `Matchmaker.cancel_match`,
+`Missions.report_pvp`. `@paved/chain` keeps the frozen v1 `Arena` ABI (`packages/chain/src/legacy/`) for the v1 client.
+
 ## Breaking change #1211 (Contracts v2 A7): `Challenge` and `Story` on the `Engine` class
 
 `Challenge` and `Story` run their moves through `Engine`, a declared class reached by library call

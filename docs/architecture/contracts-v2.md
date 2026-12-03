@@ -567,6 +567,21 @@ sections 6 to 12.
 - **Gas** (test profile; release): a save of 8, 16 and 26 tiles 52,456,284 (25,601,902), 89,668,415 (43,560,271) and
   147,825,940 (71,793,891); an activation 285,970 (216,110); the `active_layout` view of 26 tiles 478,949 (306,109).
 
+## 14. The attack v2 in `Arena` (B6, #1190)
+
+`AttacksComponent` (`components/attacks.cairo`, its rules and packing in `contracts/src/attack/`), the rewritten
+`DeckableComponent`, `DrawableComponent` and `EngineHostComponent` in `Arena`; the ports `Matchup` (remote, `Matchmaker`),
+`Snapshot` (remote, `Village` and `Story`), `Replay`, `Draw` and `Access` (local). `arena.cairo` left the system-file check's
+legacy list. The rows "start an attack" and "end of an attack" of section 5's calls are as built: 2, and 1 from `Arena` then
+2 from `Matchmaker` (`Spoils` to `Account`, `Herald` to `Missions`, the new `ports/herald.cairo`), not 3 from `Arena`: the
+issue's text puts the two calls in `Matchmaker`, which knows the league. A season's close and a new league group keep their
+own calls (rare paths). The design and the measures are in `docs/architecture/pvp-attacks.md`.
+
+- **Sizes** (release CASM, main `632c9b63a` against this change): `Arena` 65,994 -> 18,065 (22.1 % of the cap);
+  `Matchmaker` 35,613 -> 36,514; `Missions` 36,766 -> 36,945.
+- **Gas** (test profile): start 26,296,922, a move 7,729,529, the end 15,616,607 (v1's replay: 245,468,090), a surrender
+  3,193,611.
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its

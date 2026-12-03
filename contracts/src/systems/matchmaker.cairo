@@ -106,19 +106,24 @@ pub trait IMatchmaker<TContractState> {
     /// A new village joins at 0 crowns, behind its initial shield (`INITIAL_SHIELD`). An operator
     /// only.
     fn join(ref self: TContractState, player: ContractAddress);
-    /// Starts the attack of `attacker` on its drawn opponent: puts back expired shields, drops the
-    /// attacker's shield, shields the opponent (not an NPC), holds the 0-star cost from the
-    /// attacker's crowns (#643: `CrownsHeld`), and fixes the match. Returns the opponent and the
-    /// offer. An operator only.
-    fn start_attack(ref self: TContractState, attacker: ContractAddress) -> (ContractAddress, u8);
+    /// The one call of an attack's start (#1190): `defender` must be `attacker`'s drawn opponent
+    /// (`'Matchmaker: not the drawn'`), no attack started. If `playable`, starts the attack: puts
+    /// back expired shields, drops the attacker's shield, shields the opponent (not an NPC), holds
+    /// the 0-star cost from the attacker's crowns (`CrownsHeld`), and fixes the match. Otherwise
+    /// cancels the match (the opponent cannot be attacked: the next `search` is free,
+    /// `MatchCancelled`). Returns the match (`started` false when cancelled). An operator only.
+    fn start_attack(
+        ref self: TContractState,
+        attacker: ContractAddress,
+        defender: ContractAddress,
+        playable: bool,
+    ) -> Match;
     /// Settles the started attack of `attacker` with its stars (0 to 3): the hold given back
-    /// (`CrownsReleased`), the crowns move and the match ends. An operator only. Emits
-    /// `CrownsSettled`.
+    /// (`CrownsReleased`), the crowns move and the match ends; then (#1190) one call to `Account`
+    /// (`Spoils`: the stars' XP and chest, the attacker's league; none at 0 stars) and one to
+    /// `Missions` (`Herald`: the attack, its stars and flags), not for an NPC attack while
+    /// `MISSIONS_COUNT_NPC` is false. An operator only. Emits `CrownsSettled`.
     fn settle(ref self: TContractState, attacker: ContractAddress, stars: u8) -> Settlement;
-    /// Cancels `attacker`'s drawn match, not started: the opponent is dropped, so the next
-    /// `search` is free (#643: a drawn village that cannot be attacked). An operator only. Emits
-    /// `MatchCancelled`.
-    fn cancel_match(ref self: TContractState, attacker: ContractAddress);
     /// Sets a village's crowns, after its season roll; the leagues it reaches count for no
     /// league mission (only a settlement reports them). An operator only.
     fn set_crowns(ref self: TContractState, village: ContractAddress, crowns: u32);
@@ -165,6 +170,7 @@ pub mod Matchmaker {
     use core::num::traits::Zero;
     use openzeppelin_interfaces::upgrades::IUpgradeable;
     use openzeppelin_upgrades::UpgradeableComponent;
+    use paved::attack::rules::spoils;
     use paved::components::bucketable::BucketableComponent;
     use paved::components::crownable::CrownableComponent;
     use paved::components::drawable::DrawableComponent;
@@ -176,6 +182,8 @@ pub mod Matchmaker {
     };
     use paved::matchmaker::crowns::{Settlement, cost_of, offer_of};
     use paved::matchmaker::leagues::{MISSIONS_COUNT_NPC, POOL_CROWNS_CAP, groups_of, league_of};
+    use paved::ports::herald::{IHeraldDispatcher, IHeraldDispatcherTrait, OutcomeTrait};
+    use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, SpoilsTrait};
     use paved::systems::account::{IPurseDispatcher, IPurseDispatcherTrait};
     use paved::systems::missions::{
         CLAIM_SEASON, IMissionsLeagueDispatcher, IMissionsLeagueDispatcherTrait,
@@ -211,6 +219,7 @@ pub mod Matchmaker {
         pub const OPPONENT_DRAWN: felt252 = 'Matchmaker: opponent drawn';
         pub const OPPONENT_SHIELDED: felt252 = 'Matchmaker: opponent shielded';
         pub const NOTHING_DRAWN: felt252 = 'Matchmaker: nothing drawn';
+        pub const NOT_DRAWN: felt252 = 'Matchmaker: not the drawn';
         pub const ATTACK_STARTED: felt252 = 'Matchmaker: attack started';
         pub const NO_ATTACK: felt252 = 'Matchmaker: no attack';
         pub const ALREADY_JOINED: felt252 = 'Matchmaker: already joined';
@@ -444,14 +453,25 @@ pub mod Matchmaker {
         }
 
         fn start_attack(
-            ref self: ContractState, attacker: ContractAddress,
-        ) -> (ContractAddress, u8) {
+            ref self: ContractState,
+            attacker: ContractAddress,
+            defender: ContractAddress,
+            playable: bool,
+        ) -> Match {
             self.assert_operator();
-            // [Check] An opponent drawn, no attack started
+            // [Check] An opponent drawn, the one named, no attack started
             let mut current = self.match_of(attacker);
             assert(current.opponent.is_non_zero(), errors::NOTHING_DRAWN);
+            assert(current.opponent == defender, errors::NOT_DRAWN);
             assert(!current.started, errors::ATTACK_STARTED);
-            let defender = current.opponent;
+            // [Effect] An opponent that cannot be attacked: the match dropped, the next `search`
+            // free
+            if !playable {
+                let none = Match { opponent: Zero::zero(), offer: 0, cost: 0, started: false };
+                self.write_match(attacker, none);
+                self.emit(MatchCancelled { attacker, opponent: defender });
+                return none;
+            }
             assert(self.villages.read(attacker).status == STATUS_PLAYER, errors::NOT_JOINED);
             let now = get_block_timestamp();
             // [Effect] Expired shields back in the pool
@@ -478,7 +498,7 @@ pub mod Matchmaker {
                 .emit(
                     AttackStarted { attacker, defender, offer: current.offer, cost: current.cost },
                 );
-            (defender, current.offer)
+            current
         }
 
         fn settle(ref self: ContractState, attacker: ContractAddress, stars: u8) -> Settlement {
@@ -515,30 +535,23 @@ pub mod Matchmaker {
                 .write_match(
                     attacker, Match { opponent: Zero::zero(), offer: 0, cost: 0, started: false },
                 );
-            // [Interaction] The Cobbles owed, the groups reached for the first time this season,
-            // then the PvP missions' tasks (an attack on an NPC only if `MISSIONS_COUNT_NPC`), in
-            // `Missions`
+            // [Interaction] The Cobbles owed and the groups reached for the first time this season
+            // (rare paths, in `Missions`); then (#1190, an attack on an NPC only if
+            // `MISSIONS_COUNT_NPC`) the spoils of the stars, one call to `Account` (none at 0
+            // stars), and the attack's report, one call to `Missions`
             self.pay(credits);
             self.report_groups(groups);
             if !npc || MISSIONS_COUNT_NPC {
-                IMissionsLeagueDispatcher { contract_address: self.missions.read() }
-                    .report_pvp(attacker.into(), stars);
+                let player_id: felt252 = attacker.into();
+                let spoils = spoils(stars, league_of(outcome.attacker));
+                if stars != 0 {
+                    ISpoilsDispatcher { contract_address: self.purse.read() }
+                        .grant(player_id, spoils.pack());
+                }
+                IHeraldDispatcher { contract_address: self.missions.read() }
+                    .report_outcome(player_id, OutcomeTrait::attack(stars).pack());
             }
             outcome
-        }
-
-        fn cancel_match(ref self: ContractState, attacker: ContractAddress) {
-            self.assert_operator();
-            // [Check] An opponent drawn, no attack started
-            let current = self.match_of(attacker);
-            assert(current.opponent.is_non_zero(), errors::NOTHING_DRAWN);
-            assert(!current.started, errors::ATTACK_STARTED);
-            // [Effect] The match dropped
-            self
-                .write_match(
-                    attacker, Match { opponent: Zero::zero(), offer: 0, cost: 0, started: false },
-                );
-            self.emit(MatchCancelled { attacker, opponent: current.opponent });
         }
 
         fn set_crowns(ref self: ContractState, village: ContractAddress, crowns: u32) {

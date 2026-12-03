@@ -37,7 +37,7 @@ Ports of `AttacksComponent`:
 
 | Port | File | Implementation in `Arena` |
 |---|---|---|
-| `Match` (new): `start(attacker, defender, playable) -> Match`, `settle(attacker, stars) -> Settlement` | `ports/match.cairo` | remote, `Matchmaker` |
+| `Matchup` (new): `start(attacker, defender, playable) -> Match`, `settle(attacker, stars) -> Settlement` | `ports/matchup.cairo` | remote, `Matchmaker` |
 | `Snapshot` (new): `layout(player) -> Layout`, `level(campaign, level) -> StoryLevel` | `ports/snapshot.cairo` | remote, `Village` and `Story` |
 | `Replay` (#1211): the board laid, a move played | `ports/replay.cairo` | local, the `Engine` class |
 | `Draw` (#1211) | `ports/draw.cairo` | local, `DrawableComponent` |
@@ -165,3 +165,47 @@ walked, no move is stored.
 - **The NPC deck**: game-core has no rule for an NPC village's attack beyond the board (`AttackRun`'s `placed`); the
   contract plays the level's plans shuffled by `attackDeck(plans, 0, random)`, the board its starter and placed tiles,
   the target its Story target.
+
+## 11. As built (2026-12-03)
+
+**Calls**, counted in `paved::tests::arena` (each callee mocked once at an address with no contract, so a second call, or a
+call to anything else there, fails): `start` 2 (`Village.active_layout` or `Story.level`, then `Matchmaker.start_attack`;
+the VRF provider apart), each `play` 0, the end 1 from `Arena` (`settle`) and 2 from `Matchmaker` on a win (`Account.grant`,
+`Missions.report_outcome`), 1 at 0 stars (no spoils). `test_arena_calls_start_2_play_0_end_1`, `test_matchmaker_end_calls_2`.
+
+**Sizes** (release CASM, `scripts/class-sizes.sh`, main `632c9b63a` against this change; the line is 73,728):
+
+| Class | Main | This change |
+|---|---:|---:|
+| `Arena` | 65,994 | 18,065 |
+| `Matchmaker` | 35,613 | 36,514 |
+| `Missions` | 36,766 | 36,945 |
+
+Open point 1, `Arena` and `Village` in one class: the two classes are 18,065 and 10,827 on `Engine`; merged they would share
+the owner, the upgrade, the engine's host and the dispatchers (a few thousand felts), so about 25,000 to 29,000, far under the
+line. The default (two classes) is kept: the call it saves is one view per attack's start.
+
+**Gas** (L2 gas of the call alone, test profile, snforge 0.64.0; `contracts/tests/gas.cairo`, ceilings at measured + 5 %),
+against v1's (`paved::tests::arena` at `632c9b63a`, its committed ceilings' measures):
+
+| Call | v1 | v2 | |
+|---|---:|---:|---|
+| `start`, a layout of 26 tiles | 13,182,634 | 26,296,922 (z68) | the deck of 32 ordered (37 Poseidons) and written, the board laid by `Engine` on a kept game |
+| a move | 4,281,619 | 7,729,529 (z69) | the engine's whole move (placement, assessment) instead of a fit check and a VRF draw |
+| the end (the last move) | 245,468,090 | 15,616,607 (z70) | no replay; `settle` with the spoils and the report |
+| `surrender` | 3,281,829 | 3,193,611 (z71) | |
+| a whole attack of 26 moves | about 366,000,000 | about 235,000,000 | start + 25 moves + the end |
+
+`Matchmaker.settle` (z20) 4,996,496 -> 6,160,227 and across a season's end (z32) 6,140,608 -> 7,585,743: the spoils' call to
+`Account` (XP and chest in one grant); `report_outcome` (z40) 1,096,190, as `report_pvp` was.
+
+**Parity**: `contracts/fixtures/attack.json` (`packages/game-core/scripts/attack-fixture.ts`): 21 decks from a random word
+(the starters at level 1, the Town Hall alone at levels 1 to 10, NPC decks with no slots), 144 star cases round the
+thresholds, and 6 attacks played round the Town Hall (the running score after each move, the stars at 0 to 3). game-core's
+`__tests__/attack-parity.test.ts` and `paved::tests::arena` (`test_parity_*`, the attacks played on `Arena` itself) read it;
+both pass. No difference with game-core beyond section 10's.
+
+**Removed**: `RecordableComponent` (the moves are `AttackPlayed` events), `paved::matchmaker::stars` (the stars are
+`attack::rules::stars`), `Arena.expire` (it always reverted: no timeout), `Matchmaker.cancel_match` (in `start_attack`),
+`Missions.report_pvp` (`report_outcome`). The `Herald`'s entry point is `report_outcome`: `Missions` already has a
+`report` (the quests' report of `Challenge`).

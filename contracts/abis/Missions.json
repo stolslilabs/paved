@@ -692,6 +692,33 @@
   },
   {
     "type": "impl",
+    "name": "MissionsHeraldImpl",
+    "interface_name": "paved::ports::herald::IHerald"
+  },
+  {
+    "type": "interface",
+    "name": "paved::ports::herald::IHerald",
+    "items": [
+      {
+        "type": "function",
+        "name": "report_outcome",
+        "inputs": [
+          {
+            "name": "player_id",
+            "type": "core::felt252"
+          },
+          {
+            "name": "outcome",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
     "name": "MissionsLeagueImpl",
     "interface_name": "paved::systems::missions::IMissionsLeague"
   },
@@ -755,22 +782,6 @@
             "type": "core::integer::u64"
           }
         ],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "report_pvp",
-        "inputs": [
-          {
-            "name": "player_id",
-            "type": "core::felt252"
-          },
-          {
-            "name": "stars",
-            "type": "core::integer::u8"
-          }
-        ],
-        "outputs": [],
         "state_mutability": "external"
       },
       {
