@@ -101,8 +101,37 @@ fn terminate(child: &mut Child) -> ExitStatus {
     }
 }
 
+/// A database path of its own in the system's temporary folder, removed with its WAL files when dropped.
+struct TempDb(String);
+
+impl TempDb {
+    fn new(name: &str) -> TempDb {
+        let db = TempDb(
+            std::env::temp_dir()
+                .join(format!("paved-services-{}-{name}.sqlite", std::process::id()))
+                .display()
+                .to_string(),
+        );
+        db.remove();
+        db
+    }
+
+    fn remove(&self) {
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", self.0));
+        }
+    }
+}
+
+impl Drop for TempDb {
+    fn drop(&mut self) {
+        self.remove();
+    }
+}
+
 fn health_then_sigterm(role: &str, expected: &[&str]) {
-    let (mut child, lines) = start(role, &[]);
+    let db = TempDb::new(role);
+    let (mut child, lines) = start(role, &["--social-db", &db.0]);
     let mut log = Vec::new();
     let services = listening(&lines, expected.len(), &mut log);
     assert_eq!(services.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>(), expected);
@@ -184,6 +213,34 @@ fn a_request_never_finished_does_not_hold_the_shutdown() {
     log.extend(lines.iter());
     assert!(log.join("\n").contains("connections still open: dropped"), "{log:?}");
     drop(stalled);
+}
+
+#[test]
+fn a_database_it_cannot_open_stops_the_start_before_any_port() {
+    let db = TempDb::new("unreadable");
+    std::fs::write(
+        &db.0,
+        "a text file, not a SQLite database: the store refuses it\n".repeat(64),
+    )
+    .expect("written");
+    let out = Command::new(env!("CARGO_BIN_EXE_paved-services"))
+        .args(["--role", "social", "--port", "0", "--social-db", &db.0])
+        .output()
+        .expect("runs");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("database") && !stderr.contains("listening"), "{stderr}");
+}
+
+#[test]
+fn the_social_service_needs_a_database() {
+    let out = Command::new(env!("CARGO_BIN_EXE_paved-services"))
+        .args(["--role", "social", "--port", "0"])
+        .env_remove("PAVED_SOCIAL_DB")
+        .output()
+        .expect("runs");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--social-db"));
 }
 
 #[test]

@@ -126,8 +126,8 @@ of `social.md` (5.3), in `protocol`, with no call at all.
   The codes are those of game-core's refusal types where one exists (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
   `GuildRefusal`: `self`, `blocking`, `blocked`, `limit`, `rank`, `rank-not-above`, `top-rank`, `bottom-rank`, ...), so a client
   maps them to the same texts it shows today; the new ones are the service's (`unauthenticated`, `chain-behind`,
-  `chain-unavailable`, `not-found`, `invalid`). The list is `protocol`'s, an enum with its strings; a code is never renamed, only
-  added.
+  `chain-unavailable`, `not-found`, `invalid`, and `internal` for the service's own failure, S1 #1231). The list is
+  `protocol`'s, an enum with its strings; a code is never renamed, only added.
 - **`GET /v1/config`** serves the figures a client draws with, so the interface shows a counter, a disabled button or a wait
   before it asks: the lengths (`CHAT_MESSAGE_MAX` 200, `GUILD_DESCRIPTION_MAX` 150, `GUILD_ANNOUNCEMENT_MAX` 500,
   `GUILD_REQUEST_MESSAGE_MAX` 100, `GUILD_KICK_REASON_MAX` 100, the guild name's 3 and 20), the intervals (`CHAT_WORLD_INTERVAL_S`
@@ -173,6 +173,10 @@ Default (open point 1): **SQLite in WAL mode for both, one file each**, as the T
 at once at most for 10,000 daily players (`social.md`, 5.2), which one process holds.
 
 - The **indexer's** file keeps the schema version and the refusal of an older schema, as today; `rebuild` empties it.
+- The **social service's** file is named by `--social-db` (`PAVED_SOCIAL_DB`), required with `--role social` or `all`
+  (S1, #1231). Its schema moves by numbered migrations (`crates/social/src/migrations/`, `PRAGMA user_version`), applied
+  in one transaction at start and never edited once merged; a file of another program (its `application_id` is not the
+  service's) or of a newer version is refused before the ports open. One writer connection; the reads use a small pool.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in

@@ -8,10 +8,12 @@
 use std::fmt;
 use std::future::{Future, IntoFuture};
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::Router;
 use clap::{Parser, ValueEnum};
+use paved_social::Social;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -67,6 +69,10 @@ pub struct Args {
     /// (a client that never finishes its request cannot hold the process).
     #[arg(long, env = "PAVED_SHUTDOWN_GRACE", default_value_t = 10)]
     pub shutdown_grace: u64,
+    /// The social service's database file (required with `--role social` or `all`): its own, never the indexer's;
+    /// created and migrated at start. Its data cannot be rebuilt: it is the file the backups copy.
+    #[arg(long, env = "PAVED_SOCIAL_DB")]
+    pub social_db: Option<PathBuf>,
 }
 
 /// The chain's RPC URL. Its `Debug` shows nothing of the URL, so a logged configuration never prints it.
@@ -99,6 +105,7 @@ pub struct Config {
     pub services: Vec<Service>,
     pub rpc_url: Option<RpcUrl>,
     pub shutdown_grace: Duration,
+    pub social_db: Option<PathBuf>,
 }
 
 impl Config {
@@ -110,6 +117,9 @@ impl Config {
         };
         if args.social_port.is_some() && args.role != Role::All {
             return Err("--social-port is for --role all only".into());
+        }
+        if args.social_db.is_none() && args.role != Role::Indexer {
+            return Err("--social-db (PAVED_SOCIAL_DB) is required with --role social or all".into());
         }
         let services = match args.role {
             Role::Indexer => vec![at(Role::Indexer, args.port.unwrap_or(INDEXER_PORT))],
@@ -130,17 +140,19 @@ impl Config {
             services,
             shutdown_grace: Duration::from_secs(args.shutdown_grace),
             rpc_url: rpc_url.filter(|u| !u.is_empty()).map(RpcUrl),
+            social_db: args.social_db.clone().filter(|_| args.role != Role::Indexer),
         })
     }
 }
 
 /// A role's routes, under `/v1`.
-fn app(role: Role) -> Router {
-    let routes = match role {
-        Role::Social => paved_social::routes(),
-        Role::Indexer | Role::All => paved_indexer::routes(),
+fn app(role: Role, social: Option<&Social>) -> std::io::Result<Router> {
+    let routes = match (role, social) {
+        (Role::Social, Some(social)) => paved_social::routes(social.clone()),
+        (Role::Social, None) => return Err(std::io::Error::other("the social service has no database")),
+        (Role::Indexer | Role::All, _) => paved_indexer::routes(),
     };
-    Router::new().nest("/v1", routes)
+    Ok(Router::new().nest("/v1", routes))
 }
 
 /// Binds every service, then serves until `shutdown` resolves; each server then finishes its requests in flight.
@@ -149,6 +161,11 @@ pub async fn run(config: Config, shutdown: impl Future<Output = ()>) -> std::io:
         rpc_url = if config.rpc_url.is_some() { "set" } else { "unset" },
         "starting"
     );
+    // The database first: a file refused (another service's, a newer version) stops the start before any port opens.
+    let social = match &config.social_db {
+        Some(path) => Some(Social::open(path).map_err(std::io::Error::other)?),
+        None => None,
+    };
     let (stop, stopped) = watch::channel(false);
     let mut servers = tokio::task::JoinSet::new();
     for service in &config.services {
@@ -156,7 +173,7 @@ pub async fn run(config: Config, shutdown: impl Future<Output = ()>) -> std::io:
         tracing::info!(role = %service.role.name(), addr = %listener.local_addr()?, "listening");
         let mut stopped = stopped.clone();
         servers.spawn(
-            axum::serve(listener, app(service.role))
+            axum::serve(listener, app(service.role, social.as_ref())?)
                 .with_graceful_shutdown(async move {
                     let _ = stopped.wait_for(|s| *s).await;
                 })
@@ -214,7 +231,7 @@ mod tests {
 
     #[test]
     fn each_role_has_its_default_port() {
-        let c = |role| Config::new(&args(&["--role", role]), None).unwrap();
+        let c = |role| Config::new(&args(&["--role", role, "--social-db", "s.sqlite"]), None).unwrap();
         assert_eq!(ports(&c("indexer")), [(Role::Indexer, 8787)]);
         assert_eq!(ports(&c("social")), [(Role::Social, 8788)]);
         assert_eq!(ports(&c("all")), [(Role::Indexer, 8787), (Role::Social, 8788)]);
@@ -222,7 +239,8 @@ mod tests {
 
     #[test]
     fn all_puts_the_social_service_after_the_port() {
-        let c = |argv: &[&str]| ports(&Config::new(&args(argv), None).unwrap());
+        let c =
+            |argv: &[&str]| ports(&Config::new(&args(&[argv, &["--social-db", "s.sqlite"]].concat()), None).unwrap());
         assert_eq!(
             c(&["--role", "all", "--port", "9000"]),
             [(Role::Indexer, 9000), (Role::Social, 9001)]
@@ -235,8 +253,25 @@ mod tests {
             c(&["--role", "all", "--port", "9000", "--social-port", "7000"]),
             [(Role::Indexer, 9000), (Role::Social, 7000)]
         );
-        assert!(Config::new(&args(&["--role", "all", "--port", "65535"]), None).is_err());
-        assert!(Config::new(&args(&["--role", "social", "--social-port", "7000"]), None).is_err());
+        let db = ["--social-db", "s.sqlite"];
+        assert!(Config::new(&args(&[&["--role", "all", "--port", "65535"][..], &db].concat()), None).is_err());
+        assert!(
+            Config::new(
+                &args(&[&["--role", "social", "--social-port", "7000"][..], &db].concat()),
+                None
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_social_service_needs_its_database_and_the_indexer_ignores_it() {
+        assert!(Config::new(&args(&["--role", "social"]), None).is_err());
+        assert!(Config::new(&args(&["--role", "all"]), None).is_err());
+        let social = Config::new(&args(&["--role", "social", "--social-db", "s.sqlite"]), None).unwrap();
+        assert_eq!(social.social_db, Some(PathBuf::from("s.sqlite")));
+        let indexer = Config::new(&args(&["--role", "indexer", "--social-db", "s.sqlite"]), None).unwrap();
+        assert_eq!(indexer.social_db, None);
     }
 
     #[test]

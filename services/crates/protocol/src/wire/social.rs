@@ -27,6 +27,8 @@ wire! {
         // a request that does not parse; a rate limit outside the chat's (follows, invitations); a private message to a
         // player with no messaging key (`messaging-encryption.md` 5); an epoch another client published first (6.2).
         Unauthenticated, ChainBehind, ChainUnavailable, Invalid, RateLimited, NoKey, EpochTaken,
+        // The service failed (its database): nothing about the request, try again later (S1, #1231).
+        Internal,
     }
 
     /// Every refusal of the social service (a 4xx or 5xx, and the socket's `error` frame): `code` is stable, `detail`

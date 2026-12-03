@@ -1,16 +1,116 @@
 //! The social service (docs/architecture/services.md, sections 2 and 5): its store, login, the rules, the API and the
-//! socket. This crate ships the routes the binary mounts under `/v1`; only `GET /v1/health` until S1 (#1231).
+//! socket. This crate ships the routes the binary mounts under `/v1`. S1's frame (#1231): the database and its
+//! migrations, the sessions and the bearer authentication, the rate limits' mechanism, `GET /v1/config` and the
+//! refusals; the login's routes come with its second part, the features from S2 (#1232) on.
 
-use axum::{Router, http::header, response::IntoResponse, routing::get};
+pub mod auth;
+pub mod limits;
+pub mod refusal;
+pub mod rules;
+pub mod store;
 
-/// The social service's routes, mounted under `/v1` by `paved-services`.
-pub fn routes() -> Router {
-    Router::new().route("/health", get(health))
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Router, extract::State};
+use paved_protocol::wire::social::ErrorCode;
+
+pub use auth::Player;
+use limits::Limits;
+use refusal::{Refusal, json};
+use store::Store;
+
+/// The seconds since the Unix epoch.
+type Clock = dyn Fn() -> u64 + Send + Sync;
+
+/// The service's state, shared by its routes.
+#[derive(Clone)]
+pub struct Social {
+    inner: Arc<Inner>,
 }
 
-async fn health() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "application/json")],
-        r#"{"status":"ok","role":"social"}"#,
-    )
+struct Inner {
+    store: Store,
+    limits: Limits,
+    clock: Box<Clock>,
+}
+
+fn system_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+impl Social {
+    /// The service on the database file at `path`, migrated to this build's version.
+    pub fn open(path: impl AsRef<Path>) -> store::Result<Social> {
+        Ok(Social::new(Store::open(path)?, system_now))
+    }
+
+    /// The service on `store`, its time read from `clock` (the tests').
+    pub fn new(store: Store, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Social {
+        Social {
+            inner: Arc::new(Inner {
+                store,
+                limits: Limits::default(),
+                clock: Box::new(clock),
+            }),
+        }
+    }
+
+    /// Now, in seconds.
+    pub fn now(&self) -> u64 {
+        (self.inner.clock)()
+    }
+
+    /// The rate limits' counts.
+    pub fn limits(&self) -> &Limits {
+        &self.inner.limits
+    }
+
+    /// Runs `f` on the store, off the async workers; a failure is answered `internal`.
+    pub async fn db<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Store) -> store::Result<T> + Send + 'static,
+    ) -> Result<T, Refusal> {
+        let inner = Arc::clone(&self.inner);
+        tokio::task::spawn_blocking(move || f(&inner.store))
+            .await
+            .map_err(|e| Refusal::internal(&e))?
+            .map_err(Refusal::from)
+    }
+}
+
+/// The social service's routes, mounted under `/v1` by `paved-services`.
+pub fn routes(social: Social) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/config", get(config))
+        .route("/logout", post(logout))
+        .fallback(not_found)
+        .with_state(social)
+}
+
+async fn health() -> Response {
+    json(StatusCode::OK, r#"{"status":"ok","role":"social"}"#.into())
+}
+
+async fn config() -> Result<Response, Refusal> {
+    let body = serde_json::to_string(&rules::config()).map_err(|e| Refusal::internal(&e))?;
+    Ok(json(StatusCode::OK, body))
+}
+
+/// `POST /v1/logout`: ends the request's session.
+async fn logout(State(social): State<Social>, player: Player) -> Result<StatusCode, Refusal> {
+    social.db(move |store| store.end_session(&player.token)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn not_found() -> Response {
+    Refusal::new(ErrorCode::NotFound, "no such route").into_response()
 }
