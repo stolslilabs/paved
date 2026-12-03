@@ -135,10 +135,9 @@ pub trait IAccountEstate<TContractState> {
 /// opened)))` first in the multicall); claiming makes none.
 #[starknet::interface]
 pub trait IAccountChests<TContractState> {
-    /// Opens the caller's pending chest `index` (0 the oldest): its plans drawn, its Cobbles (if
-    /// any) credited (`'Chest: chest open'`, `'Chest: no chest'`, in that order). Emits
-    /// `ChestOpened`.
-    fn open_chest(ref self: TContractState, index: u8);
+    /// Opens the caller's oldest pending chest: its plans drawn, its Cobbles (if any) credited
+    /// (`'Chest: chest open'`, `'Chest: no chest'`, in that order). Emits `ChestOpened`.
+    fn open_chest(ref self: TContractState);
     /// Takes the plan `choice` (0 first) of the caller's open chest into its inventory
     /// (`'Chest: none open'`, `'Chest: invalid choice'`). Emits `ChestClaimed`.
     fn claim_chest(ref self: TContractState, choice: u8);
@@ -366,8 +365,8 @@ pub mod Account {
 
     #[abi(embed_v0)]
     impl AccountChestsImpl of IAccountChests<ContractState> {
-        fn open_chest(ref self: ContractState, index: u8) {
-            self.chest.open_chest(index);
+        fn open_chest(ref self: ContractState) {
+            self.chest.open_chest();
         }
 
         fn claim_chest(ref self: ContractState, choice: u8) {

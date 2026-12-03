@@ -330,12 +330,7 @@
       {
         "type": "function",
         "name": "open_chest",
-        "inputs": [
-          {
-            "name": "index",
-            "type": "core::integer::u8"
-          }
-        ],
+        "inputs": [],
         "outputs": [],
         "state_mutability": "external"
       },
@@ -1136,11 +1131,6 @@
         "name": "player_id",
         "type": "core::felt252",
         "kind": "key"
-      },
-      {
-        "name": "index",
-        "type": "core::integer::u8",
-        "kind": "data"
       },
       {
         "name": "rank",

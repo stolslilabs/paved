@@ -234,14 +234,19 @@ pub const CEILING_FOUND: u128 = 1109889;
 pub const CEILING_UPGRADE_TOWN_HALL: u128 = 506999;
 pub const CEILING_BUY_LAYOUT_SLOT: u128 = 469300;
 pub const CEILING_ESTATE: u128 = 279898;
-// z52 to z56: the chests (#1187, B3, 2026-12-03, test profile, snforge 0.64.0), measured + 5 %:
-// grant with a chest 873,935, open basic 1,561,028, rare 1,880,264, epic 2,433,365 (the VRF
-// mock's draw included), claim 774,726.
-pub const CEILING_GRANT_CHEST: u128 = 917632;
-pub const CEILING_OPEN_BASIC: u128 = 1639080;
-pub const CEILING_OPEN_RARE: u128 = 1974278;
-pub const CEILING_OPEN_EPIC: u128 = 2555034;
-pub const CEILING_CLAIM_CHEST: u128 = 813463;
+// z52 to z59: the chests (#1187, B3, 2026-12-03, test profile, snforge 0.64.0), measured + 5 %:
+// grant with a chest 873,615, open basic 1,736,089, rare 1,935,110, epic 2,228,523 (the VRF
+// mock's draw included), claim 774,516; `Account.set_vrf_provider` 270,350, the `chests` view
+// 232,664, `vrf_provider` 130,370. The openings move by up to 200,000 with the layout of
+// `Account`'s code (`village-rewards.md`, section 9).
+pub const CEILING_GRANT_CHEST: u128 = 917296;
+pub const CEILING_OPEN_BASIC: u128 = 1822894;
+pub const CEILING_OPEN_RARE: u128 = 2031866;
+pub const CEILING_OPEN_EPIC: u128 = 2339950;
+pub const CEILING_CLAIM_CHEST: u128 = 813242;
+pub const CEILING_ACCOUNT_SET_VRF_PROVIDER: u128 = 283868;
+pub const CEILING_CHESTS_VIEW: u128 = 244298;
+pub const CEILING_ACCOUNT_VRF_PROVIDER: u128 = 136889;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4868005;
@@ -2105,7 +2110,7 @@ fn open_chest_gas(rank: u8) -> u128 {
     start_cheat_transaction_hash_global('CHEST');
     let chests = IAccountChestsDispatcher { contract_address: account };
     let before = get_available_gas();
-    chests.open_chest(0);
+    chests.open_chest();
     let after = get_available_gas();
     assert(chests.chests(PLAYER().into()).rank == rank, 'Gas: chest open');
     before - after
@@ -2155,10 +2160,61 @@ fn test_gas_z56_claim_chest() {
     start_cheat_caller_address(account, PLAYER());
     start_cheat_transaction_hash_global('CHEST');
     let chests = IAccountChestsDispatcher { contract_address: account };
-    chests.open_chest(0);
+    chests.open_chest();
     let before = get_available_gas();
     chests.claim_chest(2);
     let after = get_available_gas();
     assert(chests.chests(PLAYER().into()).rank == 0, 'Gas: chest claimed');
     report("z56_claim_chest", before - after, CEILING_CLAIM_CHEST);
+}
+
+/// z57. `Account.set_vrf_provider`, by the owner: the owner read, the provider written,
+/// `VrfProviderSet`.
+#[test]
+fn test_gas_z57_account_set_vrf_provider() {
+    let class = declare("Account").unwrap().contract_class();
+    let (account, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let provider: ContractAddress = 'PROVIDER'.try_into().unwrap();
+    start_cheat_caller_address(account, OWNER());
+    let chests = IAccountChestsDispatcher { contract_address: account };
+    let before = get_available_gas();
+    chests.set_vrf_provider(provider);
+    let after = get_available_gas();
+    let view = paved::components::drawable::IDrawableDispatcher { contract_address: account };
+    assert(
+        paved::components::drawable::IDrawableDispatcherTrait::vrf_provider(view) == provider,
+        'Gas: provider set',
+    );
+    report("z57_account_set_vrf_provider", before - after, CEILING_ACCOUNT_SET_VRF_PROVIDER);
+}
+
+/// z58. The `chests` view of a player with two pending chests and one open: the slot read.
+#[test]
+fn test_gas_z58_chests_view() {
+    let account = chest_account();
+    let spoils = ISpoilsDispatcher { contract_address: account };
+    spoils.grant(PLAYER().into(), chest_spoils(3));
+    spoils.grant(PLAYER().into(), chest_spoils(1));
+    spoils.grant(PLAYER().into(), chest_spoils(2));
+    start_cheat_caller_address(account, PLAYER());
+    start_cheat_transaction_hash_global('CHEST');
+    let chests = IAccountChestsDispatcher { contract_address: account };
+    chests.open_chest();
+    let before = get_available_gas();
+    let view = chests.chests(PLAYER().into());
+    let after = get_available_gas();
+    assert(view.count == 2 && view.rank == 3, 'Gas: two pending, one open');
+    report("z58_chests_view", before - after, CEILING_CHESTS_VIEW);
+}
+
+/// z59. `Account.vrf_provider` (`IDrawable`): one read.
+#[test]
+fn test_gas_z59_account_vrf_provider() {
+    let account = chest_account();
+    let view = paved::components::drawable::IDrawableDispatcher { contract_address: account };
+    let before = get_available_gas();
+    let provider = paved::components::drawable::IDrawableDispatcherTrait::vrf_provider(view);
+    let after = get_available_gas();
+    assert(provider.is_non_zero(), 'Gas: a provider');
+    report("z59_account_vrf_provider", before - after, CEILING_ACCOUNT_VRF_PROVIDER);
 }

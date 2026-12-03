@@ -543,12 +543,13 @@ chest" of section 5's calls is as built (0 calls between the game's contracts, t
 `Missions`' `RewardsRemote` and `IMissionsRewards`. The design, the slot, the gas and the parity are in
 `docs/architecture/village-rewards.md`.
 
-- **Sizes** (release CASM, `scripts/class-sizes.sh`, main `2b315198d` against this change): `Account` 14,665 -> 22,454
-  (27.4 % of the cap); `Missions` 37,849 -> 36,766; `Rewards` 10,771 -> gone. The map's estimate for the chests (about
-  10,000) holds: they cost 7,789.
-- **Gas** (test profile; release): grant with a chest 873,935 (474,785); open basic 1,561,028 (1,020,036), rare 1,880,264
-  (1,121,440), epic 2,433,365 (1,204,445); claim 774,726 (442,206). Every game over reporting to `Missions` 45,780 less (no v1 `rewards`
-  read). A grant with no chest (z22) 471,828 -> 496,538 (release 289,138): the chest's code moves it though rank 0 returns at
+- **Sizes** (release CASM, `scripts/class-sizes.sh`, main `2b315198d` against this change): `Account` 14,665 -> 22,097
+  (27.0 % of the cap); `Missions` 37,849 -> 36,766; `Rewards` 10,771 -> gone. The map's estimate for the chests (about
+  10,000) holds: they cost 7,432.
+- **Gas** (test profile; release): grant with a chest 873,615 (474,785); open basic 1,736,089 (950,986), rare 1,935,110
+  (1,021,725), epic 2,228,523 (1,266,373); claim 774,516 (442,206). `open_chest()` opens the oldest pending chest: the
+  issue's `open_chest(index)` let a player send a revealed word to the chest of its choice (`village-rewards.md`, section 4). Every game over reporting to `Missions` 45,780 less (no v1 `rewards`
+  read). A grant with no chest (z22) 471,828 -> 496,418 (release 289,138): the chest's code moves it though rank 0 returns at
   once (`village-rewards.md`, section 9).
 
 ## How it was measured

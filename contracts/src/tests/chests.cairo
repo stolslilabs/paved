@@ -312,11 +312,11 @@ fn grant(world: World, source: u8, rank: u8, league: u8) {
     stop_cheat_caller_address(world.account);
 }
 
-/// Opens `PLAYER`'s pending chest `index` in the transaction `tx`.
-fn open(world: World, index: u8, tx: felt252) {
+/// Opens `PLAYER`'s oldest pending chest in the transaction `tx`.
+fn open(world: World, tx: felt252) {
     start_cheat_transaction_hash_global(tx);
     start_cheat_caller_address(world.account, PLAYER());
-    IAccountChestsDispatcher { contract_address: world.account }.open_chest(index);
+    IAccountChestsDispatcher { contract_address: world.account }.open_chest();
     stop_cheat_caller_address(world.account);
 }
 
@@ -506,11 +506,11 @@ fn test_chest_grant_beyond_a_full_queue_is_dropped() {
 #[test]
 fn test_chest_open_draws_from_the_vrf_and_claim_adds_the_plan() {
     let world = world();
-    grant(world, XP_ATTACK, 1, 3);
     grant(world, XP_ATTACK, 3, 12);
+    grant(world, XP_ATTACK, 1, 3);
     let mut spy = spy_events();
-    // The epic one, the second of the queue
-    open(world, 1, 'TX1');
+    // The oldest, the epic one: the first opening's word
+    open(world, 'TX1');
     let random = mock_random(draw_salt(CHEST_KIND, PLAYER().into(), 0), world.account);
     let (plans, cobbles) = draw(3, 12, random);
     let chests = chests_of(world);
@@ -528,7 +528,6 @@ fn test_chest_open_draws_from_the_vrf_and_claim_adds_the_plan() {
                         ChestEvent::ChestOpened(
                             ChestOpened {
                                 player_id: PLAYER().into(),
-                                index: 1,
                                 rank: 3,
                                 origin: ORIGIN_PVP,
                                 plans,
@@ -559,7 +558,7 @@ fn test_chest_open_draws_from_the_vrf_and_claim_adds_the_plan() {
             ],
         );
     // The basic one: its draw keyed by the second opening
-    open(world, 0, 'TX2');
+    open(world, 'TX2');
     let random = mock_random(draw_salt(CHEST_KIND, PLAYER().into(), 1), world.account);
     let (plans, _) = draw(1, 3, random);
     assert_eq!(chests_of(world).plans, plans);
@@ -580,7 +579,7 @@ fn test_chest_cobbles_are_credited_at_the_opening() {
     while dropped == 0 {
         grant(world, XP_STORY, 3, TOP_LEAGUE);
         let before = cobbles_of(world);
-        open(world, 0, 'TX' + opened.into());
+        open(world, 'TX' + opened.into());
         let random = mock_random(draw_salt(CHEST_KIND, PLAYER().into(), opened), world.account);
         let (_, cobbles) = draw(3, TOP_LEAGUE, random);
         assert_eq!(cobbles_of(world), before + cobbles.into());
@@ -601,20 +600,16 @@ fn test_chest_cannot_be_opened_or_claimed_twice() {
     let safe = IAccountChestsSafeDispatcher { contract_address: world.account };
     // Nothing to open, nothing to claim
     start_cheat_caller_address(world.account, PLAYER());
-    assert_eq!(error_of(safe.open_chest(0)), 'Chest: no chest');
+    assert_eq!(error_of(safe.open_chest()), 'Chest: no chest');
     assert_eq!(error_of(safe.claim_chest(0)), 'Chest: none open');
     stop_cheat_caller_address(world.account);
     grant(world, XP_ATTACK, 2, 0);
     grant(world, XP_ATTACK, 1, 0);
-    // An index past the queue
-    start_cheat_caller_address(world.account, PLAYER());
-    assert_eq!(error_of(safe.open_chest(2)), 'Chest: no chest');
-    stop_cheat_caller_address(world.account);
-    open(world, 0, 'TX1');
+    open(world, 'TX1');
     start_cheat_caller_address(world.account, PLAYER());
     // One open at a time
     start_cheat_transaction_hash_global('TX2');
-    assert_eq!(error_of(safe.open_chest(0)), 'Chest: chest open');
+    assert_eq!(error_of(safe.open_chest()), 'Chest: chest open');
     // A choice past the rare chest's two
     assert_eq!(error_of(safe.claim_chest(2)), 'Chest: invalid choice');
     safe.claim_chest(1).unwrap();
@@ -623,15 +618,15 @@ fn test_chest_cannot_be_opened_or_claimed_twice() {
     assert_eq!(error_of(safe.claim_chest(0)), 'Chest: none open');
     // The second chest, in the transaction that opened the first: the VRF refuses a second draw
     start_cheat_transaction_hash_global('TX1');
-    assert_eq!(error_of(safe.open_chest(0)), 'VRF: one draw per tx');
+    assert_eq!(error_of(safe.open_chest()), 'VRF: one draw per tx');
     start_cheat_transaction_hash_global('TX3');
-    safe.open_chest(0).unwrap();
+    safe.open_chest().unwrap();
     stop_cheat_caller_address(world.account);
     // Another player opens nothing of `PLAYER`'s
     start_cheat_caller_address(world.account, ANYONE());
     assert_eq!(error_of(safe.claim_chest(0)), 'Chest: none open');
     start_cheat_transaction_hash_global('TX4');
-    assert_eq!(error_of(safe.open_chest(0)), 'Chest: no chest');
+    assert_eq!(error_of(safe.open_chest()), 'Chest: no chest');
     stop_cheat_caller_address(world.account);
     assert_eq!(chests_of(world).rank, 1);
 }

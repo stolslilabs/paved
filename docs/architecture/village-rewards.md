@@ -17,7 +17,7 @@ its wiring (section 8). Its design is in git (`git show 2b315198d:docs/architect
   and the open chest. A grant, an opening and a claim each read and write it once.
 - **Granted with the XP**, in the one `Spoils` call of a game over (`ISpoils::grant`, #1185): the chest's rank and the
   caller's league ride in the same felt. `Account` makes no call for the league.
-- **Opened with one VRF draw** (`open_chest(index)`), extended by Poseidon into the distinct plans and the Cobbles' roll;
+- **Opened with one VRF draw** (`open_chest()`, the oldest pending chest), extended by Poseidon into the distinct plans and the Cobbles' roll;
   the Cobbles are credited at once (the purse, local). **Claimed** (`claim_chest(choice)`) into the inventory (`Stock`,
   local). Opening calls the VRF's provider and nothing else; claiming calls nothing.
 - **Who grants is not here**: `Arena` (B6, #1190) and `Story` (#1192, B8) put the chest in their spoils. Until then no
@@ -73,13 +73,13 @@ level epic) are in `paved::chests::rules` for `Arena` and `Story` to use, checke
 
 ## 4. The opening
 
-`open_chest(index)` (the caller's own chests; `'Chest: chest open'` while one waits for its claim, `'Chest: no chest'` past
-the queue):
+`open_chest()` opens the caller's **oldest** pending chest (`'Chest: chest open'` while one waits for its claim,
+`'Chest: no chest'` with none pending):
 
 1. **One VRF draw**: `draw_random('CHEST', player_id, opened)` (`DrawableComponent`: the salt is
    `draw_salt('CHEST', player_id, opened)`, the first consume of its transaction, one draw per transaction). The client puts
    `request_random(Account, Source::Salt(that salt))` first in the multicall. Nothing the player chooses enters the salt, so
-   a reverted opening sent again draws the same chest; the index chosen picks which chest, not its contents.
+   a reverted opening sent again draws the same word for the same chest.
 2. **The plans** (`paved::chests::rules::draw`, game-core's `drawChest`): for choice `i` (as many as the rank), the cards of
    the plans already shown leave the base deck's 72, and the choice is the plan of the card at
    `Poseidon(random, i) % left` among the cards left, in the deck's order. The base deck's cards are in the order of the plans'
@@ -89,14 +89,16 @@ the queue):
    basis points by rank, times the league's boost `10,000 + 10,000 x league / 22` (x1 to x2), divided by 10,000. Credited
    to the purse at once (`Purse` port, local).
 4. **The slot**: the entry leaves the queue (the later ones move down), `opened` grows by one, the open chest is written.
-   `ChestOpened { player_id, index, rank, origin, plans, cobbles }`.
+   `ChestOpened { player_id, rank, origin, plans, cobbles }`.
 
-**Which chest takes a draw.** The salt is keyed by the count of openings, not by the chest, so the random word of the next
-opening is fixed whatever `index` is sent. A player's multicall can open, read `chests(player)` and revert when it does not
-like the result, then send the same opening for another pending chest: it cannot draw again, but it chooses which of its
-chests the word goes to (a good word to an epic or a high league chest, a poor one to a basic). No chest and no Cobble is
-gained beyond the grants; the gain is in which plans and Cobble odds meet. Opening only the oldest chest would close it;
-the issue's `open_chest(index)` is built as written, and this is put to the owner (section 10).
+**Why the oldest, not a chest the player picks.** The salt is keyed by the count of openings, so the next opening's random
+word is fixed before it is revealed. The issue's `open_chest(index)` let the player pick the chest it went to: a multicall
+could open, read `chests(player)`, revert when it did not like the result and retry on another pending chest, sending a good
+word to an epic or high-league chest and a poor one to a basic (at league 6, the words Poseidon(16) then Poseidon(15) give 0
+Cobbles to a basic then an epic chest, 10 to the epic then the basic). With the chest fixed too (the oldest), a revert gets
+the same word for the same chest: peeking changes nothing. Keying the salt by a chest instead would let a player peek at
+each chest and still choose what to open first, and would need an id per pending chest in the slot; the queue's order is
+the commitment already stored.
 
 The draw is the opening's one call, made before the slot is written. The provider is the owner's (Cartridge's on Sepolia
 and mainnet); a provider that re-entered `open_chest` would be refused by the component's one-draw-per-transaction check
@@ -126,8 +128,10 @@ same plans), with no swap table in storage or memory.
 - `ISpoils::grant`: `Account`'s reporters (`set_reporter`), as the XP. As deployed today only `Missions`; `Arena` (B6) and
   `Story` (B8) join when they grant. A player or any other account is refused (`'Quest: not reporter'`).
 - `open_chest`, `claim_chest`: any account, for its own chests.
-- `set_vrf_provider`: the owner, never zero (`'VRF: provider is zero'`). The deployment sets it with the rest of `Account`'s
-  wiring.
+- `set_vrf_provider`: the owner, never zero (`'VRF: provider is zero'`). `Account`'s constructor sets no provider, and
+  `scripts/deploy.sh` does not set one yet (it sets `Challenge`'s only): until the owner calls `Account.set_vrf_provider`
+  (Cartridge's provider on Sepolia and mainnet, the mock on devnet), every opening reverts with `'VRF: no provider'`. Adding
+  that call to the deployment is the deployment's issue (D1); the grants and the claims do not need it.
 - `chests(player_id)` (view): the slot, `today` read at the block's day.
 
 ## 8. `Rewards` removed
@@ -147,30 +151,33 @@ Gas (`contracts/tests/gas.cairo`; L2 gas, snforge 0.64.0, 2026-12-03; the ceilin
 
 | Scenario | Test profile | Release | Ceiling |
 |---|---:|---:|---:|
-| z52, `ISpoils::grant` of an attack's XP and an epic chest (one already pending) | 873,935 | 474,785 | 917,632 |
-| z53, `open_chest`, basic (the VRF mock's draw included) | 1,561,028 | 1,020,036 | 1,639,080 |
-| z54, `open_chest`, rare | 1,880,264 | 1,121,440 | 1,974,278 |
-| z55, `open_chest`, epic | 2,433,365 | 1,204,445 | 2,555,034 |
-| z56, `claim_chest` (the inventory's page read and written) | 774,726 | 442,206 | 813,463 |
+| z52, `ISpoils::grant` of an attack's XP and an epic chest (one already pending) | 873,615 | 474,785 | 917,296 |
+| z53, `open_chest`, basic (the VRF mock's draw included) | 1,736,089 | 950,986 | 1,822,894 |
+| z54, `open_chest`, rare | 1,935,110 | 1,021,725 | 2,031,866 |
+| z55, `open_chest`, epic | 2,228,523 | 1,266,373 | 2,339,950 |
+| z56, `claim_chest` (the inventory's page read and written) | 774,516 | 442,206 | 813,242 |
+| z57, `Account.set_vrf_provider` (the owner) | 270,350 | 199,330 | 283,868 |
+| z58, the `chests` view (two pending, one open) | 232,664 | 156,434 | 244,298 |
+| z59, the `vrf_provider` view | 130,370 | 108,910 | 136,889 |
 
 **Against main** (`2b315198d`, every `test_gas_` scenario, test profile): every game over that reported to `Missions` costs
 **45,780 less** (g, i, k, l, s, x, y, z6, z20, z40; z32 44,980 less): `Missions` no longer reads the v1 `rewards` address.
 The other calls into `Account` cost 400 to 1,820 more (its class grew). **A grant with no chest** (z22, z22b) went from
-471,828 to 496,538 (+24,710; 289,138 in release); on this change, with the chest's grant taken out of `ISpoils::grant`, it
-measured 469,638, though a rank 0 returns before the slot is read. The
-cost follows the chest's code in `Account`, not the branch: the queue as a function of its own (`#[inline(never)]`, as
-built), or behind a gas withdrawal, measured the same to 1 %, while the openings, whose code did not change, moved by up to
-270,000 between those variants. Their ceilings are reset to the measure + 5 % (521,365).
+471,828 to 496,418 (+24,590; 289,138 in release); on this change, with the chest's grant taken out of `ISpoils::grant`, it
+measured 469,638, though a rank 0 returns before the slot is read. The cost follows the chest's code in `Account`, not the
+branch: the queue as a function of its own (`#[inline(never)]`, as built), or behind a gas withdrawal, measured the same to
+1 %. The openings move with the layout of `Account`'s code too: between builds whose opening code did not change, basic
+measured 1.56 to 1.74 M and epic 2.23 to 2.43 M (test profile). The z22 ceilings are reset to the measure + 5 % (521,365).
 
-Sizes (`scripts/class-sizes.sh`, release CASM felts, main `2b315198d` against this change): `Account` 14,665 -> 22,454
-(27.4 % of the 81,920 cap, far under the 73,728 line); `Missions` 37,849 -> 36,766; `Rewards` 10,771 -> gone. Every other
+Sizes (`scripts/class-sizes.sh`, release CASM felts, main `2b315198d` against this change): `Account` 14,665 -> 22,097
+(27.0 % of the 81,920 cap, far under the 73,728 line); `Missions` 37,849 -> 36,766; `Rewards` 10,771 -> gone. Every other
 class is unchanged.
 
 **How it was measured.** The whole package's test build passes the machine's 8 GB memory scope, so, as B2 did
 (`village-v2.md`, section 4), the tests ran on copies of the package: every source module with only the test modules this
 change touches (`paved::tests::{chests, xp_level, ledger, setup}` and `e2e::{cobbles_ledger, upgrades}`: 309 tests, peak RSS
 6.9 GB; `paved::tests::{arena, estate, leagues, ledger, setup}` and `e2e::{cobbles_ledger, setup_system, quests}`: 385 tests,
-7.2 GB), and the gas without the unit tests (`setup` kept, the integration target kept: every `test_gas_` scenario, 91,
+7.2 GB), and the gas without the unit tests (`setup` kept, the integration target kept: every `test_gas_` scenario, 94,
 peak 6.1 GB). The CI runs the whole suite.
 
 ## 10. Open points, as settled
@@ -179,10 +186,11 @@ peak 6.1 GB). The CI runs the whole suite.
 2. **The odds and the boost**: the default, the client's figures (2 / 5 / 10 %, x1 to x2 by league), constants of
    `paved::chests::rules`.
 
+3. **`open_chest(index)` became `open_chest()`**, the oldest pending chest (section 4): with a chest of the player's choice a
+   revealed word could be sent to the chest it pays most. A difference from the issue's proposal, made for that reason.
+
 Raised by the audit, for the owner:
 
-- **`open_chest(index)` lets a player choose which chest a known draw goes to** (section 4). Opening the oldest chest only
-  (no `index`) would close it at the cost of the player's choice of which chest to open.
 - **The chest's grant checks no caller of its own**: `ChestComponent::grant` trusts its host, as the purse's `credit` does;
   `ISpoils::grant` calls the level's grant first, which checks the reporter. A host that called it alone would have to check.
 - **A chest's Cobbles** are in `ChestOpened.cobbles`; the purse's credit emits no event of its own, so an indexer that

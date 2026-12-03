@@ -65,13 +65,12 @@ pub mod ChestComponent {
         pub reason: u8,
     }
 
-    /// The pending chest `index` opened: its plans (a byte each, the first in the low byte, `rank`
+    /// The oldest pending chest opened: its plans (a byte each, the first in the low byte, `rank`
     /// of them) and the Cobbles it held (0 or 10, credited to the purse).
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct ChestOpened {
         #[key]
         pub player_id: felt252,
-        pub index: u8,
         pub rank: u8,
         pub origin: u8,
         pub plans: u32,
@@ -148,22 +147,26 @@ pub mod ChestComponent {
             self.emit(ChestGranted { player_id, rank, league, origin, index });
         }
 
-        /// The caller opens its pending chest `index` (0 the oldest): one VRF draw, keyed by the
-        /// player and its count of chests opened, gives its plans and its Cobbles; the Cobbles are
-        /// credited at once, the plans wait for `claim_chest`. One chest is open at a time.
+        /// The caller opens its oldest pending chest: one VRF draw, keyed by the player and its
+        /// count of chests opened, gives its plans and its Cobbles; the Cobbles are credited at
+        /// once, the plans wait for `claim_chest`. One chest is open at a time.
+        ///
+        /// The chest is never the caller's choice: the word of the next opening is fixed by its
+        /// salt before it is revealed, and so is the chest it goes to (the oldest). A caller that
+        /// reads the result and reverts gets the same word for the same chest again.
         #[inline(always)]
-        fn open_chest(ref self: ComponentState<TContractState>, index: u8) {
+        fn open_chest(ref self: ComponentState<TContractState>) {
             let player_id: felt252 = get_caller_address().into();
             let mut chests = self.chests.read(player_id);
-            // [Check] No chest open, a pending chest at `index`
+            // [Check] No chest open, a pending chest
             assert(chests.rank == 0, errors::CHEST_OPEN);
-            assert(index < chests.count, errors::NO_CHEST);
+            assert(chests.count != 0, errors::NO_CHEST);
             // [Interaction] The draw (the provider's, the one call; `DrawableComponent` refuses a
             // second draw in the transaction, so a re-entry cannot open twice)
             let mut contract = self.get_contract_mut();
             let random = Draw::draw_random(ref contract, CHEST_KIND, player_id, chests.opened);
             // [Effect] The chest leaves the queue and is open
-            let (rank, league, origin) = entry_fields(chests.take(index));
+            let (rank, league, origin) = entry_fields(chests.take(0));
             let (plans, cobbles) = draw(rank, league, random);
             chests.opened += 1;
             chests.rank = rank;
@@ -173,10 +176,7 @@ pub mod ChestComponent {
             if cobbles != 0 {
                 Purse::credit(ref contract, player_id, cobbles);
             }
-            self
-                .emit(
-                    ChestOpened { player_id, index, rank, origin, plans, cobbles: chests.cobbles },
-                );
+            self.emit(ChestOpened { player_id, rank, origin, plans, cobbles: chests.cobbles });
         }
 
         /// The caller takes the plan `choice` (0 first, under the open chest's rank) of its open
