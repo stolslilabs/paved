@@ -35,7 +35,6 @@ LEGACY = {
     "economy.cairo": "unchanged by #1178",
     "matchmaker.cairo": "not yet planned",
     "vault.cairo": "unchanged by #1178",
-    "village.cairo": "the village v2, #1189 (B5)",
 }
 ENTRY_ATTRIBUTES = ("#[external(v0)]", "#[constructor]", "#[l1_handler]")
 # Any visibility (`pub`, `pub(crate)`, `pub(super)`, ...) and the qualifiers Cairo puts before `fn`.

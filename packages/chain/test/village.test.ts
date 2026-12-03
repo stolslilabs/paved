@@ -1,6 +1,6 @@
 /** The village (#640, `docs/architecture/village-territory.md`): `Village`'s writes and the shapes of its views. */
 import { describe, expect, test } from "vitest";
-import villageAbi from "../../../contracts/abis/Village.json";
+import villageAbi from "../src/legacy/village-v1.abi.json";
 import { AbiCodec, type Abi } from "../src/codec";
 import {
   DEMOLITION_OFFER_FIELDS,

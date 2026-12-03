@@ -1,7 +1,7 @@
 //! The PvP attacks (`systems/arena.cairo`, `docs/architecture/pvp-attacks.md`, #643): the attack's
 //! start on the opponent drawn in `Matchmaker` (its shield, the hold of the 0-star cost), the
-//! snapshot of the defender's village, each move (the territory, the fit, the next tile drawn by
-//! the VRF), the finish (the replay, the stars, the crowns settled),
+//! snapshot of the defender's active layout (#1189, B5: round its Town Hall), each move (the
+//! fit, the next tile drawn by the VRF), the finish (the replay, the stars, the crowns settled),
 //! quitting (a surrender, and an attack left open), a move after the end, a second attack while one
 //! is open, the NPC villages on their Story level, the storage pinned by name, the gas of each
 //! call, and the pieces alone (`DeckableComponent`, `RecordableComponent`, the hold of
@@ -31,11 +31,13 @@ use paved::components::shieldable::{
     INITIAL_SHIELD, IShieldableDispatcher, IShieldableDispatcherTrait,
 };
 use paved::constants::CENTER;
+use paved::estate::inventory::{copies, locate};
+use paved::estate::rules::hall_byte;
 use paved::helpers::random_deck::draw_from_bitmap;
 use paved::matchmaker::crowns::{cost_of, offer_of, prize_of, settle};
 use paved::matchmaker::stars::stars_of;
 use paved::mocks::vrf::MockVrfProvider::MOCK_TAG;
-use paved::systems::account::{IAccountDispatcher, IAccountDispatcherTrait, level_floor};
+use paved::systems::account::{IAccountDispatcher, IAccountDispatcherTrait, Purse, PursePacking};
 use paved::systems::arena::Arena::{
     AttackFinished, AttackOpened, AttackSkipped, Event as ArenaEvent,
 };
@@ -52,12 +54,10 @@ use paved::systems::matchmaker::{
 };
 use paved::systems::missions::{IMissionsDispatcher, IMissionsDispatcherTrait};
 use paved::systems::story::{IStoryDispatcher, IStoryDispatcherTrait, StoryTile};
-use paved::systems::village::{
-    IVillageAdminDispatcher, IVillageAdminDispatcherTrait, IVillageDispatcher,
-    IVillageDispatcherTrait,
-};
+use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
 use paved::tests::ledger::deploy_ledger;
 use paved::tests::setup::setup::engine_class;
+use paved::village::packing::{LayoutTile, ORIGIN, encode};
 use paved::vrf::draw_salt;
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, load,
@@ -67,15 +67,16 @@ use snforge_std::{
 use starknet::ContractAddress;
 
 // Ceilings of the L2 gas of each new call (the test profile, `test_arena_gas_*`): the figure
-// measured on the VPS (snforge 0.64.0) + 5 %, rounded up.
-pub const CEILING_START: u128 = 19632710;
+// measured on the VPS (snforge 0.64.0) + 5 %, rounded up. #1189 (B5): the defender's village is
+// a layout of 26 tiles at most (38 placed tiles before), read once at the start: start and finish
+// reset to measured + 5 % (13,182,634 and 245,468,090, 2026-12-03); play and surrender kept
+// (4,281,619 and 3,281,829).
+pub const CEILING_START: u128 = 13841766;
 pub const CEILING_PLAY: u128 = 4677543;
-pub const CEILING_FINISH_38: u128 = 347054382;
+pub const CEILING_FINISH_26: u128 = 257741495;
 pub const CEILING_SURRENDER: u128 = 4012881;
 
 const START: u64 = 1_800_000_000;
-/// The territory cap of the test villages: 41 cells, so a village holds 38 placed tiles.
-const CAP: u8 = 41;
 
 fn OWNER() -> ContractAddress {
     'OWNER'.try_into().unwrap()
@@ -83,10 +84,6 @@ fn OWNER() -> ContractAddress {
 
 fn OPERATOR() -> ContractAddress {
     'OPERATOR'.try_into().unwrap()
-}
-
-fn PLACER() -> ContractAddress {
-    'PLACER'.try_into().unwrap()
 }
 
 fn ALICE() -> ContractAddress {
@@ -127,13 +124,13 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
 
 /// Every system an attack touches, wired as the deployment will: `Arena` an operator of
 /// `Matchmaker`, `Matchmaker` a reporter of `Missions` and a spender of `Account` (`Setup` until
-/// #1182), `Village` a spender of `Account` with `PLACER` placing;
-/// `OPERATOR` joins the villages. No village yet.
+/// #1182), `Village` reading `Account`'s estate (#1189) on the `Engine` class; `OPERATOR` joins
+/// the villages. No village yet.
 fn world() -> World {
     start_cheat_block_timestamp_global(START);
     let (setup, account) = deploy_ledger();
     let provider = deploy("MockVrfProvider", array![]);
-    let village = deploy("Village", array![OWNER().into(), account.into(), CAP.into()]);
+    let village = deploy("Village", array![OWNER().into(), account.into(), engine_class()]);
     let matchmaker = deploy(
         "Matchmaker", array![OWNER().into(), setup.into(), account.into(), provider.into()],
     );
@@ -164,15 +161,11 @@ fn world() -> World {
     stop_cheat_caller_address(setup);
     start_cheat_caller_address(account, OWNER());
     IAccountDispatcher { contract_address: account }.set_spender(matchmaker, true);
-    IAccountDispatcher { contract_address: account }.set_spender(village, true);
     stop_cheat_caller_address(account);
-    start_cheat_caller_address(village, OWNER());
-    IVillageAdminDispatcher { contract_address: village }.set_placer(PLACER(), true);
-    stop_cheat_caller_address(village);
     world
 }
 
-/// A coordinate relative to the starter, in the game's.
+/// A coordinate relative to the Town Hall's south-west cell, in the game's.
 fn at(d: i32) -> u32 {
     if d >= 0 {
         CENTER + d.try_into().unwrap()
@@ -181,32 +174,44 @@ fn at(d: i32) -> u32 {
     }
 }
 
+/// The unit of the stock's counter of plan 17 (`SFRFRFRFR`, a stop with a road on each side).
+fn stops(n: u16) -> felt252 {
+    copies(n, locate(17).unwrap().1)
+}
+
+/// Founds `player`'s village as `Account.found` leaves it, at Town Hall `level`, its inventory
+/// `page` (written in `Account`'s storage): no layout saved yet.
+fn found_with(world: World, player: ContractAddress, level: u8, page: felt252) {
+    let purse = Purse { cobbles: 0, xp: 0, estate: hall_byte(level, 0), shop: 0 };
+    let slot = map_entry_address(selector!("accounts"), array![player.into()].span());
+    store(world.account, slot, array![PursePacking::pack(purse)].span());
+    let stock = map_entry_address(selector!("stock"), array![player.into(), 0].span());
+    store(world.account, stock, array![page].span());
+}
+
 fn found(world: World, player: ContractAddress) {
+    found_with(world, player, 1, stops(30) + copies(30, locate(10).unwrap().1));
+}
+
+/// A tile of a layout at `(x, y)` relative to the Town Hall.
+fn cell(plan: u8, orientation: u8, x: i32, y: i32) -> LayoutTile {
+    let origin: i32 = ORIGIN.into();
+    LayoutTile {
+        plan, orientation, x: (origin + x).try_into().unwrap(), y: (origin + y).try_into().unwrap(),
+    }
+}
+
+/// Saves `tiles` (in the canonical order) as `player`'s layout in slot 0, the active one.
+fn save(world: World, player: ContractAddress, tiles: Array<LayoutTile>) {
     start_cheat_caller_address(world.village.contract_address, player);
-    world.village.found();
+    world.village.save_layout(0, encode(tiles.span()).span());
     stop_cheat_caller_address(world.village.contract_address);
 }
 
-fn place(world: World, player: ContractAddress, plan: u8, orientation: u8, x: i32, y: i32) {
-    start_cheat_caller_address(world.village.contract_address, PLACER());
-    world.village.place(player.into(), plan, orientation, at(x), at(y));
-    stop_cheat_caller_address(world.village.contract_address);
-}
-
-/// The unit of the XP in `Account`'s purse (#1185): its bits [64, 96).
-const XP_UNIT: felt252 = 0x10000000000000000;
-
-/// Writes `who`'s purse on `Account`: `cobbles` and the XP of `level`'s floor (#641).
-fn fund(world: World, who: ContractAddress, cobbles: u64, level: u16) {
-    let slot = map_entry_address(selector!("accounts"), array![who.into()].span());
-    let xp: felt252 = level_floor(level).into();
-    store(world.account, slot, array![cobbles.into() + xp * XP_UNIT].span());
-}
-
-fn buy(world: World, player: ContractAddress, x: i32, y: i32) {
-    start_cheat_caller_address(world.village.contract_address, player);
-    world.village.buy_parcel(at(x), at(y));
-    stop_cheat_caller_address(world.village.contract_address);
+/// Bob's layout: a stop south of the Town Hall's south-east cell and one west of its north-west
+/// cell, each closing one of the Town Hall's roads.
+fn two_stops() -> Array<LayoutTile> {
+    array![cell(17, 1, 1, -1), cell(17, 1, -1, 1)]
 }
 
 /// Runs what follows in the transaction `hash`.
@@ -285,7 +290,7 @@ fn mock_random(salt: felt252, consumer: ContractAddress) -> felt252 {
 }
 
 /// Alice and Bob in the pool at `crowns` each (their initial shields over); Bob's village founded
-/// with a stop (`SFRFRFRFR`, plan 17) on each side of the starter's road, closing it.
+/// with `two_stops`.
 fn duel(crowns: u32) -> World {
     let world = world();
     join(world, ALICE(), 0);
@@ -295,8 +300,7 @@ fn duel(crowns: u32) -> World {
     set_crowns(world, ALICE(), crowns);
     set_crowns(world, BOB(), crowns);
     found(world, BOB());
-    place(world, BOB(), 17, 1, 1, 0);
-    place(world, BOB(), 17, 1, -1, 0);
+    save(world, BOB(), two_stops());
     world
 }
 
@@ -362,7 +366,7 @@ fn test_stars_are_monotone_and_bounded(score: u32, target: u32, more: u32) {
 fn test_arena_start_snapshots_the_village() {
     let world = duel(1000);
     search(world, ALICE(), 'S1');
-    let target = world.village.village(BOB().into()).score;
+    let target = world.village.active_layout(BOB().into()).score;
     assert(target != 0, 'Bob scores nothing');
     let mut spy = spy_events();
     start(world, 'A0');
@@ -371,7 +375,6 @@ fn test_arena_start_snapshots_the_village() {
     assert_eq!(attack.status, STATUS_OPEN);
     assert_eq!(attack.defender, BOB());
     assert!(!attack.npc);
-    assert_eq!(attack.parcels, 0);
     assert_eq!(attack.target, target);
     assert_eq!(attack.started_at, START + INITIAL_SHIELD);
     let deck = IDeckableDispatcher { contract_address: world.arena.contract_address }
@@ -414,10 +417,8 @@ fn test_arena_start_shields_the_defender_and_holds_the_cost() {
 #[test]
 fn test_arena_draw_is_the_vrf_salt() {
     let world = duel(1000);
-    // A deck of two plans: the two stops, and a straight road east of the east one
-    fund(world, BOB(), 1_000, 5);
-    buy(world, BOB(), 2, 0);
-    place(world, BOB(), 10, 1, 2, 0);
+    // A deck of two plans: the two stops, and a straight road south of the south one
+    save(world, BOB(), array![cell(17, 1, 1, -1), cell(17, 1, -1, 1), cell(10, 2, 1, -2)]);
     search(world, ALICE(), 'S1');
     tx('A0');
     let salt = draw_salt(ATTACK_KIND, ALICE().into(), draw_index(1, 0));
@@ -477,6 +478,7 @@ fn test_arena_start_on_an_empty_village_skips_it() {
     set_crowns(world, ALICE(), 1000);
     set_crowns(world, BOB(), 1000);
     found(world, BOB());
+    save(world, BOB(), array![]);
     search(world, ALICE(), 'S1');
     assert_skipped(world, BOB(), 1000);
     let shields = IShieldableDispatcher { contract_address: world.matchmaker.contract_address };
@@ -501,10 +503,10 @@ fn test_arena_attack_finishes_and_settles() {
     let world = started();
     let target = world.arena.attack(ALICE()).target;
     let mut spy = spy_events();
-    assert_eq!(play(world, 1, 1, 0, 'A1'), 0);
+    assert_eq!(play(world, 1, 1, -1, 'A1'), 0);
     assert_eq!(world.arena.attack(ALICE()).status, STATUS_OPEN);
     // The last move finishes: the same village, the same score, 2 stars (100 %)
-    let stars = play(world, 1, -1, 0, 'A2');
+    let stars = play(world, 1, -1, 1, 'A2');
     let attack = world.arena.attack(ALICE());
     assert_eq!(attack.status, STATUS_FINISHED);
     assert_eq!(attack.score, target);
@@ -520,7 +522,7 @@ fn test_arena_attack_finishes_and_settles() {
         .moves(ALICE(), 1);
     assert_eq!(moves.len(), 2);
     assert_eq!(
-        *moves.at(1), AttackMove { plan: 17, discard: false, orientation: 1, x: at(-1), y: at(0) },
+        *moves.at(1), AttackMove { plan: 17, discard: false, orientation: 1, x: at(-1), y: at(1) },
     );
     spy
         .assert_emitted(
@@ -537,7 +539,7 @@ fn test_arena_attack_finishes_and_settles() {
                                 discard: false,
                                 orientation: 1,
                                 x: at(1),
-                                y: at(0),
+                                y: at(-1),
                             },
                         ),
                     ),
@@ -576,36 +578,24 @@ fn test_arena_discards_score_nothing_and_lose_the_cost() {
 
 #[test]
 #[feature("safe_dispatcher")]
-fn test_arena_move_outside_the_territory_fails() {
-    let world = started();
-    tx('A1');
-    start_cheat_caller_address(world.arena.contract_address, ALICE());
-    match safe(world).play(false, 1, at(2), at(0)) {
-        Result::Ok(_) => panic!("played outside"),
-        Result::Err(data) => assert_eq!(*data.at(0), 'Arena: outside territory'),
-    }
-}
-
-#[test]
-#[feature("safe_dispatcher")]
 fn test_arena_move_that_does_not_fit_fails() {
     let world = started();
     tx('A1');
     start_cheat_caller_address(world.arena.contract_address, ALICE());
-    // North of the starter: its city cap faces a road
-    match safe(world).play(false, 1, at(0), at(1)) {
+    // South of the Town Hall's south-west cell: its city faces a road
+    match safe(world).play(false, 1, at(0), at(-1)) {
         Result::Ok(_) => panic!("played a misfit"),
         Result::Err(data) => assert_eq!(*data.at(0), 'Tile: cannot place'),
     }
-    match safe(world).play(false, 1, at(0), at(0)) {
-        Result::Ok(_) => panic!("played on the starter"),
+    match safe(world).play(false, 1, at(1), at(1)) {
+        Result::Ok(_) => panic!("played on the Town Hall"),
         Result::Err(data) => assert_eq!(*data.at(0), 'Tile: already exists'),
     }
-    match safe(world).play(false, 1, at(1), at(1)) {
+    match safe(world).play(false, 1, at(3), at(3)) {
         Result::Ok(_) => panic!("played with no neighbour"),
         Result::Err(data) => assert_eq!(*data.at(0), 'Tile: no neighbors'),
     }
-    match safe(world).play(false, 5, at(1), at(0)) {
+    match safe(world).play(false, 5, at(1), at(-1)) {
         Result::Ok(_) => panic!("played a bad orientation"),
         Result::Err(data) => assert_eq!(*data.at(0), 'Arena: invalid orientation'),
     }
@@ -613,56 +603,15 @@ fn test_arena_move_that_does_not_fit_fails() {
 
 /// The snapshot: what the defender does during the attack changes nothing of it.
 #[test]
-fn test_arena_snapshot_holds_when_the_village_grows() {
+fn test_arena_snapshot_holds_when_the_village_changes() {
     let world = started();
     let target = world.arena.attack(ALICE()).target;
-    fund(world, BOB(), 1_000, 5);
-    buy(world, BOB(), 2, 0);
-    place(world, BOB(), 17, 1, 2, 0);
-    assert!(world.village.village(BOB().into()).score != target);
-    // The cell bought after the start is not in the attacked territory, the deck has 2 tiles
-    play(world, 1, 1, 0, 'A1');
-    tx('A2');
-    start_cheat_caller_address(world.arena.contract_address, ALICE());
-    match safe(world).play(false, 1, at(2), at(0)) {
-        Result::Ok(_) => panic!("played on a new cell"),
-        Result::Err(data) => assert_eq!(*data.at(0), 'Arena: outside territory'),
-    }
-    stop_cheat_caller_address(world.arena.contract_address);
-    assert_eq!(play(world, 1, -1, 0, 'A3'), 2);
+    save(world, BOB(), array![cell(17, 1, 1, -1), cell(17, 1, -1, 1), cell(17, 1, 1, -2)]);
+    assert!(world.village.active_layout(BOB().into()).score != target);
+    // The deck has 2 tiles, the target is the snapshot's
+    play(world, 1, 1, -1, 'A1');
+    assert_eq!(play(world, 1, -1, 1, 'A2'), 2);
     assert_eq!(world.arena.attack(ALICE()).score, target);
-}
-
-/// A parcel bought before the start is in the attacked territory.
-#[test]
-fn test_arena_plays_on_a_parcel() {
-    let world = duel(1000);
-    fund(world, BOB(), 1_000, 5);
-    buy(world, BOB(), 2, 0);
-    place(world, BOB(), 10, 1, 2, 0);
-    search(world, ALICE(), 'S1');
-    start(world, 'A0');
-    assert_eq!(world.arena.attack(ALICE()).parcels, 1);
-    // Whatever the order: a stop west, then east, then the road at (2, 0) beyond the east stop
-    let mut n: felt252 = 1;
-    let mut west = false;
-    let mut east = false;
-    while world.arena.attack(ALICE()).status == STATUS_OPEN {
-        let plan = hand(world);
-        if plan == 10 && east {
-            play(world, 1, 2, 0, n);
-        } else if plan == 17 && !west {
-            play(world, 1, -1, 0, n);
-            west = true;
-        } else if plan == 17 {
-            play(world, 1, 1, 0, n);
-            east = true;
-        } else {
-            discard(world, n);
-        }
-        n += 1;
-    }
-    assert_eq!(world.arena.attack(ALICE()).status, STATUS_FINISHED);
 }
 
 // Quitting, the end, one attack at a time
@@ -670,7 +619,7 @@ fn test_arena_plays_on_a_parcel() {
 #[test]
 fn test_arena_surrender_is_a_defeat() {
     let world = started();
-    play(world, 1, 1, 0, 'A1');
+    play(world, 1, 1, -1, 'A1');
     let mut spy = spy_events();
     surrender(world);
     let attack = world.arena.attack(ALICE());
@@ -731,8 +680,8 @@ fn test_arena_second_attack_while_one_is_open_fails() {
 #[feature("safe_dispatcher")]
 fn test_arena_move_after_the_end_fails() {
     let world = started();
-    play(world, 1, 1, 0, 'A1');
-    play(world, 1, -1, 0, 'A2');
+    play(world, 1, 1, -1, 'A1');
+    play(world, 1, -1, 1, 'A2');
     tx('A3');
     start_cheat_caller_address(world.arena.contract_address, ALICE());
     match safe(world).play(true, 0, 0, 0) {
@@ -752,7 +701,7 @@ fn test_arena_move_after_a_surrender_fails() {
     surrender(world);
     tx('A1');
     start_cheat_caller_address(world.arena.contract_address, ALICE());
-    match safe(world).play(false, 1, at(1), at(0)) {
+    match safe(world).play(false, 1, at(1), at(-1)) {
         Result::Ok(_) => panic!("played after a surrender"),
         Result::Err(data) => assert_eq!(*data.at(0), 'Arena: no attack'),
     }
@@ -787,8 +736,8 @@ fn test_arena_expire_with_no_timeout_fails() {
 #[test]
 fn test_arena_attacks_are_numbered() {
     let world = started();
-    play(world, 1, 1, 0, 'A1');
-    play(world, 1, -1, 0, 'A2');
+    play(world, 1, 1, -1, 'A1');
+    play(world, 1, -1, 1, 'A2');
     // Bob is shielded: Alice draws again once his shield is down
     start_cheat_block_timestamp_global(START + INITIAL_SHIELD + 9 * 3600);
     world.matchmaker.release_shields(2);
@@ -835,7 +784,7 @@ fn test_arena_npc_attack_on_its_story_level() {
     let attack = world.arena.attack(ALICE());
     assert!(attack.npc);
     assert_eq!(attack.target, 1);
-    // The board is open: no territory
+    // The level's board: a stop on each side of its starter's road
     play(world, 1, 1, 0, 'A1');
     assert_eq!(play(world, 1, -1, 0, 'A2'), 3);
     // A win against an NPC mints the attacker's prize; the NPC's crowns stay
@@ -888,7 +837,7 @@ fn raw_entry(address: ContractAddress, name: felt252, keys: Array<felt252>) -> f
 #[test]
 fn test_arena_storage_is_pinned_by_name() {
     let world = started();
-    play(world, 1, 1, 0, 'A1');
+    play(world, 1, 1, -1, 'A1');
     let address = world.arena.contract_address;
     let alice: felt252 = ALICE().into();
     let attack = world.arena.attack(ALICE());
@@ -923,7 +872,7 @@ fn test_arena_storage_is_pinned_by_name() {
     let move: felt252 = 17
         + 1 * 0x10000
         + at(1).into() * 0x100000000
-        + at(0).into() * 0x10000000000000000;
+        + at(-1).into() * 0x10000000000000000;
     assert(
         raw_entry(address, selector!("record_moves"), array![alice, 1, 0]) == move,
         'Pin: record_moves',
@@ -1096,46 +1045,26 @@ fn test_record_round_trips() {
 
 // Gas: the L2 gas of each call alone
 
-/// Bob's village of 38 stops (`SFRFRFRFR`): the 6 cells of the start a stop fits (not north or
-/// south of the starter), then 32 parcels in three rows east and west of it. The cells, in an
-/// order where each has a placed side neighbour.
+/// Bob's layout of 26 stops (`SFRFRFRFR`), the most a Town Hall at level 10 holds: south of the
+/// Town Hall's south-east cell, in a block that touches no other cell of the Town Hall (its
+/// forests and cities), in the canonical order.
 fn big_village_cells() -> Array<(i32, i32)> {
-    let mut cells: Array<(i32, i32)> = array![(1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)];
-    let mut x: i32 = 2;
-    while x <= 6 {
-        cells.append((x, 0));
-        cells.append((x, 1));
-        cells.append((x, -1));
-        x += 1;
-    }
-    let mut x: i32 = -2;
-    while x >= -7 {
-        cells.append((x, 0));
-        cells.append((x, 1));
-        if cells.len() < 38 {
-            cells.append((x, -1));
-        }
-        x -= 1;
-    }
-    cells
+    array![
+        (1, -1), (2, -1), (1, -2), (3, -1), (2, -2), (1, -3), (0, -2), (4, -1), (3, -2), (2, -3),
+        (1, -4), (0, -3), (-1, -2), (5, -1), (4, -2), (3, -3), (2, -4), (0, -4), (-1, -3), (-2, -2),
+        (4, -3), (3, -4), (-1, -4), (-2, -3), (4, -4), (-2, -4),
+    ]
 }
 
 fn big_duel() -> World {
     let world = duel(1000);
-    fund(world, BOB(), 1_000_000_000, 100);
-    let cells = big_village_cells();
-    let mut i = 0;
-    while i < cells.len() {
-        let (x, y) = *cells.at(i);
-        if i >= 2 {
-            if x < -1 || x > 1 {
-                buy(world, BOB(), x, y);
-            }
-            place(world, BOB(), 17, 1, x, y);
-        }
-        i += 1;
+    found_with(world, BOB(), 10, stops(26));
+    let mut tiles: Array<LayoutTile> = array![];
+    for (x, y) in big_village_cells() {
+        tiles.append(cell(17, 1, x, y));
     }
-    assert_eq!(world.village.village(BOB().into()).tiles, 38);
+    save(world, BOB(), tiles);
+    assert_eq!(world.village.active_layout(BOB().into()).tiles, 26);
     search(world, ALICE(), 'S1');
     world
 }
@@ -1148,20 +1077,20 @@ fn test_arena_gas_start_and_play() {
     let before = get_available_gas();
     world.arena.start();
     let start_gas = before - get_available_gas();
-    println!("GAS arena_start_38: {}", start_gas);
+    println!("GAS arena_start_26: {}", start_gas);
     assert(start_gas <= CEILING_START, 'Gas: start above ceiling');
     tx('A1');
     let before = get_available_gas();
-    world.arena.play(false, 1, at(1), at(0));
+    world.arena.play(false, 1, at(1), at(-1));
     let play_gas = before - get_available_gas();
     println!("GAS arena_play: {}", play_gas);
     assert(play_gas <= CEILING_PLAY, 'Gas: play above ceiling');
 }
 
-/// The last move of a 38-tile attack: its check, the replay of the 38 moves, the stars and the
+/// The last move of a 26-tile attack: its check, the replay of the 26 moves, the stars and the
 /// settlement in `Matchmaker` (with `Missions`' report and the reward's grant).
 #[test]
-fn test_arena_gas_finish_38() {
+fn test_arena_gas_finish_26() {
     let world = big_duel();
     start(world, 'A0');
     let cells = big_village_cells();
@@ -1180,8 +1109,8 @@ fn test_arena_gas_finish_38() {
     assert_eq!(attack.status, STATUS_FINISHED);
     assert_eq!(attack.score, attack.target);
     assert_eq!(attack.stars, stars_of(attack.score, attack.target));
-    println!("GAS arena_finish_38: {}", gas);
-    assert(gas <= CEILING_FINISH_38, 'Gas: finish above ceiling');
+    println!("GAS arena_finish_26: {}", gas);
+    assert(gas <= CEILING_FINISH_26, 'Gas: finish above ceiling');
 }
 
 #[test]

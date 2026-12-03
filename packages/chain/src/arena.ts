@@ -50,7 +50,7 @@ export type AttackMove =
   | { plan: number; discard: true }
   | { plan: number; discard: false; orientation: number; cell: VillageCell };
 
-/** The struct fields of the views, in ABI order (camelCased); a test checks them against `contracts/abis/Arena.json`. */
+/** The struct fields of the views, in ABI order (camelCased); a test checks them against the frozen v1 ABI (`legacy/arena-v1.abi.json`). */
 export const ATTACK_FIELDS = ["id", "status", "defender", "npc", "parcels", "target", "board", "placed", "startedAt", "score", "stars"];
 export const ATTACK_DECK_FIELDS = ["size", "drawn", "hand", "bitmap"];
 export const ATTACK_MOVE_FIELDS = ["plan", "discard", "orientation", "x", "y"];

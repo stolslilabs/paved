@@ -1,8 +1,10 @@
 # The village v2: the inventory, the Town Hall and the layout slots (B2), the layouts (B5)
 
-Issue #1186 (B2) of the Contracts v2 plan (#1178), in `Account`. This note holds B2's storage; #1189 (B5) adds the layouts
-`Village` saves, scores and activates. The rules are game-core's: `rules/free-village.ts` (the inventory), `rules/town-hall.ts`,
-`rules/layout-slots.ts` and `rules/starters.ts`.
+Issues #1186 (B2) and #1189 (B5) of the Contracts v2 plan (#1178). Sections 1 to 5 are B2's, in `Account`: the inventory, the
+Town Hall and the layout slots bought. Sections 6 to 12 are B5's, in `Village`: the layouts saved round the Town Hall, scored
+and activated; the v1 village (parcels, forced placement, demolition, `village-territory.md`) is gone. The rules are
+game-core's: `rules/free-village.ts` (the inventory, the layouts), `rules/town-hall.ts`, `rules/layout-slots.ts` and
+`rules/starters.ts`.
 
 ## Summary
 
@@ -141,3 +143,193 @@ the level and the slots as two fields in the low half (+21k a read and a write i
 
 1. **The founding drawn by the VRF or from the address.** From the address, no VRF call (the default).
 2. **A counter of 12 bits** caps a plan at 4,095 copies: an add above it is cut (the default).
+
+# B5: the layouts (#1189)
+
+## B5 summary
+
+- **`Village` v2 is one component**, `LayoutComponent` (`components/layout.cairo`), its pure rules in `contracts/src/village/`
+  (`packing.cairo`, `rules.cairo`, `errors.cairo`), and three ports: `Estate` (remote: `Account`'s `IEstate::estate`, one call
+  per save), `Replay` (local: the `Engine` class of A2, one library call per save) and `Access` (the owner, for the wiring).
+  The system file holds the assembly only (`scripts/check-system-files.sh` checks it: `village.cairo` left the legacy list).
+- **`save_layout(slot, tiles)`**: the tiles packed nine a felt, in the canonical order; one read of the estate, one pass over
+  the tiles (the plans counted against the inventory, the cells unique, the Town Hall's cells free), the order checked by
+  walking the list itself (section 7), then the engine lays the layout and gives the score. **`activate_layout(slot)`** reads
+  nothing outside: nothing it checks can go stale (section 8).
+- **The views**: `layout(player_id, slot)` and `active_layout(player_id)`, the score, the tiles' count, the Town Hall's slots
+  at the save and the packed tiles in one read: what `Arena` reads of a village (its snapshot and its playable check), and what
+  `Matchmaker` will (it reads nothing of a village today).
+- **The Town Hall on the engine** is four tiles of the base deck written before the moves (the board's starter and three
+  placed tiles), as game-core lays it: no change of the structure state, so no correctness audit is due (section 9).
+- **Parity**: `contracts/fixtures/village.json` (177 cases, generated from game-core by `packages/game-core/scripts/
+  village-fixture.ts`) holds layouts from the Town Hall alone to 26 tiles, the 64 starters, and each refusal. Both sides read
+  it: game-core's `__tests__/village-parity.test.ts` and `paved::tests::village`, which saves every case on the component's
+  host with the real engine: **every refusal and every score is game-core's**. Differences found are in section 11.
+- **Measured** (section 10): a save of 8, 16 and 26 tiles 52.5M, 89.7M, 147.8M L2 gas in the test profile (25.6M, 43.6M,
+  71.8M in release); an activation 286k (216k); `Village` 10,827 CASM felts (58,019 for v1), `Arena` 65,994 (65,383).
+- **Founding**: `Account.found` credits the starter's 8 tiles (B2); the client then saves the starter layout into slot 0 in
+  the same multicall (`save_layout(0, starter)`). `Village` has no `found`: a founded village with no layout saved has no
+  active layout, and `Arena` skips it as an empty village.
+
+## 6. Storage and packing
+
+| Where | Key | Layout | Written by |
+|---|---|---|---|
+| `LayoutComponent.estate` | | `Account`'s address (the `Estate` port's owner) | constructor, `set_estate` (owner) |
+| `LayoutComponent.heads` | `(player_id, slot)` | tiles [0, 8) · the Town Hall's slots at the save [8, 16) · score [16, 48); 0: none saved | `save_layout` |
+| `LayoutComponent.tiles` | `(player_id, slot, felt)` | the packed tiles as sent, nine a felt | `save_layout` |
+| `LayoutComponent.actives` | `player_id` | the active slot (0 until an activation) | `activate_layout` |
+
+Saving over a slot rewrites its head and its felts; a shorter layout leaves the felts past its own, never read (the head
+counts the tiles). The games a save lays are the engine's (`selector!("paved")`), written by the replay and never read again:
+only the score is kept.
+
+**A tile is 25 bits** (`village::packing`): plan [0, 8), orientation [8, 11) (the code as sent, 1 to 4 valid: a wrong code is
+the layout's refusal, not the packing's), x [11, 18) and y [18, 25), the cell relative to the Town Hall's south-west cell
+biased by 64. A felt holds nine: five in its low `u128` half (125 bits), four in its high one (100 bits: the high half of a
+felt holds 123 bits at most). A layout of `n` tiles is `ceil(n / 9)` felts, every one full but the last, every bit that holds
+no tile 0: one layout has one packing, and `decode` refuses any other (`'Village: bad packing'`: a tile after a zero field, a
+felt not full before the last, an empty felt, a bit above the tiles). Three felts hold 27 tiles, one more than the largest
+Town Hall's 26; a fourth felt means at least 28 tiles and is refused as too many before anything is read. The client sends the
+felts as `Village` stores them (rule "pass a felt as it is stored", `contracts-v2.md`, section 2).
+
+## 7. The canonical order, checked
+
+game-core scores a layout by building its tiles in one canonical order: a breadth-first walk from the Town Hall's four cells
+(south-west, south-east, north-west, north-east), the neighbours of each cell taken north, east, south, west
+(`buildOrder`). The contract does not compute that order (it would need the walk's queue and a lookup of every cell's tile
+before knowing the first tile); **the client sends the tiles in it and the contract checks it** (`village::rules::walk`):
+
+- The one pass that checks each tile keys its cell to its index (`Felt252Dict`, cell `x x 256 + y`).
+- The walk's queue is the Town Hall's four cells, then **the list itself**: after `r` tiles are reached, they are the list's
+  first `r`. A cell taken from the queue looks at its four neighbours: a tile with an index below `r` is reached already; the
+  tile with index `r` is the next, and `r` grows; any other tile is refused, `'Village: out of order'`.
+- The queue ends when every reached tile was taken from it; a tile never reached is not connected
+  (`'Village: not connected'`).
+
+**Proof.** Run game-core's walk and the check side by side. Both start from the same queue (the Town Hall's four cells in the
+same order) and look at the same neighbours in the same order. By induction on the steps: while the check has not refused, the
+tiles game-core's walk has reached are, in order, the list's first `r`, so both queues hold the same cells in the same order.
+At a step, the neighbour looked at holds a tile not reached (both sides agree, the cells being unique) or not: if it does,
+game-core appends it to its order, and the check accepts it only if it is the list's `r`-th, so the two stay equal or the check
+refuses. When the walk ends, game-core's order is the reached tiles; the check passes only if they are all of the list, so the
+list is `buildOrder(tiles)`. Conversely the list `buildOrder` gives always passes (every step accepts). Each cell leaves the
+queue once and looks four times, each look one dictionary read: **linear** in the tiles.
+
+The check runs before the engine lays anything, so the refusals keep game-core's order (`not-connected` before
+`cannot-place`); the engine then lays the tiles in the list's order, the canonical one.
+
+## 8. The entry points, the calls, what can go stale
+
+- **`save_layout(slot, tiles)`**, in this order: `'Village: not a slot'` (above 2), the packing (`'Village: bad packing'`,
+  `'Village: too many tiles'` for a fourth felt), then **one call**, `IEstate::estate` (`Account`: the Town Hall's level and
+  slots, the slots bought, the inventory), `'Village: not founded'` (level 0), `'Village: slot locked'` (not bought), then
+  game-core's `layoutRefusal` in its order: `'Village: too many tiles'`, `'invalid plan'`, `'invalid orientation'`,
+  `'town hall cell'`, `'duplicate cell'` (each tile in the list's order, as game-core), `'not held'` (the plans counted in one
+  pass and compared with each inventory page by `estate::inventory::has_all`), `'not connected'` (the walk), then the
+  engine's `'Tile: cannot place'`. The Town Hall alone (no tile) scores 0 with no library call. Emits `LayoutSaved` (the
+  slot, the counts, the score, whether the slot is the active one, the packed tiles).
+- **Open point 1, the default**: saving the active slot changes what attackers face at once (the views read the slot as
+  saved), as the client's mock does.
+- **`activate_layout(slot)`**: `'Village: not a slot'`, `'Village: slot empty'`, then the active slot written; **no call**.
+  What a save checked against the estate cannot go stale: the inventory only grows (`StockPort` has no take), the Town Hall
+  never goes down and a bought slot stays bought, so a layout saved stays valid against every later estate. The one thing
+  checked is the only one that can be missing: a layout saved in the slot.
+- **The calls**, as `contracts-v2.md`'s budget: a save 1 (`Account`) and one library call (`Engine`), an activation 0. A test
+  proves it: `Village` wired to an address with no contract, its `estate` mocked for one call, saves, then activates.
+- **`set_estate(address)`** (the owner, never zero) and `set_engine_class` (`EngineHostComponent`) are the wiring.
+
+## 9. The Town Hall on the engine
+
+game-core starts a village's board with the Town Hall's four cells (`TOWN_HALL_TILES`, `engine/town-hall.ts`), each a plan of
+the base deck whose inner edges match the others', written with `board.place` (no score, no check). The contract's board is
+the same: the south-west cell (plan 6 facing West) is the board's starter (tile 1), the south-east (10 East), north-west (10
+North) and north-east (16 West) its placed tiles (`engine::replay`'s `start_board`, `Store::set_tile`: placed on the structure
+state with their neighbours, nothing scored). The walls round the hall are drawing only: on the engine the outer edges are
+the four plans' (forest, road north, forest, forest east, road, city south, city, road west, from the north-west clockwise),
+and only they score. **The structure state does not change**, so the correctness audit the issue asks for when it does is not
+due. The ids differ (game-core numbers the cells 1 to 4 and the tiles from 5; the contract's board gives the cells 1 and 200 to
+202 and the tiles from 2): the 136 valid cases of the fixture, the starters and every size to 26 tiles included, score the same
+on both sides. `paved::tests::village::test_town_hall_matches_game_core` checks the four cells against the
+fixture, which game-core's test checks against `TOWN_HALL_TILES`.
+
+## 10. Gas and sizes
+
+Gas (`contracts/tests/gas.cairo`, z63 to z67; L2 gas of the call; snforge 0.64.0, 2026-12-03). The layouts are game-core's
+(the fixture's first layout of 26 tiles at a Town Hall of level 10, and its first 8 and 16 tiles, a prefix of the canonical
+order being a layout of its own), saved at 9, 17 and 27 slots; `Account` alone as the estate. Ceilings at measured + 5 %.
+
+| Scenario | Test profile | Release |
+|---|---:|---:|
+| z63 `save_layout`, 8 tiles, 9 slots (1 felt) | 52,456,284 | 25,601,902 |
+| z64 `save_layout`, 16 tiles, 17 slots (2 felts) | 89,668,415 | 43,560,271 |
+| z65 `save_layout`, 26 tiles, 27 slots (3 felts) | 147,825,940 | 71,793,891 |
+| z66 `activate_layout` | 285,970 | 216,110 |
+| z67 `active_layout` of 26 tiles (the attack's read) | 478,949 | 306,109 |
+
+A tile costs about 5.3M in the test profile and 2.6M in release (z65 against z63), the engine's lay of a tile with its
+structure state written (the issue's estimate from `Story`: about 4M). The engine writes each save's game to storage, read
+never again; that is most of a save's cost and the engine's (A2), not this component's.
+
+**Open point 2, stored or hashed** (both measured; the hashed variant was a prototype, not merged: the felts' writes replaced
+by one Poseidon of them, written in the same place):
+
+| Scenario | Stored (the default), test / release | Hashed, test / release | L1 data gas of the test, stored / hashed |
+|---|---:|---:|---:|
+| z63, 1 felt | 52,456,284 / 25,601,902 | 52,450,665 / 25,600,053 | 4,416 / 4,416 |
+| z64, 2 felts | 89,668,415 / 43,560,271 | 89,560,587 / 43,483,283 | 6,624 / 6,528 |
+| z65, 3 felts | 147,825,940 / 71,793,891 | 147,613,442 / 71,639,503 | 9,216 / 9,024 |
+
+The hash saves at most 0.15 % of a save (212k in the test profile, 154k in release, 192 L1 data gas, for 26 tiles), and costs
+every attack the layout in its call data (three felts and a Poseidon to check them) and every reader the tiles (the views
+could give only the hash; the client would read them from the events). **Stored**, the default.
+
+**Sizes** (`scripts/class-sizes.sh`, release CASM felts, main `bc65c550b` against this change): `Village` 58,019 -> 10,827
+(13.2 % of the cap; v1 compiled the engine in, v2 reaches the `Engine` class); `Arena` 65,383 -> 65,994 (80.6 %: the layout's
+decode, the Town Hall's table and the drawn opponent's check, +611); every other game class unchanged. `LayoutHostMock` (54,561, the engine compiled in)
+is a test host, never deployed. The map's estimate for `Village` (54,000 with the engine compiled in, `contracts-v2.md`,
+section 5) is replaced by the measure.
+
+`Arena`'s own gas (its tests, test profile): a start on a layout of 26 tiles 13,182,634 (19,632,710 ceiling on 38 placed
+tiles before; the layout read once for both the playable check and the snapshot, where v1 read the village twice), a move
+4,281,619, the finish of 26 moves 245,468,090 (347,054,382 for 38); the start and finish ceilings are
+reset to measured + 5 %.
+
+## 11. Parity, and the differences found
+
+`contracts/fixtures/village.json`: the Town Hall's four cells, then 177 cases `[slots, refusal, score, n, (plan, orientation,
+x + 64, y + 64) x n, the inventory by plan]`: the Town Hall alone, the 64 starter layouts (each against exactly its 8 plans),
+a random layout (`randomLayout`) at each Town Hall level twice, every prefix of the two largest, and from a starter each
+refusal (too many tiles at the edge of the slots, plans 0, 20 and 255, orientations 0, 5 and 7, each Town Hall cell, a cell
+twice, each of three plans one copy short, a tile far away, a lone tile, every turn of a tile that stops matching), and
+faults two at a time (the first in game-core's order wins). The tiles are in the order the client sends: the canonical one,
+and for a layout not connected the tiles the walk reaches first. Regenerate it with `bun scripts/village-fixture.ts` in
+`packages/game-core`; it is deterministic.
+
+No difference in a refusal or a score. **Reported, not settled** (the issue's rule):
+
+1. **The order.** game-core takes a layout's tiles in any order; the contract takes the canonical one only (`'Village: out of
+   order'`). The client sends `buildOrder(tiles)`, which `VillageDraft` already computes. A layout both not connected and
+   listed with an unreached tile before a reached one is refused `'out of order'` where game-core says `not-connected`.
+2. **The Town Hall's slots in the views** are those of the save. game-core's attack deck is `ceil(1.15 x S)` with S the
+   defender's slots now (`rules/attack.ts`); after an upgrade, a layout not saved again shows the old slots. #1190 (B6) reads
+   them for the deck: it either takes the saved slots (the defender's slots when the layout was made) or reads `Account`'s
+   once at the attack's start. Its choice.
+3. **An activation of a slot not bought** is refused `'Village: slot empty'` (no layout can be saved in it), where game-core
+   says `slot-locked`; it is refused all the same.
+4. **What the packing cannot carry**: a plan above 255, an orientation above 7, a cell beyond 63 of the Town Hall. game-core
+   refuses each (invalid plan, invalid orientation, not connected: 26 tiles reach 27 cells at most); the client never builds
+   one.
+
+## 12. How it was measured (B5)
+
+As B2 (section 4): the whole package's test build does not fit this machine's caps, so a copy of the package with every
+source module and only the test modules this change touches (`paved::tests::{village, arena, ledger, setup}`, the integration
+`gas` and `setup`) was built and run under the 15 GiB address-space cap of `AGENTS.md`, one Cairo run at a time. Peak RSS: the
+village tests 5.46 GB, the arena tests 2.96 GB, the gas tests 2.95 GB (7.79 GB in release); `scarb build` of the package 4.9 GB.
+`snforge test paved::tests::village`: 58 tests pass; `paved::tests::arena`: 37. The CI runs the whole suite.
+
+## Open points (B5, defaults kept)
+
+1. **A save that also activates.** Saving the active slot changes what attackers face at once (the default).
+2. **Layouts stored or only hashed.** Stored (the default), measured against hashed in section 10.

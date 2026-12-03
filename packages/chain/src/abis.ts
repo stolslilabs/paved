@@ -2,9 +2,7 @@ import challengeAbi from "../../../contracts/abis/Challenge.json";
 import accountAbi from "../../../contracts/abis/Account.json";
 import missionsAbi from "../../../contracts/abis/Missions.json";
 import avatarAbi from "../../../contracts/abis/Avatar.json";
-import villageAbi from "../../../contracts/abis/Village.json";
 import matchmakerAbi from "../../../contracts/abis/Matchmaker.json";
-import arenaAbi from "../../../contracts/abis/Arena.json";
 import faucetAbi from "../../../contracts/abis/Faucet.json";
 import pavedTokenAbi from "../../../contracts/abis/PavedToken.json";
 import economyAbi from "../../../contracts/abis/Economy.json";
@@ -12,6 +10,12 @@ import vaultAbi from "../../../contracts/abis/Vault.json";
 // v1's `Rewards` (#642) left the contracts with #1187 (the chests are `Account`'s): its ABI is frozen here, as it was removed
 // (`contracts/abis/Rewards.json` at 2b315198d), for the v1 village's client until that client goes too. No deployment holds it.
 import rewardsAbi from "./legacy/rewards-v1.abi.json";
+// v1's `Village` (#640: parcels, forced placement, demolition) left the contracts with #1189 (the village v2: layouts round the
+// Town Hall), and v1's `Arena` lost the snapshot's parcels with it: both ABIs are frozen here, as they were removed or changed
+// (`contracts/abis/Village.json` and `Arena.json` at bc65c550b), for the v1 village's and attack's client until it goes too.
+// No deployment holds them.
+import villageAbi from "./legacy/village-v1.abi.json";
+import arenaAbi from "./legacy/arena-v1.abi.json";
 import { AbiCodec, type Abi } from "./codec";
 
 /**
