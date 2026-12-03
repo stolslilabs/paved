@@ -8,6 +8,7 @@
 use std::fmt;
 use std::future::{Future, IntoFuture};
 use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
 
 use axum::Router;
 use clap::{Parser, ValueEnum};
@@ -62,6 +63,10 @@ pub struct Args {
     /// With `--role all` only: the social service's port (default `--port` + 1, a free one when `--port` is 0).
     #[arg(long, env = "PAVED_SOCIAL_PORT")]
     pub social_port: Option<u16>,
+    /// After SIGTERM, the seconds the requests in flight have to finish; the connections still open are then dropped
+    /// (a client that never finishes its request cannot hold the process).
+    #[arg(long, env = "PAVED_SHUTDOWN_GRACE", default_value_t = 10)]
+    pub shutdown_grace: u64,
 }
 
 /// The chain's RPC URL. Its `Debug` shows nothing of the URL, so a logged configuration never prints it.
@@ -93,6 +98,7 @@ pub struct Service {
 pub struct Config {
     pub services: Vec<Service>,
     pub rpc_url: Option<RpcUrl>,
+    pub shutdown_grace: Duration,
 }
 
 impl Config {
@@ -122,6 +128,7 @@ impl Config {
         };
         Ok(Self {
             services,
+            shutdown_grace: Duration::from_secs(args.shutdown_grace),
             rpc_url: rpc_url.filter(|u| !u.is_empty()).map(RpcUrl),
         })
     }
@@ -163,8 +170,17 @@ pub async fn run(config: Config, shutdown: impl Future<Output = ()>) -> std::io:
         Some(done) = servers.join_next() => result = settle(done, result),
     }
     let _ = stop.send(true);
-    while let Some(done) = servers.join_next().await {
-        result = settle(done, result);
+    let drain = async {
+        while let Some(done) = servers.join_next().await {
+            result = settle(done, std::mem::replace(&mut result, Ok(())));
+        }
+    };
+    if tokio::time::timeout(config.shutdown_grace, drain).await.is_err() {
+        tracing::warn!(
+            grace_s = config.shutdown_grace.as_secs(),
+            "connections still open: dropped"
+        );
+        servers.abort_all();
     }
     tracing::info!("stopped");
     result

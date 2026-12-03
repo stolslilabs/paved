@@ -27,9 +27,10 @@ impl Drop for Running {
     }
 }
 
-fn start(role: &str) -> (Running, Receiver<String>) {
+fn start(role: &str, extra: &[&str]) -> (Running, Receiver<String>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_paved-services"))
         .args(["--role", role, "--host", "127.0.0.1", "--port", "0"])
+        .args(extra)
         .env("PAVED_RPC_URL", SECRET)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -101,7 +102,7 @@ fn terminate(child: &mut Child) -> ExitStatus {
 }
 
 fn health_then_sigterm(role: &str, expected: &[&str]) {
-    let (mut child, lines) = start(role);
+    let (mut child, lines) = start(role, &[]);
     let mut log = Vec::new();
     let services = listening(&lines, expected.len(), &mut log);
     assert_eq!(services.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>(), expected);
@@ -140,6 +141,24 @@ fn the_social_service_answers_its_health() {
 #[test]
 fn all_runs_both_on_two_ports() {
     health_then_sigterm("all", &["indexer", "social"]);
+}
+
+#[test]
+fn a_request_never_finished_does_not_hold_the_shutdown() {
+    let (mut child, lines) = start("indexer", &["--shutdown-grace", "1"]);
+    let mut log = Vec::new();
+    let (_, addr) = listening(&lines, 1, &mut log).remove(0);
+    let mut stalled = TcpStream::connect_timeout(&addr, CEILING).expect("the service accepts");
+    write!(stalled, "GET /v1/health HTTP/1.1\r\nHost:").expect("half a request is sent");
+    let started = Instant::now();
+    assert!(terminate(&mut child.0).success());
+    assert!(
+        started.elapsed() < CEILING,
+        "stopped after the grace, the connection still open"
+    );
+    log.extend(lines.iter());
+    assert!(log.join("\n").contains("connections still open: dropped"), "{log:?}");
+    drop(stalled);
 }
 
 #[test]
