@@ -1,24 +1,17 @@
 //! The differential test of the two indexers (#1225): each scenario of `tests/differential/` is a scripted chain,
 //! replayed here through this indexer and the fake node of #1223; the status, the served block and the dump of the
 //! tables this crate fills must equal the scenario's `.dump.json`, which `@paved/indexer` writes and checks against
-//! itself (`packages/indexer/src/differential.test.ts`). The scenarios' format is that file's `Scenario`.
+//! itself (`packages/indexer/src/differential.test.ts`). The replay is `common/mod.rs`'s.
 //!
 //! `PORTED` grows with each family of tables; the dump's other tables are compared once their family is ported.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+mod common;
 
-use paved_chain::Source;
-use paved_chain::deployment::Addresses;
-use paved_chain::fake::{self, FakeEvent, FakeNode, Transaction};
-use paved_chain::reader::Chain;
-use paved_chain::rpc::HttpRpc;
-use paved_chain::selector;
-use paved_chain::throttle::{Options as ThrottleOptions, Throttle};
-use paved_indexer::follow::{Depth, Indexer, Options};
-use paved_indexer::store::{Config, Store, TABLES};
+use std::path::{Path, PathBuf};
+
+use paved_indexer::store::TABLES;
 use serde_json::Value;
 
 /// The tables this crate fills: the block log.
@@ -26,108 +19,6 @@ const PORTED: &[&str] = &["blocks", "events", "day_closes"];
 
 fn dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/differential")
-}
-
-fn addresses() -> Addresses {
-    Addresses {
-        challenge: fake::CHALLENGE.into(),
-        account: fake::ACCOUNT.into(),
-        missions: fake::MISSIONS.into(),
-        economy: fake::ECONOMY.into(),
-        collection: Some(fake::COLLECTION.into()),
-        arena: None,
-        vault: None,
-        avatar: None,
-    }
-}
-
-/// `testing/setup.ts`'s CONFIG: the fake node's contracts, from block 1.
-fn config() -> Config {
-    Config {
-        addresses: addresses(),
-        from: 1,
-        chain_id: fake::CHAIN_ID.into(),
-    }
-}
-
-fn chain(node: &FakeNode) -> Chain {
-    let rpc = HttpRpc::new(node.url(), Duration::from_secs(5)).unwrap();
-    let options = ThrottleOptions {
-        base_wait: Duration::from_millis(1),
-        max_wait: Duration::from_millis(5),
-        ..ThrottleOptions::new(8)
-    };
-    Chain::new(rpc, &addresses(), Throttle::new(options))
-}
-
-fn source(name: &str) -> Source {
-    Source::ALL
-        .into_iter()
-        .find(|source| source.name() == name)
-        .unwrap_or_else(|| panic!("no source {name}"))
-}
-
-fn text(value: &Value) -> String {
-    value.as_str().unwrap().to_owned()
-}
-
-/// A block of a scenario: its transactions, each a list of events `{source, name, keys, data}`.
-fn transactions(block: &Value) -> Vec<Transaction> {
-    let event = |event: &Value| FakeEvent {
-        source: source(event["source"].as_str().unwrap()),
-        keys: std::iter::once(selector(event["name"].as_str().unwrap()))
-            .chain(event["keys"].as_array().unwrap().iter().map(text))
-            .collect(),
-        data: event["data"].as_array().unwrap().iter().map(text).collect(),
-    };
-    let list = |value: &Value| value.as_array().unwrap().iter().map(event).collect();
-    block.as_array().unwrap().iter().map(list).collect()
-}
-
-fn options(scenario: &Value) -> Options {
-    let options = &scenario["options"];
-    let number = |key: &str, default: u64| options[key].as_u64().unwrap_or(default);
-    Options {
-        depth: match &options["depth"] {
-            Value::String(l1) if l1 == "l1" => Depth::L1,
-            depth => Depth::Blocks(depth.as_u64().unwrap()),
-        },
-        range: number("range", 0),
-        concurrency: number("concurrency", 1),
-        batch: number("batch", 100),
-        recheck_depth: number("recheck", 10),
-        // Every step checks the window again: no clock in the outcome.
-        recheck_every: Duration::ZERO,
-    }
-}
-
-async fn replay(scenario: &Value) -> Value {
-    let node = FakeNode::start(1).await;
-    let store = Store::open(":memory:", false).unwrap();
-    let mut indexer = Indexer::new(chain(&node), store, &config(), options(scenario)).unwrap();
-    for step in scenario["steps"].as_array().unwrap() {
-        let (kind, value) = step.as_object().unwrap().iter().next().unwrap();
-        match kind.as_str() {
-            "mine" => node.with(|n| {
-                for block in value.as_array().unwrap() {
-                    n.mine(transactions(block));
-                }
-            }),
-            "empty" => node.with(|n| n.mine_empty(value.as_u64().unwrap() as usize)),
-            "interval" => node.with(|n| n.interval = value.as_u64().unwrap()),
-            "l1" => node.with(|n| n.l1_accepted = value.as_u64()),
-            "reorg" => node.with(|n| {
-                let blocks = value["blocks"].as_array().unwrap().iter().map(transactions).collect();
-                let same_hash = value["same_hash"].as_bool().unwrap_or(false);
-                n.reorg(value["depth"].as_u64().unwrap() as usize, blocks, same_hash);
-            }),
-            "settle" => indexer.settle().await.unwrap(),
-            other => panic!("no step {other}"),
-        }
-    }
-    let status = indexer.status.name();
-    let served = indexer.served.as_ref().map(|served| served.number);
-    serde_json::json!({ "status": status, "served": served, "tables": indexer.store().dump().unwrap() })
 }
 
 fn scenarios() -> Vec<PathBuf> {
@@ -151,7 +42,12 @@ async fn every_scenario_gives_the_typescript_indexers_tables() {
         let scenario: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         let expected: Value =
             serde_json::from_str(&std::fs::read_to_string(file.with_extension("dump.json")).unwrap()).unwrap();
-        let outcome = replay(&scenario).await;
+        let (indexer, _node) = common::replay(&scenario, ":memory:").await;
+        let outcome = serde_json::json!({
+            "status": indexer.status.name(),
+            "served": indexer.served.as_ref().map(|served| served.number),
+            "tables": indexer.store().dump().unwrap(),
+        });
         let name = file.file_name().unwrap().to_string_lossy();
         assert_eq!(outcome["status"], expected["status"], "{name}: the status");
         assert_eq!(outcome["served"], expected["served"], "{name}: the served block");
