@@ -651,15 +651,15 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
   listing's change clears the felt: the next report computes it again, and a quest completed before it was listed is not
   counted (game-core's indexer counts what it sees; reported, the owner lists before the period starts).
 - quiver stays (event mode), as open point 1's default: its completion hook needs its storage mode, whose report cost is
-  "Cost" above (3.24M to 6.46M L2 gas). The tally costs a game over +131,907 L2 gas with no quest listed (the two lists read)
-  and an attack's report +307,366 (the same, and the tutorial's slot written by a player's first attack); with quests live,
-  z78 and z79 below.
+  "Cost" above (3.24M to 6.46M L2 gas). Against main, this change costs a game over +192,753 L2 gas with no quest listed
+  (the two lists read) and an attack's report +466,591 (the same, and the tutorial's slot written by a player's first
+  attack); with quests live, z78 and z79 below.
 - **`claim_milestone(kind, period, step)`**: `kind` 1 a day (`period` its day number), 2 a week (its week number, Monday 00:00
   UTC from `WEEK_START`). Day: 3 done 10 Cobbles, 5 done 15; week: 3 done 50, 5 done 100. The claim reads the kind's one
   slot (`MilestonePeriod`: `period`, `done` and `claimed`, a bit per step), keyed `(player_id, kind)` and reused: the first
   report of a new period starts it again, so a period's milestones are claimable until the player's next report in a later
-  period, then refused (`'Missions: not reached'`, nothing done in a period the slot no longer holds). Refusals in game-core's order: `'Missions: no milestone'`,
-  `'Missions: milestone claimed'`, `'Missions: not reached'`. One call, the purse. A day's milestone is the tutorial's step 7
+  period, then refused (`'Missions: not reached'`, nothing done in a period the slot no longer holds). Refusals in
+  game-core's order: `'Missions: no milestone'`, `'Missions: milestone claimed'`, `'Missions: not reached'`. One call, the purse. A day's milestone is the tutorial's step 7
   (`Tutorial` port). `milestones(player_id, kind, period)` reads the slot (`MilestoneClaimed`).
 
 ### The tutorial
@@ -705,16 +705,16 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
 
 | Scenario | Main | This change |
 |---|---:|---:|
-| A closing move in its day, its game over reported, no quest listed (g) | 3,835,733 | 4,032,716 |
-| The same in a week (x) | 4,130,315 | 4,480,821 |
-| An attack's report, the player's first (z40) | 1,121,339 | 1,595,590 |
-| `Missions.report_outcome` of a Challenge game, 7 quests completed: live known (z78) / the day's first (z79) | | 2,834,791 / 4,516,227 |
-| `claim_milestone`, a day (z72, the tutorial's slot written) / a week (z73) | | 955,678 / 803,179 |
+| A closing move in its day, its game over reported, no quest listed (g) | 3,835,733 | 4,028,486 |
+| The same in a week (x) | 4,130,315 | 4,472,361 |
+| An attack's report, the player's first (z40) | 1,121,339 | 1,587,930 |
+| `Missions.report_outcome` of a Challenge game, 7 quests completed: live known (z78) / the day's first (z79) | | 2,858,491 / 4,554,117 |
+| `claim_milestone`, a day (z72, the tutorial's slot written) / a week (z73) | | 970,935 / 818,436 |
 | `claim_tutorial_step`, two calls (z74) / one call (z75) | | 2,045,776 / 1,607,131 |
-| `list_quest` (z76) | | 1,578,810 |
+| `list_quest` (z76) | | 1,544,720 |
 | A week's bonus with no `Challenge` (z77) | | 1,469,906 |
 | `set_village` (z80), `set_challenge_off` (z82) | | 299,640, 270,640 |
-| Views: `village` (z81), `challenge_off` (z83), `tutorial` (z84), `milestones` (z85) | | 128,970, 127,560, 154,673, 183,093 |
+| Views: `village` (z81), `challenge_off` (z83), `tutorial` (z84), `milestones` (z85) | | 128,970, 127,560, 154,673, 191,420 |
 | `Account.facts` (z86), `Account.credit_facts` (z87), `Village.facts` (z88) | | 332,944, 543,034, 137,110 |
 
 Each has its ceiling in `contracts/tests/gas.cairo` (measured + 5 %).

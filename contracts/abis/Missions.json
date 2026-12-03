@@ -671,6 +671,10 @@
     "name": "paved::missions::milestones::MilestonePeriod",
     "members": [
       {
+        "name": "period",
+        "type": "core::integer::u64"
+      },
+      {
         "name": "done",
         "type": "core::integer::u8"
       },

@@ -449,7 +449,9 @@ impl ScenarioImpl of ScenarioTrait {
 // facts are known (one call, the purse), z76 `list_quest`, z77 a week's bonus Cobbles with no
 // `Challenge`. Measured 955,678, 803,179, 2,045,776, 1,607,131, 1,578,810 and 1,469,906: a
 // milestone's claim reads its period's one slot (`MilestoneComponent`); z72 also writes the
-// tutorial's slot for the first time (step 7), z74 too.
+// tutorial's slot for the first time (step 7), z74 too. Round 2 (the slot reused by the next
+// period, carrying it; the live quests one felt a kind, carrying their period): z72 970,935, z73
+// 818,436, z76 1,544,720, z78 2,858,491, z79 4,554,117, under their ceilings.
 pub const CEILING_CLAIM_MILESTONE_DAY: u128 = 1003462;
 pub const CEILING_CLAIM_MILESTONE_WEEK: u128 = 843338;
 pub const CEILING_TUTORIAL_TWO_CALLS: u128 = 2148065;
@@ -467,7 +469,9 @@ pub const CEILING_VILLAGE_VIEW: u128 = 135419;
 pub const CEILING_SET_CHALLENGE_OFF: u128 = 284172;
 pub const CEILING_CHALLENGE_OFF_VIEW: u128 = 133938;
 pub const CEILING_TUTORIAL_VIEW: u128 = 162407;
-pub const CEILING_MILESTONES_VIEW: u128 = 192248;
+// Then measured 191,420 (#1191 round 2: the slot is the kind's one, keyed `(player_id, kind)` and
+// carrying its period, which the view compares): reset to measured + 5 %.
+pub const CEILING_MILESTONES_VIEW: u128 = 200991;
 pub const CEILING_ACCOUNT_FACTS: u128 = 349592;
 pub const CEILING_CREDIT_FACTS: u128 = 570186;
 pub const CEILING_VILLAGE_FACTS: u128 = 143966;
