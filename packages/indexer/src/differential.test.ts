@@ -59,6 +59,7 @@ describe("the scenarios recorded from the tests (#1225)", () => {
   });
 
   for (const file of recorded) {
+    // catchup.json: past 5 s on the runner's client job (timed out at 5.6 and 5.9 s), 6.3 s whole on a loaded VPS: 3x, rounded.
     test(file, async () => {
       const scenarios = JSON.parse(readFileSync(`${RECORDED}${file}`, "utf8")) as Scenario[];
       const outcomes = [];
@@ -77,7 +78,7 @@ describe("the scenarios recorded from the tests (#1225)", () => {
       const dumpFile = `${RECORDED}${file.replace(/\.json$/, ".dump.json")}`;
       if (WRITE) writeFileSync(dumpFile, `[\n${outcomes.map((o) => JSON.stringify(o)).join(",\n")}\n]\n`);
       expect(outcomes).toEqual(JSON.parse(readFileSync(dumpFile, "utf8")));
-    });
+    }, 20_000);
   }
 });
 

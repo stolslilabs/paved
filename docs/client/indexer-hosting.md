@@ -8,6 +8,8 @@
 > `paved-services`, run as two units on the host (`--role indexer` and `--role social`, each with its own database, port and
 > subdomain): `docs/architecture/services.md`. The new units, the switch, the load measure and the runbook are #1238 (Z1),
 > which rewrites this document; until then it stays the runbook of the running indexer.
+>
+> **The shadow run, the switch to the Rust indexer and the rollback (#1227)**: `docs/client/indexer-switch.md`.
 
 Dated 2026-10-10. Decision D-16 (public test deployment of Paved on Starknet Sepolia, for playtests). This is what
 `packages/indexer` needs to serve the public client. It is a description, not a deployment: nothing here is running, and
