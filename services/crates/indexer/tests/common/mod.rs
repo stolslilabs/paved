@@ -17,7 +17,8 @@ use paved_indexer::follow::{Depth, Indexer, Options};
 use paved_indexer::store::{Config, Store};
 use serde_json::Value;
 
-/// The fake node's contracts: the five, and the optional ones a scenario names (`options.contracts`).
+/// The fake node's contracts: the five (Account and Missions one Setup with `options.setup`, no Collection with
+/// `options.collection` false), and the optional ones a scenario names (`options.contracts`).
 fn addresses(scenario: &Value) -> Addresses {
     let named = |name: &str, address: &str| {
         scenario["options"]["contracts"]
@@ -25,12 +26,19 @@ fn addresses(scenario: &Value) -> Addresses {
             .is_some_and(|names| names.iter().any(|n| n == name))
             .then(|| address.into())
     };
+    let setup = scenario["options"]["setup"].as_bool().unwrap_or(false);
+    let (account, missions) = if setup {
+        (fake::SETUP, fake::SETUP)
+    } else {
+        (fake::ACCOUNT, fake::MISSIONS)
+    };
+    let collection = scenario["options"]["collection"].as_bool().unwrap_or(true);
     Addresses {
         challenge: fake::CHALLENGE.into(),
-        account: fake::ACCOUNT.into(),
-        missions: fake::MISSIONS.into(),
+        account: account.into(),
+        missions: missions.into(),
         economy: fake::ECONOMY.into(),
-        collection: Some(fake::COLLECTION.into()),
+        collection: collection.then(|| fake::COLLECTION.into()),
         arena: named("arena", fake::ARENA),
         vault: named("vault", fake::VAULT),
         avatar: named("avatar", fake::AVATAR),
@@ -41,7 +49,7 @@ fn addresses(scenario: &Value) -> Addresses {
 pub fn config(scenario: &Value) -> Config {
     Config {
         addresses: addresses(scenario),
-        from: 1,
+        from: scenario["options"]["from"].as_u64().unwrap_or(1),
         chain_id: fake::CHAIN_ID.into(),
     }
 }
@@ -67,13 +75,18 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap().to_owned()
 }
 
-/// A block of a scenario: its transactions, each a list of events `{source, name, keys, data}`.
+/// A block of a scenario: its transactions, each a list of events `{source, name, keys, data}` (or, recorded from a test,
+/// a raw `selector` in place of the name, null for none).
 fn transactions(block: &Value) -> Vec<Transaction> {
     let event = |event: &Value| FakeEvent {
         source: source(event["source"].as_str().unwrap()),
-        keys: std::iter::once(selector(event["name"].as_str().unwrap()))
-            .chain(event["keys"].as_array().unwrap().iter().map(text))
-            .collect(),
+        keys: match event["name"].as_str() {
+            Some(name) => Some(selector(name)),
+            None => event["selector"].as_str().map(str::to_owned),
+        }
+        .into_iter()
+        .chain(event["keys"].as_array().unwrap().iter().map(text))
+        .collect(),
         data: event["data"].as_array().unwrap().iter().map(text).collect(),
     };
     let list = |value: &Value| value.as_array().unwrap().iter().map(event).collect();
@@ -99,7 +112,7 @@ pub fn options(scenario: &Value) -> Options {
 
 /// The indexer after the scenario's steps, its store at `db` (`:memory:` for one in memory), and its node.
 pub async fn replay(scenario: &Value, db: &str) -> (Indexer, FakeNode) {
-    let node = FakeNode::start(1).await;
+    let node = FakeNode::start(scenario["options"]["start"].as_u64().unwrap_or(1) as usize).await;
     let store = Store::open(db, false).unwrap();
     let mut indexer = Indexer::new(chain(&node, scenario), store, &config(scenario), options(scenario)).unwrap();
     for step in scenario["steps"].as_array().unwrap() {
@@ -113,6 +126,9 @@ pub async fn replay(scenario: &Value, db: &str) -> (Indexer, FakeNode) {
             "empty" => node.with(|n| n.mine_empty(value.as_u64().unwrap() as usize)),
             "interval" => node.with(|n| n.interval = value.as_u64().unwrap()),
             "l1" => node.with(|n| n.l1_accepted = value.as_u64()),
+            "time" => node.with(|n| n.time = value.as_u64().unwrap()),
+            "max_chunk" => node.with(|n| n.max_chunk = value.as_u64().unwrap()),
+            "max_span" => node.with(|n| n.max_span = value.as_u64()),
             "reorg" => node.with(|n| {
                 let blocks = value["blocks"].as_array().unwrap().iter().map(transactions).collect();
                 let same_hash = value["same_hash"].as_bool().unwrap_or(false);

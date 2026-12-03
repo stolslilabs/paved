@@ -11,6 +11,7 @@
 import { hash } from "starknet";
 import { RpcError, type Rpc } from "../chain.ts";
 import { canonical, SELECTORS, type Source } from "../events.ts";
+import { History, RECORDING, nameSelector } from "./record.ts";
 
 export const CHALLENGE = "0x1111";
 export const ACCOUNT = "0x2222";
@@ -77,7 +78,9 @@ const u256 = (value: bigint) => [value & (2n ** 128n - 1n), value >> 128n];
 
 /** An event of a name the decoder does not know (the Vault's events no table reads): its selector from the name. */
 export function unknownEvent(source: Source, name: string, keys: (bigint | number)[], data: (bigint | number)[]): FakeEvent {
-  return { source, keys: [canonical(hash.getSelectorFromName(name)), ...keys.map(hex)], data: data.map(hex) };
+  const selector = canonical(hash.getSelectorFromName(name));
+  if (RECORDING) nameSelector(name, selector);
+  return { source, keys: [selector, ...keys.map(hex)], data: data.map(hex) };
 }
 
 /** Where the quest and achievement builders emit: Missions (D-24, #1182), Setup before #1182, or Challenge for a past history (skipped). */
@@ -390,6 +393,9 @@ export const ev = {
   avatarSet: (player: bigint | number, look: bigint) => unknownEvent("avatar", "AvatarSet", [player], [look]),
 };
 
+/** The node of each RPC, for the recorder: an indexer's chain names its node by its RPC. */
+export const nodes = new WeakMap<Rpc, FakeNode>();
+
 export class FakeNode {
   blocks: Block[] = [];
   l1Accepted: number | null = null;
@@ -407,9 +413,15 @@ export class FakeNode {
   /** The widest block range `starknet_getEvents` serves, null for any (a "too many" refusal above it). */
   maxSpan: number | null = null;
   private salt = 0;
+  /** What a test did to this node, for the scenario recorder (`PAVED_RECORD_SCENARIOS=1`, testing/record.ts). */
+  readonly history: History | null = null;
 
   constructor(emptyBlocks = 1) {
     for (let i = 0; i < emptyBlocks; i++) this.mine();
+    if (RECORDING) {
+      this.history = new History(emptyBlocks);
+      nodes.set(this.rpc, this);
+    }
   }
 
   get tip(): number {
@@ -418,6 +430,7 @@ export class FakeNode {
 
   /** Mines one block holding these transactions; its number. */
   mine(...transactions: FakeTransaction[]): number {
+    this.history?.clock(this);
     const number = this.blocks.length;
     const parent = number === 0 ? "0x0" : this.blocks[number - 1]!.hash;
     const salt = ++this.salt;
@@ -433,6 +446,7 @@ export class FakeNode {
       })),
     });
     this.time += this.interval;
+    this.history?.mined(this, transactions);
     return number;
   }
 
@@ -446,6 +460,11 @@ export class FakeNode {
     sameHash = false,
   ) {
     const aborted = this.blocks.splice(this.blocks.length - depth, depth);
+    if (this.history) {
+      this.history.clock(this);
+      this.history.steps.push({ reorg: { depth, blocks: replacements, same_hash: sameHash } });
+      this.history.quiet = true;
+    }
     for (const [index, transactions] of replacements.entries()) {
       this.mine(...transactions);
       const block = this.blocks[this.blocks.length - 1]!;
@@ -455,6 +474,7 @@ export class FakeNode {
         block.parent = this.blocks[block.number - 1]?.hash ?? "0x0";
       }
     }
+    if (this.history) this.history.quiet = false;
   }
 
   private header(block: Block) {

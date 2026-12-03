@@ -6,7 +6,9 @@
 import { Chain } from "../chain.ts";
 import { Indexer } from "../indexer.ts";
 import { Halt, Store } from "../store.ts";
-import { ARENA, AVATAR, CHAIN_ID, COLLECTION, CHALLENGE, ECONOMY, FakeNode, MISSIONS, ACCOUNT, SETUP, VAULT } from "./fake-node.ts";
+import { ARENA, AVATAR, CHAIN_ID, COLLECTION, CHALLENGE, ECONOMY, FakeNode, MISSIONS, ACCOUNT, SETUP, VAULT, nodes } from "./fake-node.ts";
+import { RECORDING } from "./record.ts";
+import type { Rpc } from "../chain.ts";
 
 export const CONFIG = {
   challenge: CHALLENGE,
@@ -103,6 +105,12 @@ export function indexerWithoutCollection(node: FakeNode): Indexer {
 
 /** Steps until idle or halted, as the process's loop does. */
 export async function settle(subject: Indexer) {
+  if (RECORDING) {
+    // The scenario recorder: the node of this indexer's RPC, when it is a fake node's own.
+    const rpc = (subject.chain as unknown as { rpc: Rpc }).rpc;
+    const node = nodes.get(rpc);
+    if (node?.history) node.history.settled(node, subject);
+  }
   for (let i = 0; i < 1000; i++) {
     try {
       if (!(await subject.step())) return;

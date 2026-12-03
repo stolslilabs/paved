@@ -5,10 +5,11 @@ import { Chain } from "../chain.ts";
 import type { Source } from "../events.ts";
 import { Indexer, type Depth } from "../indexer.ts";
 import { Store } from "../store.ts";
-import { ACCOUNT, ARENA, AVATAR, CHALLENGE, COLLECTION, ECONOMY, FakeNode, MISSIONS, VAULT, unknownEvent, type FakeTransaction } from "./fake-node.ts";
+import { ACCOUNT, ARENA, AVATAR, CHALLENGE, COLLECTION, ECONOMY, FakeNode, MISSIONS, SETUP, VAULT, unknownEvent, type FakeTransaction } from "./fake-node.ts";
 import { CONFIG, settle } from "./setup.ts";
 
-type Event = { source: Source; name: string; keys: string[]; data: string[] };
+/** An event: its name, or (an event no name gives, recorded from a test) its raw selector, null for none. */
+type Event = { source: Source; name?: string; selector?: string | null; keys: string[]; data: string[] };
 type Block = Event[][];
 type Step =
   | { mine: Block[] }
@@ -16,9 +17,14 @@ type Step =
   | { interval: number }
   | { l1: number | null }
   | { reorg: { depth: number; blocks: Block[]; same_hash?: boolean } }
+  | { time: number }
+  | { max_chunk: number }
+  | { max_span: number | null }
   | { settle: true };
 export type Scenario = {
-  about: string;
+  about?: string;
+  /** A recorded scenario's tests (testing/record.ts). */
+  tests?: string[];
   options: {
     depth: number | "l1";
     range?: number;
@@ -27,25 +33,40 @@ export type Scenario = {
     recheck?: number;
     /** The optional contracts deployed beside the five (none by default). */
     contracts?: ("arena" | "vault" | "avatar")[];
+    /** A deployment from before #1182: one Setup is both Account and Missions. */
+    setup?: boolean;
+    /** false: a deployment without Collection (before E5b). */
+    collection?: boolean;
+    /** The first block indexed (default 1). */
+    from?: number;
+    /** The node's empty blocks before the steps (default 1). */
+    start?: number;
   };
   steps: Step[];
 };
 
 const transactions = (block: Block): FakeTransaction[] =>
   block.map((transaction) =>
-    transaction.map((event) => unknownEvent(event.source, event.name, event.keys.map(BigInt), event.data.map(BigInt))),
+    transaction.map((event) =>
+      event.name !== undefined
+        ? unknownEvent(event.source, event.name, event.keys.map(BigInt), event.data.map(BigInt))
+        : { source: event.source, keys: [...(event.selector ? [event.selector] : []), ...event.keys], data: event.data },
+    ),
   );
 
 /** The indexer after the scenario's steps, and its node. */
 export async function replay(scenario: Scenario): Promise<{ indexer: Indexer; node: FakeNode }> {
-  const node = new FakeNode();
+  const node = new FakeNode(scenario.options.start ?? 1);
   const depth: Depth = scenario.options.depth;
   const optional = { arena: ARENA, vault: VAULT, avatar: AVATAR };
   const extra = Object.fromEntries((scenario.options.contracts ?? []).map((name) => [name, optional[name]]));
+  const split = scenario.options.setup ? { account: SETUP, missions: SETUP } : { account: ACCOUNT, missions: MISSIONS };
+  const collection = scenario.options.collection === false ? undefined : COLLECTION;
+  const addresses = { challenge: CHALLENGE, ...split, economy: ECONOMY, collection, ...extra };
   const indexer = new Indexer({
-    chain: new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, collection: COLLECTION, ...extra }),
+    chain: new Chain(node.rpc, addresses),
     store: new Store(":memory:"),
-    config: { ...CONFIG, ...extra },
+    config: { ...CONFIG, ...addresses, from: scenario.options.from ?? CONFIG.from },
     depth,
     range: scenario.options.range ?? 0,
     concurrency: scenario.options.concurrency ?? 1,
@@ -58,6 +79,9 @@ export async function replay(scenario: Scenario): Promise<{ indexer: Indexer; no
     else if ("empty" in step) for (let i = 0; i < step.empty; i++) node.mine();
     else if ("interval" in step) node.interval = step.interval;
     else if ("l1" in step) node.l1Accepted = step.l1;
+    else if ("time" in step) node.time = step.time;
+    else if ("max_chunk" in step) node.maxChunk = step.max_chunk;
+    else if ("max_span" in step) node.maxSpan = step.max_span;
     else if ("reorg" in step) node.reorg(step.reorg.depth, step.reorg.blocks.map(transactions), step.reorg.same_hash ?? false);
     else await settle(indexer);
   }

@@ -38,34 +38,79 @@ async fn every_scenario_gives_the_typescript_indexers_tables() {
         let scenario: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         let expected: Value =
             serde_json::from_str(&std::fs::read_to_string(file.with_extension("dump.json")).unwrap()).unwrap();
-        let (indexer, _node) = common::replay(&scenario, ":memory:").await;
-        let outcome = serde_json::json!({
-            "status": indexer.status.name(),
-            "reason": indexer.reason,
-            "served": indexer.served.as_ref().map(|served| served.number),
-            "tables": indexer.store().dump().unwrap(),
-        });
-        let name = file.file_name().unwrap().to_string_lossy();
-        assert_eq!(outcome["status"], expected["status"], "{name}: the status");
-        // The reason of a halt is the TypeScript indexer's word for word, but an undecodable event's: the payload check
-        // gives the same verdicts (tests/decode.rs) in its own words.
-        let undecodable = |value: &Value| value.as_str().is_some_and(|r| r.starts_with("undecodable event"));
-        if !undecodable(&expected["reason"]) || !undecodable(&outcome["reason"]) {
-            assert_eq!(outcome["reason"], expected["reason"], "{name}: the reason");
-        }
-        assert_eq!(outcome["served"], expected["served"], "{name}: the served block");
-        // Every table of the TypeScript dump is one of this store's, and the reverse.
-        let mut theirs: Vec<&String> = expected["tables"].as_object().unwrap().keys().collect();
-        let mut ours: Vec<&str> = TABLES.iter().map(|(table, _)| *table).collect();
-        theirs.sort();
-        ours.sort_unstable();
-        assert_eq!(theirs, ours, "{name}: the tables");
-        for (table, _) in TABLES {
-            assert_eq!(
-                outcome["tables"][table], expected["tables"][table],
-                "{name}: the table {table}"
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        same(&name, &scenario, &expected).await;
+    }
+}
+
+/// The scenarios recorded from the TypeScript tests (`packages/indexer/src/testing/record.ts`): a file per test file, its
+/// scenarios one per line, and its dump the outcome of each.
+#[tokio::test]
+async fn every_recorded_scenario_gives_the_typescript_indexers_tables() {
+    let recorded = dir().join("recorded");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&recorded)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            name.ends_with(".json") && !name.ends_with(".dump.json")
+        })
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "no recorded scenario in {}", recorded.display());
+    for file in files {
+        let scenarios: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let expected: Vec<Value> =
+            serde_json::from_str(&std::fs::read_to_string(file.with_extension("dump.json")).unwrap()).unwrap();
+        assert_eq!(
+            scenarios.len(),
+            expected.len(),
+            "{}: one outcome per scenario",
+            file.display()
+        );
+        for (scenario, expected) in scenarios.iter().zip(&expected) {
+            let name = format!(
+                "{} ({})",
+                file.file_name().unwrap().to_string_lossy(),
+                scenario["tests"]
             );
+            same(&name, scenario, expected).await;
         }
+    }
+}
+
+/// Replays `scenario` and compares its outcome with the TypeScript indexer's (`expected`).
+async fn same(name: &str, scenario: &Value, expected: &Value) {
+    let (indexer, _node) = common::replay(scenario, ":memory:").await;
+    let outcome = serde_json::json!({
+        "status": indexer.status.name(),
+        "reason": indexer.reason,
+        "served": indexer.served.as_ref().map(|served| served.number),
+        "tables": indexer.store().dump().unwrap(),
+    });
+    assert_eq!(
+        outcome["status"], expected["status"],
+        "{name}: the status ({})",
+        outcome["reason"]
+    );
+    // The reason of a halt is the TypeScript indexer's word for word, but an undecodable event's: the payload check
+    // gives the same verdicts (tests/decode.rs) in its own words.
+    let undecodable = |value: &Value| value.as_str().is_some_and(|r| r.starts_with("undecodable event"));
+    if !undecodable(&expected["reason"]) || !undecodable(&outcome["reason"]) {
+        assert_eq!(outcome["reason"], expected["reason"], "{name}: the reason");
+    }
+    assert_eq!(outcome["served"], expected["served"], "{name}: the served block");
+    // Every table of the TypeScript dump is one of this store's, and the reverse.
+    let mut theirs: Vec<&String> = expected["tables"].as_object().unwrap().keys().collect();
+    let mut ours: Vec<&str> = TABLES.iter().map(|(table, _)| *table).collect();
+    theirs.sort();
+    ours.sort_unstable();
+    assert_eq!(theirs, ours, "{name}: the tables");
+    for (table, _) in TABLES {
+        assert_eq!(
+            outcome["tables"][table], expected["tables"][table],
+            "{name}: the table {table}"
+        );
     }
 }
 
