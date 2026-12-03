@@ -8,9 +8,10 @@ publish.workspace = true
 
 # Pure: no I/O, no clock, no global state; builds for wasm32-unknown-unknown (the CI's services job checks it).
 [dependencies]
-# Poseidon, Pedersen and the Stark curve's ECDSA (starknet-rs); its Felt is the crate's.
-starknet-crypto = { version = "0.8.1", default-features = false, features = ["alloc"] }
-starknet-types-core = { version = "0.2.4", default-features = false, features = ["alloc", "serde"] }
+# The felt, the Stark curve's points, Poseidon and Pedersen (starknet-rs's base, without starknet-crypto: its signing
+# pulls crypto-bigint 0.5, RUSTSEC-2026-0387). The curve's constants come from starknet-curve.
+starknet-types-core = { version = "0.2.4", default-features = false, features = ["alloc", "serde", "curve", "hash"] }
+starknet-curve = { version = "0.6.0", default-features = false }
 # Keccak-256, for SNIP-12's type hashes (starknet_keccak).
 sha3.workspace = true
 serde = { version = "1.0.229", default-features = false, features = ["std", "derive"] }

@@ -7,6 +7,9 @@
 use paved_protocol::*;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use starknet_curve::curve_params::GENERATOR;
+use starknet_types_core::curve::ProjectivePoint;
+use starknet_types_core::hash::{Poseidon, StarkHash};
 
 fn fixture() -> Value {
     let text = include_str!("../../../fixtures/typed-data.json");
@@ -46,7 +49,7 @@ fn hashed<T: TypedMessage + DeserializeOwned>(message: &Value, chain: Felt, sign
         chain_id: chain,
     };
     let prefix = Felt::from_bytes_be_slice(b"StarkNet Message");
-    changed.push(starknet_crypto::poseidon_hash_many(&[
+    changed.push(Poseidon::hash_array(&[
         prefix,
         other.hash(),
         signer,
@@ -155,31 +158,52 @@ fn a_text_hashes_as_the_fixtures_utf8_byte_array() {
 }
 
 #[test]
-fn a_key_signs_and_has_the_counterfactual_address_of_chain() {
+fn a_key_has_the_fixtures_public_key_and_the_counterfactual_address_of_chain() {
     let fixture = fixture();
     assert_eq!(felt(&fixture["accountClassHash"]), OZ_ACCOUNT_CLASS_HASH);
-    for (key, vector) in fixture["keys"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .zip(fixture["vectors"].as_array().unwrap())
-    {
-        let private_key = felt(&key["privateKey"]);
-        let public_key = starknet_crypto::get_public_key(&private_key);
+    for key in fixture["keys"].as_array().unwrap() {
+        let public_key = public_key_of(felt(&key["privateKey"]));
         assert_eq!(public_key, felt(&key["publicKey"]));
         assert_eq!(account_address(public_key), felt(&key["address"]));
-        // RFC 6979, as starknet.js's `ec.starkCurve.sign`: the same signature, byte for byte.
-        let hash = felt(&vector["messageHash"]);
-        let k = starknet_crypto::rfc6979_generate_k(&hash, &private_key, None);
-        let signed = starknet_crypto::sign(&private_key, &hash, &k).unwrap();
-        assert_eq!(
-            Signature {
-                r: signed.r,
-                s: signed.s
-            },
-            serde_json::from_value(vector["signature"].clone()).unwrap()
-        );
     }
+}
+
+/// The x of the private key times the generator (the tests' only use of a private key).
+fn public_key_of(private_key: Felt) -> Felt {
+    let generator = ProjectivePoint::from_affine_unchecked(GENERATOR.x(), GENERATOR.y());
+    (&generator * private_key).to_affine().unwrap().x()
+}
+
+#[test]
+fn a_value_out_of_range_or_a_key_off_the_curve_is_refused() {
+    let fixture = fixture();
+    let vector = &fixture["vectors"][0];
+    let key = felt(&fixture["keys"][0]["publicKey"]);
+    let hash = felt(&vector["messageHash"]);
+    let signature: Signature = serde_json::from_value(vector["signature"].clone()).unwrap();
+    assert!(verify(key, hash, &signature));
+    let big = Felt::from(2u8).pow(251u32);
+    for bad in [
+        Signature {
+            r: Felt::ZERO,
+            ..signature
+        },
+        Signature {
+            s: Felt::ZERO,
+            ..signature
+        },
+        Signature { r: big, ..signature },
+    ] {
+        assert!(!verify(key, hash, &bad));
+    }
+    assert!(!verify(key, big, &signature));
+    // The first x that is not a point's (y^2 = x^3 + x + beta has no root there).
+    let off = (0u64..).map(Felt::from).find(|x| {
+        (x.square() * *x + *x + starknet_curve::curve_params::BETA)
+            .sqrt()
+            .is_none()
+    });
+    assert!(!verify(off.unwrap(), hash, &signature));
 }
 
 #[test]

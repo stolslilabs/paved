@@ -15,4 +15,4 @@ pub use snip12::{
     Domain, NotShortString, PAVED_GUILD, PAVED_MESSAGING_KEY, PAVED_SOCIAL, TypedMessage, U256, short_string,
     starknet_keccak, string_hash,
 };
-pub use starknet_crypto::Felt;
+pub use starknet_types_core::felt::Felt;

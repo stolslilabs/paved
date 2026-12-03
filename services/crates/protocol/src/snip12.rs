@@ -1,12 +1,18 @@
-//! SNIP-12 revision 1 (Poseidon), for Paved's fixed types: what starknet-rs's `starknet-crypto` lacks (the type hash, the
-//! encoding of a `string`, a `u256` and a domain, the message hash), written on its Poseidon. Checked against starknet.js
+//! SNIP-12 revision 1 (Poseidon), for Paved's fixed types: what starknet-rs lacks for them (the type hash, the encoding
+//! of a `string`, a `u256` and a domain, the message hash), written on `starknet-types-core`'s Poseidon. Checked against starknet.js
 //! by `services/fixtures/typed-data.json`.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha3::{Digest, Keccak256};
-use starknet_crypto::{Felt, poseidon_hash_many};
+use starknet_types_core::felt::Felt;
+use starknet_types_core::hash::{Poseidon, StarkHash};
 use std::fmt::Display;
 use std::str::FromStr;
+
+/// Poseidon over a list (`poseidon_hash_many`).
+pub(crate) fn poseidon_hash_many(elements: &[Felt]) -> Felt {
+    Poseidon::hash_array(elements)
+}
 
 /// The domains of Paved's signed messages.
 pub const PAVED_SOCIAL: &str = "Paved Social";

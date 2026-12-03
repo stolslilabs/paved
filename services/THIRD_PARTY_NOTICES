@@ -102,10 +102,6 @@ cpufeatures 0.3.1
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/RustCrypto/utils
 
-crypto-bigint 0.5.5
-  Licence: Apache-2.0 OR MIT
-  Source:  https://github.com/RustCrypto/crypto-bigint
-
 crypto-common 0.1.7
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/RustCrypto/traits
@@ -161,14 +157,6 @@ getrandom 0.4.3
 heck 0.5.0
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/withoutboats/heck
-
-hex 0.4.3
-  Licence: MIT OR Apache-2.0
-  Source:  https://github.com/KokaKiwi/rust-hex
-
-hmac 0.12.1
-  Licence: MIT OR Apache-2.0
-  Source:  https://github.com/RustCrypto/MACs
 
 http 1.6.0
   Licence: MIT OR Apache-2.0
@@ -386,10 +374,6 @@ reqwest 0.12.28
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/seanmonstar/reqwest
 
-rfc6979 0.4.0
-  Licence: Apache-2.0 OR MIT
-  Source:  https://github.com/RustCrypto/signatures/tree/master/rfc6979
-
 ring 0.17.14
   Licence: Apache-2.0 AND ISC
   Source:  https://github.com/briansmith/ring
@@ -493,10 +477,6 @@ socket2 0.6.5
 stable_deref_trait 1.2.1
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/storyyeller/stable_deref_trait
-
-starknet-crypto 0.8.1
-  Licence: MIT OR Apache-2.0
-  Source:  https://github.com/xJonathanLEI/starknet-rs
 
 starknet-curve 0.6.0
   Licence: MIT OR Apache-2.0

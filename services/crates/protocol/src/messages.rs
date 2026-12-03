@@ -4,7 +4,7 @@
 
 use crate::snip12::{PAVED_GUILD, PAVED_MESSAGING_KEY, PAVED_SOCIAL, TypedMessage, U256, decimal, string_hash};
 use serde::{Deserialize, Serialize};
-use starknet_crypto::Felt;
+use starknet_types_core::felt::Felt;
 
 /// The login's challenge (`social.md` 5.3): the service's origin, its random nonce, an expiry 5 minutes ahead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
