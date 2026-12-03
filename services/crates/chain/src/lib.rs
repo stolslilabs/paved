@@ -1,2 +1,142 @@
-//! The chain's reader (docs/architecture/services.md, section 2): the JSON-RPC reader, the strict event decoders checked
-//! against `contracts/abis/`, and the deployment file. Empty until I1 (#1223).
+//! The chain's reader (docs/architecture/services.md, section 2; #1223), ported from `@paved/indexer` (`chain.ts`, `throttle.ts`, `deployment.ts`):
+//! the four JSON-RPC 0.10 read calls, the throttle every call goes through, and the deployment file. The indexer holds
+//! no key and sends nothing: this crate knows only read methods. Nothing a node or a transport says is logged as it is,
+//! and the node's URL never is (`rpc::redact`).
+//!
+//! Decoding the events is #1224; storing them and following the chain is #1225.
+
+pub mod deployment;
+pub mod reader;
+pub mod rpc;
+pub mod throttle;
+
+#[cfg(feature = "fake-node")]
+pub mod fake;
+
+use std::fmt;
+
+/// An error of a read. A transport or node error names the method and a code, never the provider's text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// A JSON-RPC error answer. `page_size_too_big`: the node refused a `getEvents` page as too big, by its code (31) or
+    /// by its text (read for that and dropped).
+    Rpc {
+        method: &'static str,
+        code: i64,
+        page_size_too_big: bool,
+    },
+    /// HTTP 429, or JSON-RPC -32011 whatever the status; `retry_after` is the answer's Retry-After, when it gave one.
+    RateLimited {
+        method: &'static str,
+        cause: &'static str,
+        retry_after: Option<std::time::Duration>,
+    },
+    /// No answer: the connection, the timeout, or the body cut short. `kind` is a fixed word, never the transport's text.
+    Transport { method: &'static str, kind: &'static str },
+    /// An HTTP status other than 2xx with no JSON-RPC error in the body.
+    Http { method: &'static str, status: u16 },
+    /// A body that is not JSON-RPC.
+    NotJson { method: &'static str },
+    /// An answer the reader does not accept (another height, no commitments, an event not asked): the step is retried.
+    BadAnswer(String),
+    /// The node is another chain than the deployment file's: nothing is read from it.
+    WrongChain { found: String, expected: String },
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Rpc { method, code, .. } => write!(f, "{method}: JSON-RPC error {code}"),
+            Error::RateLimited { method, cause, .. } => write!(f, "{method}: rate limited ({cause})"),
+            Error::Transport { method, kind } => write!(f, "{method}: transport error {kind}"),
+            Error::Http { method, status } => write!(f, "{method}: HTTP {status}"),
+            Error::NotJson { method } => write!(f, "{method}: an answer that is not JSON"),
+            Error::BadAnswer(text) => f.write_str(text),
+            Error::WrongChain { found, expected } => {
+                write!(f, "the node's chain id {found} is not the deployment file's {expected}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The canonical text of a felt: lowercase 0x hex, no leading zeros; None for anything but 0x and 1 to 64 hex digits.
+pub fn canonical(value: &str) -> Option<String> {
+    let digits = value.strip_prefix("0x").or_else(|| value.strip_prefix("0X"))?;
+    if digits.is_empty() || digits.len() > 64 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let trimmed = digits.trim_start_matches('0');
+    Some(format!(
+        "0x{}",
+        if trimmed.is_empty() {
+            "0".into()
+        } else {
+            trimmed.to_ascii_lowercase()
+        }
+    ))
+}
+
+/// An event's selector, `starknet_keccak(name)`: the Keccak-256 of the name, its 250 low bits, canonical.
+pub fn selector(name: &str) -> String {
+    use sha3::Digest;
+    let mut digest: [u8; 32] = sha3::Keccak256::digest(name.as_bytes()).into();
+    digest[0] &= 0x03;
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    canonical(&format!("0x{hex}")).unwrap_or_default()
+}
+
+/// The contracts the indexer reads, in the order their events are fetched. `Setup` is never named by a deployment: it is
+/// `Account` and `Missions` when a file from before #1182 names the one Setup as both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Source {
+    Challenge,
+    Account,
+    Missions,
+    Setup,
+    Economy,
+    Collection,
+    Arena,
+    Vault,
+    Avatar,
+}
+
+impl Source {
+    pub const ALL: [Source; 9] = [
+        Source::Challenge,
+        Source::Account,
+        Source::Missions,
+        Source::Setup,
+        Source::Economy,
+        Source::Collection,
+        Source::Arena,
+        Source::Vault,
+        Source::Avatar,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Challenge => "challenge",
+            Source::Account => "account",
+            Source::Missions => "missions",
+            Source::Setup => "setup",
+            Source::Economy => "economy",
+            Source::Collection => "collection",
+            Source::Arena => "arena",
+            Source::Vault => "vault",
+            Source::Avatar => "avatar",
+        }
+    }
+
+    /// The events fetched of a source by `getEvents`'s `keys` filter (the alternatives of the selector); None for a source
+    /// whose every event is read. The Vault (D-31) emits many events no table reads, and its `Transfer` shares a name with
+    /// Collection's mint: only its claims are fetched. Avatar: the names and the skins only (#1182).
+    pub fn filtered(self) -> Option<&'static [&'static str]> {
+        match self {
+            Source::Vault => Some(&["Claimed", "Collected"]),
+            Source::Avatar => Some(&["Renamed", "SkinPriced", "SkinBought", "SkinsActivated"]),
+            _ => None,
+        }
+    }
+}
