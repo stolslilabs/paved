@@ -28,6 +28,8 @@ reqwest = { version = "0.12.28", default-features = false, features = ["rustls-t
 httpdate = "1.0.3"
 sha2 = "0.10.9"
 sha3 = "0.10.8"
+# The indexer's store (#1225): SQLite, built from its bundled source (no system library), WAL, one writer.
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

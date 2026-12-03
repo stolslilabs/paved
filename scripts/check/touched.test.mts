@@ -35,6 +35,14 @@ test("a services change runs the Rust checks only: no package, no contracts, no 
   for (const file of ["contracts/abis/Vault.json", "contracts/deployments/sepolia.json", "packages/indexer/src/events.ts"]) {
     assert.equal(at([file]).services, true, file);
   }
+  // The indexer crate's schema test reads the TypeScript store's (#1225).
+  assert.equal(at(["packages/indexer/src/store.ts"]).services, true);
+});
+
+test("the differential scenarios of the two indexers touch the TypeScript indexer and run the Rust checks (#1225)", () => {
+  const p = at(["services/crates/indexer/tests/differential/reorg.dump.json"]);
+  assert.deepEqual(p.touched, ["@paved/indexer"]);
+  assert.equal(p.services, true);
 });
 
 test("a CORE change of the ABIs touches the indexer, chain and game-core, and reaches the app", () => {
