@@ -137,10 +137,11 @@ impl Store {
         let path = path.as_ref().to_path_buf();
         let mut db = Connection::open(&path)?;
         db.busy_timeout(BUSY)?;
+        // The checks first: a file refused is left as it was (WAL is a setting the file keeps).
+        migrate(&mut db, VERSION)?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "NORMAL")?;
         db.pragma_update(None, "foreign_keys", true)?;
-        migrate(&mut db, VERSION)?;
         Ok(Store {
             path,
             writer: Mutex::new(db),
@@ -308,6 +309,11 @@ mod tests {
             .unwrap();
         assert!(matches!(Store::open(&foreign.0), Err(Error::Refused(_))));
         assert_eq!(version(&foreign.0), 0);
+        let mode: String = Connection::open(&foreign.0)
+            .unwrap()
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "delete", "a refused file keeps its journal mode");
     }
 
     #[test]

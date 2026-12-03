@@ -86,10 +86,11 @@ impl Server {
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         let status = answer[9..12].parse().unwrap();
-        let body = answer
-            .split_once("\r\n\r\n")
-            .map(|(_, b)| b.to_owned())
-            .unwrap_or_default();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        if !body.is_empty() {
+            assert!(head.to_lowercase().contains("content-type: application/json"), "{head}");
+        }
+        let body = body.to_owned();
         (status, body)
     }
 
@@ -146,6 +147,15 @@ fn a_route_needing_a_session_refuses_without_one() {
     assert_eq!(
         refused(server.request("GET", "/v1/nothing", None)),
         (404, ErrorCode::NotFound)
+    );
+    // A method a route does not take: a refusal too, with its 405.
+    assert_eq!(
+        refused(server.request("GET", "/v1/logout", None)),
+        (405, ErrorCode::Invalid)
+    );
+    assert_eq!(
+        refused(server.request("POST", "/v1/config", None)),
+        (405, ErrorCode::Invalid)
     );
 }
 

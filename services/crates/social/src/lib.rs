@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Router, extract::State};
@@ -93,6 +93,7 @@ pub fn routes(social: Social) -> Router {
         .route("/config", get(config))
         .route("/logout", post(logout))
         .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
         .with_state(social)
 }
 
@@ -113,4 +114,12 @@ async fn logout(State(social): State<Social>, player: Player) -> Result<StatusCo
 
 async fn not_found() -> Response {
     Refusal::new(ErrorCode::NotFound, "no such route").into_response()
+}
+
+/// A route asked with a method it does not take: 405, as a refusal (`invalid`).
+async fn method_not_allowed(method: Method) -> Response {
+    let mut response =
+        Refusal::new(ErrorCode::Invalid, format!("{method} is not a method of this route")).into_response();
+    *response.status_mut() = StatusCode::METHOD_NOT_ALLOWED;
+    response
 }
