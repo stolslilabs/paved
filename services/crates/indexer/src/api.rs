@@ -132,8 +132,8 @@ pub fn parse_target(raw: &str) -> Option<(String, String)> {
     Some((url.path().to_owned(), url.query().unwrap_or_default().to_owned()))
 }
 
-/// `absolute` with every `xn--` of its authority (any case, also percent-encoded) made `xn-z`, when the authority is
-/// ASCII once decoded: Node keeps an ASCII host as it is, where the crate decodes an `xn--` label and refuses one that is
+/// `absolute` with every `xn--` of its host (any case, also percent-encoded) made `xn-z`, when the host is ASCII once
+/// decoded: Node keeps an ASCII host as it is, where the crate decodes an `xn--` label and refuses one that is
 /// not punycode (a host with other characters is decoded by both). The host is dropped; only its validity counts.
 fn unpunycoded(absolute: &str) -> Option<String> {
     let after = absolute.get("http:".len()..)?;
@@ -141,6 +141,8 @@ fn unpunycoded(absolute: &str) -> Option<String> {
     let end = absolute[start..]
         .find(['/', '\\', '?', '#'])
         .map_or(absolute.len(), |n| start + n);
+    // The host and its port: after the last `@` (the credentials before it are not part of the host, whatever they hold).
+    let start = absolute[start..end].rfind('@').map_or(start, |at| start + at + 1);
     let authority = &absolute[start..end];
     if !percent_encoding::percent_decode_str(authority).all(|byte| byte.is_ascii()) {
         return None;
@@ -515,6 +517,10 @@ mod tests {
         assert_eq!(path("//a.XN--/v1/head?x"), Some("/v1/head".into()));
         assert_eq!(path("//xn--é/v1/head"), None);
         assert_eq!(path("//%78n--/v1/head"), Some("/v1/head".into()));
+        // Credentials are not the host: non-ASCII ones do not stop the retry (the second review of #1226).
+        assert_eq!(path("//%C3%A9@xn--a/v1/head"), Some("/v1/head".into()));
+        assert_eq!(path("//user:%FF@xn--a/v1/head"), Some("/v1/head".into()));
+        assert_eq!(path("//xn--a@xn--%C3%A9/v1/head"), None);
         assert_eq!(path("v1/head"), None);
         assert_eq!(parse_target("/v1/head?a=1#b"), Some(("/v1/head".into(), "a=1".into())));
     }

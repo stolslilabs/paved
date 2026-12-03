@@ -51,6 +51,9 @@ const FRAME: Group[] = [
       get("//[::1]/v1/head"),
       get("///indexer/v1/head"),
       get("//%zz/v1/head"),
+      // Credentials are not the host (the second review of #1226).
+      get("//%C3%A9@xn--a/v1/head"),
+      get("//user:%FF@xn--a/v1/head"),
     ],
   },
   {
@@ -94,6 +97,10 @@ const FRAME: Group[] = [
       get("//xn--a/v1/head"),
       get("//%78n--/v1/head"),
       get("//xn--%C3%A9/v1/head"),
+      get("//%C3%A9@xn--a/v1/head"),
+      get("//user:%FF@xn--a/v1/head"),
+      get("//a@b@xn--a:8787/v1/head"),
+      get("//xn--a@xn--%C3%A9/v1/head"),
       get("/v1/%68ead"),
       get("/v1/head%3Fx=1"),
       get("http://indexer/v1/head"),
