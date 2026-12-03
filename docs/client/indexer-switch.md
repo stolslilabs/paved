@@ -91,7 +91,8 @@ journalctl -u paved-indexer-shadow -n 20 --no-pager
 Each run samples up to 8 live players from the two latest days' leaderboards of the TypeScript indexer (the reference), asks both
 indexers about 170 requests (the lists, the days, #1226's golden player routes, a game and a name per player) at the same served
 block, and compares the status, the headers a client reads and the body's bytes (only `behind`, each process's own, is left out).
-A pair whose served blocks differ is asked again; one that never meets is counted `moved`, not as a difference. A run with a
+A pair served at two heights is asked again (6 times, 5 s apart); one that never meets is a difference. The same height with
+another hash, or an error or a 503 on one side only, is a difference at once. A run with a
 difference fails the unit and prints each difference.
 
 ```bash
@@ -137,8 +138,9 @@ systemctl reload caddy
 systemctl disable --now paved-indexer-shadow.timer paved-indexer-watch.timer paved-indexer.service
 ```
 
-Verify: `curl -s https://api.paved.bal7hazar.com/v1/head | jq '{status, behind}'` says `ok`; `curl -sI -H 'Origin:
-https://paved.bal7hazar.com' https://api.paved.bal7hazar.com/v1/packs` carries `access-control-allow-origin`; the client's
+Verify: `curl -s https://api.paved.bal7hazar.com/v1/head | jq '{status, behind}'` says `ok`; `curl -s -o /dev/null -D - -H 'Origin:
+https://paved.bal7hazar.com' https://api.paved.bal7hazar.com/v1/packs` (a GET: the proxy answers anything else 405) shows
+`access-control-allow-origin: https://paved.bal7hazar.com`; the client's
 leaderboard and a player page load.
 
 ## 7. Roll back (root)

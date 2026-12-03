@@ -7,9 +7,10 @@
  *
  * What is compared, request by request: the status, the headers a client reads (content-type, cache-control, vary,
  * access-control-allow-origin, retry-after) and the body's bytes. The one field left out is the envelope's `behind`, each
- * process's own distance to the tip it last saw. Two answers can only be compared at the same served block, so a pair whose
- * `head` differs (one indexer has moved on) is asked again, up to `ATTEMPTS` times, then counted as `moved`, not as a
- * difference.
+ * process's own distance to the tip it last saw. Two answers can only be compared at the same served block, so a pair served
+ * at two different heights (one indexer has moved on) is asked again, up to `ATTEMPTS` times; a pair that never meets is a
+ * difference ("served blocks did not meet"), and is listed in `moved` too. Anything else is compared as it is: the same height
+ * with another hash, a 503 or a 500 on one side only, an answer with no head, are differences at once.
  *
  * The requests: `/v1/head`, the lists (tournaments, definitions, packs, skins), the two latest days' leaderboards, and the
  * player routes of #1226's golden list for a sample of live players (the latest days' leaderboards, read from the TypeScript
@@ -29,13 +30,13 @@ export type Get = (base: string, target: string) => Promise<Seen>;
 
 /** The headers a client reads. */
 export const HEADERS = ["content-type", "cache-control", "vary", "access-control-allow-origin", "retry-after"] as const;
-export const ATTEMPTS = 4;
+export const ATTEMPTS = 6;
 
-/** The served block of an answer (`head`, raw), or undefined when its body has none. */
-export function headOf(body: string): string | undefined {
+/** The height of an answer's served block, or undefined when its body has no `head` object (an error page, a 503 with none). */
+export function heightOf(body: string): number | undefined {
   try {
-    const head = (JSON.parse(body) as { head?: unknown }).head;
-    return head === undefined ? undefined : JSON.stringify(head);
+    const head = (JSON.parse(body) as { head?: { number?: unknown } | null }).head;
+    return typeof head?.number === "number" ? head.number : undefined;
   } catch {
     return undefined;
   }
@@ -46,22 +47,26 @@ export function withoutBehind(body: string): string {
   return body.replace(/^(\{"version":\d+,"status":"[a-z]+","head":(?:null|\{[^{}]*\})),"behind":\d+/, "$1");
 }
 
-/** How two answers at the same served block differ: null when they do not, "moved" when their served blocks differ. */
+/**
+ * How two answers differ: null when they do not, "moved" when both are served at a block and at two different heights (to be
+ * asked again). Everything else is compared, the head included (in the body's bytes).
+ */
 export function compare(target: string, ts: Seen, rust: Seen): Difference | "moved" | null {
-  if (headOf(ts.body) !== headOf(rust.body)) return "moved";
+  const [a, b] = [heightOf(ts.body), heightOf(rust.body)];
+  if (a !== undefined && b !== undefined && a !== b) return "moved";
   if (ts.status !== rust.status) return { target, what: "status", ts: String(ts.status), rust: String(rust.status) };
   for (const name of HEADERS) {
     if ((ts.headers[name] ?? "") !== (rust.headers[name] ?? "")) {
       return { target, what: `header ${name}`, ts: ts.headers[name] ?? "(none)", rust: rust.headers[name] ?? "(none)" };
     }
   }
-  const a = withoutBehind(ts.body);
-  const b = withoutBehind(rust.body);
-  if (a === b) return null;
+  const x = withoutBehind(ts.body);
+  const y = withoutBehind(rust.body);
+  if (x === y) return null;
   let at = 0;
-  while (at < a.length && a[at] === b[at]) at++;
+  while (at < x.length && x[at] === y[at]) at++;
   const around = (s: string) => s.slice(Math.max(0, at - 60), at + 60);
-  return { target, what: `body, from character ${at}`, ts: around(a), rust: around(b) };
+  return { target, what: `body, from character ${at}`, ts: around(x), rust: around(y) };
 }
 
 /** The routes asked whatever the sample (the lists). */
@@ -167,6 +172,7 @@ export async function run(get: Get, ts: string, rust: string, sample: Sample, pa
   for (const target of targets(sample)) {
     result.asked++;
     let outcome: Difference | "moved" | null = "moved";
+    let last: [Seen, Seen] | undefined;
     for (let attempt = 0; attempt < ATTEMPTS && outcome === "moved"; attempt++) {
       if (attempt > 0) await sleep(pause);
       const [a, b] = await Promise.all([get(ts, target), get(rust, target)]);
@@ -179,10 +185,16 @@ export async function run(get: Get, ts: string, rust: string, sample: Sample, pa
       times.ts.push(a.ms);
       times.rust.push(b.ms);
       outcome = compare(target, a, b);
+      last = [a, b];
     }
     if (outcome === null) result.same++;
-    else if (outcome === "moved") result.moved.push(target);
-    else result.differences.push(outcome);
+    else if (outcome !== "moved") result.differences.push(outcome);
+    else {
+      // Never at the same height: one indexer lags or is stuck. That is what the shadow run is there to see.
+      result.moved.push(target);
+      const height = (seen?: Seen) => String(seen ? heightOf(seen.body) : "none");
+      result.differences.push({ target, what: `served blocks did not meet in ${ATTEMPTS} attempts`, ts: height(last?.[0]), rust: height(last?.[1]) });
+    }
   }
   for (const side of ["ts", "rust"] as const) {
     result.latency[side] = { p50: Math.round(quantile(times[side], 0.5) * 10) / 10, p99: Math.round(quantile(times[side], 0.99) * 10) / 10 };

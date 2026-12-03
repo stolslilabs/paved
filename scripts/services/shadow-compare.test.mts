@@ -1,7 +1,7 @@
 /** The shadow run's comparison (scripts/services/shadow-compare.mts): `node --test scripts/services/shadow-compare.test.mts`. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compare, type Get, quantile, run, type Sample, sampleOf, type Seen, targets, withoutBehind } from "./shadow-compare.mts";
+import { ATTEMPTS, compare, type Get, quantile, run, type Sample, sampleOf, type Seen, targets, withoutBehind } from "./shadow-compare.mts";
 
 const HEAD = '{"number":10,"hash":"0xa","timestamp":7}';
 const seen = (body: string, status = 200, headers: Record<string, string> = { "content-type": "application/json" }): Seen => ({ status, headers, body, ms: 1 });
@@ -19,10 +19,16 @@ test("the same answer at the same block, each process at its own distance to the
   assert.equal(compare("/v1/packs", seen(ok(',"packs":[]', 0)), seen(ok(',"packs":[]', 12))), null);
 });
 
-test("answers at two served blocks are not compared", () => {
+test("answers at two heights are asked again; the same height with another hash, or no head on one side, is a difference", () => {
   const other = '{"number":11,"hash":"0xb","timestamp":8}';
   assert.equal(compare("/v1/packs", seen(ok(',"packs":[]')), seen(ok(',"packs":[1]', 0, other))), "moved");
-  assert.equal(compare("/v1/head", seen('{"version":1,"status":"loading","head":null}', 503), seen(ok(""))), "moved");
+  const fork = '{"number":10,"hash":"0xf","timestamp":7}';
+  const forked = compare("/v1/packs", seen(ok(',"packs":[]')), seen(ok(',"packs":[]', 0, fork)));
+  assert.ok(forked !== null && forked !== "moved" && forked.what.startsWith("body"));
+  const loading = compare("/v1/head", seen(ok("")), seen('{"version":1,"status":"loading","head":null}', 503));
+  assert.deepEqual(loading, { target: "/v1/head", what: "status", ts: "200", rust: "503" });
+  const crashed = compare("/v1/packs", seen(ok(',"packs":[]')), seen("Internal Server Error", 500, { "content-type": "text/plain" }));
+  assert.deepEqual(crashed, { target: "/v1/packs", what: "status", ts: "200", rust: "500" });
 });
 
 test("a status, a header a client reads, the body's bytes and the keys' order are differences", () => {
@@ -91,4 +97,28 @@ test("quantiles by nearest rank", () => {
   assert.equal(quantile([], 0.99), 0);
   assert.equal(quantile([5, 1, 3], 0.5), 3);
   assert.equal(quantile(Array.from({ length: 100 }, (_, i) => i + 1), 0.99), 99);
+});
+
+test("a pair that never meets at one height, or an error on one side, fails the run", async () => {
+  const empty: Sample = { days: [], players: [], games: [], names: [] };
+  const lists = Object.fromEntries(targets(empty).map((t) => [t, ok(`,"t":${JSON.stringify(t)}`).replace(HEAD, "HEAD")]));
+  const behind = '{"number":9,"hash":"0x9","timestamp":6}';
+  let asked = 0;
+  const ts = fake(lists);
+  const rust: Get = async (base, target) => {
+    if (target === "/v1/packs") return seen("Internal Server Error", 500, { "content-type": "text/plain" });
+    if (target === "/v1/definitions") asked++;
+    return fake(lists, () => (target === "/v1/definitions" ? behind : HEAD))(base, target);
+  };
+  const result = await run((base, target) => (base === "ts" ? ts : rust)(base, target), "ts", "rust", empty, 0);
+  assert.equal(asked, ATTEMPTS);
+  assert.deepEqual(result.moved, ["/v1/definitions"]);
+  assert.deepEqual(
+    result.differences.map((d) => [d.target, d.what, d.ts, d.rust]),
+    [
+      ["/v1/definitions", `served blocks did not meet in ${ATTEMPTS} attempts`, "10", "9"],
+      ["/v1/packs", "status", "200", "500"],
+    ],
+  );
+  assert.equal(result.same, result.asked - 2);
 });
