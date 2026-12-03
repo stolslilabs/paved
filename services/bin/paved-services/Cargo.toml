@@ -9,12 +9,19 @@ publish.workspace = true
 
 [dependencies]
 paved-indexer.workspace = true
+paved-chain.workspace = true
+url.workspace = true
 paved-social.workspace = true
 axum.workspace = true
 tokio.workspace = true
 clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+paved-chain = { workspace = true, features = ["fake-node"] }
+serde_json.workspace = true
+rusqlite.workspace = true
 
 [lints]
 workspace = true

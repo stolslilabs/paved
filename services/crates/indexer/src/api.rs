@@ -9,11 +9,12 @@
 //! The bodies are written key by key in the TypeScript server's order, so both give the same bytes: the golden answers of
 //! `tests/differential/api/` hold the TypeScript server's, and `tests/api.rs` asks this one the same.
 //!
-//! The first part of #1226 served the frame and `GET /v1/head`, the second the player's routes (`players`); `route`
-//! takes the tournament, definitions, names and game routes with the third.
+//! The routes: `GET /v1/head` here, the player's in `players`, the tournament, catalogue, definitions, names and game
+//! routes in `routes`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Router;
@@ -27,6 +28,7 @@ use serde_json::json;
 use tokio::sync::watch;
 
 use crate::follow::{Serving, Status};
+use crate::names::Resolver;
 use crate::queries;
 use crate::ratelimit::{RateLimiter, Verdict, client_address};
 
@@ -199,8 +201,9 @@ pub fn parameters(query: &str, required: &[&str], optional: &[&str]) -> Result<H
     Ok(found)
 }
 
-/// A read made as of the served block: the rows of an answer, a JSON object.
-pub type Read = Box<dyn FnOnce(&Connection, &Header) -> Result<String, Failure> + Send>;
+/// A read made as of the served block: the rows of an answer, a JSON object. With the names' resolver (`names`), a player
+/// row's name falls back on the player's Cartridge username.
+pub type Read = Box<dyn FnOnce(&Connection, &Header, Option<&Resolver>) -> Result<String, Failure> + Send>;
 
 /// A whole number in `[min, max]`, decimal, without sign or leading zeros (at most 16 digits, read as a JavaScript
 /// number is).
@@ -232,26 +235,28 @@ pub fn limit_of(value: Option<&str>) -> Result<u64, BadRequest> {
     value.map_or(Ok(LIMIT_DEFAULT), |v| integer(Some(v), "limit", 1, LIMIT_MAX))
 }
 
-/// The read of a route other than `/v1/head`, its parameters checked; None when there is no such route. The player's
-/// routes are here (the second part of #1226); the tournament, definitions, names and game routes come with the third.
+/// The read of a route other than `/v1/head`, its parameters checked; None when there is no such route: the player's
+/// routes (`players`), the others (`routes`).
 fn route(path: &str, query: &str) -> Result<Option<Read>, BadRequest> {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
         ["", "v1", "players", ..] => crate::players::route(&parts, query),
+        ["", "v1", ..] => crate::routes::route(&parts, query),
         _ => Ok(None),
     }
 }
 
 // --- R6: answers kept for the served block ------------------------------------------------------------
 
-/// The rows of the answers read at one served block, by target; emptied when another block is served and at every
-/// rewind. Bounded by the length of their JSON (in UTF-16 units, as the TypeScript cache counts it): `max_bytes` in
+/// The rows of the answers read at one served block, by target; emptied when another block is served, at every
+/// rewind, and when the names' resolver writes names (the TypeScript server adds names after its cache). Bounded by the length of their JSON (in UTF-16 units, as the TypeScript cache counts it): `max_bytes` in
 /// all, the oldest forgotten first; an answer longer than `max_entry` is not kept.
 pub struct AnswerCache {
     max_bytes: usize,
     max_entry: usize,
-    block: Option<(Header, u64)>,
-    answers: HashMap<String, String>,
+    block: Option<(Header, u64, u64)>,
+    /// The rows of each target, and the players whose cached names they asked the resolver for.
+    answers: HashMap<String, (String, Vec<String>)>,
     order: VecDeque<(String, usize)>,
     pub bytes: usize,
     pub hits: u64,
@@ -283,34 +288,46 @@ impl AnswerCache {
         self.answers.is_empty()
     }
 
-    /// The rows of `target` at the served block (after `rewinds` rewinds): kept ones, or read by `read` (and kept if
-    /// they fit).
-    pub fn read(
-        &mut self,
-        served: &Header,
-        rewinds: u64,
-        target: &str,
-        read: impl FnOnce() -> Result<String, Failure>,
-    ) -> Result<String, Failure> {
-        let same = self
-            .block
+    /// Whether the cache holds the answers of `served` at this epoch (`rewinds` rewinds, `names` batches of names
+    /// written).
+    fn holds(&self, served: &Header, (rewinds, names): (u64, u64)) -> bool {
+        self.block
             .as_ref()
-            .is_some_and(|(block, at)| block.same_block(served) && *at == rewinds);
-        if !same {
+            .is_some_and(|(block, at, named)| block.same_block(served) && *at == rewinds && *named == names)
+    }
+
+    /// Empties the cache unless it holds the answers of `served` at this epoch.
+    fn at(&mut self, served: &Header, (rewinds, names): (u64, u64)) {
+        if !self.holds(served, (rewinds, names)) {
             self.answers.clear();
             self.order.clear();
             self.bytes = 0;
-            self.block = Some((served.clone(), rewinds));
+            self.block = Some((served.clone(), rewinds, names));
         }
-        if let Some(rows) = self.answers.get(target) {
+    }
+
+    /// The kept rows of `target` at the served block and epoch, and the players whose names they asked for, if any
+    /// (counted as a hit or a miss).
+    pub fn get(&mut self, served: &Header, epoch: (u64, u64), target: &str) -> Option<(String, Vec<String>)> {
+        self.at(served, epoch);
+        let kept = self.answers.get(target).cloned();
+        if kept.is_some() {
             self.hits += 1;
-            return Ok(rows.clone());
+        } else {
+            self.misses += 1;
         }
-        self.misses += 1;
-        let rows = read()?;
+        kept
+    }
+
+    /// Keeps the rows of `target` read at the served block and epoch, if they fit (the oldest answers go first), and if
+    /// that block and epoch are still the cache's: rows read while the next block was served are not kept.
+    pub fn keep(&mut self, served: &Header, epoch: (u64, u64), target: &str, rows: &str, asked: Vec<String>) {
+        if !self.holds(served, epoch) {
+            return;
+        }
         let bytes = rows.encode_utf16().count();
-        if bytes > self.max_entry {
-            return Ok(rows);
+        if bytes > self.max_entry || self.answers.contains_key(target) {
+            return;
         }
         while self.bytes + bytes > self.max_bytes {
             let Some((oldest, size)) = self.order.pop_front() else {
@@ -319,23 +336,40 @@ impl AnswerCache {
             self.answers.remove(&oldest);
             self.bytes -= size;
         }
-        self.answers.insert(target.to_owned(), rows.clone());
+        self.answers.insert(target.to_owned(), (rows.to_owned(), asked));
         self.order.push_back((target.to_owned(), bytes));
         self.bytes += bytes;
+    }
+
+    /// The rows of `target`: kept ones, or read by `read` (and kept if they fit).
+    pub fn read(
+        &mut self,
+        served: &Header,
+        epoch: (u64, u64),
+        target: &str,
+        read: impl FnOnce() -> Result<String, Failure>,
+    ) -> Result<String, Failure> {
+        if let Some((rows, _)) = self.get(served, epoch, target) {
+            return Ok(rows);
+        }
+        let rows = read()?;
+        self.keep(served, epoch, target, &rows, Vec::new());
         Ok(rows)
     }
 }
 
 // --- answers ---------------------------------------------------------------------------------------------
 
-/// The read API's state: the serving state the follow loop publishes, a read-only connection to its database, the
-/// answer cache, the limiter and the allowed origins.
+/// The read API's state: the serving state the follow loop publishes, read-only connections to its database (taken in
+/// turn, so the reads of several requests run at once), the answer cache, the limiter and the allowed origins.
 pub struct Api {
     serving: watch::Receiver<Serving>,
-    db: Mutex<Connection>,
+    readers: Vec<Mutex<Connection>>,
+    next: AtomicUsize,
     pub cache: Mutex<AnswerCache>,
     limiter: Option<Mutex<RateLimiter>>,
     origins: HashSet<String>,
+    names: Option<Arc<Resolver>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -347,10 +381,37 @@ impl Api {
     pub fn new(serving: watch::Receiver<Serving>, db: Connection, options: &Options) -> Api {
         Api {
             serving,
-            db: Mutex::new(db),
+            readers: vec![Mutex::new(db)],
+            next: AtomicUsize::new(0),
             cache: Mutex::new(AnswerCache::new(AnswerCache::MAX_BYTES, AnswerCache::MAX_ENTRY)),
             limiter: RateLimiter::new(options.rate, options.burst).map(Mutex::new),
             origins: options.allowed_origins.iter().cloned().collect(),
+            names: None,
+        }
+    }
+
+    /// The API with one more read-only connection.
+    pub fn with_reader(mut self, db: Connection) -> Api {
+        self.readers.push(Mutex::new(db));
+        self
+    }
+
+    /// A free reader, else the next one in turn (waited for).
+    fn reader(&self) -> std::sync::MutexGuard<'_, Connection> {
+        for reader in &self.readers {
+            if let Ok(db) = reader.try_lock() {
+                return db;
+            }
+        }
+        let n = self.next.fetch_add(1, Ordering::Relaxed) % self.readers.len();
+        lock(&self.readers[n])
+    }
+
+    /// The API with the names' resolver: the player rows carry the Cartridge usernames of its cache.
+    pub fn with_names(self, names: Arc<Resolver>) -> Api {
+        Api {
+            names: Some(names),
+            ..self
         }
     }
 
@@ -395,7 +456,7 @@ impl Api {
             r#"{{"version":{API_VERSION},"status":"ok","head":{},"behind":{behind}"#,
             head_of(Some(served))
         );
-        let db = lock(&self.db);
+        let db = self.reader();
         let rows = match read {
             None => head_rows(&db, served)?,
             Some(read) => {
@@ -404,7 +465,26 @@ impl Api {
                 } else {
                     format!("{path}?{query}")
                 };
-                lock(&self.cache).read(served, serving.rewinds, &target, || read(&db, served))?
+                let names = self.names.as_deref();
+                let epoch = (serving.rewinds, names.map_or(0, Resolver::generation));
+                // The cache is not held while reading: other requests are answered meanwhile.
+                let kept = lock(&self.cache).get(served, epoch, &target);
+                match kept {
+                    Some((rows, asked)) => {
+                        // As the TypeScript server asks its resolver at every answer, kept or not: a name not found
+                        // yet (or stale, or whose lookup failed) is queued again.
+                        if let Some(names) = names {
+                            names.touch(&db, &asked)?;
+                        }
+                        rows
+                    }
+                    None => {
+                        let (rows, asked) = crate::names::asked(|| read(&db, served, names));
+                        let rows = rows?;
+                        lock(&self.cache).keep(served, epoch, &target, &rows, asked);
+                        rows
+                    }
+                }
             }
         };
         let inner = rows.strip_prefix('{').unwrap_or("}");
@@ -518,22 +598,27 @@ mod tests {
         let mut cache = AnswerCache::new(10, 6);
         let at = block(1, "0xa");
         let rows = |text: &'static str| move || Ok::<_, Failure>(text.to_owned());
-        cache.read(&at, 0, "a", rows("{1234}")).unwrap();
-        cache.read(&at, 0, "b", rows("{12}")).unwrap();
+        cache.read(&at, (0, 0), "a", rows("{1234}")).unwrap();
+        cache.read(&at, (0, 0), "b", rows("{12}")).unwrap();
         assert_eq!((cache.len(), cache.bytes), (2, 10));
-        cache.read(&at, 0, "c", rows("{1}")).unwrap(); // over 10: a goes
+        cache.read(&at, (0, 0), "c", rows("{1}")).unwrap(); // over 10: a goes
         assert_eq!((cache.len(), cache.bytes), (2, 7));
-        cache.read(&at, 0, "d", rows("{123456}")).unwrap(); // over the entry cap: not kept
+        cache.read(&at, (0, 0), "d", rows("{123456}")).unwrap(); // over the entry cap: not kept
         assert_eq!(cache.len(), 2);
-        assert_eq!(cache.read(&at, 0, "b", rows("other")).unwrap(), "{12}");
+        assert_eq!(cache.read(&at, (0, 0), "b", rows("other")).unwrap(), "{12}");
         assert_eq!((cache.hits, cache.misses), (1, 4));
         // "é" is one UTF-16 unit, two bytes of UTF-8: counted as JSON.stringify's length.
-        cache.read(&at, 0, "e", rows("éé")).unwrap();
+        cache.read(&at, (0, 0), "e", rows("éé")).unwrap();
         assert_eq!(cache.bytes, 9);
-        cache.read(&at, 1, "b", rows("{rewound}")).unwrap();
+        cache.read(&at, (1, 0), "b", rows("{rewound}")).unwrap();
         assert_eq!((cache.len(), cache.bytes), (0, 0)); // a rewind: emptied, and the new rows too long to keep
-        cache.read(&block(2, "0xb"), 1, "b", rows("{x}")).unwrap();
+        cache.read(&block(2, "0xb"), (1, 0), "b", rows("{x}")).unwrap();
         assert_eq!(cache.len(), 1);
+        // Rows read at a block no longer the cache's are not kept.
+        cache.keep(&at, (0, 0), "z", "{old}", Vec::new());
+        assert_eq!(cache.get(&block(2, "0xb"), (1, 0), "z"), None);
+        // Names written: the answers kept before lack them.
+        assert_eq!(cache.read(&block(2, "0xb"), (1, 1), "b", rows("{y}")).unwrap(), "{y}");
     }
 
     #[test]
@@ -563,5 +648,73 @@ mod tests {
         assert_eq!(path("//xn--a@xn--%C3%A9/v1/head"), None);
         assert_eq!(path("v1/head"), None);
         assert_eq!(parse_target("/v1/head?a=1#b"), Some(("/v1/head".into(), "a=1".into())));
+    }
+
+    /// The reviewer's probe: a known player, a fixed served block, a lookup that fails. The answer is then kept, and each
+    /// hit asks for the name again (as the TypeScript server does), so the lookup is retried after its backoff.
+    #[tokio::test]
+    async fn a_kept_answer_asks_for_its_names_again_after_a_failed_lookup() {
+        use crate::names::{Clocks, Limits, Lookup};
+        let dir = std::env::temp_dir().join(format!("paved-api-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("indexer.sqlite");
+        let _ = std::fs::remove_file(&path);
+        drop(crate::store::Store::open(&path, false).unwrap());
+        let writer = Connection::open(&path).unwrap();
+        let player = format!("0x{:0>64}", "b2");
+        writer
+            .execute(
+                "INSERT INTO players (player_id, created_block, created_time) VALUES (?, 1, 1000000)",
+                [&player],
+            )
+            .unwrap();
+        let requests = Arc::new(Mutex::new(0u32));
+        let seen = requests.clone();
+        let lookup: Lookup = Arc::new(move |_| {
+            *lock(&seen) += 1;
+            Box::pin(async { Err("HTTP 500".into()) })
+        });
+        let clock = Arc::new(Mutex::new(0f64));
+        let mono = clock.clone();
+        let clocks = Clocks {
+            now: Box::new(|| 1_000_000),
+            mono: Box::new(move || *lock(&mono)),
+        };
+        let resolver = Arc::new(Resolver::new(writer, lookup, Limits::default(), clocks));
+        let serving = Serving {
+            status: Status::Ok,
+            reason: String::new(),
+            served: Some(block(5, "0x5")),
+            chain_tip: Some(5),
+            rewinds: 0,
+        };
+        let (_keep, serving) = watch::channel(serving);
+        let reader = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let options = Options {
+            allowed_origins: Vec::new(),
+            rate: 0.0,
+            burst: 20.0,
+        };
+        let api = Api::new(serving, reader, &options).with_names(resolver.clone());
+        let get = || {
+            let request = Request::builder()
+                .uri(format!("/v1/players/{player}"))
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(api.handle(&request).status(), 200);
+        };
+        get();
+        assert_eq!(resolver.queued(), 1);
+        resolver.flush().await;
+        assert_eq!((*lock(&requests), resolver.queued()), (1, 0));
+        *lock(&clock) += 30_001.0;
+        for _ in 0..5 {
+            get();
+        }
+        assert!(lock(&api.cache).hits >= 5, "the answers are kept ones");
+        assert_eq!(resolver.queued(), 1);
+        resolver.flush().await;
+        assert_eq!(*lock(&requests), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

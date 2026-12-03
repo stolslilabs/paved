@@ -899,6 +899,7 @@ dependencies = [
  "form_urlencoded",
  "paved-chain",
  "percent-encoding",
+ "reqwest",
  "rusqlite",
  "serde_json",
  "tokio",
@@ -931,11 +932,15 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "paved-chain",
  "paved-indexer",
  "paved-social",
+ "rusqlite",
+ "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "url",
 ]
 
 [[package]]

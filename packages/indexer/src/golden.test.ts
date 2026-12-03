@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { NameResolver } from "./names.ts";
 import { serve } from "./server.ts";
 import { FakeNode } from "./testing/fake-node.ts";
 import { replay, type Scenario } from "./testing/scenario.ts";
@@ -27,7 +28,8 @@ type Request = { method?: string; target: string; headers?: Record<string, strin
 type Group = {
   about: string;
   scenario: string | null;
-  server: { origins: string[]; rate: number; burst: number };
+  /** `names`: a names' resolver (never flushed) over these cached Cartridge usernames (null: looked up, none). */
+  server: { origins: string[]; rate: number; burst: number; names?: Record<string, string | null> };
   requests: Request[];
 };
 
@@ -295,7 +297,169 @@ const PLAYERS: Group[] = [
   },
 ];
 
-const FILES: Record<string, Group[]> = { frame: FRAME, players: PLAYERS };
+/** The other routes (the third part of #1226): tournaments, leaderboards, packs, skins, definitions, names and games. */
+const ROUTES: Group[] = [
+  {
+    about: "A fresh indexer, loading: a route is 503, a bad one 400 or 404.",
+    scenario: null,
+    server: OPEN,
+    requests: [
+      get("/v1/tournaments"),
+      get("/v1/tournaments/11/leaderboard?limit=0"),
+      get("/v1/names/ab"),
+      get("/v1/games/challenge/1"),
+      get("/v1/games/tutorial/1"),
+      get("/v1/definitions/x"),
+    ],
+  },
+  {
+    about: "Tournaments: the list and its cursor, one tournament with its economy, the ids refused.",
+    scenario: "player.json",
+    server: OPEN,
+    requests: [
+      get("/v1/tournaments"),
+      get("/v1/tournaments?limit=1"),
+      get("/v1/tournaments?limit=1&before=12"),
+      get("/v1/tournaments?before=11"),
+      get("/v1/tournaments?before=0"),
+      get("/v1/tournaments?before=104249991374"),
+      get("/v1/tournaments?before=x"),
+      get("/v1/tournaments?limit=0"),
+      get("/v1/tournaments?limit=101"),
+      get("/v1/tournaments?offset=1"),
+      get("/v1/tournaments/11"),
+      get("/v1/tournaments/12"),
+      get("/v1/tournaments/13"),
+      get("/v1/tournaments/0"),
+      get("/v1/tournaments/104249991373"),
+      get("/v1/tournaments/104249991374"),
+      get("/v1/tournaments/011"),
+      get("/v1/tournaments/x"),
+      get("/v1/tournaments/11?limit=1"),
+      get("/v1/tournaments/"),
+      get("/v1/tournaments/11/"),
+      get("/v1/tournaments/x/nope"),
+    ],
+  },
+  {
+    about: "Leaderboards: the pages, the offsets, the names on chain, the parameters refused.",
+    scenario: "player.json",
+    server: OPEN,
+    requests: [
+      get("/v1/tournaments/11/leaderboard"),
+      get("/v1/tournaments/12/leaderboard"),
+      get("/v1/tournaments/13/leaderboard"),
+      get("/v1/tournaments/0/leaderboard"),
+      get("/v1/tournaments/11/leaderboard?limit=1"),
+      get("/v1/tournaments/11/leaderboard?limit=1&offset=1"),
+      get("/v1/tournaments/11/leaderboard?limit=2"),
+      get("/v1/tournaments/11/leaderboard?offset=5"),
+      get("/v1/tournaments/11/leaderboard?offset=2147483648"),
+      get("/v1/tournaments/11/leaderboard?offset=2147483649"),
+      get("/v1/tournaments/11/leaderboard?offset=-1"),
+      get("/v1/tournaments/11/leaderboard?limit=0"),
+      get("/v1/tournaments/11/leaderboard?before=1"),
+      get("/v1/tournaments/x/leaderboard"),
+      get("/v1/tournaments/11/leaderboard/x"),
+    ],
+  },
+  {
+    about: "Packs, skins and the definitions.",
+    scenario: "player.json",
+    server: OPEN,
+    requests: [
+      get("/v1/packs"),
+      get("/v1/packs?x=1"),
+      get("/v1/packs/1"),
+      get("/v1/skins"),
+      get("/v1/skins?theme=1"),
+      get("/v1/skins?theme=2"),
+      get("/v1/skins?theme=255"),
+      get("/v1/skins?theme=0"),
+      get("/v1/skins?theme=256"),
+      get("/v1/skins?theme=x"),
+      get("/v1/skins?theme=1&theme=2"),
+      get("/v1/definitions"),
+      get("/v1/definitions?day=1"),
+      get("/v1/definitions/"),
+    ],
+  },
+  {
+    about: "Names: held on chain (any case, a former name, non-Latin), held by nobody, refused, percent-encoding.",
+    scenario: "player.json",
+    server: OPEN,
+    requests: [
+      get("/v1/names/Mossy%20Mason"),
+      get("/v1/names/mossy%20MASON"),
+      get("/v1/names/%C3%89lodie"),
+      get("/v1/names/%C3%A9LODIE"),
+      get("/v1/names/%E6%9D%8E%E5%B0%8F%E9%BE%99"),
+      get("/v1/names/Nobody"),
+      get("/v1/names/ab"),
+      get("/v1/names/Mossy%20%20Mason"),
+      get("/v1/names/-Mossy"),
+      get("/v1/names/abcdefghijklmnop"),
+      get("/v1/names/%zz"),
+      get("/v1/names/%C3"),
+      get("/v1/names/a%2Fb"),
+      get("/v1/names/Nobody?x=1"),
+      get("/v1/names/"),
+      get("/v1/names"),
+      get("/v1/names/a/b"),
+    ],
+  },
+  {
+    about: "Games: one game, unknown, the contract and the id refused.",
+    scenario: "player.json",
+    server: OPEN,
+    requests: [
+      get("/v1/games/challenge/1"),
+      get("/v1/games/challenge/2"),
+      get("/v1/games/challenge/3"),
+      get("/v1/games/challenge/4"),
+      get("/v1/games/challenge/99"),
+      get("/v1/games/challenge/0"),
+      get("/v1/games/challenge/4294967295"),
+      get("/v1/games/challenge/4294967296"),
+      get("/v1/games/challenge/01"),
+      get("/v1/games/challenge/"),
+      get("/v1/games/tutorial/1"),
+      get("/v1/games/Challenge/1"),
+      get("/v1/games/challenge/1?x=1"),
+      get("/v1/games/challenge"),
+      get("/v1/games/challenge/1/x"),
+    ],
+  },
+  {
+    about:
+      "With the names' resolver: a player with no name on chain shows its cached Cartridge username, a name on chain wins, " +
+      "an unknown or nameless player is null; the name route finds a cached username.",
+    scenario: "player.json",
+    server: { ...OPEN, names: { [PB]: "Ada Mason", [PA]: "Not Shown", [PZ]: null } },
+    requests: [
+      get("/v1/tournaments/11/leaderboard"),
+      get("/v1/tournaments/11/leaderboard"),
+      get("/v1/tournaments/12/leaderboard"),
+      player(PB),
+      player(PA),
+      player(PZ),
+      player(PR),
+      player(PB, "/tournaments/11"),
+      player(PA, "/tournaments/11"),
+      get("/v1/names/Ada%20Mason"),
+      get("/v1/names/ada%20mason"),
+      get("/v1/names/Not%20Shown"),
+    ],
+  },
+  {
+    about: "Halted: these routes are 503 with the reason.",
+    scenario: "halt-unknown.json",
+    server: OPEN,
+    requests: [get("/v1/tournaments"), get("/v1/names/Mossy%20Mason"), get("/v1/games/challenge/1")],
+  },
+];
+
+const FILES: Record<string, Group[]> = { frame: FRAME, players: PLAYERS, routes: ROUTES };
 
 type Answer = { status: number; headers: Record<string, string>; body: string };
 
@@ -327,9 +491,13 @@ async function answers(group: Group) {
     group.scenario === null
       ? indexerOf(new FakeNode())
       : (await replay(JSON.parse(readFileSync(`${SCENARIOS}${group.scenario}`, "utf8")) as Scenario)).indexer;
+  const cached = group.server.names;
+  if (cached) indexer.store.putNames(Object.entries(cached).map(([address, name]) => ({ address, name, checked_at: Date.now() })));
   const server = serve(indexer, {
     allowedOrigins: group.server.origins,
     rateLimit: { rate: group.server.rate, burst: group.server.burst },
+    // Never flushed: the names are the cache's.
+    names: cached ? new NameResolver({ store: indexer.store, lookup: () => new Promise(() => {}) }) : undefined,
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {

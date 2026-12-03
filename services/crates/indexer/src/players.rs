@@ -12,14 +12,15 @@ use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 
 use crate::api::{BadRequest, Failure, Read, integer, js_number, limit_of, parameters};
 use crate::json::{Obj, decimal_sum, is_zero_felt, list, string};
+use crate::names::Resolver;
 use crate::quests::{self, PODIUM_TASK, Report, Schedule};
 
-const DAY: u64 = 86_400;
+pub(crate) const DAY: u64 = 86_400;
 /// The largest tournament id (a day): its end is the largest exact JavaScript integer.
 pub const MAX_TOURNAMENT_ID: u64 = ((1 << 53) - 1) / DAY - 1;
-const U32_MAX: u64 = u32::MAX as u64;
+pub(crate) const U32_MAX: u64 = u32::MAX as u64;
 /// The unsettled games listed at most (`unsettled_count` is the whole count).
-const UNSETTLED_PAGE: i64 = 100;
+pub(crate) const UNSETTLED_PAGE: i64 = 100;
 /// The zero price of a game spawned by a credit.
 const FREE_PRICE: &str = "0x0000000000000000000000000000000000000000000000000000000000000000";
 /// The field prime, as 64 hex digits.
@@ -79,11 +80,18 @@ fn games_cursor(value: Option<&str>) -> std::result::Result<Option<[u64; 2]>, Ba
     id.map(|id| Some([start, id])).ok_or_else(refused)
 }
 
-fn read(f: impl FnOnce(&Connection, i64, &str, i64) -> Result<String> + Send + 'static, player: String) -> Read {
-    Box::new(move |db, served| {
+/// A player's read: the connection, the served block, the player, the served block's time, the names' resolver.
+type PlayerRead = dyn FnOnce(&Connection, i64, &str, i64, Option<&Resolver>) -> Result<String> + Send;
+
+fn read(
+    f: impl FnOnce(&Connection, i64, &str, i64, Option<&Resolver>) -> Result<String> + Send + 'static,
+    player: String,
+) -> Read {
+    let f: Box<PlayerRead> = Box::new(f);
+    Box::new(move |db, served, names| {
         let head = i64::try_from(served.number).unwrap_or(i64::MAX);
         let timestamp = i64::try_from(served.timestamp).unwrap_or(i64::MAX);
-        f(db, head, &player, timestamp)
+        f(db, head, &player, timestamp, names)
     })
 }
 
@@ -104,13 +112,16 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
         (4, _, _) => {
             let player = player_id(a)?;
             parameters(query, none, none)?;
-            read(|db, head, player, _| player_answer(db, head, player), player)
+            read(
+                |db, head, player, _, names| player_answer(db, head, player, names),
+                player,
+            )
         }
         (5, Some("quests"), _) => {
             let player = player_id(a)?;
             let day = day(&parameters(query, none, &["day"])?)?;
             read(
-                move |db, head, player, now| {
+                move |db, head, player, now, _| {
                     player_quests(db, head, player, day.map_or(now.div_euclid(DAY as i64), |d| d as i64))
                 },
                 player,
@@ -119,12 +130,12 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
         (5, Some("cobbles"), _) => {
             let player = player_id(a)?;
             parameters(query, none, none)?;
-            read(|db, head, player, _| player_cobbles(db, head, player), player)
+            read(|db, head, player, _, _| player_cobbles(db, head, player), player)
         }
         (5, Some("skins"), _) => {
             let player = player_id(a)?;
             parameters(query, none, none)?;
-            read(|db, head, player, _| player_skins(db, head, player), player)
+            read(|db, head, player, _, _| player_skins(db, head, player), player)
         }
         (5, Some("packs"), _) => {
             let player = player_id(a)?;
@@ -132,7 +143,7 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
             let limit = limit_of(p.get("limit").map(String::as_str))?;
             let before = position(p.get("before").map(String::as_str))?;
             read(
-                move |db, head, player, _| player_packs(db, head, player, limit, before),
+                move |db, head, player, _, _| player_packs(db, head, player, limit, before),
                 player,
             )
         }
@@ -142,20 +153,20 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
             let limit = limit_of(p.get("limit").map(String::as_str))?;
             let side = if side == "attacks" { "attacker" } else { "defender" };
             read(
-                move |db, head, player, _| player_attacks(db, head, player, side, limit),
+                move |db, head, player, _, _| player_attacks(db, head, player, side, limit),
                 player,
             )
         }
         (5, Some("referrals"), _) => {
             let player = player_id(a)?;
             parameters(query, none, none)?;
-            read(|db, head, player, _| player_referrals(db, head, player), player)
+            read(|db, head, player, _, _| player_referrals(db, head, player), player)
         }
         (5, Some("claims"), _) => {
             let player = player_id(a)?;
             let day = day(&parameters(query, none, &["day"])?)?;
             read(
-                move |db, head, player, now| {
+                move |db, head, player, now, _| {
                     player_claims(db, head, player, day.map_or(now.div_euclid(DAY as i64), |d| d as i64))
                 },
                 player,
@@ -167,14 +178,14 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
             let limit = limit_of(p.get("limit").map(String::as_str))?;
             let before = position(p.get("before").map(String::as_str))?;
             read(
-                move |db, head, player, _| player_vault_claims(db, head, player, limit, before),
+                move |db, head, player, _, _| player_vault_claims(db, head, player, limit, before),
                 player,
             )
         }
         (5, Some("achievements"), _) => {
             let player = player_id(a)?;
             parameters(query, none, none)?;
-            read(|db, head, player, _| player_achievements(db, head, player), player)
+            read(|db, head, player, _, _| player_achievements(db, head, player), player)
         }
         (5, Some("games"), _) => {
             let player = player_id(a)?;
@@ -187,7 +198,7 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
             let limit = limit_of(p.get("limit").map(String::as_str))?;
             let before = games_cursor(p.get("before").map(String::as_str))?;
             read(
-                move |db, head, player, _| games(db, head, player, contract.then_some("challenge"), limit, before),
+                move |db, head, player, _, _| games(db, head, player, contract.then_some("challenge"), limit, before),
                 player,
             )
         }
@@ -195,14 +206,17 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
             let player = player_id(a)?;
             let id = integer(Some(id), "id", 0, U32_MAX)?;
             parameters(query, none, none)?;
-            read(move |db, head, player, _| player_attack(db, head, player, id), player)
+            read(
+                move |db, head, player, _, _| player_attack(db, head, player, id),
+                player,
+            )
         }
         (6, Some("tournaments"), Some(id)) => {
             let player = player_id(a)?;
             let id = integer(Some(id), "id", 0, MAX_TOURNAMENT_ID)?;
             parameters(query, none, none)?;
             read(
-                move |db, head, player, _| tournament_entry(db, head, player, id),
+                move |db, head, player, _, names| tournament_entry(db, head, player, id, names),
                 player,
             )
         }
@@ -218,17 +232,24 @@ fn count(db: &Connection, sql: &str, player: &str, head: i64) -> Result<i64> {
         .query_row(params![player, head], |row| row.get(0))?)
 }
 
-/// The player's latest name on chain at `head`, as a JSON value (null when it set none).
-fn chain_name(db: &Connection, head: i64, player: &str) -> Result<String> {
-    let name: Option<String> = db
+/// The player's name as a JSON value: its latest name on chain at `head`, which wins, else its Cartridge username from
+/// the names' cache (looked up in the background when unknown or stale), else null; always null without a resolver for a
+/// player with no name on chain.
+pub(crate) fn display_name(db: &Connection, head: i64, player: &str, names: Option<&Resolver>) -> Result<String> {
+    let mut name: Option<String> = db
         .prepare_cached("SELECT name FROM renames WHERE player_id = ? AND block <= ? ORDER BY block DESC, tx DESC, idx DESC LIMIT 1")?
         .query_row(params![player, head], |row| row.get(0))
         .optional()?;
+    if name.is_none()
+        && let Some(names) = names
+    {
+        name = names.read(db, player)?;
+    }
     Ok(name.map_or_else(|| "null".into(), |name| string(&name)))
 }
 
 /// `GET /v1/players/{id}`: the player, its stats and its unsettled games; all null for a player the indexer does not know.
-fn player_answer(db: &Connection, head: i64, player: &str) -> Result<String> {
+fn player_answer(db: &Connection, head: i64, player: &str, names: Option<&Resolver>) -> Result<String> {
     let created: Option<i64> = db
         .prepare_cached("SELECT created_time FROM players WHERE player_id = ? AND created_block <= ?")?
         .query_row(params![player, head], |row| row.get(0))
@@ -283,7 +304,7 @@ fn player_answer(db: &Connection, head: i64, player: &str) -> Result<String> {
     let found = Obj::new()
         .str("player_id", player)
         .raw("created", created)
-        .raw("name", chain_name(db, head, player)?)
+        .raw("name", display_name(db, head, player, names)?)
         .end();
     Ok(Obj::new()
         .raw("player", found)
@@ -294,21 +315,22 @@ fn player_answer(db: &Connection, head: i64, player: &str) -> Result<String> {
 }
 
 /// A game row and its purchase (`p_` columns), as the API serves it at `head`.
-const GAME_COLUMNS: &str = "g.contract, g.game_id, g.player_id, g.mode, g.spawn_day, g.start_time, g.over, g.score,
+pub(crate) const GAME_COLUMNS: &str =
+    "g.contract, g.game_id, g.player_id, g.mode, g.spawn_day, g.start_time, g.over, g.score,
   g.day_id, g.end_time, g.over_block, g.token_id, g.price,
   p.day AS p_day, p.stake AS p_stake, p.price AS p_price, p.referrer AS p_referrer, p.referral AS p_referral,
   p.burned AS p_burned, p.factor AS p_factor, p.reference AS p_reference, p.purchased_time AS p_time,
   p.purchased_block AS p_block, p.expired AS p_expired, p.recorded_block AS p_recorded, p.threshold AS p_threshold,
   p.reward AS p_reward, p.settled_block AS p_settled";
-const GAME_FROM: &str = "games g LEFT JOIN purchases p
+pub(crate) const GAME_FROM: &str = "games g LEFT JOIN purchases p
   ON g.contract = 'challenge' AND p.game_id = g.game_id AND p.purchased_block <= :h";
 
 /// `Number(value)` of a nullable integer column: null is 0.
-fn number(row: &Row, column: &str) -> rusqlite::Result<i64> {
+pub(crate) fn number(row: &Row, column: &str) -> rusqlite::Result<i64> {
     Ok(row.get::<_, Option<i64>>(column)?.unwrap_or(0))
 }
 
-fn text(row: &Row, column: &str) -> rusqlite::Result<String> {
+pub(crate) fn text(row: &Row, column: &str) -> rusqlite::Result<String> {
     Ok(match row.get::<_, Sql>(column)? {
         Sql::Text(text) => text,
         Sql::Integer(n) => n.to_string(),
@@ -331,7 +353,7 @@ fn referrer(value: &str) -> String {
     }
 }
 
-fn game_row(row: &Row, head: i64) -> rusqlite::Result<(String, [String; 3])> {
+pub(crate) fn game_row(row: &Row, head: i64) -> rusqlite::Result<(String, [String; 3])> {
     let over = number(row, "over")? == 1 && number(row, "over_block")? <= head;
     let economy = if row.get::<_, Option<i64>>("p_block")?.is_none() {
         "null".into()
@@ -939,7 +961,7 @@ pub const BOARD: &str = "
   LIMIT :limit OFFSET :offset";
 
 /// A leaderboard row, its name (on chain) last.
-pub fn board_entry(db: &Connection, head: i64, row: &Row) -> Result<String> {
+pub fn board_entry(db: &Connection, head: i64, row: &Row, names: Option<&Resolver>) -> Result<String> {
     let player = text(row, "player_id")?;
     Ok(Obj::new()
         .raw("rank", number(row, "rank")?)
@@ -950,19 +972,19 @@ pub fn board_entry(db: &Connection, head: i64, row: &Row) -> Result<String> {
         .raw("games_finished", number(row, "games_finished")?)
         .raw("finished_at", number(row, "finished_at")?)
         .raw("free", number(row, "best_free")? == 1)
-        .raw("name", chain_name(db, head, &player)?)
+        .raw("name", display_name(db, head, &player, names)?)
         .end())
 }
 
 /// The player's row of a tournament's leaderboard, or null (always for tournament 0, no tournament).
-fn tournament_entry(db: &Connection, head: i64, player: &str, id: u64) -> Result<String> {
+fn tournament_entry(db: &Connection, head: i64, player: &str, id: u64, names: Option<&Resolver>) -> Result<String> {
     let mut entry = None;
     if id != 0 {
         let mut statement = db.prepare_cached(BOARD)?;
         let mut rows =
             statement.query(named_params! {":t": id as i64, ":h": head, ":p": player, ":limit": 1, ":offset": 0})?;
         if let Some(row) = rows.next()? {
-            entry = Some(board_entry(db, head, row)?);
+            entry = Some(board_entry(db, head, row, names)?);
         }
     }
     Ok(Obj::new().raw("tournament_id", id).opt("entry", entry).end())
