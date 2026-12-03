@@ -1,12 +1,34 @@
 // The encryption vectors shared with the services' `protocol` crate (#1220, part 1): `services/fixtures/e2e.json`. The Rust
 // tests seal every vector to the same bytes and open it; here, the file is current with its generator, and game-core's own
 // code derives each conversation's key from both sides, opens each envelope, refuses a small-order key, and checks each
-// report's signature (starknet.js) and franking proof.
+// report's signature (starknet.js) and franking proof. Part 2: HPKE against RFC 9180's vector, each epoch's wraps made to the
+// same bytes and opened by each member only, its commitment, digests and signature, and a guild message.
 
 import { readFileSync } from "node:fs";
 import { ec, typedData } from "starknet";
 import { describe, expect, it } from "vitest";
-import { checkCommitment, conversationKey, hexToBytes, keyPairOf, open, privateVersions, publicOf, type Envelope, type PrivateHeader } from "../src/social/e2e";
+import {
+  bytesToHex,
+  checkCommitment,
+  conversationKey,
+  epochDigests,
+  epochKeyCommitment,
+  guildMessageKey,
+  hexToBytes,
+  hpkeOpenBase,
+  hpkeSealBase,
+  keyPairOf,
+  open,
+  openEpoch,
+  privateVersions,
+  publicOf,
+  seal,
+  wrapKey,
+  type EpochRecord,
+  type Envelope,
+  type GuildHeader,
+  type PrivateHeader,
+} from "../src/social/e2e";
 import { E2E_TARGET, vectors } from "../scripts/e2e-vectors";
 import { data, keys as signers, starknetVerifies } from "../scripts/typed-data-vectors";
 
@@ -56,6 +78,58 @@ describe("the e2e vectors", () => {
       const revealed = { ...r.revealed, conversation: r.message.conversation, sender: r.message.sender, at: Number(r.message.at) };
       expect(checkCommitment(revealed, commitment)).toBe(true);
       expect(checkCommitment({ ...revealed, text: `${revealed.text} ` }, commitment)).toBe(false);
+    }
+  });
+
+  it("seal HPKE's base mode as RFC 9180 does for the suite (A.2.1), and open it", () => {
+    const v = fixture.hpke;
+    const sealed = hpkeSealBase(hexToBytes(v.pkRm), hexToBytes(v.info), hexToBytes(v.aad), hexToBytes(v.pt), () => hexToBytes(v.ikmE));
+    expect(bytesToHex(sealed.enc)).toBe(v.enc);
+    expect(bytesToHex(sealed.ciphertext)).toBe(v.ct);
+    expect(bytesToHex(hpkeOpenBase(sealed.enc, hexToBytes(v.skRm), hexToBytes(v.info), hexToBytes(v.aad), sealed.ciphertext))).toBe(v.pt);
+    expect(() => hpkeOpenBase(sealed.enc, hexToBytes(v.skRm), hexToBytes(v.info), new Uint8Array(0), sealed.ciphertext)).toThrow();
+  });
+
+  it("wrap each epoch to the crate's bytes, open it for each member only, and commit to its key", () => {
+    expect(fixture.epochs.length).toBe(2);
+    for (const e of fixture.epochs) {
+      const key = hexToBytes(e.key);
+      expect(bytesToHex(epochKeyCommitment(key, e.conversation, e.epoch))).toBe(e.keyCommitment);
+      expect(bytesToHex(guildMessageKey(key, e.conversation, e.epoch))).toBe(e.messageKey);
+      const record: EpochRecord = { conversation: e.conversation, epoch: e.epoch, creator: e.signed.message.creator, at: e.at, members: e.wraps.map((w) => w.player).sort(), wraps: {}, keyCommitment: e.keyCommitment };
+      for (const w of e.wraps) {
+        const k = fixture.keys[w.member]!;
+        const made = wrapKey(key, e.conversation, e.epoch, w.player, publicOf(pair(k)), () => hexToBytes(w.ikm));
+        expect(made).toEqual({ version: w.version, publicKey: w.publicKey, enc: w.enc, ciphertext: w.ciphertext });
+        record.wraps[w.player] = made;
+      }
+      expect(epochDigests(record)).toEqual(e.digests);
+      for (const [name, k] of Object.entries(fixture.keys)) {
+        const covered = e.wraps.some((w) => w.member === name);
+        const opened = openEpoch(record, k.player, [pair(k)]);
+        expect(opened && bytesToHex(opened)).toBe(covered ? e.key : null);
+      }
+      const first = e.wraps[0]!;
+      expect(openEpoch({ ...record, keyCommitment: "00".repeat(32) }, first.player, [pair(fixture.keys[first.member]!)])).toBeNull();
+
+      const s = e.signed;
+      const hash = typedData.getMessageHash(data("Epoch", s.chainId, s.message), s.message.creator);
+      expect(hash).toBe(s.messageHash);
+      const signer = signers.find((k) => k.publicKey === s.publicKey)!;
+      expect(starknetVerifies(hash, s.signature.r, s.signature.s, ec.starkCurve.getPublicKey(signer.privateKey, false))).toBe(true);
+    }
+  });
+
+  it("open each guild message sealed by the crate's scheme, and seal it to the same bytes", () => {
+    for (const e of fixture.epochs) {
+      const v = e.envelope;
+      const key = hexToBytes(e.messageKey);
+      const header = v.header as GuildHeader;
+      const envelope: Envelope = { header, nonce: v.nonce, ciphertext: v.ciphertext, commitment: v.commitment };
+      expect(open(key, envelope)).toEqual({ text: v.text, frankingKey: v.frankingKey });
+      const draws = [hexToBytes(v.frankingKey), hexToBytes(v.nonce)];
+      expect(seal(key, header, v.text, () => draws.shift()!)).toEqual(envelope);
+      expect(open(key, { ...envelope, header: { ...header, epoch: header.epoch + 1 } })).toBeNull();
     }
   });
 });

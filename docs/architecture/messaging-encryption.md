@@ -115,6 +115,25 @@ vectors. **The note takes HPKE.**
 - **Alternative** (if #997 prefers one AEAD everywhere): the hand-built box with XChaCha20-Poly1305, with HKDF's info
   holding both public keys as HPKE's context does. It has no published vectors of its own.
 
+> **Built 2026-12-03 (#1220, part 2).** HPKE's base mode is written on the primitives, in the `protocol` crate
+> (`services/crates/protocol/src/hpke.rs`, about 120 lines) and in game-core's `e2e.ts` alike, and both pass RFC 9180's
+> A.2.1 vector (sequence 0). No HPKE crate is taken: the maintained `hpke` crate pulls `x25519-dalek` 2, whose
+> `curve25519-dalek` 4 cargo-deny refuses (RUSTSEC-2026-0620, section 2.4), so the crate takes no new dependency. The
+> ephemeral key is `DeriveKeyPair` of 32 random bytes (RFC 9180, 7.1.3). The encodings this note left open, fixed by both:
+>
+> - a wrap's `aad` is the JSON array `["paved/epoch/v1", conversation, number, member, key version]` (the conversation
+>   `guild:<id>`, the member as its player key), as a message's header is;
+> - the key commitment (6.4) is the HMAC over `'paved/epoch/commit'`, the guild's conversation and the number (8 bytes
+>   big-endian), each field preceded by its length on 4 bytes big-endian, as the franking's are;
+> - the signed `Epoch`'s `members` is SHA-256 of the members' addresses (32 bytes big-endian each) and `wraps` SHA-256 of
+>   each wrap (its member's address, its key version on 8 bytes big-endian, its 32-byte `enc`, its 48-byte ciphertext),
+>   both in the addresses' ascending order; the service checks both, the order and the sizes with no key
+>   (`epoch::check_record`);
+> - a guild message's key is `HKDF-SHA-256(ikm = epoch key, salt = conversation, info = 'paved/guild/v1|<number>')`, as the
+>   mock had it.
+>
+> The mock's epochs stored before (hand-built wraps, no commitment) are wrapped again with the same key on load.
+
 ### 2.4 The libraries (checked)
 
 > **Amended 2026-12-03 (#1217, the owner's decision of #1216: what a client must do itself lives in one shared Rust crate).**

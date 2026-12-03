@@ -8,10 +8,16 @@
 //! A private message: `e2e::conversation_key`, then `e2e::seal` and `e2e::open`; the service's checks with no key are
 //! `franking::check_envelope` and `franking::verify_report`. The vectors are `services/fixtures/e2e.json` (game-core's
 //! `e2e.ts`).
+//!
+//! A guild's epoch: `epoch::new_key`, `epoch::wrap` for each member (HPKE's base mode, `hpke`) and
+//! `epoch::key_commitment`; a member's `epoch::open`, then `epoch::message_key` to seal and open its messages. The
+//! service's check with no key is `epoch::check_record`.
 
 mod account;
 pub mod e2e;
+pub mod epoch;
 pub mod franking;
+pub mod hpke;
 mod messages;
 mod snip12;
 pub mod wire;
