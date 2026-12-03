@@ -30,6 +30,7 @@ use core::testing::get_available_gas;
 use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
 use openzeppelin_interfaces::erc4626::{ERC4626ABIDispatcher, ERC4626ABIDispatcherTrait};
 use openzeppelin_interfaces::votes::{IVotesDispatcher, IVotesDispatcherTrait};
+use paved::attack::packing::pack as pack_attack;
 use paved::avatar::look::look_of;
 use paved::components::bucketable::{IBucketableDispatcher, IBucketableDispatcherTrait};
 use paved::components::leagueable::{
@@ -52,6 +53,7 @@ use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispat
 use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
 use paved::ports::estate::{IEstateDispatcher, IEstateDispatcherTrait};
+use paved::ports::herald::{IHeraldDispatcher, IHeraldDispatcherTrait, OutcomeTrait};
 use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsTrait};
 use paved::schedule::clock::{
     KIND_EXPEDITION, Schedule, default_of, starts_at as schedule_starts_at,
@@ -65,6 +67,7 @@ use paved::systems::account::{
     IAccountPacksDispatcherTrait, IAccountShopDispatcher, IAccountShopDispatcherTrait, Purse,
     PursePacking, XP_ATTACK,
 };
+use paved::systems::arena::{IArenaDispatcher, IArenaDispatcherTrait};
 use paved::systems::avatar::{
     IAvatarDispatcher, IAvatarDispatcherTrait, IAvatarNameDispatcher, IAvatarNameDispatcherTrait,
     IAvatarSkinsDispatcher, IAvatarSkinsDispatcherTrait,
@@ -208,7 +211,9 @@ pub const CEILING_MM_JOIN: u128 = 908127;
 pub const CEILING_MM_SEARCH: u128 = 2922327;
 pub const CEILING_MM_NEXT: u128 = 3517780;
 pub const CEILING_MM_START: u128 = 4860290;
-pub const CEILING_MM_SETTLE: u128 = 5246321;
+// #1190 (B6): z20 and z32 measured again (6,198,616 and 7,624,132): a win's settlement grants the
+// spoils in `Account` (one call) and reports through `Missions.report_outcome` (`Herald`).
+pub const CEILING_MM_SETTLE: u128 = 6508547;
 pub const CEILING_MM_RELEASE: u128 = 2091957;
 // XP-LEVEL (#641): every game over credits its XP in the account write it already made, with one
 // `XpGained` (+128,110 on g, i, l, s, x and z6, +148,710 on k and y); every call that reads the
@@ -269,6 +274,15 @@ pub const CEILING_SAVE_LAYOUT_17: u128 = 94151836;
 pub const CEILING_SAVE_LAYOUT_27: u128 = 155217237;
 pub const CEILING_ACTIVATE_LAYOUT: u128 = 300269;
 pub const CEILING_ACTIVE_LAYOUT_VIEW: u128 = 502897;
+// z68 to z71: the attack v2 (#1190, B6, `docs/architecture/pvp-attacks.md`, test profile, snforge
+// 0.64.0), measured + 5 %: the start on a layout of 26 tiles (a Town Hall at level 10, a deck of
+// 32), a move (a stop beside the Town Hall), the end (the 26th move of a deck of 26, with
+// `Matchmaker.settle`, the spoils and the report), and a surrender: 26,127,222, 7,729,529,
+// 15,654,996 and 3,118,820 (2026-12-03).
+pub const CEILING_ARENA_START: u128 = 27433584;
+pub const CEILING_ARENA_MOVE: u128 = 8116006;
+pub const CEILING_ARENA_END: u128 = 16437746;
+pub const CEILING_ARENA_SURRENDER: u128 = 3274761;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4868005;
@@ -294,7 +308,7 @@ pub const CEILING_AVATAR_RENAME_PAID: u128 = 4860068;
 // with a reward and a reset. Measured on the VPS (snforge 0.64.0, test profile) + 5 %, rounded up.
 // PVP-ATTACKS (#643): z32 measured again (6,140,608): the hold given back first, read by both
 // rolls.
-pub const CEILING_MM_SETTLE_SEASON_END: u128 = 6447639;
+pub const CEILING_MM_SETTLE_SEASON_END: u128 = 8005339;
 // z34 to z42: every other new call of LEAGUES, measured alone (+ 5 %; z32 to z35 and z38 again
 // after the calendar seasons, whose table of 200 events a binary search reads): the season clock
 // set, the views `current_season`, `season_clock`, `league_record`, `league`, and `Setup`'s
@@ -311,7 +325,9 @@ pub const CEILING_MM_LEAGUE: u128 = 1202309;
 // #1188 (B4): measured 646,430 (+11,294 on main): the purse's `shop` field, packed and unpacked
 // with every write of the slot. Reset to measured + 5 %.
 pub const CEILING_CREDIT_LEAGUE: u128 = 678752;
-pub const CEILING_REPORT_PVP: u128 = 1121073;
+// #1190 (B6): z40 measured again (1,121,339): `report_outcome` (`Herald`) reads the two league
+// groups it carries.
+pub const CEILING_REPORT_PVP: u128 = 1177406;
 pub const CEILING_PVP_PROGRESS: u128 = 207493;
 // #1182 (A4): measured 1670926: the claim's call to the purse, or the level's to `Missions`.
 pub const CEILING_CLAIM_PVP_QUEST: u128 = 1754473;
@@ -1126,6 +1142,7 @@ fn matchmaker() -> IMatchmakerDispatcher {
     stop_cheat_caller_address(setup);
     start_cheat_caller_address(account, OWNER());
     IAccountDispatcher { contract_address: account }.set_spender(matchmaker, true);
+    IAccountDispatcher { contract_address: account }.set_reporter(matchmaker, true);
     stop_cheat_caller_address(account);
     start_cheat_caller_address(matchmaker, OWNER());
     let admin = IMatchmakerAdminDispatcher { contract_address: matchmaker };
@@ -1216,7 +1233,7 @@ fn test_gas_z19_matchmaker_start_attack() {
     assert(matchmaker.search() == village_at(0), 'not village 0');
     start_cheat_caller_address(address, OWNER());
     let before = get_available_gas();
-    matchmaker.start_attack(PLAYER());
+    matchmaker.start_attack(PLAYER(), village_at(0), true);
     let after = get_available_gas();
     report("z19_matchmaker_start_attack", before - after, CEILING_MM_START);
 }
@@ -1246,7 +1263,7 @@ fn test_gas_z20_matchmaker_settle() {
     start_cheat_transaction_hash_global('TX1');
     assert(matchmaker.search() == defender, 'not the defender');
     start_cheat_caller_address(address, OWNER());
-    matchmaker.start_attack(PLAYER());
+    matchmaker.start_attack(PLAYER(), defender, true);
     // The defender's attack shield ends and is released: it is back in bucket 1
     start_cheat_block_timestamp_global(START_MM + 3 * 86400 + 8 * 3600);
     assert(matchmaker.release_shields(1) == 1, 'attack shield not released');
@@ -1554,7 +1571,7 @@ fn test_gas_z32_matchmaker_settle_season_end() {
     start_cheat_transaction_hash_global('TX1');
     assert(matchmaker.search() == village_at(0), 'not the defender');
     start_cheat_caller_address(address, OWNER());
-    matchmaker.start_attack(PLAYER());
+    matchmaker.start_attack(PLAYER(), village_at(0), true);
     start_cheat_block_timestamp_global(SUMMER_2027);
     let before = get_available_gas();
     let outcome = matchmaker.settle(PLAYER(), 3);
@@ -1660,14 +1677,15 @@ fn test_gas_z39_credit_league() {
     report("z39_credit_league", before - after, CEILING_CREDIT_LEAGUE);
 }
 
-/// z40. `report_pvp` of a 3-star attack, its worst case: four quest entries, the day's and the
-/// week's PvP slots, both new.
+/// z40. `report_outcome` (`Herald`, #1190; `report_pvp` before) of a 3-star attack, its worst
+/// case: four quest entries, the day's and the week's PvP slots, both new.
 #[test]
 fn test_gas_z40_report_pvp() {
     let setup = setup_for_leagues();
-    let league = IMissionsLeagueDispatcher { contract_address: setup };
+    let herald = IHeraldDispatcher { contract_address: setup };
+    let three = OutcomeTrait::attack(3).pack();
     let before = get_available_gas();
-    league.report_pvp(PLAYER().into(), 3);
+    herald.report_outcome(PLAYER().into(), three, 0);
     let after = get_available_gas();
     report("z40_report_pvp", before - after, CEILING_REPORT_PVP);
 }
@@ -1677,7 +1695,8 @@ fn test_gas_z40_report_pvp() {
 fn test_gas_z41_pvp_progress() {
     let setup = setup_for_leagues();
     let league = IMissionsLeagueDispatcher { contract_address: setup };
-    league.report_pvp(PLAYER().into(), 3);
+    IHeraldDispatcher { contract_address: setup }
+        .report_outcome(PLAYER().into(), OutcomeTrait::attack(3).pack(), 0);
     let before = get_available_gas();
     let day = league.pvp_progress(PLAYER().into(), 1, START_MM / DAY);
     let after = get_available_gas();
@@ -1697,7 +1716,8 @@ fn test_gas_z42_claim_pvp_quest() {
         );
     let cobbles = IMissionsCobblesDispatcher { contract_address: setup };
     cobbles.set_quest_cobbles(50, 10);
-    IMissionsLeagueDispatcher { contract_address: setup }.report_pvp(PLAYER().into(), 3);
+    IHeraldDispatcher { contract_address: setup }
+        .report_outcome(PLAYER().into(), OutcomeTrait::attack(3).pack(), 0);
     start_cheat_caller_address(setup, PLAYER());
     let before = get_available_gas();
     cobbles.claim_quest(50, START_MM / DAY);
@@ -2452,4 +2472,196 @@ fn test_gas_z67_active_layout_view() {
     let after = get_available_gas();
     assert(active.tiles == 26, 'Gas: 26 tiles');
     report("z67_active_layout_view", before - after, CEILING_ACTIVE_LAYOUT_VIEW);
+}
+
+// The attack v2 (#1190, B6)
+
+/// The 26 stops of the defender's layout (`SFRFRFRFR`), the most a Town Hall at level 10 holds:
+/// south of the Town Hall's south-east cell, in a block that touches no other cell of the Town
+/// Hall, in the canonical order (relative to the Town Hall's south-west cell).
+fn attack_cells() -> Array<(i32, i32)> {
+    array![
+        (1, -1), (2, -1), (1, -2), (3, -1), (2, -2), (1, -3), (0, -2), (4, -1), (3, -2), (2, -3),
+        (1, -4), (0, -3), (-1, -2), (5, -1), (4, -2), (3, -3), (2, -4), (0, -4), (-1, -3), (-2, -2),
+        (4, -3), (3, -4), (-1, -4), (-2, -3), (4, -4), (-2, -4),
+    ]
+}
+
+fn attack_at(d: i32) -> u32 {
+    if d >= 0 {
+        CENTER + d.try_into().unwrap()
+    } else {
+        CENTER - (-d).try_into().unwrap()
+    }
+}
+
+/// Every system of an attack, wired as deployed; the defender `village_at(0)` founded at Town Hall
+/// level 10 with its 26 stops saved; `PLAYER` and the defender in the pool, the defender drawn by
+/// `PLAYER`. The caller of `Arena` is `PLAYER`.
+fn attack_world() -> (IArenaDispatcher, ContractAddress) {
+    start_cheat_block_timestamp_global(START_MM);
+    let (missions, account) = ledger();
+    let (provider, _) = declare("MockVrfProvider")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![])
+        .unwrap();
+    let engine = setup::engine_class();
+    let (village, _) = declare("Village")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![OWNER().into(), account.into(), engine])
+        .unwrap();
+    let (matchmaker, _) = declare("Matchmaker")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![OWNER().into(), missions.into(), account.into(), provider.into()])
+        .unwrap();
+    let (story, _) = declare("Story")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![OWNER().into(), missions.into(), engine])
+        .unwrap();
+    let (arena, _) = declare("Arena")
+        .unwrap()
+        .contract_class()
+        .deploy(
+            @array![
+                OWNER().into(), matchmaker.into(), village.into(), story.into(), provider.into(),
+                engine,
+            ],
+        )
+        .unwrap();
+    start_cheat_caller_address(missions, OWNER());
+    IMissionsDispatcher { contract_address: missions }.set_reporter(matchmaker, true);
+    stop_cheat_caller_address(missions);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(matchmaker, true);
+    stop_cheat_caller_address(account);
+    start_cheat_caller_address(matchmaker, OWNER());
+    let admin = IMatchmakerAdminDispatcher { contract_address: matchmaker };
+    admin.set_operator(OWNER(), true);
+    admin.set_operator(arena, true);
+    let mm = IMatchmakerDispatcher { contract_address: matchmaker };
+    let defender = village_at(0);
+    mm.join(PLAYER());
+    mm.join(defender);
+    stop_cheat_caller_address(matchmaker);
+    // The defender's village: Town Hall 10, its 26 stops
+    let purse = Purse { cobbles: 0, xp: 0, estate: hall_byte(10, 0), shop: 0 };
+    let slot = map_entry_address(selector!("accounts"), array![defender.into()].span());
+    store_felts(account, slot, array![PursePacking::pack(purse)].span());
+    let stock = map_entry_address(selector!("stock"), array![defender.into(), 0].span());
+    store_felts(account, stock, array![stock_copies(26, stock_locate(17).unwrap().1)].span());
+    let mut tiles: Array<LayoutTile> = array![];
+    for (x, y) in attack_cells() {
+        let x: u8 = (64 + x).try_into().unwrap();
+        let y: u8 = (64 + y).try_into().unwrap();
+        tiles.append(LayoutTile { plan: 17, orientation: 1, x, y });
+    }
+    start_cheat_caller_address(village, defender);
+    IVillageDispatcher { contract_address: village }
+        .save_layout(0, encode_layout(tiles.span()).span());
+    stop_cheat_caller_address(village);
+    // Both initial shields over; the defender drawn
+    start_cheat_block_timestamp_global(START_MM + 3 * 86400);
+    mm.release_shields(2);
+    start_cheat_caller_address(matchmaker, PLAYER());
+    start_cheat_transaction_hash_global('S1');
+    assert(mm.search() == defender, 'not the defender');
+    stop_cheat_caller_address(matchmaker);
+    start_cheat_caller_address(arena, PLAYER());
+    start_cheat_transaction_hash_global('A0');
+    (IArenaDispatcher { contract_address: arena }, defender)
+}
+
+/// The started attack's deck forced to the 26 stops, in the order of `attack_cells`.
+fn force_stops(arena: IArenaDispatcher) {
+    let address = arena.contract_address;
+    let player: felt252 = PLAYER().into();
+    let mut attack = arena.attack(PLAYER());
+    let mut word: felt252 = 0;
+    let mut unit: felt252 = 1;
+    let mut i: u32 = 0;
+    while i != 26 {
+        word += 17 * unit;
+        unit *= 0x100;
+        i += 1;
+        if i == 31 || i == 26 {
+            let key = array![player, attack.id.into(), 0];
+            store_felts(
+                address,
+                map_entry_address(selector!("deck_plans"), key.span()),
+                array![word].span(),
+            );
+        }
+    }
+    attack.size = 26;
+    let slot = map_entry_address(selector!("attack_slots"), array![player].span());
+    store_felts(address, slot, array![pack_attack(attack)].span());
+}
+
+/// z68. `Arena.start` on a layout of 26 tiles: the two calls (the layout's view of 3 felts,
+/// `start_attack`), the VRF word, the deck of 32 ordered (32 extras' and swaps' Poseidons) and
+/// written (2 felts), the board laid by one library call to `Engine` (the Town Hall's 4 cells),
+/// the attack's slot, `AttackOpened` and three `TileDrawn`.
+#[test]
+fn test_gas_z68_arena_start() {
+    let (arena, defender) = attack_world();
+    let before = get_available_gas();
+    arena.start(defender);
+    let after = get_available_gas();
+    assert(arena.attack(PLAYER()).size == 32, 'Gas: a deck of 32');
+    report("z68_arena_start", before - after, CEILING_ARENA_START);
+}
+
+/// z69. A move of an attack: the slot and the page read, one library call to `Engine` (the stop
+/// placed beside the Town Hall, the road it closes assessed), the slot written, `AttackPlayed` and
+/// the next `TileDrawn`. No call.
+#[test]
+fn test_gas_z69_arena_move() {
+    let (arena, defender) = attack_world();
+    arena.start(defender);
+    force_stops(arena);
+    let before = get_available_gas();
+    arena.play(false, 1, attack_at(1), attack_at(-1));
+    let after = get_available_gas();
+    assert(arena.attack(PLAYER()).played == 1, 'Gas: one move');
+    report("z69_arena_move", before - after, CEILING_ARENA_MOVE);
+}
+
+/// z70. The end of an attack: its 26th move, the stars (3), `Matchmaker.settle` with the spoils
+/// (`Account.grant`: 20 XP, an epic chest) and the report (`Missions.report_outcome`).
+#[test]
+fn test_gas_z70_arena_end() {
+    let (arena, defender) = attack_world();
+    arena.start(defender);
+    force_stops(arena);
+    let cells = attack_cells();
+    let mut i: u32 = 0;
+    while i != 25 {
+        let (x, y) = *cells.at(i);
+        arena.play(false, 1, attack_at(x), attack_at(y));
+        i += 1;
+    }
+    let (x, y) = *cells.at(25);
+    let before = get_available_gas();
+    let stars = arena.play(false, 1, attack_at(x), attack_at(y));
+    let after = get_available_gas();
+    assert(stars == 3, 'Gas: 3 stars');
+    report("z70_arena_end", before - after, CEILING_ARENA_END);
+}
+
+/// z71. A surrender after one move: the slot, `Matchmaker.settle` at 0 stars and the report.
+#[test]
+fn test_gas_z71_arena_surrender() {
+    let (arena, defender) = attack_world();
+    arena.start(defender);
+    force_stops(arena);
+    arena.play(false, 1, attack_at(1), attack_at(-1));
+    let before = get_available_gas();
+    arena.surrender();
+    let after = get_available_gas();
+    assert(arena.attack(PLAYER()).status == 3, 'Gas: surrendered');
+    report("z71_arena_surrender", before - after, CEILING_ARENA_SURRENDER);
 }

@@ -10,6 +10,7 @@
 use core::hash::HashStateTrait;
 use core::num::traits::Zero;
 use core::poseidon::{PoseidonTrait, poseidon_hash_span};
+use paved::chests::packing::entry_fields;
 use paved::components::bucketable::BucketableComponent::{
     BucketEntered, BucketLeft, Event as BucketEvent,
 };
@@ -42,11 +43,12 @@ use paved::matchmaker::leagues::{
 };
 use paved::mocks::vrf::MockVrfProvider::MOCK_TAG;
 use paved::systems::account::{
-    IAccountDispatcher, IAccountDispatcherTrait, IAccountSafeDispatcher,
-    IAccountSafeDispatcherTrait, IPurseSafeDispatcher, IPurseSafeDispatcherTrait,
+    IAccountChestsDispatcher, IAccountChestsDispatcherTrait, IAccountDispatcher,
+    IAccountDispatcherTrait, IAccountSafeDispatcher, IAccountSafeDispatcherTrait,
+    IPurseSafeDispatcher, IPurseSafeDispatcherTrait,
 };
 use paved::systems::matchmaker::Matchmaker::{
-    AttackStarted, Event as MatchmakerEvent, OpponentDrawn, VillageJoined,
+    AttackStarted, Event as MatchmakerEvent, MatchCancelled, OpponentDrawn, VillageJoined,
 };
 use paved::systems::matchmaker::{
     IMatchmakerAdminDispatcher, IMatchmakerAdminDispatcherTrait, IMatchmakerAdminSafeDispatcher,
@@ -166,6 +168,7 @@ fn world() -> World {
     stop_cheat_caller_address(setup);
     start_cheat_caller_address(account, OWNER());
     IAccountDispatcher { contract_address: account }.set_spender(matchmaker, true);
+    IAccountDispatcher { contract_address: account }.set_reporter(matchmaker, true);
     stop_cheat_caller_address(account);
     world
 }
@@ -219,11 +222,14 @@ fn search(world: World, player: ContractAddress, hash: felt252) -> ContractAddre
     opponent
 }
 
+/// Starts `attacker`'s attack on its drawn opponent (#1190: `Arena` names it, `playable`).
 fn start(world: World, attacker: ContractAddress) -> (ContractAddress, u8) {
+    let drawn = world.matchmaker.current_match(attacker).opponent;
     as_operator(world);
-    let result = world.matchmaker.start_attack(attacker);
+    let started = world.matchmaker.start_attack(attacker, drawn, true);
     stop_cheat_caller_address(world.matchmaker.contract_address);
-    result
+    assert(started.started, 'not started');
+    (started.opponent, started.offer)
 }
 
 /// Alice and Bob joined, their initial shields over and released: both in bucket 0.
@@ -790,7 +796,7 @@ fn test_second_attacker_on_a_shielded_village_fails_then_searches_free() {
     assert(search(world, CAROL(), 'TX2') == BOB(), 'carol not on bob');
     start(world, ALICE());
     as_operator(world);
-    match safe(world).start_attack(CAROL()) {
+    match safe(world).start_attack(CAROL(), BOB(), true) {
         Result::Ok(_) => panic!("attacked a shielded village"),
         Result::Err(error) => assert_eq!(*error.at(0), 'Matchmaker: opponent shielded'),
     }
@@ -803,7 +809,7 @@ fn test_second_attacker_on_a_shielded_village_fails_then_searches_free() {
 fn test_start_without_a_draw_fails() {
     let world = two_players();
     as_operator(world);
-    match safe(world).start_attack(ALICE()) {
+    match safe(world).start_attack(ALICE(), BOB(), true) {
         Result::Ok(_) => panic!("started without a draw"),
         Result::Err(error) => assert_eq!(*error.at(0), 'Matchmaker: nothing drawn'),
     }
@@ -816,7 +822,7 @@ fn test_start_twice_fails() {
     search(world, ALICE(), 'TX1');
     start(world, ALICE());
     as_operator(world);
-    match safe(world).start_attack(ALICE()) {
+    match safe(world).start_attack(ALICE(), BOB(), true) {
         Result::Ok(_) => panic!("started twice"),
         Result::Err(error) => assert_eq!(*error.at(0), 'Matchmaker: attack started'),
     }
@@ -828,7 +834,7 @@ fn test_start_by_a_non_operator_fails() {
     let world = two_players();
     search(world, ALICE(), 'TX1');
     as_player(world, ALICE());
-    match safe(world).start_attack(ALICE()) {
+    match safe(world).start_attack(ALICE(), BOB(), true) {
         Result::Ok(_) => panic!("player started"),
         Result::Err(error) => assert_eq!(*error.at(0), 'Matchmaker: not operator'),
     }
@@ -1165,36 +1171,48 @@ fn test_season_roll_counts_the_hold() {
     assert_eq!(outcome.defender, RESET_CROWNS + outcome.lost);
 }
 
+/// #1190: a start on an opponent that cannot be attacked (`playable` false) cancels the match:
+/// nothing held or shielded, `MatchCancelled`, and the next search is free.
 #[test]
-fn test_cancel_match_frees_the_search() {
+fn test_start_not_playable_cancels_the_match() {
     let world = two_players();
     search(world, ALICE(), 'TX1');
+    let mut spy = spy_events();
     as_operator(world);
-    world.matchmaker.cancel_match(ALICE());
+    let cancelled = world.matchmaker.start_attack(ALICE(), BOB(), false);
     stop_cheat_caller_address(world.matchmaker.contract_address);
+    assert(!cancelled.started && cancelled.opponent.is_zero(), 'started');
+    spy
+        .assert_emitted(
+            @array![
+                (
+                    world.matchmaker.contract_address,
+                    MatchmakerEvent::MatchCancelled(
+                        MatchCancelled { attacker: ALICE(), opponent: BOB() },
+                    ),
+                ),
+            ],
+        );
     assert(world.matchmaker.current_match(ALICE()).opponent.is_zero(), 'not cancelled');
+    assert_eq!(world.crowns.held(ALICE()), 0);
+    assert(!world.shields.shield(BOB()).up, 'bob shielded');
     assert(search(world, ALICE(), 'TX2') == BOB(), 'search not free');
 }
 
+/// #1190: the defender `Arena` names must be the drawn opponent, whether it starts or cancels.
 #[test]
 #[feature("safe_dispatcher")]
-fn test_cancel_match_by_a_stranger_or_once_started_fails() {
+fn test_start_on_another_than_the_drawn_fails() {
     let world = two_players();
     search(world, ALICE(), 'TX1');
-    as_player(world, ALICE());
-    match safe(world).cancel_match(ALICE()) {
-        Result::Ok(_) => panic!("a stranger cancelled"),
-        Result::Err(data) => assert_eq!(*data.at(0), 'Matchmaker: not operator'),
-    }
-    start(world, ALICE());
     as_operator(world);
-    match safe(world).cancel_match(ALICE()) {
-        Result::Ok(_) => panic!("cancelled a started attack"),
-        Result::Err(data) => assert_eq!(*data.at(0), 'Matchmaker: attack started'),
+    match safe(world).start_attack(ALICE(), CAROL(), true) {
+        Result::Ok(_) => panic!("started on another"),
+        Result::Err(data) => assert_eq!(*data.at(0), 'Matchmaker: not the drawn'),
     }
-    match safe(world).cancel_match(BOB()) {
-        Result::Ok(_) => panic!("cancelled nothing"),
-        Result::Err(data) => assert_eq!(*data.at(0), 'Matchmaker: nothing drawn'),
+    match safe(world).start_attack(ALICE(), CAROL(), false) {
+        Result::Ok(_) => panic!("cancelled on another"),
+        Result::Err(data) => assert_eq!(*data.at(0), 'Matchmaker: not the drawn'),
     }
 }
 
@@ -1569,6 +1587,13 @@ fn test_settle_reports_the_pvp_missions() {
         ledger.pvp_progress(ALICE().into(), DAILY, day),
         PvpProgress { attacks: 1, stars: 3, wins: 1, three_stars: 1, claimed: 0 },
     );
+    // #1190: the spoils of the stars in `Account`, in the same settlement: 20 XP and an epic chest
+    assert_eq!(IAccountDispatcher { contract_address: world.account }.purse(ALICE().into()).xp, 20);
+    let chests = IAccountChestsDispatcher { contract_address: world.account }
+        .chests(ALICE().into());
+    assert_eq!((chests.count, chests.today), (1, 1));
+    let (rank, league, _) = entry_fields((chests.pending & 0xff).try_into().unwrap());
+    assert_eq!((rank, league), (3, league_of(world.crowns.crowns(ALICE()))));
     // The defender's missions are not the attacker's
     assert_eq!(ledger.pvp_progress(BOB().into(), DAILY, day), Default::default());
     start_cheat_caller_address(setup, ALICE());

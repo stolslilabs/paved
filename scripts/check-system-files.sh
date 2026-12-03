@@ -30,7 +30,6 @@ import re
 import sys
 
 LEGACY = {
-    "arena.cairo": "the attack v2, #1190 (B6)",
     "collection.cairo": "unchanged by #1178",
     "economy.cairo": "unchanged by #1178",
     "matchmaker.cairo": "not yet planned",
