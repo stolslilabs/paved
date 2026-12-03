@@ -1,0 +1,1383 @@
+{
+ "groups": [
+  {
+   "about": "A fresh indexer, loading: a route is 503, a bad one 400 or 404.",
+   "scenario": null,
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/tournaments"
+     },
+     "answer": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard?limit=0"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"limit must be from 1 to 100\",\"state\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/ab"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"name must be a player name: 3 to 15 characters, single spaces or hyphens between words\",\"state\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/1"
+     },
+     "answer": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/tutorial/1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"contract must be challenge\",\"state\":\"loading\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/definitions/x"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"loading\",\"head\":null}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "Tournaments: the list and its cursor, one tournament with its economy, the ids refused.",
+   "scenario": "player.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/tournaments"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournaments\":[{\"id\":12,\"start_time\":1036800,\"end_time\":1123200,\"games_spawned\":1,\"players\":1,\"best_score\":60},{\"id\":11,\"start_time\":950400,\"end_time\":1036800,\"games_spawned\":3,\"players\":2,\"best_score\":120}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments?limit=1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournaments\":[{\"id\":12,\"start_time\":1036800,\"end_time\":1123200,\"games_spawned\":1,\"players\":1,\"best_score\":60}],\"next\":12}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments?limit=1&before=12"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournaments\":[{\"id\":11,\"start_time\":950400,\"end_time\":1036800,\"games_spawned\":3,\"players\":2,\"best_score\":120}],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments?before=11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournaments\":[],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments?before=0"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournaments\":[],\"next\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments?before=104249991374"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"before must be from 0 to 104249991373\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments?before=x"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"before must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments?limit=0"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"limit must be from 1 to 100\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments?limit=101"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"limit must be from 1 to 100\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments?offset=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter offset\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament\":{\"id\":11,\"start_time\":950400,\"end_time\":1036800,\"games_spawned\":3,\"games_finished\":2,\"players\":2,\"best_score\":120},\"economy\":{\"games_purchased\":2,\"games_recorded\":2,\"games_settled\":1,\"unsettled\":[3],\"unsettled_count\":1,\"rewards\":\"231000000000000000000\",\"closed\":true,\"mean\":4215689,\"weight\":21,\"prior\":3980000,\"ema_after\":3500000,\"closed_at\":1043201}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/12"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament\":{\"id\":12,\"start_time\":1036800,\"end_time\":1123200,\"games_spawned\":1,\"games_finished\":1,\"players\":1,\"best_score\":60},\"economy\":{\"games_purchased\":0,\"games_recorded\":0,\"games_settled\":0,\"unsettled\":[],\"unsettled_count\":0,\"rewards\":\"0\",\"closed\":false,\"mean\":null,\"weight\":null,\"prior\":null,\"ema_after\":null,\"closed_at\":null}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/13"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament\":{\"id\":13,\"start_time\":1123200,\"end_time\":1209600,\"games_spawned\":0,\"games_finished\":0,\"players\":0,\"best_score\":0},\"economy\":{\"games_purchased\":0,\"games_recorded\":0,\"games_settled\":0,\"unsettled\":[],\"unsettled_count\":0,\"rewards\":\"0\",\"closed\":false,\"mean\":null,\"weight\":null,\"prior\":null,\"ema_after\":null,\"closed_at\":null}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/0"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament\":{\"id\":0,\"start_time\":0,\"end_time\":86400,\"games_spawned\":0,\"games_finished\":0,\"players\":0,\"best_score\":0},\"economy\":{\"games_purchased\":0,\"games_recorded\":0,\"games_settled\":0,\"unsettled\":[],\"unsettled_count\":0,\"rewards\":\"0\",\"closed\":false,\"mean\":null,\"weight\":null,\"prior\":null,\"ema_after\":null,\"closed_at\":null}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/104249991373"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament\":{\"id\":104249991373,\"start_time\":9007199254627200,\"end_time\":9007199254713600,\"games_spawned\":0,\"games_finished\":0,\"players\":0,\"best_score\":0},\"economy\":{\"games_purchased\":0,\"games_recorded\":0,\"games_settled\":0,\"unsettled\":[],\"unsettled_count\":0,\"rewards\":\"0\",\"closed\":false,\"mean\":null,\"weight\":null,\"prior\":null,\"ema_after\":null,\"closed_at\":null}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/104249991374"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"id must be from 0 to 104249991373\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/011"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"id must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/x"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"id must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11?limit=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter limit\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/x/nope"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "Leaderboards: the pages, the offsets, the names on chain, the parameters refused.",
+   "scenario": "player.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"start_time\":950400,\"end_time\":1036800,\"total\":2,\"entries\":[{\"rank\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"best_score\":120,\"best_game_id\":1,\"games_played\":2,\"games_finished\":1,\"finished_at\":1010000,\"free\":false,\"name\":\"李小龙\"},{\"rank\":2,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"best_score\":90,\"best_game_id\":2,\"games_played\":1,\"games_finished\":1,\"finished_at\":1010100,\"free\":true,\"name\":null}],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/12/leaderboard"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":12,\"start_time\":1036800,\"end_time\":1123200,\"total\":1,\"entries\":[{\"rank\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"best_score\":60,\"best_game_id\":4,\"games_played\":1,\"games_finished\":1,\"finished_at\":1041000,\"free\":true,\"name\":\"李小龙\"}],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/13/leaderboard"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":13,\"start_time\":1123200,\"end_time\":1209600,\"total\":0,\"entries\":[],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/0/leaderboard"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":0,\"start_time\":0,\"end_time\":86400,\"total\":0,\"entries\":[],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard?limit=1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"start_time\":950400,\"end_time\":1036800,\"total\":2,\"entries\":[{\"rank\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"best_score\":120,\"best_game_id\":1,\"games_played\":2,\"games_finished\":1,\"finished_at\":1010000,\"free\":false,\"name\":\"李小龙\"}],\"next_offset\":1}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard?limit=1&offset=1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"start_time\":950400,\"end_time\":1036800,\"total\":2,\"entries\":[{\"rank\":2,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"best_score\":90,\"best_game_id\":2,\"games_played\":1,\"games_finished\":1,\"finished_at\":1010100,\"free\":true,\"name\":null}],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard?limit=2"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"start_time\":950400,\"end_time\":1036800,\"total\":2,\"entries\":[{\"rank\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"best_score\":120,\"best_game_id\":1,\"games_played\":2,\"games_finished\":1,\"finished_at\":1010000,\"free\":false,\"name\":\"李小龙\"},{\"rank\":2,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"best_score\":90,\"best_game_id\":2,\"games_played\":1,\"games_finished\":1,\"finished_at\":1010100,\"free\":true,\"name\":null}],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard?offset=5"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"start_time\":950400,\"end_time\":1036800,\"total\":2,\"entries\":[],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard?offset=2147483648"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"start_time\":950400,\"end_time\":1036800,\"total\":2,\"entries\":[],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard?offset=2147483649"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"offset must be from 0 to 2147483648\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard?offset=-1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"offset must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard?limit=0"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"limit must be from 1 to 100\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard?before=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter before\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/x/leaderboard"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"id must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard/x"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "Packs, skins and the definitions.",
+   "scenario": "player.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/packs"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"packs\":[{\"pack_id\":1,\"cobbles\":50,\"price\":\"5000000\",\"active\":true},{\"pack_id\":2,\"cobbles\":100,\"price\":\"9000000\",\"active\":true},{\"pack_id\":3,\"cobbles\":500,\"price\":\"40000000\",\"active\":false}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/packs?x=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter x\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/packs/1"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/skins"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"theme\":null,\"prices\":[{\"theme\":1,\"plan\":1,\"cobbles\":50},{\"theme\":1,\"plan\":2,\"cobbles\":60},{\"theme\":2,\"plan\":1,\"cobbles\":70}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/skins?theme=1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"theme\":1,\"prices\":[{\"theme\":1,\"plan\":1,\"cobbles\":50},{\"theme\":1,\"plan\":2,\"cobbles\":60}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/skins?theme=2"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"theme\":2,\"prices\":[{\"theme\":2,\"plan\":1,\"cobbles\":70}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/skins?theme=255"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"theme\":255,\"prices\":[]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/skins?theme=0"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"theme must be from 1 to 255\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/skins?theme=256"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"theme must be from 1 to 255\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/skins?theme=x"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"theme must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/skins?theme=1&theme=2"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"parameter theme given twice\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/definitions"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"quests\":[{\"quest_id\":1,\"start_time\":0,\"end_time\":0,\"duration\":86400,\"interval\":86400,\"tasks\":[{\"task_id\":1,\"total\":3},{\"task_id\":2,\"total\":1}],\"conditions\":[],\"defined_at\":1000001,\"retired\":false,\"retired_at\":null,\"cobbles\":5,\"cobbles_kind\":\"daily\"},{\"quest_id\":2,\"start_time\":345600,\"end_time\":0,\"duration\":604800,\"interval\":604800,\"tasks\":[{\"task_id\":1,\"total\":10}],\"conditions\":[],\"defined_at\":1000001,\"retired\":false,\"retired_at\":null,\"cobbles\":15,\"cobbles_kind\":\"weekly\"},{\"quest_id\":3,\"start_time\":1000000,\"end_time\":1030000,\"duration\":0,\"interval\":0,\"tasks\":[{\"task_id\":3,\"total\":1}],\"conditions\":[1],\"defined_at\":1000001,\"retired\":false,\"retired_at\":null,\"cobbles\":0,\"cobbles_kind\":null}],\"achievements\":[{\"achievement_id\":1,\"start_time\":0,\"end_time\":0,\"tasks\":[{\"task_id\":3,\"total\":2}],\"points\":10,\"defined_at\":1000001,\"retired\":false,\"retired_at\":null,\"cobbles\":3},{\"achievement_id\":2,\"start_time\":0,\"end_time\":0,\"tasks\":[{\"task_id\":8,\"total\":1}],\"points\":20,\"defined_at\":1000001,\"retired\":false,\"retired_at\":null,\"cobbles\":0},{\"achievement_id\":3,\"start_time\":0,\"end_time\":2000000,\"tasks\":[{\"task_id\":1,\"total\":1},{\"task_id\":4,\"total\":2}],\"points\":5,\"defined_at\":1000001,\"retired\":false,\"retired_at\":null,\"cobbles\":0}]}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/definitions?day=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter day\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/definitions/"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "Names: held on chain (any case, a former name, non-Latin), held by nobody, refused, percent-encoding.",
+   "scenario": "player.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/names/Mossy%20Mason"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"name\":\"Mossy Mason\",\"player_id\":null,\"source\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/mossy%20MASON"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"name\":\"mossy MASON\",\"player_id\":null,\"source\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/%C3%89lodie"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"name\":\"Élodie\",\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000c3\",\"source\":\"chain\"}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/%C3%A9LODIE"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"name\":\"éLODIE\",\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000c3\",\"source\":\"chain\"}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/%E6%9D%8E%E5%B0%8F%E9%BE%99"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"name\":\"李小龙\",\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"source\":\"chain\"}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/Nobody"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"name\":\"Nobody\",\"player_id\":null,\"source\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/ab"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"name must be a player name: 3 to 15 characters, single spaces or hyphens between words\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/Mossy%20%20Mason"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"name must be a player name: 3 to 15 characters, single spaces or hyphens between words\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/-Mossy"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"name must be a player name: 3 to 15 characters, single spaces or hyphens between words\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/abcdefghijklmnop"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"name must be a player name: 3 to 15 characters, single spaces or hyphens between words\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/%zz"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"name is not percent-encoded UTF-8\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/%C3"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"name is not percent-encoded UTF-8\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/a%2Fb"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"name must be a player name: 3 to 15 characters, single spaces or hyphens between words\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/Nobody?x=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter x\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"name must be a player name: 3 to 15 characters, single spaces or hyphens between words\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/a/b"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "Games: one game, unknown, the contract and the id refused.",
+   "scenario": "player.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/games/challenge/1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"game\":{\"contract\":\"challenge\",\"game_id\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1003000,\"day_id\":11,\"over\":true,\"score\":120,\"counted_day_id\":11,\"end_time\":1010000,\"economy\":{\"day\":11,\"stake\":1,\"price\":\"2000000\",\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000d4\",\"referral\":\"100000\",\"burned\":\"107000000000000000000\",\"factor\":10000,\"reference\":\"107000000000000000000\",\"purchased_at\":1003601,\"recorded\":true,\"expired\":false,\"settled\":true,\"threshold\":100,\"reward\":\"231000000000000000000\"},\"token_id\":1,\"free\":false}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/2"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"game\":{\"contract\":\"challenge\",\"game_id\":2,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"mode\":1,\"start_time\":1003100,\"day_id\":11,\"over\":true,\"score\":90,\"counted_day_id\":11,\"end_time\":1010100,\"economy\":null,\"token_id\":null,\"free\":true}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/3"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"game\":{\"contract\":\"challenge\",\"game_id\":3,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1008000,\"day_id\":11,\"over\":false,\"score\":null,\"counted_day_id\":null,\"end_time\":null,\"economy\":{\"day\":11,\"stake\":2,\"price\":\"4000000\",\"referrer\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"referral\":\"7000\",\"burned\":\"107000000000000000000\",\"factor\":10000,\"reference\":\"107000000000000000000\",\"purchased_at\":1007201,\"recorded\":true,\"expired\":true,\"settled\":false,\"threshold\":null,\"reward\":null},\"token_id\":null,\"free\":false}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/4"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"game\":{\"contract\":\"challenge\",\"game_id\":4,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"mode\":1,\"start_time\":1040000,\"day_id\":12,\"over\":true,\"score\":60,\"counted_day_id\":12,\"end_time\":1041000,\"economy\":null,\"token_id\":null,\"free\":true}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/99"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"game not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/0"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"game_id must be from 1 to 4294967295\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/4294967295"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"game not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/4294967296"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"game_id must be from 1 to 4294967295\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/01"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"game_id must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"game_id must be a whole number\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/tutorial/1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"contract must be challenge\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/Challenge/1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"contract must be challenge\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/1?x=1"
+     },
+     "answer": {
+      "status": 400,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"unknown parameter x\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/1/x"
+     },
+     "answer": {
+      "status": 404,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"error\",\"error\":\"not found\",\"state\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001}}"
+     }
+    }
+   ]
+  },
+  {
+   "about": "Halted: these routes are 503 with the reason.",
+   "scenario": "halt-unknown.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/tournaments"
+     },
+     "answer": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"halted\",\"reason\":\"undecodable event of challenge in block 6 (transaction 0, event 1): unknown event of challenge: selector 0x13257a90c76617d2ab53f316f486a6e1f77534af5d4b5b6109afd2e4e954b0c\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/Mossy%20Mason"
+     },
+     "answer": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"halted\",\"reason\":\"undecodable event of challenge in block 6 (transaction 0, event 1): unknown event of challenge: selector 0x13257a90c76617d2ab53f316f486a6e1f77534af5d4b5b6109afd2e4e954b0c\",\"head\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/games/challenge/1"
+     },
+     "answer": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"halted\",\"reason\":\"undecodable event of challenge in block 6 (transaction 0, event 1): unknown event of challenge: selector 0x13257a90c76617d2ab53f316f486a6e1f77534af5d4b5b6109afd2e4e954b0c\",\"head\":null}"
+     }
+    }
+   ]
+  }
+ ]
+}

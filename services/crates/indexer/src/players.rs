@@ -14,12 +14,12 @@ use crate::api::{BadRequest, Failure, Read, integer, js_number, limit_of, parame
 use crate::json::{Obj, decimal_sum, is_zero_felt, list, string};
 use crate::quests::{self, PODIUM_TASK, Report, Schedule};
 
-const DAY: u64 = 86_400;
+pub(crate) const DAY: u64 = 86_400;
 /// The largest tournament id (a day): its end is the largest exact JavaScript integer.
 pub const MAX_TOURNAMENT_ID: u64 = ((1 << 53) - 1) / DAY - 1;
-const U32_MAX: u64 = u32::MAX as u64;
+pub(crate) const U32_MAX: u64 = u32::MAX as u64;
 /// The unsettled games listed at most (`unsettled_count` is the whole count).
-const UNSETTLED_PAGE: i64 = 100;
+pub(crate) const UNSETTLED_PAGE: i64 = 100;
 /// The zero price of a game spawned by a credit.
 const FREE_PRICE: &str = "0x0000000000000000000000000000000000000000000000000000000000000000";
 /// The field prime, as 64 hex digits.
@@ -294,21 +294,21 @@ fn player_answer(db: &Connection, head: i64, player: &str) -> Result<String> {
 }
 
 /// A game row and its purchase (`p_` columns), as the API serves it at `head`.
-const GAME_COLUMNS: &str = "g.contract, g.game_id, g.player_id, g.mode, g.spawn_day, g.start_time, g.over, g.score,
+pub(crate) const GAME_COLUMNS: &str = "g.contract, g.game_id, g.player_id, g.mode, g.spawn_day, g.start_time, g.over, g.score,
   g.day_id, g.end_time, g.over_block, g.token_id, g.price,
   p.day AS p_day, p.stake AS p_stake, p.price AS p_price, p.referrer AS p_referrer, p.referral AS p_referral,
   p.burned AS p_burned, p.factor AS p_factor, p.reference AS p_reference, p.purchased_time AS p_time,
   p.purchased_block AS p_block, p.expired AS p_expired, p.recorded_block AS p_recorded, p.threshold AS p_threshold,
   p.reward AS p_reward, p.settled_block AS p_settled";
-const GAME_FROM: &str = "games g LEFT JOIN purchases p
+pub(crate) const GAME_FROM: &str = "games g LEFT JOIN purchases p
   ON g.contract = 'challenge' AND p.game_id = g.game_id AND p.purchased_block <= :h";
 
 /// `Number(value)` of a nullable integer column: null is 0.
-fn number(row: &Row, column: &str) -> rusqlite::Result<i64> {
+pub(crate) fn number(row: &Row, column: &str) -> rusqlite::Result<i64> {
     Ok(row.get::<_, Option<i64>>(column)?.unwrap_or(0))
 }
 
-fn text(row: &Row, column: &str) -> rusqlite::Result<String> {
+pub(crate) fn text(row: &Row, column: &str) -> rusqlite::Result<String> {
     Ok(match row.get::<_, Sql>(column)? {
         Sql::Text(text) => text,
         Sql::Integer(n) => n.to_string(),
@@ -331,7 +331,7 @@ fn referrer(value: &str) -> String {
     }
 }
 
-fn game_row(row: &Row, head: i64) -> rusqlite::Result<(String, [String; 3])> {
+pub(crate) fn game_row(row: &Row, head: i64) -> rusqlite::Result<(String, [String; 3])> {
     let over = number(row, "over")? == 1 && number(row, "over_block")? <= head;
     let economy = if row.get::<_, Option<i64>>("p_block")?.is_none() {
         "null".into()

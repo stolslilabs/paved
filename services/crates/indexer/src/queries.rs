@@ -18,7 +18,7 @@ pub fn meta(db: &Connection, key: &str) -> Result<Option<String>, Failure> {
 
 /// Whether a definition's tasks (`[{taskId, total}]`) are served: at least one, each with a total, no id twice
 /// (`quests.ts`'s `consistent`).
-fn consistent(tasks: &str) -> Result<bool, Failure> {
+pub(crate) fn consistent(tasks: &str) -> Result<bool, Failure> {
     let tasks: Value = serde_json::from_str(tasks)?;
     let tasks = tasks.as_array().map(Vec::as_slice).unwrap_or_default();
     let mut ids = HashSet::new();

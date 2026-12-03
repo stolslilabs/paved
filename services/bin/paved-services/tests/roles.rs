@@ -1,12 +1,15 @@
 //! Starts the built binary in each role on free ports, asks `GET /v1/health` of each service, then stops it with SIGTERM
-//! and expects a clean exit. Unix only (SIGTERM through `kill`).
+//! and expects a clean exit. Unix only (SIGTERM through `kill`). The indexer follows a node that never answers here;
+//! `tests/indexer.rs` runs it on the fake node.
 
 // A test crate: its helpers fail the test by panicking (clippy.toml allows it inside the `#[test]` functions only).
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,9 +30,46 @@ impl Drop for Running {
     }
 }
 
+/// A deployment file and a database path of their own in the temporary folder, removed when dropped. The node is the
+/// unreachable `SECRET`: the indexer waits for it and answers `loading` meanwhile.
+struct Files(PathBuf);
+
+impl Files {
+    fn new() -> Files {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("paved-roles-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a temporary folder");
+        let contract = |address: &str| format!(r#"{{"address":"{address}"}}"#);
+        let deployment = format!(
+            r#"{{"network":"sepolia","chain_id":"0x534e5f5345504f4c4941","deployed_block":1,"contracts":{{"Challenge":{},"Account":{},"Missions":{},"Economy":{}}}}}"#,
+            contract("0x1111"),
+            contract("0x2222"),
+            contract("0x3333"),
+            contract("0x4444")
+        );
+        std::fs::write(dir.join("deployment.json"), deployment).expect("the deployment file is written");
+        Files(dir)
+    }
+
+    fn args(&self) -> Vec<String> {
+        let path = |name: &str| self.0.join(name).to_string_lossy().into_owned();
+        vec!["--deployment".into(), path("deployment.json"), "--db".into(), path("indexer.sqlite")]
+    }
+}
+
+impl Drop for Files {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn start(role: &str, extra: &[&str]) -> (Running, Receiver<String>) {
+    let files = Files::new();
+    let indexer = if role == "social" { Vec::new() } else { files.args() };
     let mut child = Command::new(env!("CARGO_BIN_EXE_paved-services"))
         .args(["--role", role, "--host", "127.0.0.1", "--port", "0"])
+        .args(indexer)
         .args(extra)
         .env("PAVED_RPC_URL", SECRET)
         .stdout(Stdio::null())
@@ -39,6 +79,8 @@ fn start(role: &str, extra: &[&str]) -> (Running, Receiver<String>) {
     let stderr = child.stderr.take().expect("stderr is piped");
     let (send, lines) = channel();
     thread::spawn(move || {
+        // The files live as long as the process writes its log.
+        let _files = files;
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             if send.send(line).is_err() {
                 break;

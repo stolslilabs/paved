@@ -3,15 +3,22 @@
 //! on two ports (development and the end-to-end tests).
 //!
 //! The configuration comes from the flags, each with an environment variable of the same meaning. The chain's RPC URL
-//! comes from the environment only (`PAVED_RPC_URL`), and is never logged: it can carry a provider's key.
+//! comes from the environment only (`PAVED_RPC_URL`; on a devnet, the deployment file's local node by default), and is
+//! never logged: it can carry a provider's key. The indexer's flags are those of `@paved/indexer`'s `run` and `rebuild`
+//! (`packages/indexer/README.md`), its display names (`--names`) aside: the names' lookup is not ported yet.
 
 use std::fmt;
 use std::future::{Future, IntoFuture};
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::Router;
 use clap::{Parser, ValueEnum};
+use paved_chain::deployment::{default_rpc_url, read_deployment};
+use paved_indexer::follow::{self, Depth, RANGE_SPAN};
+use paved_indexer::ratelimit::{DEFAULT_BURST, DEFAULT_RATE};
+use paved_indexer::{api, service};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -67,6 +74,69 @@ pub struct Args {
     /// (a client that never finishes its request cannot hold the process).
     #[arg(long, env = "PAVED_SHUTDOWN_GRACE", default_value_t = 10)]
     pub shutdown_grace: u64,
+    #[command(flatten)]
+    pub indexer: IndexerArgs,
+}
+
+/// The indexer's flags (roles `indexer` and `all`), as `@paved/indexer`'s.
+#[derive(Debug, Clone, clap::Args)]
+pub struct IndexerArgs {
+    /// The deployment file followed (`contracts/deployments/<network>.json`): the addresses, the first block, the chain.
+    #[arg(long, env = "PAVED_DEPLOYMENT")]
+    pub deployment: Option<PathBuf>,
+    /// The indexer's SQLite file.
+    #[arg(long, env = "PAVED_DB")]
+    pub db: Option<PathBuf>,
+    /// Empties the database first, then follows from the deployment's block.
+    #[arg(long, env = "PAVED_REBUILD")]
+    pub rebuild: bool,
+    /// Milliseconds between two looks at the node when idle.
+    #[arg(long, env = "PAVED_POLL", default_value_t = 1000, value_parser = clap::value_parser!(u64).range(1..))]
+    pub poll: u64,
+    /// The history kept: a number of blocks, or `l1` (down to the last L1-accepted block).
+    #[arg(long, env = "PAVED_DEPTH", default_value = "l1", value_parser = depth)]
+    pub depth: Depth,
+    /// Blocks applied in one step.
+    #[arg(long, env = "PAVED_BATCH", default_value_t = 100, value_parser = clap::value_parser!(u64).range(1..))]
+    pub batch: u64,
+    /// The widest range read at once below the L1-accepted block (0: block by block).
+    #[arg(long, env = "PAVED_RANGE", default_value_t = RANGE_SPAN)]
+    pub range: u64,
+    /// Blocks read at once above it (1: one after the other).
+    #[arg(long, env = "PAVED_CONCURRENCY", default_value_t = 8, value_parser = clap::value_parser!(u64).range(1..))]
+    pub concurrency: u64,
+    /// Blocks below the tip checked again for a reorganisation.
+    #[arg(long, env = "PAVED_RECHECK", default_value_t = 10)]
+    pub recheck: u64,
+    /// Milliseconds between two such checks.
+    #[arg(long, env = "PAVED_RECHECK_EVERY", default_value_t = 10_000, value_parser = clap::value_parser!(u64).range(1..))]
+    pub recheck_every: u64,
+    /// An origin answered with `access-control-allow-origin` (repeatable; none: the same origin only).
+    #[arg(long = "allow-origin", env = "PAVED_ALLOW_ORIGINS", value_delimiter = ',', value_parser = origin)]
+    pub allow_origins: Vec<String>,
+    /// Requests a second per client address (0: no limit).
+    #[arg(long, env = "PAVED_RATE", default_value_t = DEFAULT_RATE as u64)]
+    pub rate: u64,
+    /// The burst of a client address.
+    #[arg(long, env = "PAVED_BURST", default_value_t = DEFAULT_BURST as u64, value_parser = clap::value_parser!(u64).range(1..))]
+    pub burst: u64,
+}
+
+fn depth(value: &str) -> Result<Depth, String> {
+    match value {
+        "l1" => Ok(Depth::L1),
+        n => match n.parse::<u64>() {
+            Ok(blocks) if blocks >= 1 => Ok(Depth::Blocks(blocks)),
+            _ => Err("a number of blocks of at least 1, or l1".into()),
+        },
+    }
+}
+
+fn origin(value: &str) -> Result<String, String> {
+    match url::Url::parse(value) {
+        Ok(url) if url.origin().ascii_serialization() == value => Ok(value.to_owned()),
+        _ => Err("an origin, scheme://host[:port]".into()),
+    }
 }
 
 /// The chain's RPC URL. Its `Debug` shows nothing of the URL, so a logged configuration never prints it.
@@ -99,6 +169,7 @@ pub struct Config {
     pub services: Vec<Service>,
     pub rpc_url: Option<RpcUrl>,
     pub shutdown_grace: Duration,
+    pub indexer: IndexerArgs,
 }
 
 impl Config {
@@ -130,21 +201,55 @@ impl Config {
             services,
             shutdown_grace: Duration::from_secs(args.shutdown_grace),
             rpc_url: rpc_url.filter(|u| !u.is_empty()).map(RpcUrl),
+            indexer: args.indexer.clone(),
         })
+    }
+
+    /// The indexer's setup when the process runs one: its deployment file read, its node and its database named.
+    pub fn indexer_setup(&self) -> Result<Option<service::Setup>, String> {
+        if !self.services.iter().any(|s| s.role == Role::Indexer) {
+            return Ok(None);
+        }
+        let a = &self.indexer;
+        let path = a.deployment.as_ref().ok_or("--deployment is required")?;
+        let deployment = read_deployment(path).map_err(|e| e.to_string())?;
+        let db = a.db.clone().ok_or("--db is required")?;
+        let rpc_url = match &self.rpc_url {
+            Some(url) => url.expose().to_owned(),
+            None => default_rpc_url(&deployment)
+                .ok_or(format!("no RPC URL: {RPC_URL_ENV}"))?
+                .to_owned(),
+        };
+        Ok(Some(service::Setup {
+            deployment,
+            rpc_url,
+            db,
+            rebuild: a.rebuild,
+            follow: follow::Options {
+                depth: a.depth,
+                batch: a.batch,
+                concurrency: a.concurrency,
+                range: a.range,
+                recheck_depth: a.recheck,
+                recheck_every: Duration::from_millis(a.recheck_every),
+            },
+            poll: Duration::from_millis(a.poll),
+            api: api::Options {
+                allowed_origins: a.allow_origins.clone(),
+                rate: a.rate as f64,
+                burst: a.burst as f64,
+            },
+        }))
     }
 }
 
-/// A role's routes, under `/v1`.
-fn app(role: Role) -> Router {
-    let routes = match role {
-        Role::Social => paved_social::routes(),
-        Role::Indexer | Role::All => paved_indexer::routes(),
-    };
-    Router::new().nest("/v1", routes)
-}
-
-/// Binds every service, then serves until `shutdown` resolves; each server then finishes its requests in flight.
-pub async fn run(config: Config, shutdown: impl Future<Output = ()>) -> std::io::Result<()> {
+/// Binds every service, then serves until `shutdown` resolves; each server then finishes its requests in flight. The
+/// indexer (`indexer`, its setup) also follows the chain meanwhile.
+pub async fn run(
+    config: Config,
+    mut indexer: Option<service::Setup>,
+    shutdown: impl Future<Output = ()>,
+) -> std::io::Result<()> {
     tracing::info!(
         rpc_url = if config.rpc_url.is_some() { "set" } else { "unset" },
         "starting"
@@ -152,11 +257,22 @@ pub async fn run(config: Config, shutdown: impl Future<Output = ()>) -> std::io:
     let (stop, stopped) = watch::channel(false);
     let mut servers = tokio::task::JoinSet::new();
     for service in &config.services {
+        let app = match service.role {
+            Role::Social => Router::new().nest("/v1", paved_social::routes()),
+            Role::Indexer | Role::All => {
+                let setup = indexer
+                    .take()
+                    .ok_or_else(|| std::io::Error::other("no indexer setup"))?;
+                let (app, follow) = service::start(setup, stopped.clone()).map_err(std::io::Error::other)?;
+                servers.spawn(async move { follow.await.map_err(std::io::Error::other) });
+                app
+            }
+        };
         let listener = TcpListener::bind(service.addr).await?;
         tracing::info!(role = %service.role.name(), addr = %listener.local_addr()?, "listening");
         let mut stopped = stopped.clone();
         servers.spawn(
-            axum::serve(listener, app(service.role))
+            axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
                 .with_graceful_shutdown(async move {
                     let _ = stopped.wait_for(|s| *s).await;
                 })

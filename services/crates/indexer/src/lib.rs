@@ -1,6 +1,5 @@
 //! The indexer (docs/architecture/services.md, section 2): its store (`store`, #1225), its follow loop (`follow`, #1225)
-//! and its read API (`api`, #1226). The binary mounts `routes` under `/v1` (only `GET /v1/health`) until it runs the
-//! follow loop and serves `api::router`.
+//! and its read API (`api`, `players` and `routes`, #1226). `service` runs them together: the binary's `indexer` role.
 
 pub mod api;
 pub mod decode;
@@ -11,16 +10,18 @@ pub mod players;
 pub mod queries;
 pub mod quests;
 pub mod ratelimit;
+pub mod routes;
+pub mod service;
 pub mod store;
 
 use axum::{Router, http::header, response::IntoResponse, routing::get};
 
-/// The indexer's routes, mounted under `/v1` by `paved-services`.
-pub fn routes() -> Router {
-    Router::new().route("/health", get(health))
+/// `GET /health`, the process's own (no route of the TypeScript API), mounted under `/v1` by `service`.
+pub fn health() -> Router {
+    Router::new().route("/health", get(healthy))
 }
 
-async fn health() -> impl IntoResponse {
+async fn healthy() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "application/json")],
         r#"{"status":"ok","role":"indexer"}"#,

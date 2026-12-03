@@ -9,8 +9,8 @@
 //! The bodies are written key by key in the TypeScript server's order, so both give the same bytes: the golden answers of
 //! `tests/differential/api/` hold the TypeScript server's, and `tests/api.rs` asks this one the same.
 //!
-//! The first part of #1226 served the frame and `GET /v1/head`, the second the player's routes (`players`); `route`
-//! takes the tournament, definitions, names and game routes with the third.
+//! The routes: `GET /v1/head` here, the player's in `players`, the tournament, catalogue, definitions, names and game
+//! routes in `routes`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -232,12 +232,13 @@ pub fn limit_of(value: Option<&str>) -> Result<u64, BadRequest> {
     value.map_or(Ok(LIMIT_DEFAULT), |v| integer(Some(v), "limit", 1, LIMIT_MAX))
 }
 
-/// The read of a route other than `/v1/head`, its parameters checked; None when there is no such route. The player's
-/// routes are here (the second part of #1226); the tournament, definitions, names and game routes come with the third.
+/// The read of a route other than `/v1/head`, its parameters checked; None when there is no such route: the player's
+/// routes (`players`), the others (`routes`).
 fn route(path: &str, query: &str) -> Result<Option<Read>, BadRequest> {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
         ["", "v1", "players", ..] => crate::players::route(&parts, query),
+        ["", "v1", ..] => crate::routes::route(&parts, query),
         _ => Ok(None),
     }
 }
