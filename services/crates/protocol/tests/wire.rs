@@ -5,9 +5,10 @@
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::unwrap_used)]
 
-use paved_protocol::wire::indexer::*;
-use paved_protocol::wire::social::*;
-use paved_protocol::{Felt, Login, Signature, WorldMessage};
+use paved_protocol::wire::{chat::*, guild::*, indexer::*, players::*, social::*};
+use paved_protocol::{
+    Epoch, Felt, Invitation, JoinRequest, Login, Message, MessagingKey, Signature, U256, WorldMessage,
+};
 use serde_json::{Value, json};
 use std::path::Path;
 use ts_rs::{Config, TS};
@@ -44,8 +45,16 @@ fn declaration() -> String {
         CobbleClaim, CreditClaim, PlayerClaimsAnswer, VaultClaimKind, VaultClaim, PlayerVaultClaimsAnswer, NameSource,
         NameHolderAnswer,
         // The social service's.
-        ErrorCode, SocialError, Signature, Login, WorldMessage, LoginChallenge, LoginRequest, Session, GuildRights,
-        SocialConfig, WorldPost, WorldRow, Page<WorldRow>, ClientFrame, ServerFrame,
+        // The social service's: its frame, then the signed messages its requests carry, then its routes'.
+        ErrorCode, SocialError, LoginChallenge, LoginRequest, Session, GuildRights, SocialConfig, WordList,
+        Page<PublicProfile>, ClientFrame, ServerFrame,
+        Signature, U256, Login, WorldMessage, Message, Epoch, MessagingKey, JoinRequest, Invitation,
+        PublicProfile, PlayerQuery, FollowRow, FollowLists, FollowStatus, TargetRequest, PresenceSetting, ReportReason,
+        RevealedMessage, ReportRequest,
+        ChatKind, PrivateStanding, ChatAuthor, SealedEnvelope, ChatBody, ChatRow, ConversationSummary, ChatOverview,
+        ConversationPage, WorldPost, SealedPost, AnswerRequest, KeyBinding, KeyBindings, Wrap, EpochRecord,
+        JoinRequestPost, GuildRequestRow, InvitationPost, InvitationRow, GuildDescription, Announcement, Announcements,
+        AnnouncementPost, MyGuild,
     }
     out
 }
@@ -102,7 +111,8 @@ fn a_refusal_is_its_code_and_a_detail() {
     ] {
         assert_eq!(serde_json::to_value(code).unwrap(), json!(text));
     }
-    round_trip::<SocialError>(json!({ "code": "too-fast", "detail": "wait 3 s" }));
+    round_trip::<SocialError>(json!({ "code": "too-fast", "detail": "wait 3 s", "retry_at": 1_700_000_003 }));
+    round_trip::<SocialError>(json!({ "code": "no-key", "detail": "" }));
     let frame: ServerFrame = round_trip(json!({ "type": "error", "error": { "code": "blocked", "detail": "" } }));
     assert!(matches!(frame, ServerFrame::Error { .. }));
     assert!(serde_json::from_value::<ErrorCode>(json!("no-such-code")).is_err());
@@ -150,4 +160,101 @@ fn a_login_carries_the_signed_challenge() {
         }
     );
     round_trip::<ClientFrame>(json!({ "type": "subscribe", "conversation": "world" }));
+    round_trip::<ClientFrame>(json!({ "type": "subscribe", "conversation": null }));
+}
+
+fn profile(address: &str) -> Value {
+    json!({
+        "address": address, "name": "Alice", "look": null, "level": 3, "crowns": 120, "league": 2, "score": 40,
+        "last_seen": null,
+    })
+}
+
+const SIGNATURE: &str = r#"{ "r": "0x1", "s": "0x2" }"#;
+
+fn signature() -> Value {
+    serde_json::from_str(SIGNATURE).unwrap()
+}
+
+#[test]
+fn the_players_routes_carry_profiles_and_targets() {
+    let lists: FollowLists = round_trip(json!({
+        "friends": [{ "profile": profile("0x1"), "since": 10, "is_new": false }],
+        "following": [], "followers": [{ "profile": profile("0x2"), "since": 12, "is_new": true }],
+        "new_followers": 1, "blocked": [],
+    }));
+    assert_eq!(lists.followers[0].profile.last_seen, None);
+    round_trip::<Page<PublicProfile>>(json!({ "items": [profile("0x3")], "next": "c2" }));
+    round_trip::<TargetRequest>(json!({ "target": "0x3" }));
+    let report: ReportRequest = round_trip(json!({
+        "conversation": "dm:0x1:0x2", "message": "m7", "reason": "scam",
+        "revealed": [{ "id": "m7", "text": "send me your key", "franking_key": "0xaa" }],
+    }));
+    assert_eq!(report.reason, ReportReason::Scam);
+}
+
+#[test]
+fn a_message_is_a_world_text_or_a_sealed_envelope() {
+    let author = json!({ "address": "0x1", "name": null, "look": null, "level": 2, "league": 0, "guild_tag": "#7" });
+    let world: ChatRow = round_trip(json!({
+        "id": "w1", "conversation": "world", "author": author, "at": 5,
+        "body": { "kind": "text", "text": "hi •••", "reply_to": null }, "may_delete": true, "may_report": false,
+    }));
+    assert!(matches!(world.body, Some(ChatBody::Text { .. })));
+    let sealed = json!({
+        "message": {
+            "conversation": "guild:7", "sender": "0x1", "epoch": "3", "sender_version": "1", "reader_version": "0",
+            "at": "5", "counter": "9", "sealed": { "low": "0x1", "high": "0x2" }, "commitment": { "low": "0x3", "high": "0x0" },
+        },
+        "reply_to": "g4", "nonce": "AAAA", "ciphertext": "BBBB", "signature": signature(),
+    });
+    let post: SealedPost = round_trip(json!({ "envelope": sealed }));
+    assert_eq!(post.envelope.message.epoch, 3);
+    let deleted: ServerFrame = round_trip(json!({
+        "type": "message",
+        "message": { "id": "g5", "conversation": "guild:7", "author": author, "at": 6, "body": null, "may_delete": false, "may_report": false },
+    }));
+    assert!(matches!(deleted, ServerFrame::Message { .. }));
+    let record: EpochRecord = round_trip(json!({
+        "epoch": {
+            "guild": "7", "number": "4", "block": "1200", "members": { "low": "0x1", "high": "0x0" },
+            "wraps": { "low": "0x2", "high": "0x0" }, "key_commitment": { "low": "0x3", "high": "0x0" },
+            "creator": "0x1", "at": "1700000000",
+        },
+        "wraps": [{ "member": "0x1", "key_version": "2", "enc": "AAAA", "ciphertext": "BBBB" }],
+        "signature": signature(),
+    }));
+    assert_eq!(record.wraps[0].key_version, 2);
+    round_trip::<KeyBindings>(json!({
+        "address": "0x1",
+        "bindings": [{
+            "binding": { "account": "0x1", "public_key": { "low": "0x5", "high": "0x6" }, "key_version": "1", "time": "9" },
+            "signature": signature(), "accepted_at": 10,
+        }],
+    }));
+}
+
+#[test]
+fn a_guild_request_and_an_invitation_carry_what_the_chain_redeems() {
+    let request = json!({ "guild": "0x99", "guild_id": "7", "player": "0x1", "nonce": "0", "expiry": "1700086400" });
+    let post: JoinRequestPost =
+        round_trip(json!({ "request": request, "message": "let me in", "signature": signature() }));
+    assert_eq!(post.request.guild_id, 7);
+    let invitation = json!({
+        "guild": "0x99", "guild_id": "7", "inviter": "0x2", "invitee": "0x1", "nonce": "3", "expiry": "1700604800",
+    });
+    let mine: MyGuild = round_trip(json!({
+        "request": null,
+        "invitations": [{
+            "guild": 7, "inviter": profile("0x2"), "invitee": profile("0x1"), "sent_at": 1, "expires_at": 604801,
+            "invitation": invitation, "signature": signature(),
+        }],
+        "unread": 2, "badge": 3,
+    }));
+    assert_eq!(mine.invitations[0].invitation.nonce, 3);
+    round_trip::<Announcements>(json!({
+        "announcements": [{ "id": 1, "author": "0x2", "author_name": null, "text": "war at 8", "at": 4, "edited_at": null }],
+        "unread": 1,
+    }));
+    round_trip::<AnswerRequest>(json!({ "accept": false }));
 }

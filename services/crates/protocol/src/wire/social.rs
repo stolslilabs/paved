@@ -1,8 +1,10 @@
-//! The social service's wire (`services.md` sections 5 and 8, `social.md` 5.3 and 5.4): the refusals, the login, the
-//! configuration, the World's messages and the socket's frames. The routes of S2 to S5 (#1232 to #1235) add theirs here,
-//! under the same generated declaration.
+//! The social service's frame (`services.md` sections 5 and 8, `social.md` 5.3): the refusals, the login, the
+//! configuration, the lists' pages and the socket's frames. Its routes' requests and answers are `players` (S2),
+//! `chat` (S3, S4) and `guild` (S5). A write the service accepts answers 204 unless its route names an answer; a request
+//! after the login carries the session's token as a bearer header. Addresses in answers are `0x` and 64 hex digits.
 
-use crate::{Login, Signature, WorldMessage};
+use super::chat::ChatRow;
+use crate::{Login, Signature};
 use starknet_types_core::felt::Felt;
 
 wire! {
@@ -22,13 +24,19 @@ wire! {
         ReasonLength, TopRank, BottomRank, LeaderMustTransfer, AnnouncementEmpty, AnnouncementLength, InvitedAlready,
         InviteExpired,
         // The service's: no or an expired session, a bad signature; the indexer behind the client's block or down;
-        // a request that does not parse; a rate limit outside the chat's (follows, invitations).
-        Unauthenticated, ChainBehind, ChainUnavailable, Invalid, RateLimited,
+        // a request that does not parse; a rate limit outside the chat's (follows, invitations); a private message to a
+        // player with no messaging key (`messaging-encryption.md` 5); an epoch another client published first (6.2).
+        Unauthenticated, ChainBehind, ChainUnavailable, Invalid, RateLimited, NoKey, EpochTaken,
     }
 
     /// Every refusal of the social service (a 4xx or 5xx, and the socket's `error` frame): `code` is stable, `detail`
-    /// is for a human and never parsed.
-    pub struct SocialError { pub code: ErrorCode, pub detail: String }
+    /// is for a human and never parsed; `retry_at` (seconds) when a rate limit lets the player try again.
+    pub struct SocialError {
+        pub code: ErrorCode,
+        pub detail: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub retry_at: Option<u64>,
+    }
 
     /// `GET /v1/login`: the challenge to sign under `'Paved Social'` on `chain_id`.
     pub struct LoginChallenge {
@@ -37,8 +45,8 @@ wire! {
         pub challenge: Login,
     }
 
-    /// `POST /v1/login`: `public_key` only for an account not deployed yet (`social.md` 5.3), checked against the
-    /// counterfactual address.
+    /// `POST /v1/login`, answered with a `Session`: `public_key` only for an account not deployed yet (`social.md`
+    /// 5.3), checked against the counterfactual address.
     pub struct LoginRequest {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         pub account: Felt,
@@ -49,14 +57,14 @@ wire! {
         pub public_key: Option<Felt>,
     }
 
-    /// The answer to a login: the bearer token, and its expiry (seconds), renewed while it is used.
+    /// The bearer token, and its expiry (seconds), renewed while it is used. `POST /v1/logout` ends it.
     pub struct Session { pub token: String, pub expires_at: u64 }
 
     /// The lowest guild rank (0 Recruit to 4 Leader) each right needs (game-core's `GUILD_RIGHTS`).
     pub struct GuildRights { pub invite: u8, pub answer: u8, pub post: u8, pub kick: u8, pub promote: u8, pub settings: u8 }
 
     /// `GET /v1/config`: the figures a client draws with (`services.md` 5); lengths in characters, times in seconds;
-    /// a client reloads the word list when `word_list_version` changes.
+    /// a client reloads the word list (`GET /v1/words`) when `word_list_version` changes.
     pub struct SocialConfig {
         pub chat_message_max: u32,
         pub chat_world_min_level: u32,
@@ -73,40 +81,33 @@ wire! {
         pub guild_request_message_max: u32,
         pub guild_kick_reason_max: u32,
         pub guild_kick_cooldown_s: u32,
+        pub guild_invite_ttl_s: u32,
         pub guild_rights: GuildRights,
         pub online_window_s: u32,
         pub word_list_version: u32,
     }
 
-    /// `POST /v1/world`: the signed message, the text whose `string_hash` is its `text_hash`, the signature.
-    pub struct WorldPost { pub message: WorldMessage, pub text: String, pub signature: Signature }
+    /// `GET /v1/words`: the word list the World's filter and the readers' clients apply, with its version.
+    pub struct WordList { pub version: u32, pub words: Vec<String> }
 
-    /// A World message as served: `text` filtered, `null` once deleted; `reply_to` the answered message's id.
-    pub struct WorldRow {
-        pub id: String,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        pub sender: Felt,
-        pub text: Option<String>,
-        pub reply_to: Option<String>,
-        pub at: u64,
-    }
-
-    /// A page of a list, the latest first: `next` is the cursor of the older ones, null at the end.
+    /// A page of a list: `next` is the cursor of the following page (`?cursor=`), null at the end.
     pub struct Page<T> { pub items: Vec<T>, pub next: Option<String> }
 
-    /// A frame the client sends on the socket; `auth` first, with the session's token.
+    /// A frame the client sends on the socket (`GET /v1/socket`): `auth` first, with the session's token; then the
+    /// conversations it follows, `null` for every conversation of the player (the overview's badge).
     #[serde(tag = "type", rename_all = "kebab-case")]
     pub enum ClientFrame {
         Auth { token: String },
-        Subscribe { conversation: String },
-        Unsubscribe { conversation: String },
+        Subscribe { conversation: Option<String> },
+        Unsubscribe { conversation: Option<String> },
     }
 
-    /// A frame the service sends on the socket.
+    /// A frame the service sends on the socket: a new message, one deleted, a new guild epoch, or a refusal.
     #[serde(tag = "type", rename_all = "kebab-case")]
     pub enum ServerFrame {
-        Message { conversation: String, message: WorldRow },
+        Message { message: Box<ChatRow> },
         Deleted { conversation: String, id: String },
+        Epoch { guild: u64, number: u64 },
         Error { error: SocialError },
     }
 }

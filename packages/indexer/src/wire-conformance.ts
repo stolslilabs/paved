@@ -1,12 +1,14 @@
 // Compile-time check (#1219): the protocol crate's generated indexer answers (packages/chain/src/wire.ts) are the answers
-// this indexer serves (api.ts), type for type, both ways. A field added, removed or retyped on one side alone fails the
-// typecheck. Leaves with api.ts when the Rust indexer replaces this one (I5, #1227). No runtime code.
+// this indexer serves (api.ts), type for type, identical. A field added, removed, retyped or made optional on one side alone
+// fails the typecheck. Leaves with api.ts when the Rust indexer replaces this one (I5, #1227). No runtime code.
 
 import type * as Api from "./api.ts";
 import type * as Wire from "../../chain/src/wire.ts";
 
 type Is<T extends true> = T;
-type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+// TypeScript's identity relation, not assignability: an optional field added or removed on one side alone fails too, at
+// any depth (an object type's members are compared by name, optionality and type).
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 export type WireConformance = [
   Is<Same<Wire.ApiHead, Api.ApiHead>>,
