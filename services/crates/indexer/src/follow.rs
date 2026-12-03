@@ -144,6 +144,17 @@ fn signed(number: u64) -> i64 {
     i64::try_from(number).unwrap_or(i64::MAX)
 }
 
+/// What the read API answers from (`api`): the state, its reason, the served block, the node's tip, and the count of
+/// rewinds (an answer kept for a block is dropped at a rewind). The follow loop publishes it at every change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Serving {
+    pub status: Status,
+    pub reason: String,
+    pub served: Option<Header>,
+    pub chain_tip: Option<u64>,
+    pub rewinds: u64,
+}
+
 pub struct Indexer {
     pub status: Status,
     pub reason: String,
@@ -163,6 +174,7 @@ pub struct Indexer {
     range: u64,
     span: u64,
     last_recheck: Option<Instant>,
+    serving: watch::Sender<Serving>,
 }
 
 impl Indexer {
@@ -171,13 +183,22 @@ impl Indexer {
         store.configure(config)?;
         let halted = store.halted()?;
         let range = if options.depth == Depth::L1 { options.range } else { 0 };
+        let status = if halted.is_some() {
+            Status::Halted
+        } else {
+            Status::Loading
+        };
+        let reason = halted.unwrap_or_default();
+        let (serving, _) = watch::channel(Serving {
+            status,
+            reason: reason.clone(),
+            served: None,
+            chain_tip: None,
+            rewinds: 0,
+        });
         Ok(Indexer {
-            status: if halted.is_some() {
-                Status::Halted
-            } else {
-                Status::Loading
-            },
-            reason: halted.unwrap_or_default(),
+            status,
+            reason,
             served: None,
             chain_tip: None,
             blocks_applied: 0,
@@ -195,7 +216,28 @@ impl Indexer {
             range,
             span: range,
             last_recheck: None,
+            serving,
         })
+    }
+
+    /// The serving state, as the follow loop changes it.
+    pub fn serving(&self) -> watch::Receiver<Serving> {
+        self.serving.subscribe()
+    }
+
+    fn publish(&self) {
+        self.serving.send_if_modified(|serving| {
+            let now = Serving {
+                status: self.status,
+                reason: self.reason.clone(),
+                served: self.served.clone(),
+                chain_tip: self.chain_tip,
+                rewinds: self.rewind_count,
+            };
+            let changed = *serving != now;
+            *serving = now;
+            changed
+        });
     }
 
     pub fn store(&self) -> &Store {
@@ -212,6 +254,7 @@ impl Indexer {
         }
         self.status = status;
         self.reason = reason.to_owned();
+        self.publish();
         tracing::info!(status = status.name(), reason, "status");
     }
 
@@ -253,14 +296,16 @@ impl Indexer {
     }
 
     async fn rewind(&mut self, divergent: &Header, why: String) -> Result<(), StepError> {
-        self.set_status(Status::Rewinding, &why);
         self.served = None;
+        self.set_status(Status::Rewinding, &why);
+        self.publish();
         let fork = self.fork_point(signed(divergent.number) - 1).await?;
         let tip = self.store.tip()?.map_or(fork, |tip| signed(tip.number));
         let started = Instant::now();
         self.store.rewind(fork)?;
         let duration = started.elapsed();
         self.rewind_count += 1;
+        self.publish();
         self.rewinds.push_back(Rewind {
             from: tip,
             to: fork,
@@ -284,6 +329,7 @@ impl Indexer {
         }
         let (tip, _) = self.chain.tip().await?;
         self.chain_tip = Some(tip);
+        self.publish();
         let stored = self.store.tip()?;
         if let Some(stored) = &stored {
             if !self.still(stored).await? {
@@ -315,6 +361,7 @@ impl Indexer {
             if !self.served.as_ref().is_some_and(|served| served.same_block(stored)) {
                 self.served = Some(stored.clone());
                 self.set_status(Status::Ok, "");
+                self.publish();
             }
             if advanced {
                 self.prune(None).await?;

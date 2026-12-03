@@ -1,9 +1,16 @@
 //! The indexer (docs/architecture/services.md, section 2): its store (`store`, #1225), its follow loop (`follow`, #1225)
-//! and its read API. This crate ships the routes the binary mounts under `/v1`; only `GET /v1/health` until I4 (#1226).
+//! and its read API (`api`, #1226). The binary mounts `routes` under `/v1` (only `GET /v1/health`) until it runs the
+//! follow loop and serves `api::router`.
 
+pub mod api;
 pub mod decode;
 pub mod follow;
+pub mod json;
 pub mod player_name;
+pub mod players;
+pub mod queries;
+pub mod quests;
+pub mod ratelimit;
 pub mod store;
 
 use axum::{Router, http::header, response::IntoResponse, routing::get};
