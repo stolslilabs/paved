@@ -8,3 +8,21 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# The scripted fake node of the tests (src/fake.rs), served over a local socket. Never in a service's build.
+fake-node = ["dep:axum"]
+
+[dependencies]
+reqwest.workspace = true
+serde_json.workspace = true
+httpdate.workspace = true
+sha2.workspace = true
+sha3.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+axum = { workspace = true, optional = true, features = ["json"] }
+
+[dev-dependencies]
+paved-chain = { path = ".", features = ["fake-node"] }
+tokio = { workspace = true, features = ["test-util"] }
