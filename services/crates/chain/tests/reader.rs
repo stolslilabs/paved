@@ -461,3 +461,31 @@ async fn a_refusal_that_names_another_cause_never_cuts_the_page() {
     ));
     assert_eq!(chain.range_events(0, 5).await, Ok(vec![]));
 }
+
+#[tokio::test]
+async fn a_continuation_token_that_is_not_a_string_is_a_bad_answer_not_a_short_read() {
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        n.mine(vec![vec![spawned(1), spawned(2)]]);
+        n.page_cap = Some(1);
+    });
+    let chain = chain_of(&node);
+    let block = chain.header(1).await.unwrap().unwrap();
+    assert_eq!(chain.events(&block).await.unwrap().len(), 2);
+    for token in [json!(1), json!(true), json!(["1"]), json!({ "page": 1 })] {
+        node.with(|n| {
+            n.tamper = Some(Box::new(move |method, _, answer| {
+                let mut page = answer?;
+                if method == "starknet_getEvents" && page.get("continuation_token").is_some() {
+                    page["continuation_token"] = token.clone();
+                }
+                Ok(page)
+            }))
+        });
+        assert_eq!(
+            bad(chain.events(&block).await),
+            "a continuation token that is not a string for challenge"
+        );
+        bad(chain.range_events(0, 1).await);
+    }
+}

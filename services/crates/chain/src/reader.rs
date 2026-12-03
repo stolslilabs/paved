@@ -303,11 +303,19 @@ impl Chain {
                 for event in list {
                     events.push(Self::event(event, *source, address, asked.as_deref(), &span)?);
                 }
-                token = page
-                    .get("continuation_token")
-                    .and_then(Value::as_str)
-                    .filter(|t| !t.is_empty())
-                    .map(Into::into);
+                // Absent, null or empty: the last page. A token that is not a string would end the read early and
+                // return part of the events as all of them: a BadAnswer.
+                token = match page.get("continuation_token") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(token)) if token.is_empty() => None,
+                    Some(Value::String(token)) => Some(token.clone()),
+                    Some(_) => {
+                        return bad(format!(
+                            "a continuation token that is not a string for {}",
+                            source.name()
+                        ));
+                    }
+                };
                 if token.is_none() {
                     break;
                 }
