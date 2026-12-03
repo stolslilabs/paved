@@ -9,9 +9,22 @@ Files: `deploy/indexer/` (`paved-services-indexer.service`, `paved-services-inde
 `scripts/services/shadow-compare.mts`.
 
 **Before step 1**: a Sepolia RPC that answers. Cartridge's public endpoint, which both units name, answered HTTP 410 "starknet
-sepolia is discontinued and no longer served" on 2026-12-03; the check of `indexer-hosting.md`, section 2, tells, and a provider's
-URL then goes in both env files (`/etc/paved-indexer/env` as `INDEXER_RPC_URL`, step 2's file as `PAVED_RPC_URL`), the
-TypeScript unit's `Environment=` line removed.
+sepolia is discontinued and no longer served" on 2026-12-03; the check of `indexer-hosting.md`, section 2, tells. The Rust unit
+reads its URL from step 2's file. The TypeScript unit names its URL inline (`Environment=INDEXER_RPC_URL=...`), so a provider's
+URL reaches it through a drop-in that adds a root-only file (a variable set by an `EnvironmentFile=` wins over the same one set by
+`Environment=`):
+
+```bash
+install -d -o root -g root -m 0700 /etc/paved-indexer
+install -m 0600 /dev/null /etc/paved-indexer/env
+echo 'INDEXER_RPC_URL=<the provider URL>' > /etc/paved-indexer/env       # in an editor, not in the shell's history, if it holds a key
+install -d -m 0755 /etc/systemd/system/paved-indexer.service.d
+printf '[Service]\nEnvironmentFile=/etc/paved-indexer/env\n' > /etc/systemd/system/paved-indexer.service.d/rpc.conf
+systemctl daemon-reload && systemctl restart paved-indexer
+```
+
+Verify: `systemctl show -p EnvironmentFiles paved-indexer` names `/etc/paved-indexer/env`; `journalctl -u paved-indexer -n 5`
+no longer says `waiting for the node`; `curl -s http://127.0.0.1:8787/v1/head | jq .status` says `loading` or `ok`.
 
 ## What runs where
 
@@ -61,7 +74,7 @@ useradd --system --user-group --no-create-home --home-dir /var/lib/paved-service
 install -d -o paved-services -g paved-services -m 0750 /var/lib/paved-services
 install -d -o root -g root -m 0700 /etc/paved-services
 install -m 0600 /dev/null /etc/paved-services/indexer.env
-echo 'PAVED_RPC_URL=https://api.cartridge.gg/x/starknet/sepolia/rpc/v0_10' > /etc/paved-services/indexer.env
+echo 'PAVED_RPC_URL=<the same provider URL>' > /etc/paved-services/indexer.env    # the URL the TypeScript indexer reads
 ```
 
 A provider URL with a key goes in the same file, and nowhere else: the binary never logs it.

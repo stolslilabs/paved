@@ -122,3 +122,22 @@ test("a pair that never meets at one height, or an error on one side, fails the 
   );
   assert.equal(result.same, result.asked - 2);
 });
+
+test("a request one side does not answer is a difference, and the run keeps what it found before and after", async () => {
+  const empty: Sample = { days: [], players: [], games: [], names: [] };
+  const lists = Object.fromEntries(targets(empty).map((t) => [t, ok(`,"t":${JSON.stringify(t)}`).replace(HEAD, "HEAD")]));
+  const ts = fake(lists);
+  const rust: Get = async (base, target) => {
+    if (target === "/v1/skins") throw new Error("fetch failed");
+    return fake({ ...lists, "/v1/packs": ok(',"t":"other"').replace(HEAD, "HEAD") })(base, target);
+  };
+  const result = await run((base, target) => (base === "ts" ? ts : rust)(base, target), "ts", "rust", empty, 0);
+  assert.deepEqual(
+    result.differences.map((d) => [d.target, d.what, d.ts, d.rust]),
+    [
+      ["/v1/packs", "body, from character 80", result.differences[0]!.ts, result.differences[0]!.rust],
+      ["/v1/skins", "no answer", "HTTP 200", "no answer: fetch failed"],
+    ],
+  );
+  assert.equal(result.same, result.asked - 2);
+});

@@ -18,7 +18,8 @@
  *
  * Its output: one line per difference on stdout, then a summary line; with `--report`, the run as one JSON line appended to the
  * file (the differences, the counts and each side's latency at the 50th and 99th percentile). Exit 0 when nothing differs, 1
- * when something does, 2 on a usage error or when an indexer cannot be read at all.
+ * when something does (a request one side did not answer included), 2 on a usage error or when the TypeScript indexer cannot be
+ * sampled.
  */
 import { appendFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -173,10 +174,19 @@ export async function run(get: Get, ts: string, rust: string, sample: Sample, pa
     result.asked++;
     let outcome: Difference | "moved" | null = "moved";
     let last: [Seen, Seen] | undefined;
+    let limited = 0;
     for (let attempt = 0; attempt < ATTEMPTS && outcome === "moved"; attempt++) {
       if (attempt > 0) await sleep(pause);
-      const [a, b] = await Promise.all([get(ts, target), get(rust, target)]);
-      if (a.status === 429 || b.status === 429) {
+      const [x, y] = await Promise.allSettled([get(ts, target), get(rust, target)]);
+      if (x.status === "rejected" || y.status === "rejected") {
+        // No answer from one side (refused, reset, timed out): a difference of this pair; the run goes on, so the differences
+        // already found and the report are kept.
+        const said = (r: PromiseSettledResult<Seen>) => (r.status === "fulfilled" ? `HTTP ${r.value.status}` : `no answer: ${String((r.reason as Error)?.message ?? r.reason)}`);
+        outcome = { target, what: "no answer", ts: said(x), rust: said(y) };
+        break;
+      }
+      const [a, b] = [x.value, y.value];
+      if ((a.status === 429 || b.status === 429) && limited++ < 10) {
         // A rate limit on one side only says how fast this script asks: wait, ask again.
         await sleep(1_000 * Math.max(Number(a.headers["retry-after"] ?? 0), Number(b.headers["retry-after"] ?? 0), 1));
         attempt--;
@@ -223,7 +233,7 @@ async function main(): Promise<number> {
   try {
     result = await run(get, values.ts, values.rust, sample);
   } catch (error) {
-    console.error(`shadow-compare: an indexer did not answer: ${(error as Error).message}`);
+    console.error(`shadow-compare: the run failed: ${(error as Error).message}`);
     return 2;
   }
   for (const d of result.differences) console.log(`DIFFERENT ${d.target}: ${d.what}\n  ts:   ${d.ts}\n  rust: ${d.rust}`);
