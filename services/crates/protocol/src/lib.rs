@@ -8,6 +8,7 @@
 mod account;
 mod messages;
 mod snip12;
+pub mod wire;
 
 pub use account::{OZ_ACCOUNT_CLASS_HASH, Signature, account_address, contract_address, verify};
 pub use messages::{Epoch, Invitation, JoinRequest, Login, Message, MessagingKey, WorldMessage};

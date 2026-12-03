@@ -8,10 +8,13 @@ use starknet_types_core::felt::Felt;
 
 /// The login's challenge (`social.md` 5.3): the service's origin, its random nonce, an expiry 5 minutes ahead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Login {
     pub origin: String,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub nonce: Felt,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub expiry: u64,
 }
 
@@ -27,14 +30,20 @@ impl TypedMessage for Login {
 /// A World message (`social.md` 5.4): `text_hash` is `string_hash` of the text as written, before the word filter;
 /// `reply_to` the answered message's id, 0 for none; `counter` the sender's own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WorldMessage {
     pub conversation: String,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub sender: Felt,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub text_hash: Felt,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub reply_to: Felt,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub at: u64,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub counter: u128,
 }
 
@@ -65,18 +74,25 @@ impl TypedMessage for WorldMessage {
 /// An encrypted message's envelope (`messaging-encryption.md` 3.2): `epoch` 0 in a private conversation,
 /// `reader_version` 0 in a guild; `sealed` the SHA-256 of the nonce and the ciphertext, `commitment` the franking one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Message {
     pub conversation: String,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub sender: Felt,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub epoch: u128,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub sender_version: u128,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub reader_version: u128,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub at: u64,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub counter: u128,
     pub sealed: U256,
     pub commitment: U256,
@@ -105,18 +121,24 @@ impl TypedMessage for Message {
 /// A guild's epoch (`messaging-encryption.md` 3.2 and 6): `members` the SHA-256 of the sorted addresses, `wraps` of the
 /// wraps in the members' order, `key_commitment` section 6.4's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Epoch {
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub guild: u128,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub number: u128,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub block: u128,
     pub members: U256,
     pub wraps: U256,
     pub key_commitment: U256,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub creator: Felt,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub at: u64,
 }
 
@@ -142,12 +164,16 @@ impl TypedMessage for Epoch {
 /// A messaging key bound to its account (`messaging-encryption.md` 3.1), with game-core's field names
 /// (`keyBindingTypedData`): the X25519 public key, its version, the time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MessagingKey {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub account: Felt,
     pub public_key: U256,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub key_version: u128,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub time: u64,
 }
 
@@ -168,14 +194,20 @@ impl TypedMessage for MessagingKey {
 /// A request to join a guild (`social.md` 6.3), signed by the player, redeemed by `Guild.accept_request`: `guild` the
 /// contract's address, `nonce` the player's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct JoinRequest {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub guild: Felt,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub guild_id: u128,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub player: Felt,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub nonce: u128,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub expiry: u64,
 }
 
@@ -197,15 +229,22 @@ impl TypedMessage for JoinRequest {
 /// An invitation (`social.md` 6.3), signed by an Officer or the Leader, redeemed by `Guild.accept_invitation`: `nonce`
 /// the invitee's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Invitation {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub guild: Felt,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub guild_id: u128,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub inviter: Felt,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub invitee: Felt,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub nonce: u128,
     #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub expiry: u64,
 }
 
