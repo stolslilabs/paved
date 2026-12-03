@@ -45,6 +45,12 @@ test("the differential scenarios of the two indexers touch the TypeScript indexe
   assert.equal(p.services, true);
 });
 
+test("the read API's golden answers touch the TypeScript indexer and run the Rust checks (#1226)", () => {
+  const p = at(["services/fixtures/api/frame.json"]);
+  assert.deepEqual(p.touched, ["@paved/indexer"]);
+  assert.equal(p.services, true);
+});
+
 test("a CORE change of the ABIs touches the indexer, chain and game-core, and reaches the app", () => {
   const p = at(["contracts/abis/Account.json", "contracts/src/systems/account.cairo"]);
   assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core", "@paved/indexer"]);

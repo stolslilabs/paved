@@ -81,6 +81,8 @@ jobs:
               - 'packages/indexer/**'
               # The differential scenarios of the two indexers (#1225), replayed by differential.test.ts.
               - 'services/crates/indexer/tests/differential/**'
+              # The read API's golden answers (#1226), recorded and checked by golden.test.ts.
+              - 'services/fixtures/api/**'
               # What the indexer reads from the contracts: the ABIs its decoders are tested against and the
               # deployment file its tests parse. A change of packages/indexer alone runs no contracts job.
               - 'contracts/abis/**'

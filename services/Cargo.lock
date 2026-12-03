@@ -717,6 +717,7 @@ name = "paved-indexer"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "form_urlencoded",
  "paved-chain",
  "rusqlite",
  "serde_json",
