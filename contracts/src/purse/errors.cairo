@@ -33,6 +33,7 @@ pub const SKIN_NOT_FOR_SALE: felt252 = 'Setup: skin not for sale';
 pub const SKIN_OWNED: felt252 = 'Setup: skin owned';
 pub const NOT_ENOUGH_COBBLES: felt252 = 'Setup: not enough cobbles';
 pub const INVALID_STARS: felt252 = 'Setup: invalid stars';
+pub const INVALID_MODE: felt252 = 'Herald: invalid mode';
 pub const SKIN_NOT_OWNED: felt252 = 'Setup: skin not owned';
 pub const INVALID_XP_SOURCE: felt252 = 'Setup: invalid xp source';
 pub const INVALID_XP: felt252 = 'Setup: invalid xp';

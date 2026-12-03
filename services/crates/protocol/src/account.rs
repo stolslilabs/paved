@@ -15,8 +15,11 @@ pub const OZ_ACCOUNT_CLASS_HASH: Felt =
 
 /// A Stark ECDSA signature, as starknet.js's `{r, s}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Signature {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub r: Felt,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub s: Felt,
 }
 

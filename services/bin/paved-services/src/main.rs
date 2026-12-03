@@ -17,6 +17,13 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let indexer = match config.indexer_setup() {
+        Ok(indexer) => indexer,
+        Err(e) => {
+            eprintln!("paved-services: {e}");
+            return ExitCode::from(2);
+        }
+    };
     let mut term = match signal(SignalKind::terminate()) {
         Ok(term) => term,
         Err(e) => {
@@ -30,7 +37,7 @@ async fn main() -> ExitCode {
             _ = tokio::signal::ctrl_c() => tracing::info!("SIGINT: stopping"),
         }
     };
-    match run(config, shutdown).await {
+    match run(config, indexer, shutdown).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("paved-services: {e}");

@@ -63,7 +63,7 @@ export const TEST_HEAP_MB: Record<string, number> = {
   "@paved/indexer": 384,
 };
 
-/** Paths outside packages/ that touch packages, as prefixes. */
+/** Paths outside packages/, or outside the package that reads them, that touch packages, as prefixes. */
 export const OUTSIDE: Array<{ prefix: string; packages: string[] }> = [
   { prefix: "contracts/abis/", packages: ["@paved/indexer", "@paved/chain", "@paved/game-core"] },
   { prefix: "contracts/deployments/", packages: ["@paved/indexer", "@paved/chain", "@paved/game-core"] },
@@ -76,6 +76,8 @@ export const OUTSIDE: Array<{ prefix: string; packages: string[] }> = [
   { prefix: "services/fixtures/", packages: ["@paved/chain", "@paved/game-core"] },
   // The differential scenarios of the two indexers (#1225): `differential.test.ts` replays them and checks their dumps.
   { prefix: "services/crates/indexer/tests/differential/", packages: ["@paved/indexer"] },
+  // The generated wire types (#1219): the TypeScript indexer's typecheck holds them against its api.ts.
+  { prefix: "packages/chain/src/wire.ts", packages: ["@paved/indexer"] },
 ];
 /** Root files every package reads: a change of one touches them all. */
 const EVERYTHING = ["bun.lock", "package.json", "turbo.json", "tsconfig.base.json"];
@@ -122,6 +124,8 @@ const SERVICES = [
   "contracts/deployments",
   "packages/indexer/src/events.ts",
   "packages/indexer/src/store.ts",
+  // The wire types' generated declaration (#1219), which the protocol crate's tests compare with its types.
+  "packages/chain/src/wire.ts",
 ];
 
 const under = (file: string, path: string) => file === path || file.startsWith(path.endsWith("/") ? path : `${path}/`);

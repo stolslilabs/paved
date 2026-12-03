@@ -57,6 +57,12 @@ test("the services' typed-data vectors run the Rust checks and touch chain and g
   assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core"]);
 });
 
+test("the generated wire types run the Rust checks and touch chain and the TypeScript indexer (#1219)", () => {
+  const p = at(["packages/chain/src/wire.ts"]);
+  assert.equal(p.services, true);
+  assert.deepEqual(p.touched, ["@paved/chain", "@paved/indexer"]);
+});
+
 test("a CORE change of the ABIs touches the indexer, chain and game-core, and reaches the app", () => {
   const p = at(["contracts/abis/Account.json", "contracts/src/systems/account.cairo"]);
   assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core", "@paved/indexer"]);

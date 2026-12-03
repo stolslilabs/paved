@@ -143,7 +143,7 @@ pub fn copies(plan: u8) -> u8 {
 
 /// `value % modulus` for a felt, in `u128` arithmetic (gas rule 5: no `u256`): with `value = high
 /// x 2^128 + low`, `(high % m) x (2^128 % m) + low % m`, each term under `m^2`.
-fn felt_mod(value: felt252, modulus: u128) -> u128 {
+pub fn felt_mod(value: felt252, modulus: u128) -> u128 {
     let (low, high) = halves(value);
     // 2^128 % m, as (2^128 - 1) % m + 1, reduced
     let unit = (0xffffffffffffffffffffffffffffffff_u128 % modulus + 1) % modulus;

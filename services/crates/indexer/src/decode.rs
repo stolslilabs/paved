@@ -197,7 +197,7 @@ fn renamed(data: &[String]) -> Result<(), String> {
 }
 
 /// A felt's 32 bytes, big-endian.
-fn number_bytes(value: &str) -> [u8; 32] {
+pub(crate) fn number_bytes(value: &str) -> [u8; 32] {
     let digits = felt(value).unwrap_or_default();
     let digits = format!("{:0>64}", digits.trim_start_matches("0x"));
     let mut out = [0u8; 32];

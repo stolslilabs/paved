@@ -1,12 +1,13 @@
 // The differential test of the two indexers (#1225): each scenario of services/crates/indexer/tests/differential/ is a
 // scripted chain (blocks mined, reorganised, the last L1-accepted block moved, the indexer settled in between), replayed
-// here through this indexer and its fake node; the status, the served block and the dump of every table must equal the
-// scenario's `.dump.json`. The Rust indexer replays the same scenarios through its own fake node and compares the same
-// file (services/crates/indexer/tests/differential.rs), so both databases are equal table for table.
+// here through this indexer and its fake node; the status (and the reason of a halt), the served block and the dump of
+// every table must equal the scenario's `.dump.json`. The Rust indexer replays the same scenarios through its own fake
+// node and compares the same file (services/crates/indexer/tests/differential.rs), so both databases are equal table for
+// table.
 //
 // `PAVED_WRITE_DIFFERENTIAL=1 bun run test --filter @paved/indexer -- differential` writes the dumps instead: a new
 // scenario, or a change of this indexer that the Rust one follows in the same pull request.
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { ev, type FakeEvent } from "./testing/fake-node.ts";
@@ -30,10 +31,52 @@ describe("the differential scenarios (#1225)", () => {
     test(file, async () => {
       const scenario = JSON.parse(readFileSync(`${DIR}${file}`, "utf8")) as Scenario;
       const { indexer } = await replay(scenario);
-      const outcome = { status: indexer.status, served: indexer.served?.number ?? null, tables: indexer.store.dump() };
+      const outcome = {
+        status: indexer.status,
+        reason: indexer.reason,
+        served: indexer.served?.number ?? null,
+        tables: indexer.store.dump(),
+      };
       const dumpFile = `${DIR}${file.replace(/\.json$/, ".dump.json")}`;
       if (WRITE) writeFileSync(dumpFile, `${JSON.stringify(outcome, null, 1)}\n`);
       expect(outcome).toEqual(JSON.parse(readFileSync(dumpFile, "utf8")));
+    });
+  }
+});
+
+// The scenarios recorded from the TypeScript tests (testing/record.ts, `PAVED_RECORD_SCENARIOS=1`): a file per test file,
+// one scenario per line; its dump holds the outcome of each, one per line.
+const RECORDED = `${DIR}recorded/`;
+const recorded = existsSync(RECORDED)
+  ? readdirSync(RECORDED)
+      .filter((file) => file.endsWith(".json") && !file.endsWith(".dump.json"))
+      .sort()
+  : [];
+
+describe("the scenarios recorded from the tests (#1225)", () => {
+  test("there are recorded scenarios", () => {
+    expect(recorded.length).toBeGreaterThan(0);
+  });
+
+  for (const file of recorded) {
+    test(file, async () => {
+      const scenarios = JSON.parse(readFileSync(`${RECORDED}${file}`, "utf8")) as Scenario[];
+      const outcomes = [];
+      for (const scenario of scenarios) {
+        const { indexer, late } = await replay(scenario);
+        // Every change a test made while the indexer read is made while this one reads.
+        expect(late, scenario.tests?.[0]).toBe(0);
+        outcomes.push({
+          status: indexer.status,
+          reason: indexer.reason,
+          served: indexer.served?.number ?? null,
+          rewinds: indexer.rewindCount,
+          tables: indexer.store.dump(),
+        });
+      }
+      const dumpFile = `${RECORDED}${file.replace(/\.json$/, ".dump.json")}`;
+      if (WRITE) writeFileSync(dumpFile, `[\n${outcomes.map((o) => JSON.stringify(o)).join(",\n")}\n]\n`);
+      expect(outcomes).toEqual(JSON.parse(readFileSync(dumpFile, "utf8")));
     });
   }
 });

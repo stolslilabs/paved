@@ -10,6 +10,10 @@ use core::dict::{Felt252Dict, Felt252DictTrait};
 use core::num::traits::Bounded;
 use paved::components::missions::MissionsComponent;
 use paved::constants::TASK_LEAGUE_REACHED;
+use paved::ports::herald::{
+    IHeraldDispatcher, IHeraldDispatcherTrait, IHeraldSafeDispatcher, IHeraldSafeDispatcherTrait,
+    Outcome, OutcomeTrait,
+};
 use paved::systems::account::{IAccountDispatcher, IAccountDispatcherTrait, Purse, PursePacking};
 use paved::systems::missions::{
     AchievementCobbles, AchievementCobblesPacking, CLAIM_LEAGUE, CLAIM_SEASON, DAILY, DAY,
@@ -1364,7 +1368,8 @@ fn test_cobbles_fuzz_ledger(seed: u64) {
 fn pvp_report(setup: ContractAddress, player: ContractAddress, time: u64, stars: u8) {
     start_cheat_block_timestamp_global(time);
     start_cheat_caller_address(setup, REPORTER());
-    IMissionsLeagueDispatcher { contract_address: setup }.report_pvp(player.into(), stars);
+    IHeraldDispatcher { contract_address: setup }
+        .report_outcome(player.into(), OutcomeTrait::attack(stars).pack(), 0);
     stop_cheat_caller_address(setup);
 }
 
@@ -1488,12 +1493,17 @@ fn test_cobbles_pvp_progress_packs_bit_for_bit() {
 #[feature("safe_dispatcher")]
 fn test_cobbles_report_pvp_by_a_reporter_only_and_saturates() {
     let setup = setup_alone();
-    let league = IMissionsLeagueSafeDispatcher { contract_address: setup };
+    let herald = IHeraldSafeDispatcher { contract_address: setup };
+    let three = OutcomeTrait::attack(3).pack();
     as_caller(setup, ANYONE());
-    assert_eq!(error_of(league.report_pvp(PLAYER().into(), 3)), 'Quest: not reporter');
+    assert_eq!(error_of(herald.report_outcome(PLAYER().into(), three, 0)), 'Quest: not reporter');
     stop_cheat_caller_address(setup);
     as_caller(setup, REPORTER());
-    assert_eq!(error_of(league.report_pvp(PLAYER().into(), 4)), 'Setup: invalid stars');
+    let four = OutcomeTrait::attack(4).pack();
+    assert_eq!(error_of(herald.report_outcome(PLAYER().into(), four, 0)), 'Setup: invalid stars');
+    // #1190: a mode not built yet is refused
+    let other = Outcome { mode: 2, ..Default::default() }.pack();
+    assert_eq!(error_of(herald.report_outcome(PLAYER().into(), other, 0)), 'Herald: invalid mode');
     stop_cheat_caller_address(setup);
     // Before week 0 there is no week: the day only
     pvp_report(setup, PLAYER(), DAY, 1);

@@ -2,8 +2,7 @@
 //! scenario of `tests/differential/` replayed, or none: a fresh indexer, still loading), a server's options, and requests
 //! with the TypeScript server's answers (`packages/indexer/src/golden.test.ts` records them). This server is started
 //! the same way, asked the same requests byte for byte over a socket, and must give the same status, the same headers
-//! a client reads and the same body, byte for byte. The tables the Rust store does not fill yet (`common::PORTED`) are
-//! taken from the scenario's TypeScript dump, so both servers read the same rows.
+//! a client reads and the same body, byte for byte. Both servers read the rows their own store wrote.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -18,6 +17,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use paved_chain::fake::FakeNode;
 use paved_indexer::api::{Api, Options, router};
 use paved_indexer::follow::Indexer;
+use paved_indexer::names::{Clocks, Limits, Lookup, Resolver};
 use paved_indexer::store::Store;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Map, Value, json};
@@ -64,9 +64,7 @@ async fn indexer(scenario: &Value, db: &TempDb) -> (Indexer, FakeNode) {
         Some(file) => {
             let path = root().join("crates/indexer/tests/differential").join(file);
             let text = std::fs::read_to_string(&path).unwrap();
-            let replayed = common::replay(&serde_json::from_str(&text).unwrap(), db.path()).await;
-            common::load_unported(&path, db.path());
-            replayed
+            common::replay(&serde_json::from_str(&text).unwrap(), db.path()).await
         }
         None => {
             let node = FakeNode::start(1).await;
@@ -122,6 +120,13 @@ fn send(addr: SocketAddr, request: &Value) -> Value {
     json!({ "status": status, "headers": ordered, "body": body })
 }
 
+fn now_ms() -> i64 {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    i64::try_from(since.as_millis()).unwrap()
+}
+
 async fn group_answers(group: &Value) {
     let db = TempDb::new();
     let (indexer, _node) = indexer(&group["scenario"], &db).await;
@@ -137,7 +142,27 @@ async fn group_answers(group: &Value) {
         rate: server["rate"].as_f64().unwrap(),
         burst: server["burst"].as_f64().unwrap(),
     };
-    let api = Arc::new(Api::new(indexer.serving(), reader, &options));
+    let mut api = Api::new(indexer.serving(), reader, &options);
+    // A names' resolver never flushed, over the group's cached usernames (as the recorder's).
+    if let Some(cached) = server["names"].as_object() {
+        let writer = Connection::open(db.path()).unwrap();
+        for (address, name) in cached {
+            writer
+                .execute(
+                    "INSERT INTO names (address, name, checked_at) VALUES (?, ?, ?)",
+                    rusqlite::params![address, name.as_str(), now_ms()],
+                )
+                .unwrap();
+        }
+        let never: Lookup = Arc::new(|_| Box::pin(std::future::pending()));
+        api = api.with_names(Arc::new(Resolver::new(
+            writer,
+            never,
+            Limits::default(),
+            Clocks::default(),
+        )));
+    }
+    let api = Arc::new(api);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let serving = tokio::spawn(

@@ -1,0 +1,566 @@
+{
+ "status": "halted",
+ "reason": "CreditSpent of 0x00000000000000000000000000000000000000000000000000000000000000a1 on game 2 in block 2 (transaction 1, event 0): no free game spawned for it",
+ "served": null,
+ "tables": {
+  "players": [
+   {
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "created_block": 1,
+    "created_time": 1000001
+   },
+   {
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000b2",
+    "created_block": 1,
+    "created_time": 1000001
+   }
+  ],
+  "games": [
+   {
+    "contract": "challenge",
+    "game_id": 1,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "mode": 1,
+    "spawn_day": 100,
+    "start_time": 1000000,
+    "price": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "spawned_block": 1,
+    "over": 0,
+    "score": null,
+    "day_id": null,
+    "end_time": null,
+    "over_block": null,
+    "over_tx": null,
+    "over_idx": null,
+    "token_id": 1
+   },
+   {
+    "contract": "challenge",
+    "game_id": 2,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "mode": 1,
+    "spawn_day": 100,
+    "start_time": 1000000,
+    "price": "0x0000000000000000000000000000000000000000000000000000000000000005",
+    "spawned_block": 1,
+    "over": 1,
+    "score": 10,
+    "day_id": 100,
+    "end_time": 1000500,
+    "over_block": 1,
+    "over_tx": 3,
+    "over_idx": 1,
+    "token_id": null
+   }
+  ],
+  "quests": [
+   {
+    "quest_id": 1,
+    "start_time": 0,
+    "end_time": 0,
+    "duration": 86400,
+    "period": 86400,
+    "tasks": "[{\"taskId\":1,\"total\":1}]",
+    "conditions": "[]",
+    "def_block": 1,
+    "def_tx": 0,
+    "def_idx": 0,
+    "def_time": 1000001,
+    "retired_block": 1,
+    "retired_tx": 8,
+    "retired_idx": 0,
+    "retired_time": 1000001
+   }
+  ],
+  "achievements": [
+   {
+    "achievement_id": 2,
+    "start_time": 0,
+    "end_time": 0,
+    "tasks": "[{\"taskId\":1,\"total\":1}]",
+    "points": 10,
+    "def_block": 1,
+    "def_tx": 0,
+    "def_idx": 1,
+    "def_time": 1000001,
+    "retired_block": null,
+    "retired_tx": null,
+    "retired_idx": null,
+    "retired_time": null
+   }
+  ],
+  "progress": [],
+  "podium": [],
+  "day_closes": [],
+  "purchases": [
+   {
+    "game_id": 3,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000b2",
+    "day": 100,
+    "stake": 1,
+    "price": "2000000",
+    "referrer": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "referral": "0",
+    "burned_quote": "1400000",
+    "burned": "107000000000000000000",
+    "margin": "600000",
+    "supply": "999893000000000000000000",
+    "factor": 10000,
+    "reference": "107000000000000000000",
+    "vault_paved": "45000000000000000000",
+    "purchased_block": 1,
+    "purchased_time": 1000001,
+    "score": 5000,
+    "expired": 0,
+    "recorded_block": 1,
+    "threshold": null,
+    "reward": null,
+    "settled_block": null
+   },
+   {
+    "game_id": 4,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000b2",
+    "day": 100,
+    "stake": 1,
+    "price": "2000000",
+    "referrer": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "referral": "0",
+    "burned_quote": "1400000",
+    "burned": "107000000000000000000",
+    "margin": "600000",
+    "supply": "999893000000000000000000",
+    "factor": 10000,
+    "reference": "107000000000000000000",
+    "vault_paved": "45000000000000000000",
+    "purchased_block": 1,
+    "purchased_time": 1000001,
+    "score": null,
+    "expired": null,
+    "recorded_block": null,
+    "threshold": null,
+    "reward": null,
+    "settled_block": null
+   }
+  ],
+  "economy_days": [
+   {
+    "day": 100,
+    "mean": 4215689,
+    "weight": 21,
+    "prior": 3980000,
+    "ema_after": 3500000,
+    "closed_block": 1,
+    "closed_time": 1000001
+   }
+  ],
+  "cobble_amounts": [],
+  "cobble_claims": [
+   {
+    "block": 1,
+    "tx": 4,
+    "idx": 1,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "kind": 1,
+    "id": 1,
+    "period": 100,
+    "cobbles": 200,
+    "balance": 200,
+    "time": 1000001
+   },
+   {
+    "block": 1,
+    "tx": 4,
+    "idx": 2,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "kind": 2,
+    "id": 2,
+    "period": 0,
+    "cobbles": 200,
+    "balance": 400,
+    "time": 1000001
+   }
+  ],
+  "credit_claims": [
+   {
+    "block": 1,
+    "tx": 4,
+    "idx": 0,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "kind": 1,
+    "period": 100,
+    "credits": 1,
+    "time": 1000001
+   }
+  ],
+  "credit_spends": [],
+  "packs": [
+   {
+    "block": 1,
+    "tx": 0,
+    "idx": 2,
+    "pack_id": 1,
+    "cobbles": 100,
+    "price": "5000000",
+    "active": 1,
+    "time": 1000001
+   },
+   {
+    "block": 1,
+    "tx": 0,
+    "idx": 3,
+    "pack_id": 2,
+    "cobbles": 50,
+    "price": "1000000",
+    "active": 0,
+    "time": 1000001
+   }
+  ],
+  "sales": [],
+  "pack_purchases": [],
+  "skin_prices": [
+   {
+    "block": 1,
+    "tx": 1,
+    "idx": 0,
+    "theme": 2,
+    "plan": 3,
+    "cobbles": 60,
+    "time": 1000001
+   },
+   {
+    "block": 1,
+    "tx": 1,
+    "idx": 1,
+    "theme": 5,
+    "plan": 5,
+    "cobbles": 0,
+    "time": 1000001
+   },
+   {
+    "block": 1,
+    "tx": 1,
+    "idx": 2,
+    "theme": 3,
+    "plan": 1,
+    "cobbles": 60,
+    "time": 1000001
+   }
+  ],
+  "skin_purchases": [
+   {
+    "block": 1,
+    "tx": 9,
+    "idx": 1,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "theme": 2,
+    "plan": 3,
+    "cobbles": 60,
+    "balance": 340,
+    "time": 1000001
+   }
+  ],
+  "skin_actives": [],
+  "cobble_spends": [
+   {
+    "block": 1,
+    "tx": 9,
+    "idx": 0,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "spender": "0x0000000000000000000000000000000000000000000000000000000000008888",
+    "reason": "0x00000000000000000000000000000000000000000000000000000000534b494e",
+    "cobbles": 60,
+    "balance": 340,
+    "time": 1000001
+   }
+  ],
+  "xp_gains": [
+   {
+    "block": 1,
+    "tx": 11,
+    "idx": 0,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "source": 1,
+    "xp": 10,
+    "total": 10,
+    "level": 1,
+    "time": 1000001
+   }
+  ],
+  "pvp_attacks": [
+   {
+    "attacker": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "id": 1,
+    "defender": "0x00000000000000000000000000000000000000000000000000000000000000b2",
+    "npc": 0,
+    "offer": 30,
+    "target": 1000,
+    "tiles": 20,
+    "opened_block": 1,
+    "opened_time": 1000001,
+    "status": 1,
+    "score": null,
+    "stars": null,
+    "gained": null,
+    "lost": null,
+    "finished_block": null,
+    "finished_time": null
+   },
+   {
+    "attacker": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "id": 2,
+    "defender": "0x00000000000000000000000000000000000000000000000000000000000000b2",
+    "npc": 0,
+    "offer": 30,
+    "target": 1000,
+    "tiles": 20,
+    "opened_block": 1,
+    "opened_time": 1000001,
+    "status": 2,
+    "score": 0,
+    "stars": 0,
+    "gained": 0,
+    "lost": 0,
+    "finished_block": 1,
+    "finished_time": 1000001
+   }
+  ],
+  "vault_claims": [],
+  "renames": [],
+  "events": [
+   {
+    "block": 1,
+    "tx": 0,
+    "idx": 0,
+    "source": "missions",
+    "name": "QuestDefined",
+    "keys": "[\"0xbd203e3a14bdd3d5beb88806108f68298bc7cb791fbb0f77228ed37d25d342\",\"0x1\"]",
+    "data": "[\"0x0\",\"0x0\",\"0x15180\",\"0x15180\",\"0x1\",\"0x1\",\"0x1\",\"0x0\"]"
+   },
+   {
+    "block": 1,
+    "tx": 0,
+    "idx": 1,
+    "source": "missions",
+    "name": "AchievementDefined",
+    "keys": "[\"0x32b151cdb815dd0c97e9fece01c4486afb57b6b329cabd458501d1828b9087c\",\"0x2\"]",
+    "data": "[\"0x0\",\"0x0\",\"0x1\",\"0x1\",\"0x1\",\"0xa\"]"
+   },
+   {
+    "block": 1,
+    "tx": 0,
+    "idx": 2,
+    "source": "account",
+    "name": "PackSet",
+    "keys": "[\"0x32624398ff637f1d0d67e48540c015df38ff5c7ad399cbc5916427bd89aaecc\",\"0x1\"]",
+    "data": "[\"0x64\",\"0x4c4b40\",\"0x1\"]"
+   },
+   {
+    "block": 1,
+    "tx": 0,
+    "idx": 3,
+    "source": "account",
+    "name": "PackSet",
+    "keys": "[\"0x32624398ff637f1d0d67e48540c015df38ff5c7ad399cbc5916427bd89aaecc\",\"0x2\"]",
+    "data": "[\"0x32\",\"0xf4240\",\"0x0\"]"
+   },
+   {
+    "block": 1,
+    "tx": 1,
+    "idx": 0,
+    "source": "avatar",
+    "name": "SkinPriced",
+    "keys": "[\"0x2ac440a2a51d69ade84a1bfd7b5ad94cc7a05d15d180dd0336ef37e6d2ff51\",\"0x2\",\"0x3\"]",
+    "data": "[\"0x3c\"]"
+   },
+   {
+    "block": 1,
+    "tx": 1,
+    "idx": 1,
+    "source": "avatar",
+    "name": "SkinPriced",
+    "keys": "[\"0x2ac440a2a51d69ade84a1bfd7b5ad94cc7a05d15d180dd0336ef37e6d2ff51\",\"0x5\",\"0x5\"]",
+    "data": "[\"0x0\"]"
+   },
+   {
+    "block": 1,
+    "tx": 1,
+    "idx": 2,
+    "source": "avatar",
+    "name": "SkinPriced",
+    "keys": "[\"0x2ac440a2a51d69ade84a1bfd7b5ad94cc7a05d15d180dd0336ef37e6d2ff51\",\"0x3\",\"0x1\"]",
+    "data": "[\"0x3c\"]"
+   },
+   {
+    "block": 1,
+    "tx": 2,
+    "idx": 0,
+    "source": "challenge",
+    "name": "GameSpawned",
+    "keys": "[\"0x23aecab57d4c962ace7a4c241f4bc6bff759bf3033dd9e9cafbd6d52d037cbf\",\"0x1\",\"0xa1\"]",
+    "data": "[\"0x1\",\"0x64\",\"0xf4240\",\"0x0\"]"
+   },
+   {
+    "block": 1,
+    "tx": 2,
+    "idx": 1,
+    "source": "collection",
+    "name": "Transfer",
+    "keys": "[\"0x99cd8bde557814842a3121e8ddfd433a539b8c9f14bf31ebf108d12e6196e9\",\"0x0\",\"0xa1\",\"0x1\",\"0x0\"]",
+    "data": "[]"
+   },
+   {
+    "block": 1,
+    "tx": 3,
+    "idx": 0,
+    "source": "challenge",
+    "name": "GameSpawned",
+    "keys": "[\"0x23aecab57d4c962ace7a4c241f4bc6bff759bf3033dd9e9cafbd6d52d037cbf\",\"0x2\",\"0xa1\"]",
+    "data": "[\"0x1\",\"0x64\",\"0xf4240\",\"0x5\"]"
+   },
+   {
+    "block": 1,
+    "tx": 3,
+    "idx": 1,
+    "source": "challenge",
+    "name": "GameOver",
+    "keys": "[\"0x165460ded86991fa560a0d331810f83651da90c5df6d4b61357c3b3807ff41c\",\"0x2\",\"0xa1\",\"0x64\"]",
+    "data": "[\"0x1\",\"0xa\",\"0xf4240\",\"0xf4434\"]"
+   },
+   {
+    "block": 1,
+    "tx": 4,
+    "idx": 0,
+    "source": "missions",
+    "name": "CreditClaimed",
+    "keys": "[\"0x383a2d8181b7ec95d5079f4231c90c86aa153896fb7ab63a896ccf430e8db83\",\"0xa1\"]",
+    "data": "[\"0x1\",\"0x64\",\"0x1\"]"
+   },
+   {
+    "block": 1,
+    "tx": 4,
+    "idx": 1,
+    "source": "missions",
+    "name": "CobblesClaimed",
+    "keys": "[\"0x89170db9c2641116541914b6336a6e60eca5a0dcbf03470a9d0a79f0c4f407\",\"0xa1\"]",
+    "data": "[\"0x1\",\"0x1\",\"0x64\",\"0xc8\",\"0xc8\"]"
+   },
+   {
+    "block": 1,
+    "tx": 4,
+    "idx": 2,
+    "source": "missions",
+    "name": "CobblesClaimed",
+    "keys": "[\"0x89170db9c2641116541914b6336a6e60eca5a0dcbf03470a9d0a79f0c4f407\",\"0xa1\"]",
+    "data": "[\"0x2\",\"0x2\",\"0x0\",\"0xc8\",\"0x190\"]"
+   },
+   {
+    "block": 1,
+    "tx": 5,
+    "idx": 0,
+    "source": "economy",
+    "name": "Purchased",
+    "keys": "[\"0x108fd41f25e5a4e9174b0757fec6dd6d559945a6485aabf4f313f524eda47fa\",\"0x3\",\"0xb2\"]",
+    "data": "[\"0x64\",\"0x1\",\"0x1e8480\",\"0x0\",\"0x0\",\"0x0\",\"0x0\",\"0x155cc0\",\"0x0\",\"0x5ccec5d16f6cc0000\",\"0x0\",\"0x927c0\",\"0x0\",\"0xd3bc4ee26fd6aa340000\",\"0x0\",\"0x2710\",\"0x5ccec5d16f6cc0000\",\"0x270801d946c940000\",\"0x0\"]"
+   },
+   {
+    "block": 1,
+    "tx": 5,
+    "idx": 1,
+    "source": "economy",
+    "name": "Recorded",
+    "keys": "[\"0x1c816cdc93166eeaadf0155d46178a5413a3ec651370b5432cf6a795b2c6f2b\",\"0x3\"]",
+    "data": "[\"0x1388\",\"0x0\"]"
+   },
+   {
+    "block": 1,
+    "tx": 6,
+    "idx": 0,
+    "source": "economy",
+    "name": "Purchased",
+    "keys": "[\"0x108fd41f25e5a4e9174b0757fec6dd6d559945a6485aabf4f313f524eda47fa\",\"0x4\",\"0xb2\"]",
+    "data": "[\"0x64\",\"0x1\",\"0x1e8480\",\"0x0\",\"0x0\",\"0x0\",\"0x0\",\"0x155cc0\",\"0x0\",\"0x5ccec5d16f6cc0000\",\"0x0\",\"0x927c0\",\"0x0\",\"0xd3bc4ee26fd6aa340000\",\"0x0\",\"0x2710\",\"0x5ccec5d16f6cc0000\",\"0x270801d946c940000\",\"0x0\"]"
+   },
+   {
+    "block": 1,
+    "tx": 7,
+    "idx": 0,
+    "source": "economy",
+    "name": "DayClosed",
+    "keys": "[\"0x93b4d3b1a2f7b9bb595d1bbc6bb190d53b74a7033b7a486c8bb209bb3ba601\",\"0x64\"]",
+    "data": "[\"0x405389\",\"0x15\",\"0x3cbae0\",\"0x3567e0\"]"
+   },
+   {
+    "block": 1,
+    "tx": 8,
+    "idx": 0,
+    "source": "missions",
+    "name": "QuestRetired",
+    "keys": "[\"0x21f9661e39da04df5737c84058200bd0d32dda38baf5c3740441e2da779539f\",\"0x1\"]",
+    "data": "[]"
+   },
+   {
+    "block": 1,
+    "tx": 9,
+    "idx": 0,
+    "source": "account",
+    "name": "CobblesSpent",
+    "keys": "[\"0x1ad0c21f8afcf3eb31debe7c9716a1912b46aa87861172f69812aa98dcd8e80\",\"0xa1\"]",
+    "data": "[\"0x8888\",\"0x534b494e\",\"0x3c\",\"0x154\"]"
+   },
+   {
+    "block": 1,
+    "tx": 9,
+    "idx": 1,
+    "source": "avatar",
+    "name": "SkinBought",
+    "keys": "[\"0x1504bdb1af5a1a70940716c0760caae6677faaf9755ade91ea41e0317b4a899\",\"0xa1\"]",
+    "data": "[\"0x2\",\"0x3\",\"0x3c\",\"0x154\"]"
+   },
+   {
+    "block": 1,
+    "tx": 10,
+    "idx": 0,
+    "source": "arena",
+    "name": "AttackOpened",
+    "keys": "[\"0x2909d8a7afad6e6107f210a316e6a96092a95bb3d19ccb447058bac92fab627\",\"0xa1\",\"0xb2\"]",
+    "data": "[\"0x1\",\"0x0\",\"0x1e\",\"0x3e8\",\"0x14\"]"
+   },
+   {
+    "block": 1,
+    "tx": 10,
+    "idx": 1,
+    "source": "arena",
+    "name": "AttackOpened",
+    "keys": "[\"0x2909d8a7afad6e6107f210a316e6a96092a95bb3d19ccb447058bac92fab627\",\"0xa1\",\"0xb2\"]",
+    "data": "[\"0x2\",\"0x0\",\"0x1e\",\"0x3e8\",\"0x14\"]"
+   },
+   {
+    "block": 1,
+    "tx": 10,
+    "idx": 2,
+    "source": "arena",
+    "name": "AttackFinished",
+    "keys": "[\"0x2b1e659d89bfd11f93b6e1e1142155e015d472611174797da36200e627b768b\",\"0xa1\",\"0xb2\"]",
+    "data": "[\"0x2\",\"0x7\",\"0x0\",\"0x0\",\"0x0\",\"0x0\",\"0x0\"]"
+   },
+   {
+    "block": 1,
+    "tx": 11,
+    "idx": 0,
+    "source": "missions",
+    "name": "XpGained",
+    "keys": "[\"0x34c7bcafa89e4a60b9f09ac3eb6b891e83e14dd4068bf8bbcf71ccb86647b0\",\"0xa1\"]",
+    "data": "[\"0x1\",\"0xa\",\"0xa\",\"0x1\"]"
+   }
+  ],
+  "blocks": [
+   {
+    "number": 1,
+    "hash": "0xb001002",
+    "parent": "0xb000001",
+    "commitments": "0xc000002,0xc000002,0xc000002,0xc000002",
+    "timestamp": 1000001
+   }
+  ]
+ }
+}

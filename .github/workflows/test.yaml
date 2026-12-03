@@ -76,9 +76,13 @@ jobs:
               - 'contracts/deployments/**'
               - 'packages/indexer/src/events.ts'
               - 'packages/indexer/src/store.ts'
+              # The wire types' generated declaration (#1219), compared with the protocol crate's types by its tests.
+              - 'packages/chain/src/wire.ts'
               - '.github/workflows/test.yaml'
             indexer:
               - 'packages/indexer/**'
+              # The generated wire types, checked against the indexer's api.ts by its typecheck (#1219).
+              - 'packages/chain/src/wire.ts'
               # The differential scenarios of the two indexers (#1225), replayed by differential.test.ts.
               - 'services/crates/indexer/tests/differential/**'
               # What the indexer reads from the contracts: the ABIs its decoders are tested against and the

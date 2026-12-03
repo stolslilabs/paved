@@ -5,6 +5,42 @@
     "interface_name": "paved::systems::matchmaker::IMatchmaker"
   },
   {
+    "type": "enum",
+    "name": "core::bool",
+    "variants": [
+      {
+        "name": "False",
+        "type": "()"
+      },
+      {
+        "name": "True",
+        "type": "()"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::systems::matchmaker::Match",
+    "members": [
+      {
+        "name": "opponent",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "offer",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "cost",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "started",
+        "type": "core::bool"
+      }
+    ]
+  },
+  {
     "type": "struct",
     "name": "paved::matchmaker::crowns::Settlement",
     "members": [
@@ -71,42 +107,6 @@
     ]
   },
   {
-    "type": "enum",
-    "name": "core::bool",
-    "variants": [
-      {
-        "name": "False",
-        "type": "()"
-      },
-      {
-        "name": "True",
-        "type": "()"
-      }
-    ]
-  },
-  {
-    "type": "struct",
-    "name": "paved::systems::matchmaker::Match",
-    "members": [
-      {
-        "name": "opponent",
-        "type": "core::starknet::contract_address::ContractAddress"
-      },
-      {
-        "name": "offer",
-        "type": "core::integer::u8"
-      },
-      {
-        "name": "cost",
-        "type": "core::integer::u8"
-      },
-      {
-        "name": "started",
-        "type": "core::bool"
-      }
-    ]
-  },
-  {
     "type": "interface",
     "name": "paved::systems::matchmaker::IMatchmaker",
     "items": [
@@ -151,11 +151,19 @@
           {
             "name": "attacker",
             "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "defender",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "playable",
+            "type": "core::bool"
           }
         ],
         "outputs": [
           {
-            "type": "(core::starknet::contract_address::ContractAddress, core::integer::u8)"
+            "type": "paved::systems::matchmaker::Match"
           }
         ],
         "state_mutability": "external"
@@ -178,18 +186,6 @@
             "type": "paved::matchmaker::crowns::Settlement"
           }
         ],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
-        "name": "cancel_match",
-        "inputs": [
-          {
-            "name": "attacker",
-            "type": "core::starknet::contract_address::ContractAddress"
-          }
-        ],
-        "outputs": [],
         "state_mutability": "external"
       },
       {
