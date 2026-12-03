@@ -1077,6 +1077,9 @@ moves are library calls to `Engine`, one per whole operation, and its class keep
   owner), local (`paved::ports`). `challenge.cairo` holds the component lines, the storage and events, the embedded
   entry points (one call each) and one implementation per port, so it left `LEGACY` too. The test-only pin of the dead
   fields (`DeadFieldsTrait`, read by `cold_paths_audit`) sits beside the component, re-exported at its old path.
+  Both components are also tested on hosts whose ports are all local (`mocks/challenge_host.cairo`,
+  `mocks/campaigns_host.cairo`; `tests::challenge_component`, `tests::campaigns_component`), and both hosts'
+  `set_engine_class` have a gas ceiling (`tests/gas.cairo`, z50 and z51).
   `HostableComponent` and `PlayableComponent` stay declared for their storage and events only (`upgrades.md`, "New
   live slots since the Engine class").
 - **The class hash** of each: the constructor's last argument and the owner's `set_engine_class`

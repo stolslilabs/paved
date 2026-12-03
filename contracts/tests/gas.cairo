@@ -42,7 +42,9 @@ use paved::components::schedulable::{
 };
 use paved::components::seasonable::{ISeasonableDispatcher, ISeasonableDispatcherTrait};
 use paved::constants::{self, CENTER};
-use paved::engine::{Board, BoardTile, MoveRandom, ReplayMove};
+use paved::engine::{
+    Board, BoardTile, IEngineHostDispatcher, IEngineHostDispatcherTrait, MoveRandom, ReplayMove,
+};
 use paved::estate::rules::hall_byte;
 use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
 use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
@@ -309,6 +311,11 @@ pub const CEILING_ENGINE_DISCARD: u128 = 2559458;
 pub const CEILING_ENGINE_FINISH: u128 = 1158757;
 pub const CEILING_ENGINE_REPLAY_38: u128 = 168026127;
 pub const CEILING_ENGINE_REPLAY_ONE_MOVE: u128 = 5663296;
+// z50 and z51 (#1211, A7): `set_engine_class` of `Challenge` and of `Story`, by the owner: the
+// class's `version` by library call, the slot written, `EngineClassSet`. Measured (test profile,
+// snforge 0.64.0: 379,430 and 381,730; release 292,360 and 292,860) + 5 %, rounded up.
+pub const CEILING_CHALLENGE_SET_ENGINE_CLASS: u128 = 398402;
+pub const CEILING_STORY_SET_ENGINE_CLASS: u128 = 400817;
 
 // The scores of the forest scenarios after their last move, checked against the oracle's walks by
 // `src/tests/differential.cairo` (D-18b).
@@ -2021,4 +2028,34 @@ fn test_gas_z49_estate() {
     let after = get_available_gas();
     assert(estate.slots == 9, 'Gas: 9 slots');
     report("z49_estate", before - after, CEILING_ESTATE);
+}
+
+/// z50. `Challenge.set_engine_class`, by the owner, to the `Engine` class it was deployed with.
+#[test]
+fn test_gas_z50_challenge_set_engine_class() {
+    let (_, systems, _) = setup::spawn_game(Mode::None);
+    let challenge = systems.challenge.contract_address;
+    let class: starknet::ClassHash = setup::engine_class().try_into().unwrap();
+    let host = IEngineHostDispatcher { contract_address: challenge };
+    start_cheat_caller_address(challenge, OWNER());
+    let before = get_available_gas();
+    host.set_engine_class(class);
+    let after = get_available_gas();
+    assert(host.engine_class() == class, 'Gas: class not set');
+    report("z50_challenge_set_engine_class", before - after, CEILING_CHALLENGE_SET_ENGINE_CLASS);
+}
+
+/// z51. `Story.set_engine_class`, by the owner, to the `Engine` class it was deployed with.
+#[test]
+fn test_gas_z51_story_set_engine_class() {
+    let engine = setup::engine_class();
+    let class = declare("Story").unwrap().contract_class();
+    let (story, _) = class.deploy(@array![OWNER().into(), 'MISSIONS', engine]).unwrap();
+    let host = IEngineHostDispatcher { contract_address: story };
+    start_cheat_caller_address(story, OWNER());
+    let before = get_available_gas();
+    host.set_engine_class(engine.try_into().unwrap());
+    let after = get_available_gas();
+    assert(host.engine_class() == engine.try_into().unwrap(), 'Gas: class not set');
+    report("z51_story_set_engine_class", before - after, CEILING_STORY_SET_ENGINE_CLASS);
 }

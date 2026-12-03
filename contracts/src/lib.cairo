@@ -196,6 +196,8 @@ pub mod structure {
 
 pub mod mocks {
     pub mod account;
+    pub mod campaigns_host;
+    pub mod challenge_host;
     pub mod drawer;
     pub mod engine_host;
     pub mod reentrant_token;
@@ -214,6 +216,8 @@ pub mod mocks {
 pub mod tests {
     pub mod arena;
     pub mod avatar;
+    pub mod campaigns_component;
+    pub mod challenge_component;
     pub mod challenge_vrf;
     pub mod collection;
     pub mod deck_walk;
