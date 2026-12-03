@@ -1505,6 +1505,42 @@ Events of `Account` (`ShopComponent`, a flat variant), beside the purse's `Cobbl
 
 The indexer knows it by name and skips it (`IGNORED`); it applies the `CobblesSpent` emitted with it.
 
+## The village v2 (#1189, Contracts v2 B5): layouts round the Town Hall (`Village`); the v1 village removed
+
+Built from `docs/architecture/village-v2.md`, sections 6 to 12. Not deployed yet. `save_layout` and `activate_layout` act for
+their caller (`player_id` the caller's address). A save reads `Account`'s estate (`IEstate::estate`, one call) and lays the
+layout on the `Engine` class (one library call); an activation calls nothing.
+
+### `Village` (`paved::systems::village::IVillage`, impl `VillageImpl`; `IVillageAdmin`, `IEngineHost`)
+
+| Entry point | Who | What | Errors |
+|---|---|---|---|
+| `constructor(owner, estate, engine_class)` | deployment | `estate`: the `Account` a layout is checked against; `engine_class`: the class of `Engine` | `'Village: address is zero'`, `'Engine: class is zero'`, `'Engine: wrong class'` |
+| `save_layout(slot: u8, tiles: Span<felt252>) -> u32` | any account | its layout saved into `slot` (0 to 2), its score returned. `tiles`: the tiles packed nine a felt (25 bits each: plan [0, 8), orientation [8, 11), x + 64 [11, 18), y + 64 [18, 25), cells relative to the Town Hall's south-west cell; five in the low `u128` half, four in the high one), in the canonical order (a breadth-first walk from the Town Hall's four cells, neighbours north, east, south, west: game-core's `buildOrder`). Saving the active slot changes what attackers face at once | `'Village: not a slot'`, `'Village: bad packing'`, `'Village: not founded'`, `'Village: slot locked'`, `'Village: too many tiles'`, `'Village: invalid plan'`, `'Village: invalid orientation'`, `'Village: town hall cell'`, `'Village: duplicate cell'`, `'Village: not held'`, `'Village: not connected'`, `'Tile: cannot place'`, `'Village: out of order'` (the order: section 8 of the note) |
+| `activate_layout(slot: u8)` | any account | `slot` made its active layout | `'Village: not a slot'`, `'Village: slot empty'` |
+| `layout(player_id: felt252, slot: u8) -> Layout` (view) | anyone | `Layout { slot: u8, tiles: u8, slots: u8 (the Town Hall's at the save; 0: none saved), score: u32, packed: Span<felt252> }` | |
+| `active_layout(player_id: felt252) -> Layout` (view) | anyone | the active slot's layout: what an attack faces | |
+| `set_estate(estate)`, `estate()` | the owner; anyone | the `Account` read | `'Ownable: caller is not owner'`, `'Village: address is zero'` |
+| `set_engine_class(class_hash)`, `engine_class()` | the owner; anyone | as `Story`'s (#1211) | as `Story`'s |
+
+Events of `Village` (`LayoutComponent`, flat variants; `EngineHostComponent`'s `EngineClassSet`):
+
+| Event | Keys | Data |
+|---|---|---|
+| `LayoutSaved` | `player_id: felt252` | `slot: u8`, `tiles: u8`, `slots: u8`, `score: u32`, `active: bool` (the slot is the active one), `packed: Span<felt252>` |
+| `LayoutActivated` | `player_id: felt252` | `slot: u8` |
+| `EstateSet` | | `estate: ContractAddress` |
+
+The founding is `Account.found()` then `Village.save_layout(0, starter)` in one multicall (the starter layout the address
+picks, `rules/starters.ts`). No deployment and no indexer reads `Village` yet.
+
+**Removed**: v1's `found`, `buy_parcel`, `demolish`, `place`, `village`, `cells`, `tiles`, `is_owned`, `parcel_of`,
+`parcel_price`, `parcel_level`, `next_demolition`, `set_purse`, `purse`, `set_max_cells`, `max_cells`, `set_placer`,
+`is_placer`, and their events (`VillageFounded`, `ParcelBought`, `TilePlaced`, `TileDemolished`, `PurseSet`, `MaxCellsSet`,
+`PlacerSet`). `Arena`'s `Attack` loses `parcels` (bits [48, 56) of its slot are free), and its moves no longer check a
+territory (`'Arena: outside territory'` is gone): the board is the defender's Town Hall, the deck its active layout's plans.
+`@paved/chain` keeps frozen copies of the v1 `Village` and `Arena` ABIs (`packages/chain/src/legacy/`) for the v1 client.
+
 ## Breaking change #1211 (Contracts v2 A7): `Challenge` and `Story` on the `Engine` class
 
 `Challenge` and `Story` run their moves through `Engine`, a declared class reached by library call

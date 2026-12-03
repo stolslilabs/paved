@@ -12,9 +12,8 @@
 
 use starknet::ContractAddress;
 
-/// The most tiles a deck holds: every placed tile of the largest territory (`Village`'s
-/// `MAX_CELLS_LIMIT` of 100 cells, the starter's excluded), within the 128 cards of
-/// `draw_from_bitmap`.
+/// The most tiles a deck holds, within the 128 cards of `draw_from_bitmap`: above the 26 tiles of
+/// the largest layout (#1189, B5) and the ceil(1.15 x 27) = 32 of the attack v2's deck (#1190).
 pub const MAX_DECK: u32 = 99;
 /// The plans of a deck held by one storage page, a byte each.
 pub const PAGE_PLANS: u32 = 31;

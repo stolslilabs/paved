@@ -1,7 +1,7 @@
 // The village's territory on the off-chain engine (#640, `docs/architecture/village-territory.md`): the territory
-// mask, the parcel rule, forced placement, and the parity with `Village` (`contracts/src/systems/village.cairo`):
-// `fixtures/village-parity.json` is replayed here, and its steps are the ones `test_village_parity` replays in
-// snforge (`contracts/src/tests/village.cairo`, `parity_steps`), checked below by reading that file.
+// mask, the parcel rule, forced placement, and `fixtures/village-parity.json` replayed. Its steps were the ones snforge
+// replayed on v1's `Village` (`parity_steps`), which left the contracts with #1189 (the village v2: layouts round the Town
+// Hall, `__tests__/village-parity.test.ts`); they stay the v1 client's own regression until that client goes.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -40,7 +40,6 @@ interface Step {
 }
 
 const FIXTURE = resolve(__dirname, "fixtures/village-parity.json");
-const CAIRO = resolve(__dirname, "../../../contracts/src/tests/village.cairo");
 const steps = (JSON.parse(readFileSync(FIXTURE, "utf8")) as { steps: Step[] }).steps;
 
 describe("village parity", () => {
@@ -78,32 +77,6 @@ describe("village parity", () => {
   it("holds the chain codes of its plans", () => {
     const codes = Object.values(PlanType);
     for (const step of steps.filter((s) => s.action === "place")) expect(codes.indexOf(step.plan as PlanType)).toBe(step.code);
-  });
-
-  it("is the list snforge replays (`parity_steps` of contracts/src/tests/village.cairo)", () => {
-    const source = readFileSync(CAIRO, "utf8");
-    const body = source.slice(source.indexOf("fn parity_steps"), source.indexOf("// End of parity_steps"));
-    const calls = [...body.matchAll(/\b(place|refused|buy|buy_refused|demolish|demolish_refused)\(([^)]*)\)/g)].map(([, name, args]) => {
-      const values = (args as string).split(",").map((a) => a.trim());
-      const n = (i: number) => Number(values[i]);
-      const text = (i: number) => (values[i] as string).replace(/^'|'$/g, "");
-      switch (name) {
-        case "place":
-          return { action: "place", code: n(0), orientation: n(1), x: n(2), y: n(3), points: n(4), score: n(5) };
-        case "refused":
-          return { action: "place", code: n(0), orientation: n(1), x: n(2), y: n(3), refusal: text(4) };
-        case "buy":
-          return { action: "buy", x: n(0), y: n(1), parcel: n(2) };
-        case "demolish":
-          return { action: "demolish", x: n(0), y: n(1), price: n(2), score: n(3) };
-        case "demolish_refused":
-          return { action: "demolish", x: n(0), y: n(1), refusal: text(2) };
-        default:
-          return { action: "buy", x: n(0), y: n(1), refusal: text(2) };
-      }
-    });
-    const expected = steps.map(({ plan: _plan, code, ...rest }) => (code === undefined ? rest : { code, ...rest }));
-    expect(calls).toEqual(expected);
   });
 });
 

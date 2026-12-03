@@ -1,8 +1,8 @@
 /** The PvP attacks (#643, `docs/architecture/pvp-attacks.md`): `Arena`'s writes and the shapes of its views. */
 import { describe, expect, test } from "vitest";
-import arenaAbi from "../../../contracts/abis/Arena.json";
+import arenaAbi from "../src/legacy/arena-v1.abi.json";
 import matchmakerAbi from "../../../contracts/abis/Matchmaker.json";
-import villageAbi from "../../../contracts/abis/Village.json";
+import villageAbi from "../src/legacy/village-v1.abi.json";
 import {
   ATTACK_DECK_FIELDS,
   ATTACK_FIELDS,
