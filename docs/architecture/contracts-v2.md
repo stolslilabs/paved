@@ -322,7 +322,7 @@ impl, an impl `of <Name>Port<ContractState>`, `#[external(v0)]`, `#[constructor]
 visibility (`pub`, `pub(crate)`, ...) or qualifier (`const`, `extern`) (comments and strings removed first;
 declarations of traits ignored). It found **175 such functions in 11 of the 13 system
 files** at A1 (`Setup` 51, `Economy` 22, `Story` 17, `Vault` 16, `Arena` 15, `Matchmaker` 14, `Village` 13, `Challenge` 10,
-`Collection` 8, `Rewards` 8, `Avatar` 1); `Setup` passes since #1181 (A3), which left 124 in 10; `Setup` is gone and `Avatar` passes since #1182 (A4), which leaves 123 in 9; `Story` and `Challenge` pass since #1211 (A7), which leaves 7. Those 7 are listed in the script's `LEGACY`, each with the issue that thins
+`Collection` 8, `Rewards` 8, `Avatar` 1); `Setup` passes since #1181 (A3), which left 124 in 10; `Setup` is gone and `Avatar` passes since #1182 (A4), which leaves 123 in 9; `Story` and `Challenge` pass since #1211 (A7), which leaves 7; `Rewards` went with #1187 (B3) and `Village` passes since #1189 (B5), which leaves 5. Those 5 are listed in the script's `LEGACY`, each with the issue that thins
 it where one is planned. Every other system file, and every new one, is checked. The check also fails when a listed
 file passes or no longer exists, so the list only shrinks: the pull request that thins a file removes its line. It
 cannot see a rule written inside an entry point's body; the review does.
@@ -551,6 +551,21 @@ chest" of section 5's calls is as built (0 calls between the game's contracts, t
   issue's `open_chest(index)` let a player send a revealed word to the chest of its choice (`village-rewards.md`, section 4). Every game over reporting to `Missions` 45,780 less (no v1 `rewards`
   read). A grant with no chest (z22) 471,828 -> 496,418 (release 289,138): the chest's code moves it though rank 0 returns at
   once (`village-rewards.md`, section 9).
+
+## 13. The village v2 in `Village` (B5, #1189)
+
+`LayoutComponent` (`components/layout.cairo`, its rules and packing in `contracts/src/village/`) and `EngineHostComponent` in
+`Village`; the ports `Estate` (remote, `Account`), `Replay` (local, the `Engine` class) and `Access`. The row "save or activate
+a layout" of section 5's calls is as built: a save makes 1 call (`Account.estate`) and one library call (`Engine.replay`), an
+activation none, a test proving both. The v1 village (parcels, placers, demolition) is gone, with `Arena`'s territory check and
+its snapshot's parcels; `Arena` reads `Village.active_layout` once per start. `village.cairo` left the system-file check's
+legacy list. The design, the order check and its proof, the parity and the measures are in `docs/architecture/village-v2.md`,
+sections 6 to 12.
+
+- **Sizes** (release CASM, main `bc65c550b` against this change): `Village` 58,019 -> 10,827 (13.2 % of the cap; the map's
+  54,000 assumed the engine compiled in); `Arena` 65,383 -> 65,940.
+- **Gas** (test profile; release): a save of 8, 16 and 26 tiles 52,456,284 (25,601,902), 89,668,415 (43,560,271) and
+  147,825,940 (71,793,891); an activation 285,970 (216,110); the `active_layout` view of 26 tiles 478,949 (306,109).
 
 ## How it was measured
 
