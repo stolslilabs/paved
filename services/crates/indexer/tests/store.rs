@@ -213,3 +213,51 @@ fn another_schema_or_deployment_is_refused() {
     rebuilt.configure(&moved).unwrap();
     assert_eq!(rebuilt.meta("schema").unwrap().as_deref(), Some(SCHEMA_VERSION));
 }
+
+/// A halt is kept in the database: a restart stays halted even when the node has since replaced the block it halted
+/// on, until a rebuild.
+#[tokio::test]
+async fn a_halt_survives_a_restart_on_a_changed_chain_until_a_rebuild() {
+    let node = played().await;
+    node.with(|n| n.mine(vec![vec![event(Source::Challenge, "NotAnEvent", &[1], &[])]]));
+    let file = File::new("kept-halt");
+    let mut first = indexer(&node, &file, false);
+    first.settle().await.unwrap();
+    assert_eq!(first.status, Status::Halted);
+    let reason = first.reason.clone();
+    drop(first);
+
+    node.with(|n| n.reorg(1, vec![vec![]], false));
+    let mut again = indexer(&node, &file, false);
+    assert_eq!(again.status, Status::Halted, "halted from the start");
+    assert_eq!(again.reason, reason);
+    again.settle().await.unwrap();
+    assert_eq!(again.status, Status::Halted);
+    assert_eq!(again.blocks_applied, 0);
+    drop(again);
+
+    let mut rebuilt = indexer(&node, &file, true);
+    assert_eq!(rebuilt.status, Status::Loading);
+    rebuilt.settle().await.unwrap();
+    assert_eq!(rebuilt.status, Status::Ok);
+    assert_eq!(rebuilt.served.as_ref().map(|b| b.number), Some(node.with(|n| n.tip())));
+}
+
+/// A known event whose payload is not its members' halts before anything of its block is stored.
+#[tokio::test]
+async fn a_malformed_known_event_halts() {
+    let node = FakeNode::start(1).await;
+    node.with(|n| n.mine(vec![vec![event(Source::Challenge, "GameSpawned", &[], &[])]]));
+    let file = File::new("malformed");
+    let mut indexer = indexer(&node, &file, false);
+    indexer.settle().await.unwrap();
+    assert_eq!(indexer.status, Status::Halted);
+    assert!(
+        indexer.reason.contains("GameSpawned: game_id is missing"),
+        "{}",
+        indexer.reason
+    );
+    assert!(indexer.served.is_none());
+    assert!(indexer.store().tip().unwrap().is_none());
+    assert_eq!(indexer.store().dump().unwrap()["events"], serde_json::json!([]));
+}

@@ -331,6 +331,15 @@ impl Store {
         Ok(self.db.prepare_cached(sql)?.query_row(params, header).optional()?)
     }
 
+    /// The reason of a halt, kept until the database is rebuilt; None when the indexer is not halted.
+    pub fn halted(&self) -> Result<Option<String>> {
+        self.meta("halted")
+    }
+
+    pub fn set_halted(&self, reason: &str) -> Result<()> {
+        Self::set_meta(&self.db, "halted", reason)
+    }
+
     /// The highest block checked against the node after it was applied; -1 when none is.
     pub fn checked(&self) -> Result<i64> {
         Ok(self.meta("checked")?.and_then(|n| n.parse().ok()).unwrap_or(-1))

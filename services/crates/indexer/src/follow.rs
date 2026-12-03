@@ -25,6 +25,7 @@ use paved_chain::reader::{Chain, Header, RawEvent};
 use paved_chain::rpc::BLOCK_NOT_FOUND;
 use tokio::sync::watch;
 
+use crate::decode;
 use crate::store::{self, Applied, Config, Store};
 
 /// The default widest range of a catch-up step (blocks).
@@ -168,10 +169,15 @@ impl Indexer {
     /// The indexer of `store`, configured for `config` (a database built for another one is refused).
     pub fn new(chain: Chain, mut store: Store, config: &Config, options: Options) -> store::Result<Self> {
         store.configure(config)?;
+        let halted = store.halted()?;
         let range = if options.depth == Depth::L1 { options.range } else { 0 };
         Ok(Indexer {
-            status: Status::Loading,
-            reason: String::new(),
+            status: if halted.is_some() {
+                Status::Halted
+            } else {
+                Status::Loading
+            },
+            reason: halted.unwrap_or_default(),
             served: None,
             chain_tip: None,
             blocks_applied: 0,
@@ -209,8 +215,12 @@ impl Indexer {
         tracing::info!(status = status.name(), reason, "status");
     }
 
-    /// Stops following for good: every answer is `halted`, with the reason.
+    /// Stops following for good: every answer is `halted`, with the reason. The halt is kept in the database, so a
+    /// restart stays halted, whatever the node says then, until a human rebuilds it (`Store::open` with `rebuild`).
     pub fn halt(&mut self, reason: &str) {
+        if let Err(error) = self.store.set_halted(reason) {
+            tracing::error!(%error, "the halt could not be kept in the database");
+        }
         self.set_status(Status::Halted, reason);
     }
 
@@ -651,12 +661,19 @@ fn bad(text: String) -> StepError {
 fn decoded(block: &Header, raws: &[RawEvent]) -> Result<Vec<Applied>, StepError> {
     let mut events = Vec::with_capacity(raws.len());
     for raw in raws {
-        match route(raw.source, raw.keys.first().map(String::as_str)) {
+        let routed = route(raw.source, raw.keys.first().map(String::as_str)).map_err(|error| error.to_string());
+        let checked = routed.and_then(|event| match event {
+            Some(event) => decode::check(event, &raw.keys, &raw.data)
+                .map(|indexed| indexed.then_some(event))
+                .map_err(|error| error.to_string()),
+            None => Ok(None), // known, not indexed (or a Tutorial token's mint)
+        });
+        match checked {
             Ok(Some(event)) => events.push(Applied {
                 raw: raw.clone(),
                 event,
             }),
-            Ok(None) => {} // known, not indexed
+            Ok(None) => {}
             Err(error) => {
                 return Err(StepError::Halt(format!(
                     "undecodable event of {} in block {} (transaction {}, event {}): {error}",

@@ -12,12 +12,13 @@ import { describe, expect, test } from "vitest";
 import { Chain } from "./chain.ts";
 import { Indexer, type Depth } from "./indexer.ts";
 import { Store } from "./store.ts";
-import { ACCOUNT, CHALLENGE, COLLECTION, ECONOMY, FakeNode, MISSIONS, unknownEvent, type FakeTransaction } from "./testing/fake-node.ts";
+import { ACCOUNT, CHALLENGE, COLLECTION, ECONOMY, FakeNode, MISSIONS, ev, unknownEvent, type FakeEvent, type FakeTransaction } from "./testing/fake-node.ts";
 import { CONFIG, settle } from "./testing/setup.ts";
-import type { Source } from "./events.ts";
+import { DecodeError, SELECTORS, decode, type Source } from "./events.ts";
 
 const DIR = fileURLToPath(new URL("../../../services/crates/indexer/tests/differential/", import.meta.url));
 const WRITE = process.env.PAVED_WRITE_DIFFERENTIAL === "1";
+const VECTORS = `${DIR}vectors/decode.json`;
 
 type Event = { source: Source; name: string; keys: string[]; data: string[] };
 type Block = Event[][];
@@ -82,4 +83,87 @@ describe("the differential scenarios (#1225)", () => {
       expect(outcome).toEqual(JSON.parse(readFileSync(dumpFile, "utf8")));
     });
   }
+});
+
+// The payload check (services/crates/indexer/src/decode.rs, tests/decode.rs): one event of each indexed name, as the fake
+// node's builders write it, then the same event one member short, one long, and with each felt as wide as u64 and u128 (a
+// type's bound); with this decoder's verdict. The Rust indexer must give the same verdict for each.
+const A = 0xa1n;
+const SAMPLES: FakeEvent[] = [
+  ev.spawned("challenge", 1, A),
+  ev.over("challenge", 1, A, 50),
+  ev.economySet(),
+  ev.collectionSet(),
+  ev.questDefined(3, { tasks: [[1, 5], [2, 7]], conditions: [4] }),
+  ev.questProgressed(A, 1, 2),
+  ev.questRetired(3),
+  ev.achievementDefined(4, { tasks: [[3, 1]] }),
+  ev.achievementProgressed(A, 3, 1),
+  ev.achievementRetired(4),
+  ev.questCobblesSet(3, 5),
+  ev.achievementCobblesSet(4, 2),
+  ev.cobblesClaimed(A, 1, 3, 20, 5, 5),
+  ev.creditClaimed(A, 1, 20, 1),
+  ev.creditSpent(A, 2, 0),
+  ev.packSet(1, 100, 5_000_000n),
+  ev.packBought(A, 1, 100, 5_000_000n, 0, 105),
+  ev.skinPriced(2, 3, 60),
+  ev.skinBought(A, 2, 3, 60, 45),
+  ev.skinsActivated(A, 0x0302n),
+  ev.cobblesSpent(A, 0x8888, 0x534b494en, 9, 87),
+  ev.xpGained(A, 1, 10, 30, 1),
+  ev.sold(A),
+  ev.purchased(5, A),
+  ev.recorded(5, 4000, true),
+  ev.dayClosed(100),
+  ev.settled(5, A),
+  ev.minted(A, 7),
+  ev.minted(A, 2n ** 32n + 5n),
+  ev.attackOpened(A, 0xb2, 1),
+  ev.attackFinished(A, 0xb2, 1, { score: 30, stars: 2, gained: 5, lost: 1 }),
+  ev.attackSkipped(A, 0xb2, 2),
+  ev.vaultClaimed(A, 10n ** 6n),
+  ev.vaultCollected(A, 0xb2, 10n ** 6n),
+  ev.renamed(A, "ada", 5, 1),
+  ev.built("challenge", 1),
+];
+
+function verdict(event: FakeEvent): "indexed" | "skipped" | "refused" {
+  try {
+    return decode(event.source, event.keys, event.data) === null ? "skipped" : "indexed";
+  } catch (error) {
+    if (error instanceof DecodeError) return "refused";
+    throw error;
+  }
+}
+
+function vectors() {
+  const wide = (bits: number) => `0x${(1n << BigInt(bits)).toString(16)}`;
+  const out: { case: string; source: Source; keys: string[]; data: string[]; verdict: string }[] = [];
+  const add = (label: string, event: FakeEvent) => out.push({ case: label, ...event, verdict: verdict(event) });
+  for (const event of SAMPLES) {
+    const name = Object.entries(SELECTORS).find(([, selector]) => selector === event.keys[0])?.[0] ?? event.keys[0]!;
+    add(`${name} as built`, event);
+    if (event.data.length > 0) add(`${name} one datum short`, { ...event, data: event.data.slice(0, -1) });
+    if (event.keys.length > 1) add(`${name} one key short`, { ...event, keys: event.keys.slice(0, -1) });
+    add(`${name} one datum long`, { ...event, data: [...event.data, "0x0"] });
+    add(`${name} one key long`, { ...event, keys: [...event.keys, "0x0"] });
+    for (const bits of [64, 128]) {
+      event.keys.forEach((_, i) => {
+        if (i > 0) add(`${name} key ${i} as 2^${bits}`, { ...event, keys: event.keys.map((k, j) => (j === i ? wide(bits) : k)) });
+      });
+      event.data.forEach((_, i) =>
+        add(`${name} datum ${i} as 2^${bits}`, { ...event, data: event.data.map((d, j) => (j === i ? wide(bits) : d)) }),
+      );
+    }
+  }
+  return out;
+}
+
+describe("the payload check's vectors (#1225)", () => {
+  test("each vector keeps this decoder's verdict", () => {
+    const out = vectors();
+    if (WRITE) writeFileSync(VECTORS, `${JSON.stringify(out, null, 1)}\n`);
+    expect(out).toEqual(JSON.parse(readFileSync(VECTORS, "utf8")));
+  });
 });
