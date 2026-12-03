@@ -9,7 +9,8 @@
 //! The bodies are written key by key in the TypeScript server's order, so both give the same bytes: the golden answers of
 //! `tests/differential/api/` hold the TypeScript server's, and `tests/api.rs` asks this one the same.
 //!
-//! This first part of #1226 serves the frame and `GET /v1/head`; `route` takes the other routes as they are ported.
+//! The first part of #1226 served the frame and `GET /v1/head`, the second the player's routes (`players`); `route`
+//! takes the tournament, definitions, names and game routes with the third.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -50,19 +51,22 @@ pub struct Answer {
 #[derive(Debug)]
 pub struct BadRequest(pub String);
 
-/// What fails while answering (500).
+/// What stops an answer: a failure while answering (500), or the one row a route names missing (404, never kept).
 #[derive(Debug)]
-pub struct Failure(pub String);
+pub enum Failure {
+    Internal(String),
+    NotFound(&'static str),
+}
 
 impl From<rusqlite::Error> for Failure {
     fn from(error: rusqlite::Error) -> Self {
-        Failure(error.to_string())
+        Failure::Internal(error.to_string())
     }
 }
 
 impl From<serde_json::Error> for Failure {
     fn from(error: serde_json::Error) -> Self {
-        Failure(error.to_string())
+        Failure::Internal(error.to_string())
     }
 }
 
@@ -198,10 +202,44 @@ pub fn parameters(query: &str, required: &[&str], optional: &[&str]) -> Result<H
 /// A read made as of the served block: the rows of an answer, a JSON object.
 pub type Read = Box<dyn FnOnce(&Connection, &Header) -> Result<String, Failure> + Send>;
 
-/// The read of a route other than `/v1/head`, its parameters checked; None when there is no such route. The routes
-/// come with the next parts of #1226.
-fn route(_path: &str, _query: &str) -> Result<Option<Read>, BadRequest> {
-    Ok(None)
+/// A whole number in `[min, max]`, decimal, without sign or leading zeros (at most 16 digits, read as a JavaScript
+/// number is).
+pub fn integer(value: Option<&str>, name: &str, min: u64, max: u64) -> Result<u64, BadRequest> {
+    let whole = |v: &str| {
+        v == "0" || ((1..=16).contains(&v.len()) && !v.starts_with('0') && v.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let Some(value) = value.filter(|v| whole(v)) else {
+        return Err(BadRequest(format!("{name} must be a whole number")));
+    };
+    let number = js_number(value);
+    if number < min || number > max {
+        return Err(BadRequest(format!("{name} must be from {min} to {max}")));
+    }
+    Ok(number)
+}
+
+/// A decimal string of at most 16 digits as `Number` reads it: above 2^53 it is rounded to a double.
+pub fn js_number(digits: &str) -> u64 {
+    digits.parse::<f64>().map_or(0, |n| n as u64)
+}
+
+/// Page sizes: the default, and the cap.
+pub const LIMIT_DEFAULT: u64 = 20;
+pub const LIMIT_MAX: u64 = 100;
+
+/// The `limit` of a page: 20 when not given.
+pub fn limit_of(value: Option<&str>) -> Result<u64, BadRequest> {
+    value.map_or(Ok(LIMIT_DEFAULT), |v| integer(Some(v), "limit", 1, LIMIT_MAX))
+}
+
+/// The read of a route other than `/v1/head`, its parameters checked; None when there is no such route. The player's
+/// routes are here (the second part of #1226); the tournament, definitions, names and game routes come with the third.
+fn route(path: &str, query: &str) -> Result<Option<Read>, BadRequest> {
+    let parts: Vec<&str> = path.split('/').collect();
+    match parts.as_slice() {
+        ["", "v1", "players", ..] => crate::players::route(&parts, query),
+        _ => Ok(None),
+    }
 }
 
 // --- R6: answers kept for the served block ------------------------------------------------------------
@@ -327,7 +365,9 @@ impl Api {
         };
         match self.answer(&serving, &path, &query) {
             Ok(answer) => answer,
-            Err(Failure(error)) => {
+            // A read finds its row missing: 404, as the TypeScript server's `NotFound`.
+            Err(Failure::NotFound(error)) => refusal(&serving, 404, error),
+            Err(Failure::Internal(error)) => {
                 tracing::warn!(%error, path, "an answer failed");
                 refusal(&serving, 500, "internal error")
             }

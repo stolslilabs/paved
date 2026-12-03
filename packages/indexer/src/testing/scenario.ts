@@ -5,7 +5,7 @@ import { Chain } from "../chain.ts";
 import type { Source } from "../events.ts";
 import { Indexer, type Depth } from "../indexer.ts";
 import { Store } from "../store.ts";
-import { ACCOUNT, CHALLENGE, COLLECTION, ECONOMY, FakeNode, MISSIONS, unknownEvent, type FakeTransaction } from "./fake-node.ts";
+import { ACCOUNT, ARENA, AVATAR, CHALLENGE, COLLECTION, ECONOMY, FakeNode, MISSIONS, VAULT, unknownEvent, type FakeTransaction } from "./fake-node.ts";
 import { CONFIG, settle } from "./setup.ts";
 
 type Event = { source: Source; name: string; keys: string[]; data: string[] };
@@ -19,7 +19,15 @@ type Step =
   | { settle: true };
 export type Scenario = {
   about: string;
-  options: { depth: number | "l1"; range?: number; concurrency?: number; batch?: number; recheck?: number };
+  options: {
+    depth: number | "l1";
+    range?: number;
+    concurrency?: number;
+    batch?: number;
+    recheck?: number;
+    /** The optional contracts deployed beside the five (none by default). */
+    contracts?: ("arena" | "vault" | "avatar")[];
+  };
   steps: Step[];
 };
 
@@ -32,10 +40,12 @@ const transactions = (block: Block): FakeTransaction[] =>
 export async function replay(scenario: Scenario): Promise<{ indexer: Indexer; node: FakeNode }> {
   const node = new FakeNode();
   const depth: Depth = scenario.options.depth;
+  const optional = { arena: ARENA, vault: VAULT, avatar: AVATAR };
+  const extra = Object.fromEntries((scenario.options.contracts ?? []).map((name) => [name, optional[name]]));
   const indexer = new Indexer({
-    chain: new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, collection: COLLECTION }),
+    chain: new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, collection: COLLECTION, ...extra }),
     store: new Store(":memory:"),
-    config: CONFIG,
+    config: { ...CONFIG, ...extra },
     depth,
     range: scenario.options.range ?? 0,
     concurrency: scenario.options.concurrency ?? 1,
