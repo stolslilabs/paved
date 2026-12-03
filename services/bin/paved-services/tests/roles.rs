@@ -143,6 +143,30 @@ fn all_runs_both_on_two_ports() {
     health_then_sigterm("all", &["indexer", "social"]);
 }
 
+/// Waits until the server has read what the client sent: its side of the connection is in `/proc/net/tcp` with an empty
+/// receive queue, so the server accepted it and holds it as a request in progress. Without this, a SIGTERM sent before the
+/// accept finds no connection to wait for (a loaded machine). Where `/proc/net/tcp` is absent (macOS), it does not wait.
+fn read_by_the_server(server: SocketAddr, client: SocketAddr) {
+    let ours = format!(":{:04X} ", server.port());
+    let theirs = format!(":{:04X} ", client.port());
+    let deadline = Instant::now() + CEILING;
+    while let Ok(table) = std::fs::read_to_string("/proc/net/tcp") {
+        let read = table.lines().any(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            fields.len() > 4
+                && format!("{} ", fields[1]).ends_with(&ours)
+                && format!("{} ", fields[2]).ends_with(&theirs)
+                && fields[3] == "01"
+                && fields[4].ends_with(":00000000")
+        });
+        if read {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the server never read the half request");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[test]
 fn a_request_never_finished_does_not_hold_the_shutdown() {
     let (mut child, lines) = start("indexer", &["--shutdown-grace", "1"]);
@@ -150,6 +174,7 @@ fn a_request_never_finished_does_not_hold_the_shutdown() {
     let (_, addr) = listening(&lines, 1, &mut log).remove(0);
     let mut stalled = TcpStream::connect_timeout(&addr, CEILING).expect("the service accepts");
     write!(stalled, "GET /v1/health HTTP/1.1\r\nHost:").expect("half a request is sent");
+    read_by_the_server(addr, stalled.local_addr().expect("a local address"));
     let started = Instant::now();
     assert!(terminate(&mut child.0).success());
     assert!(

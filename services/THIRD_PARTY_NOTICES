@@ -14,6 +14,10 @@ atomic-waker 1.1.2
   Licence: Apache-2.0 OR MIT
   Source:  https://github.com/smol-rs/atomic-waker
 
+autocfg 1.5.1
+  Licence: Apache-2.0 OR MIT
+  Source:  https://github.com/cuviper/autocfg
+
 axum 0.8.9
   Licence: MIT
   Source:  https://github.com/tokio-rs/axum
@@ -33,6 +37,10 @@ base64 0.23.1
 bitflags 2.13.2
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/bitflags/bitflags
+
+blake2 0.10.6
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/RustCrypto/hashes
 
 block-buffer 0.10.4
   Licence: MIT OR Apache-2.0
@@ -254,6 +262,14 @@ keccak 0.1.6
   Licence: Apache-2.0 OR MIT
   Source:  https://github.com/RustCrypto/sponges/tree/master/keccak
 
+lambdaworks-crypto 0.13.0
+  Licence: Apache-2.0
+  Source:  https://crates.io/crates/lambdaworks-crypto
+
+lambdaworks-math 0.13.0
+  Licence: Apache-2.0
+  Source:  https://crates.io/crates/lambdaworks-math
+
 lazy_static 1.5.1
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-lang-nursery/lazy-static.rs
@@ -294,6 +310,18 @@ mio 1.2.5
   Licence: MIT
   Source:  https://github.com/tokio-rs/mio
 
+num-bigint 0.4.8
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-num/num-bigint
+
+num-integer 0.1.47
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-num/num-integer
+
+num-traits 0.2.19
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-num/num-traits
+
 once_cell 1.21.4
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/matklad/once_cell
@@ -317,6 +345,10 @@ pkg-config 0.3.34
 potential_utf 0.1.6
   Licence: Unicode-3.0
   Source:  https://github.com/unicode-org/icu4x
+
+ppv-lite86 0.2.21
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/cryptocorrosion/cryptocorrosion
 
 proc-macro2 1.0.107
   Licence: MIT OR Apache-2.0
@@ -346,9 +378,21 @@ rand 0.10.4
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-random/rand
 
+rand 0.8.8
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-random/rand
+
+rand_chacha 0.3.1
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-random/rand
+
 rand_core 0.10.1
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-random/rand_core
+
+rand_core 0.6.4
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-random/rand
 
 rand_pcg 0.10.3
   Licence: MIT OR Apache-2.0
@@ -473,6 +517,14 @@ sqlite-wasm-rs 0.6.3
 stable_deref_trait 1.2.1
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/storyyeller/stable_deref_trait
+
+starknet-curve 0.6.0
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/xJonathanLEI/starknet-rs
+
+starknet-types-core 0.2.4
+  Licence: MIT
+  Source:  https://github.com/starknet-io/types-rs
 
 subtle 2.6.1
   Licence: BSD-3-Clause
@@ -689,6 +741,14 @@ yoke 0.8.4
 yoke-derive 0.8.4
   Licence: Unicode-3.0
   Source:  https://github.com/unicode-org/icu4x
+
+zerocopy 0.8.66
+  Licence: BSD-2-Clause OR Apache-2.0 OR MIT
+  Source:  https://github.com/google/zerocopy
+
+zerocopy-derive 0.8.66
+  Licence: BSD-2-Clause OR Apache-2.0 OR MIT
+  Source:  https://github.com/google/zerocopy
 
 zerofrom 0.1.8
   Licence: Unicode-3.0
