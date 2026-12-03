@@ -19,6 +19,8 @@ allow = [
   # ring, rustls-webpki and untrusted (#1223: the TLS of the chain reader's HTTPS client).
   "ISC",
   "Unicode-3.0",
+  # foldhash (#1225: the hasher of hashbrown, under rusqlite's statement cache).
+  "Zlib",
 ]
 confidence-threshold = 0.93
 # The workspace's own crates (MIT, as the repository).

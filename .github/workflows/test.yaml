@@ -67,16 +67,20 @@ jobs:
               - '.github/workflows/**'
               - '.github/actions/**'
             # The Rust services (#1218): the workspace, its notices script, this workflow; and what the chain crate's
-            # tests read outside it (#1224): the ABIs, the deployment files, the TypeScript indexer's events.
+            # tests read outside it (#1224): the ABIs, the deployment files, the TypeScript indexer's events; and its
+            # store's schema, which the indexer crate's is checked against (#1225).
             services:
               - 'services/**'
               - 'scripts/services/**'
               - 'contracts/abis/**'
               - 'contracts/deployments/**'
               - 'packages/indexer/src/events.ts'
+              - 'packages/indexer/src/store.ts'
               - '.github/workflows/test.yaml'
             indexer:
               - 'packages/indexer/**'
+              # The differential scenarios of the two indexers (#1225), replayed by differential.test.ts.
+              - 'services/crates/indexer/tests/differential/**'
               # What the indexer reads from the contracts: the ABIs its decoders are tested against and the
               # deployment file its tests parse. A change of packages/indexer alone runs no contracts job.
               - 'contracts/abis/**'

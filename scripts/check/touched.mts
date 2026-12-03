@@ -74,6 +74,8 @@ export const OUTSIDE: Array<{ prefix: string; packages: string[] }> = [
   { prefix: "contracts/src/tests/schedulable.cairo", packages: ["@paved/game-core"] },
   // The protocol crate's SNIP-12 vectors (#1219), replayed by game-core's and chain's tests.
   { prefix: "services/fixtures/", packages: ["@paved/chain", "@paved/game-core"] },
+  // The differential scenarios of the two indexers (#1225): `differential.test.ts` replays them and checks their dumps.
+  { prefix: "services/crates/indexer/tests/differential/", packages: ["@paved/indexer"] },
 ];
 /** Root files every package reads: a change of one touches them all. */
 const EVERYTHING = ["bun.lock", "package.json", "turbo.json", "tsconfig.base.json"];
@@ -103,7 +105,7 @@ export interface Plan {
   contracts: boolean;
   /**
    * services/** (or its notices script) changed, or a file the chain crate's tests read (#1224: the ABIs, the deployment
-   * files, the TypeScript indexer's events): the Rust workspace's fmt, clippy, tests and notices.
+   * files, the TypeScript indexer's events; #1225: its store's schema): the Rust workspace's fmt, clippy, tests and notices.
    */
   services: boolean;
   /** The Vercel projects whose inputs changed (scripts/vercel/ignore-build.sh --paths). */
@@ -113,7 +115,14 @@ export interface Plan {
 }
 
 /** What the Rust workspace's checks read (the CI's `services` filter). */
-const SERVICES = ["services", "scripts/services", "contracts/abis", "contracts/deployments", "packages/indexer/src/events.ts"];
+const SERVICES = [
+  "services",
+  "scripts/services",
+  "contracts/abis",
+  "contracts/deployments",
+  "packages/indexer/src/events.ts",
+  "packages/indexer/src/store.ts",
+];
 
 const under = (file: string, path: string) => file === path || file.startsWith(path.endsWith("/") ? path : `${path}/`);
 

@@ -1,0 +1,174 @@
+{
+ "about": "The catch-up by range below the last L1-accepted block (days closed between the blocks read), then block by block above it, then the final zone moves.",
+ "options": {
+  "depth": "l1",
+  "range": 4,
+  "concurrency": 8
+ },
+ "steps": [
+  {
+   "interval": 30000
+  },
+  {
+   "mine": [
+    [
+     []
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x1",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      },
+      {
+       "source": "challenge",
+       "name": "Built",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x5",
+        "0x3"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x2",
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x3",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x1",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x32",
+        "0xf4240",
+        "0xf42a4"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "economy",
+       "name": "Upgraded",
+       "keys": [],
+       "data": [
+        "0x123"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x3",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x9",
+        "0xf4240",
+        "0xf42a4"
+       ]
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "empty": 9
+  },
+  {
+   "mine": [
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x6",
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "empty": 4
+  },
+  {
+   "l1": 12
+  },
+  {
+   "settle": true
+  },
+  {
+   "empty": 3
+  },
+  {
+   "l1": 19
+  },
+  {
+   "settle": true
+  }
+ ]
+}
