@@ -2,8 +2,8 @@
 //! gives a player, in one packed argument, so an attack's or a run's end makes one call to the
 //! `Account`. Owned by `LevelComponent`'s host, `Account`, where the XP and the cobbles share the
 //! purse's slot: the remote side is `ISpoils::grant`, one read and one write of that slot. B1
-//! builds the XP and the cobbles (a Story run's stars, from `Missions`); the chest is refused
-//! until #1187 (B3) reads it.
+//! builds the XP and the cobbles (a Story run's stars, from `Missions`); #1187 (B3) the chest
+//! (`ChestComponent`), which a grant queues after the XP.
 
 use paved::helpers::packing::{MASK_32, MASK_8};
 

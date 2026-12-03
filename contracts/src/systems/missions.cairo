@@ -10,7 +10,8 @@
 //! free-game credits, the cobbles the reporters credit, and the league groups.
 //!
 //! Ports: `Access` (the owner, quiver's reporters) local; `Purse` (the cobbles and the XP of a
-//! claim or a report, one call to `Account`) and `Rewards` (the v1 village rewards) remote.
+//! claim or a report, one call to `Account`) and `Spoils` (a Story run's, one call to `Account`)
+//! remote. The v1 village rewards left with `Rewards` (#1187): the chests are `Account`'s.
 //!
 //! The mode contracts report to it: an allowlisted reporter (today `Challenge`) sends one `report`
 //! per game over, with the entries its own tally gives (`paved::quests`); `Missions` knows tasks,
@@ -244,21 +245,6 @@ pub trait IMissionsLeague<TContractState> {
     ) -> PvpProgress;
 }
 
-/// The village rewards (#642, `docs/architecture/village-rewards.md`): the `Rewards` a game's end
-/// grants a reward on (`report`, `credit_story` and `report_pvp`, by the rule A constants of
-/// `paved::systems::rewards`), and the Cobbles a reward taken as Cobbles credits.
-#[starknet::interface]
-pub trait IMissionsRewards<TContractState> {
-    /// Sets the `Rewards` granted on, owner only; zero grants nothing. `Rewards` must allow
-    /// `Missions` as a granter first, or a game's end reverts. Emits `RewardsSet`.
-    fn set_rewards(ref self: TContractState, rewards: ContractAddress);
-    fn rewards(self: @TContractState) -> ContractAddress;
-    /// Credits `player_id` `cobbles` (not 0) for its reward `index` taken as Cobbles: an
-    /// allowlisted reporter only (`Rewards`), which it trusts for whom, which and how much. Emits
-    /// `CobblesClaimed` (kind `CLAIM_REWARD`); returns the balance after it.
-    fn credit_reward(ref self: TContractState, player_id: felt252, index: u32, cobbles: u8) -> u64;
-}
-
 #[starknet::contract]
 pub mod Missions {
     // Imports
@@ -270,23 +256,21 @@ pub mod Missions {
     use paved::components::ownable::OwnableComponent;
     use paved::ports::access::AccessPort;
     use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait, PursePort};
-    use paved::ports::rewards::RewardsPort;
     use paved::ports::spoils::{
         ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsPort, SpoilsTrait,
     };
     pub use paved::purse::errors;
-    use paved::systems::rewards::{IRewardsDispatcher, IRewardsDispatcherTrait};
     use quiver_achievement::component::AchievementComponent;
     use quiver_quest::component::QuestComponent;
     use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
-    use starknet::{ClassHash, ContractAddress, get_caller_address};
+    use starknet::{ClassHash, ContractAddress};
 
     // Local imports
 
     use super::{
         AchievementCobbles, AchievementProgress, AchievementTask, AchievementWindow, DAILY,
-        IMissions, IMissionsCobbles, IMissionsLeague, IMissionsRewards, IMissionsStory, Progress,
-        PvpProgress, QuestCobbles, QuestProgress, QuestSchedule, QuestTask, Record, WEEKLY,
+        IMissions, IMissionsCobbles, IMissionsLeague, IMissionsStory, Progress, PvpProgress,
+        QuestCobbles, QuestProgress, QuestSchedule, QuestTask, Record, WEEKLY,
     };
 
     // Components
@@ -329,7 +313,8 @@ pub mod Missions {
         missions: MissionsComponent::Storage,
         /// The purse the claims credit (`Account`); written once by the owner.
         purse: ContractAddress,
-        /// The `Rewards` a game's end grants on; zero: none (`set_rewards`).
+        /// The v1 `Rewards` a game's end granted on, retired with it (#1187): no longer read or
+        /// written, kept declared so its name is never reused (`upgrades.md`).
         rewards: ContractAddress,
     }
 
@@ -349,18 +334,11 @@ pub mod Missions {
         #[flat]
         MissionsEvent: MissionsComponent::Event,
         PurseSet: PurseSet,
-        RewardsSet: RewardsSet,
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct PurseSet {
         pub purse: ContractAddress,
-    }
-
-    /// The `Rewards` a game's end grants on (#642); zero: none.
-    #[derive(Drop, Debug, PartialEq, starknet::Event)]
-    pub struct RewardsSet {
-        pub rewards: ContractAddress,
     }
 
     // Constructor
@@ -541,27 +519,6 @@ pub mod Missions {
     }
 
     #[abi(embed_v0)]
-    impl MissionsRewardsImpl of IMissionsRewards<ContractState> {
-        /// The wiring's setter.
-        fn set_rewards(ref self: ContractState, rewards: ContractAddress) {
-            self.ownable.assert_only_owner();
-            self.rewards.write(rewards);
-            self.emit(RewardsSet { rewards });
-        }
-
-        fn rewards(self: @ContractState) -> ContractAddress {
-            self.rewards.read()
-        }
-
-        fn credit_reward(
-            ref self: ContractState, player_id: felt252, index: u32, cobbles: u8,
-        ) -> u64 {
-            self.missions.credit_reward(player_id, index, cobbles)
-        }
-    }
-
-
-    #[abi(embed_v0)]
     impl UpgradeableImpl of IUpgradeable<ContractState> {
         /// Replaces the class, keeping the storage (OpenZeppelin's `Upgraded`). The owner only.
         fn upgrade(ref self: ContractState, new_class_hash: ClassHash) {
@@ -616,16 +573,6 @@ pub mod Missions {
             let purse = self.purse.read();
             assert(purse.is_non_zero(), errors::NO_PURSE);
             ISpoilsDispatcher { contract_address: purse }.grant(player_id, spoils.pack())
-        }
-    }
-
-    /// The `Rewards` the owner set (`set_rewards`); zero: none.
-    impl RewardsRemote of RewardsPort<ContractState> {
-        fn grant(ref self: ContractState, player_id: felt252, source: u8) {
-            let rewards = self.rewards.read();
-            if rewards.is_non_zero() {
-                IRewardsDispatcher { contract_address: rewards }.grant(player_id, source);
-            }
         }
     }
 }

@@ -27,6 +27,10 @@ definitions, the reports, the claims and credits, the league tallies). The skins
 `Challenge.json` holds its own wiring (`IChallengeWiring`). The old `Setup.json` is in git (`git show
 c7af2293c:contracts/abis/Setup.json`); the old `Account.json` of D-18 to D-25 E is a different contract with the same name.
 
+Since #1187 (Contracts v2 B3) `Rewards.json` is gone: the chests are `Account`'s (`IAccountChests`, the chest of
+`ISpoils::grant`), and `Missions.json` loses `IMissionsRewards`. The old `Rewards.json` is in git (`git show
+2b315198d:contracts/abis/Rewards.json`); `@paved/chain` keeps a frozen copy for the v1 village's client.
+
 Regenerate them after any change of the contract interface (functions, events, types):
 
 ```sh

@@ -1,6 +1,6 @@
 /** The village rewards (#642, `docs/architecture/village-rewards.md`): `Rewards`' writes and the shapes of its views. */
 import { describe, expect, test } from "vitest";
-import rewardsAbi from "../../../contracts/abis/Rewards.json";
+import rewardsAbi from "../src/legacy/rewards-v1.abi.json";
 import avatarAbi from "../../../contracts/abis/Avatar.json";
 import { AbiCodec, type Abi } from "../src/codec";
 import {

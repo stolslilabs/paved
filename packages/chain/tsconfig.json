@@ -12,6 +12,6 @@
   "references": [
     { "path": "../game-core" }
   ],
-  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": ["dist"]
 }

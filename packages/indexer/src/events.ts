@@ -156,7 +156,7 @@ export type Decoded =
        * of a Story level paid by `Story` (`id` `(campaign_id << 8) | level_id`, `period` the star, 1 to 3;
        * `docs/architecture/story-mode.md`), 4 a league's bonus and 5 a season's reward paid by `Matchmaker` (`id` the
        * league, `period` the season; `docs/architecture/leagues.md`), 6 a village reward taken as Cobbles paid by `Rewards`
-       * (`id` 0, `period` the reward's index; `docs/architecture/village-rewards.md`). `balance`: the player's cobbles after it.
+       * (`id` 0, `period` the reward's index; v1, retired with `Rewards` by #1187). `balance`: the player's cobbles after it.
        */
       name: "CobblesClaimed";
       playerId: bigint;
@@ -542,6 +542,13 @@ export const IGNORED = [
   "Founded",
   "TownHallUpgraded",
   "LayoutSlotBought",
+  // The chests in Account (#1187, docs/architecture/village-rewards.md): a chest granted with a game over's spoils, one dropped
+  // (the day's cap or a full queue), opened (its plans, its Cobbles credited) and claimed into the inventory. No table reads
+  // them yet (the client reads `IAccountChests::chests`). Known by name so that the strict decoder never halts on them.
+  "ChestGranted",
+  "ChestDropped",
+  "ChestOpened",
+  "ChestClaimed",
 ] as const;
 
 /**
