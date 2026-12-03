@@ -1,7 +1,15 @@
 # Indexer and daily leaderboard (P6, design)
 
-Design of Paved's own indexer and of the full daily leaderboard that it serves. Documents only: no
-package exists yet. Ruling P-18 (project manager, 2026-10-07): the prize top 3 stays on chain; the full
+> **Amended 2026-12-03 (#1217, the owner's decisions of #1216: Rust for the services, one workspace and two processes).** The
+> package exists: `packages/indexer` (TypeScript, Node 24, `node:sqlite`), built from this design and from the "As built" sections
+> below, which are the reference for what it does today. It is **to be rewritten in Rust**, as the `indexer` crate of the
+> `services/` workspace, run by `paved-services --role indexer` (`docs/architecture/services.md`; #1223 to #1227), answer for
+> answer, after which `packages/indexer` is removed (#1227). The design's first sections (the scope, the storage, the read API)
+> date from P6: the routes and tables of the D-20 prize (the sponsors' days) are gone, and the "one Node process" and the
+> `daily` and `tutorial` names below are P6's.
+
+Design of Paved's own indexer and of the full daily leaderboard that it serves. Documents only (at P6; see the amendment above).
+Ruling P-18 (project manager, 2026-10-07): the prize top 3 stays on chain; the full
 leaderboard comes from events, through an indexer that is our copy of Grim World's `indexer/` (O-3).
 The on-chain top 3 sits behind an interface that a published package can replace: `docs/architecture/leaderboard.md`.
 
@@ -16,7 +24,8 @@ and Grim World `indexer/` (read only, clone `/Users/bal7hazar/git/grimworld`, co
   the chain; its database may be deleted at any time.
 - **On chain stays on chain**: the top 3 of each tournament and the claims (see the last section).
 - **Scoped to Paved**: three kinds of event from `Daily`, `Tutorial` and `Account`; nothing generic.
-- **Small**: one Node process, SQLite, a read-only HTTP API. No subscriptions in v1 (the client polls, as
+- **Small**: one Node process (one Rust process, `paved-services --role indexer`, from #1227; amended 2026-12-03, #1217), SQLite,
+  a read-only HTTP API. No subscriptions in v1 (the client polls, as
   it does for views: `client-data-layer.md`).
 
 ## What is indexed
@@ -79,6 +88,10 @@ rebuild (below), never a migration.
   (below) compares `prize_ranks` with the `tournament` view.
 
 ## Package layout
+
+> **Amended 2026-12-03 (#1217):** this is the TypeScript package as designed at P6. Its successor is the `indexer` crate of
+> the Rust workspace `services/` (with the `chain` crate for the reader and the decoders): `docs/architecture/services.md`,
+> section 2.
 
 New package in the Paved workspace, same shape as the other `packages/*`:
 
@@ -279,7 +292,7 @@ An error is `{ "version": 1, "status": "error", "error": "<what>", "state": "ok"
 | `GET /v1/players/{player_id}/quests` | `day` (a UTC day, `timestamp / 86400`, from 0 to `MAX_TOURNAMENT_ID`; default the day of the served block) | `day, start_time, end_time` and `quests`: the quests active at some second of that day (a quest retired before the day began is not listed), each `quest_id, interval_id, tasks` (`task_id, total, count`: the sum so far, at most `total`), `completed, completed_at` (the time of the block of the report that completed it, or null), `retired`. A player the indexer does not know has zero counts (200) |
 | `GET /v1/players/{player_id}/achievements` | none | `points` (of the completed achievements) and `achievements`: every defined one, each `achievement_id, points, tasks` (`task_id, total, count`), `completed, completed_at, retired` |
 | `GET /v1/players/{player_id}/tournaments/{id}` | none | `entry`: that player's leaderboard row of that day, or `null` (what "your rank today" needs, without paging the board) |
-| `GET /v1/sponsors/{sponsor_id}/days` | `limit` (default 20, at most 100), `before` (a tournament id, from `next`) | `sponsor_id` and `days`: the tournament ids (UTC days) the account put something into with `Daily.sponsor`, each once, newest first (appended after the first v1 routes, schema 6); `next` (the last day listed, or null). `{sponsor_id}` is written as a player id (`0x` and 64 hex digits). An account that never sponsored answers `days: []` with `200`. The days only: the amounts come from the chain (`client-data-layer.md`, "Sponsored days") |
+| ~~`GET /v1/sponsors/{sponsor_id}/days`~~ | **Removed** (D-20; amended 2026-12-03, #1217): the route and its table `sponsorships` are gone with the prize | |
 
 Example, `GET /v1/tournaments/20733/leaderboard?limit=3`:
 
@@ -619,6 +632,9 @@ The package follows this design. What differs, or was decided while building (Pa
   has not yet read, and a `rebuild` checks it from the start.
 
 ## As built (sponsored days)
+
+> **Removed** (D-20, `Daily.sponsor` gone; amended 2026-12-03, #1217): the route, the table `sponsorships` and the event's
+> decoding no longer exist in `packages/indexer`. Kept below as history.
 
 - **Why**: the client lists the days where an account may take back its part of a prize nobody ranked for. `Sponsored`
   carries the sponsor as data, not as a key, so the node cannot filter on it, and reading every `Sponsored` event since
