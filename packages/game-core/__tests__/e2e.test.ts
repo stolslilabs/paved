@@ -301,7 +301,9 @@ describe("a guild's epochs", () => {
     const split = { ...record, wraps: { ...record.wraps, [member.player]: wrapKey(new Uint8Array(32).fill(7), GUILD, 5, member.player, publicOf(member.pair)) } };
     expect(openEpoch(split, officer.player, [officer.pair])).not.toBeNull();
     expect(openEpoch(split, member.player, [member.pair])).toBeNull();
-    expect(openEpoch({ ...record, keyCommitment: `${record.keyCommitment.slice(0, -2)}00` }, member.player, [member.pair])).toBeNull();
+    // The last byte flipped, never left as it was.
+    const flipped = (parseInt(record.keyCommitment.slice(-2), 16) ^ 1).toString(16).padStart(2, "0");
+    expect(openEpoch({ ...record, keyCommitment: `${record.keyCommitment.slice(0, -2)}${flipped}` }, member.player, [member.pair])).toBeNull();
   });
 
   it("wraps again an epoch the mock stored before HPKE, for the same members and keys, with the same key", () => {
