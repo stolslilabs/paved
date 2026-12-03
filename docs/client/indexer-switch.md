@@ -8,9 +8,10 @@ Files: `deploy/indexer/` (`paved-services-indexer.service`, `paved-services-inde
 `paved-indexer-shadow.{service,timer}`, and `watch.sh`, shared with the TypeScript watch); the comparison
 `scripts/services/shadow-compare.mts`.
 
-**Before step 1**: #1226 is finished, that is, `paved-services --role indexer` follows the chain and serves every `GET /v1`
-route (its last part wires the follow loop and the read API into the binary, with the indexer's flags). Until then the Rust side
-answers none of the routes and every comparison reports differences. Step 1 checks it.
+**Before step 1**: a Sepolia RPC that answers. Cartridge's public endpoint, which both units name, answered HTTP 410 "starknet
+sepolia is discontinued and no longer served" on 2026-12-03; the check of `indexer-hosting.md`, section 2, tells, and a provider's
+URL then goes in both env files (`/etc/paved-indexer/env` as `INDEXER_RPC_URL`, step 2's file as `PAVED_RPC_URL`), the
+TypeScript unit's `Environment=` line removed.
 
 ## What runs where
 
@@ -27,7 +28,7 @@ doubles (`indexer-hosting.md`, section 1: under one call a second each when idle
 ## 1. Build the release (root, a build user)
 
 The build runs as an unprivileged user with its own toolchain; root only copies the result. `<commit>` is a full 40-character
-commit of `main` that contains this file and #1226's last part.
+commit of `main` that contains this file.
 
 ```bash
 COMMIT=<commit>
@@ -49,8 +50,8 @@ ln -sfnT releases/$COMMIT /opt/paved-services/current.new && mv -T /opt/paved-se
 
 Verify: it printed `rustup-init: sum OK`; `/opt/paved-services/current/paved-services --version` prints `paved-services 0.1.0`;
 `/opt/paved-services/current/paved-services --help` lists `--deployment`, `--db`, `--allow-origin`, `--depth`, `--poll`,
-`--recheck` and `--recheck-every` (the unit's flags). **If one is missing, stop**: #1226 is not finished, or a flag was renamed,
-and the unit's `ExecStart` is changed in a pull request first. A cold build took 68 s and 1.61 GiB summed over its processes on
+`--recheck` and `--recheck-every` (the unit's flags). **If one is missing, stop**: a flag was renamed, and the unit's `ExecStart`
+is changed in a pull request first. A cold build took 68 s and 1.61 GiB summed over its processes on
 an 8-core VPS (`AGENTS.md`, "Services peaks").
 
 ## 2. User, database directory, environment (root)

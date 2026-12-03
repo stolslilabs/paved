@@ -1,9 +1,8 @@
 # Paved indexer in Rust (Sepolia): `paved-services --role indexer` (#1227, I5). Installed by docs/client/indexer-switch.md.
 # Shadow run: it follows the chain beside paved-indexer.service (the TypeScript one, which Caddy serves) with its own user,
 # database and port, 8789; the switch points Caddy at 8789, and the TypeScript unit stays installed, stopped, for the rollback.
-# The flags after --port are the indexer's own (docs/architecture/services.md, section 2: they mirror packages/indexer's), given
-# by the binary's wiring of #1226's last part: the runbook's step 1 checks `paved-services --help` lists each before this unit
-# is installed. The RPC URL is the environment's PAVED_RPC_URL (never an argument: it shows in ps), from the root-only env file.
+# The flags after --port are the indexer's own (#1226; they mirror packages/indexer's): the runbook's step 1 checks that
+# `paved-services --help` lists each before this unit is installed. The RPC URL is the environment's PAVED_RPC_URL (never an argument: it shows in ps), from the root-only env file.
 [Unit]
 Description=Paved indexer, Rust (Sepolia)
 Documentation=https://github.com/stolslilabs/paved/blob/main/docs/client/indexer-switch.md
