@@ -263,10 +263,10 @@ Each with its command, machine and date when taken, against today's figure where
 | **The sockets held** by one process at a given memory and CPU | none (`social.md` estimates a few thousand) | #1233 (S3), the load measure of #1238 (Z1) |
 | Both processes on the production host under load | none | #1238 (Z1) |
 
-**Taken in #1219** (2026-12-03, the VPS, 8 cores, load average 8 to 15 from other work, so upper bounds): a release build of
+**Taken in #1219** (2026-12-03, the VPS, 8 cores, load average 14 to 16 from other work, so upper bounds): a release build of
 a small harness over `protocol`, three runs each; a hash is one `WorldMessage`'s message hash, its text's `string_hash`
-included, a check one `verify` of a valid signature. Native: 149 to 196 µs a hash, 0.57 to 1.60 ms a check. WASM
-(`wasm32-unknown-unknown`, release, in Node v24.21.0): 0.75 to 1.31 ms a hash, 3.8 to 11.0 ms a check. The harness is not
+included, a check one `verify` of a fixture's signature. Native: 136 to 256 µs a hash, 0.62 to 0.73 ms a check. WASM
+(`wasm32-unknown-unknown`, release, in Node v24.21.0): 0.42 to 0.54 ms a hash, 3.0 to 3.3 ms a check. The harness is not
 committed; F5 (#1221) measures the WASM in the browser.
 
 ## 10. The notes this one amends
