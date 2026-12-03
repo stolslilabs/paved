@@ -31,6 +31,10 @@ test("a services change runs the Rust checks only: no package, no contracts, no 
     assert.deepEqual(p.vercel, []);
   }
   assert.equal(at(["packages/indexer/src/main.ts", "contracts/src/lib.cairo"]).services, false);
+  // What the chain crate's tests read (#1224) runs them too.
+  for (const file of ["contracts/abis/Vault.json", "contracts/deployments/sepolia.json", "packages/indexer/src/events.ts"]) {
+    assert.equal(at([file]).services, true, file);
+  }
 });
 
 test("a CORE change of the ABIs touches the indexer, chain and game-core, and reaches the app", () => {
