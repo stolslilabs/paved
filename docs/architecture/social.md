@@ -36,8 +36,11 @@ cost per slot), `leagues.md`, `xp-level.md`; `contracts/src/systems/setup.cairo`
   guilds, and would make every follow public; they stay off chain.
 - **Spam with no fees** is held by the contract's caps and delays, and by a level to create a guild (accounts are free,
   levels are not); the service has its own rate limits.
-- **The rules once**: the pure functions of `packages/game-core/src/social/` (#953 to #955) are the reference. The service is
-  TypeScript and imports them; the contract mirrors the guild rules, checked by a shared fixture of cases, as the engine is.
+- **The rules once** (amended 2026-12-03, #1217): the social service, written in **Rust** (`services.md`), holds the rules
+  and refuses with stable codes; the clients show what it answers. The pure functions of `packages/game-core/src/social/`
+  (#953 to #955) stay the mock's and the source of the shared fixture, never the service's code; the contract mirrors the
+  guild rules, checked by that fixture of cases, as the engine is. Before 2026-12-03 the service was TypeScript importing
+  game-core's functions.
 - **Nothing is embedded or copied from Cartridge**: its components are Dojo components, and four of their behaviours are
   ones Paved must not repeat (section 8).
 
@@ -110,6 +113,9 @@ days as `u32` day numbers.
 | `next_guild_id` | | 1 | `u32` | create (rewrite) |
 | `rotations` | `guild_id: u32` | 1 | the claimed heir (`ContractAddress`); the claim's day is the guild felt's `rotation_day` (section 6.4) | a rotation's claim (new the first time per guild), its contest and finish (rewrite) |
 
+- **The ranks are not settled** (added 2026-12-03, #1217): this table has three, game-core and the validated client have
+  five since GUILD-PAGE (2026-11-05). Both tables and the default (five, this section corrected in #1195) are in
+  `services.md`, section 11, for the owner before `Guild` is built.
 - **Ranks as numbers** in that order, with room between them, so #953's fourth rank (open point 1 of #953) comes in without
   a layout change.
 - **The member count and the officer count** live in the guild's felt: "is the guild full" and "is there an officer to
@@ -229,9 +235,14 @@ It holds what the chain cannot rebuild:
   (section 5.4); it also holds the messaging keys' directory and the guilds' epochs (`messaging-encryption.md`, sections 3
   and 6).
 
-**Its shape.** One Node process in TypeScript, as the indexer, so it imports `@paved/game-core`'s social rules (section 7).
-SQLite in WAL mode, one file, its own (never the indexer's, which can be deleted at any time; this one cannot). An HTTP API
-for reads and writes, and a WebSocket for live messages. It reads the chain through the node's RPC for the ranks it checks.
+**Its shape** (amended 2026-12-03, #1217, the owner's decisions of #1216: Rust for the services, one workspace and two
+processes, the rules in the backend). One **Rust** process, the `social` crate of the `services/` workspace, run as
+`paved-services --role social`, apart from the indexer's process (`services.md`, sections 2 and 3). It holds the social
+rules itself (section 7). SQLite in WAL mode, one file, its own (never the indexer's, which can be deleted at any time; this
+one cannot; open point 1 of `services.md`). An HTTP API for reads and writes, and a WebSocket for live messages. It reads
+the chain facts it checks (membership, rank, level, crowns, names, key history) **from the indexer's API**, not from the
+node; the node's RPC is kept for the login's `is_valid_signature` (5.3; `services.md`, section 4). Before 2026-12-03: one
+Node process in TypeScript importing `@paved/game-core`'s rules, reading the ranks through the node's RPC.
 
 **Its database, backups and retention.**
 
@@ -263,7 +274,8 @@ more reason to keep every text off chain.
   text with its signature**, which only moderators read (it is the preimage the signature covers, section 5.4), and the
   **filtered text**, which every reader is served. Both share the message's retention and are deleted together.
 - **In the guilds and private conversations** the service cannot read the text, so the filter runs in the readers' clients
-  after opening (game-core's `filterWords`), with the list the service serves: every reader gets the same text, since the
+  after opening (game-core's `filterWords` on the mock; the `protocol` crate's filter in the clients' real source, amended
+  2026-12-03, #1217), with the list the service serves: every reader gets the same text, since the
   list is the same (`messaging-encryption.md`, section 7).
 
 **The socket.** One WebSocket per open client, authenticated with the session token (5.3), subscribed to the World, the
@@ -295,7 +307,9 @@ memory is that of the indexer's order (hundreds of MB). If the indexer's host ca
 **The rate limits** (#955, open point 4, and #954): in the World, one message per 5 seconds and 10 per minute, and the same
 text twice in a row refused; in the guild and in private, one per 2 seconds; writing in the World from level 2. For the rest,
 in the same spirit: follows, 30 a minute and the cap of 500 (#954); signed requests, one pending at a time (#953); invitations
-from one officer, 20 an hour. Each is a pure function of game-core, so the service and the mock refuse the same way.
+from one officer, 20 an hour. The service enforces each (amended 2026-12-03, #1217: in its own Rust code, with the figures
+served by `GET /v1/config`, `services.md` section 5); game-core keeps the same rules for the mock, and the shared fixture
+(section 7) makes the service and the mock refuse the same way.
 
 ### 5.4 Messages, their signatures and their encryption
 
@@ -417,18 +431,27 @@ the first claimant of the highest rank wins, with no window: simpler, but not #9
 
 ## 7. The rules written once
 
-- **The reference** is `packages/game-core/src/social/`, as #953 to #955 write it: `guild.ts` (every row of #953's table,
+> **Amended 2026-12-03 (#1217, the owner's decision of #1216: the social rules are the backend's).** A Swift client will
+> come beside the web one and cannot import game-core, so the rules' authority is the social service, written in Rust
+> (`services.md`, section 5). The first two points below are replaced as marked; the fixture and the contract's mirror stay.
+
+- **The reference** was `packages/game-core/src/social/`, as #953 to #955 write it: `guild.ts` (every row of #953's table,
   the limits, the delays), `follow.ts` (follows, blocks, the cap), `chat.ts` (lengths, rate limits, who may write and delete
-  where). Pure functions, each refusal a typed reason.
-- **The service** imports them: it is TypeScript, so the follow and chat rules are the same code on the mock and in the
-  service, with no mirror to keep.
+  where). Pure functions, each refusal a typed reason. **Since 2026-12-03** they are the mock's rules and the source of the
+  fixture's cases; the service's rules are its own, in Rust, and the refusal reasons become its stable codes.
+- **The service** ~~imports them~~ (replaced 2026-12-03, #1217): it enforces the rules in its `social` crate, refuses with
+  the same reasons as stable codes and serves the figures a client draws with in `GET /v1/config`. The clients carry no copy
+  of the rules; the shared fixture below now covers the follow and chat rules too, replayed by the service's tests and
+  game-core's, so the mock and the service cannot drift.
 - **The contract mirrors the guild rules** (`Guild`'s checks), and only them.
 - **A shared fixture**, `contracts/fixtures/social.json`, beside `parity.json` and in the same manner
   (`parity-fixture.md`): cases of a starting state (a guild's felt, the members involved, the time), an action and its
   arguments, and the expected outcome (allowed, with the new state, or the reason). `snforge` replays it against `Guild`;
-  `game-core`'s tests replay it against `guild.ts`; the table of reasons to errors is part of the file. The contracts track
+  `game-core`'s tests replay it against `guild.ts`; the social service's tests replay it against its rules (added
+  2026-12-03, #1217); the table of reasons to errors is part of the file. The contracts track
   keeps it current when a rule changes; a rule changed in `game-core` alone fails the contract's replay in CI.
-- **New rules from this note** go into `game-core` first, with their tests, so the mock refuses as the contract will: the
+- **New rules from this note** go into `game-core` first, with their tests and their fixture cases, so the mock refuses as
+  the contract and the service will (the service's Rust rules added with the fixture's cases, amended 2026-12-03, #1217): the
   level to create a guild (open point 8), the requests' expiry (open point 11), the rotation's claim and window (open point
   10, the mock can keep the immediate rule until then).
 
