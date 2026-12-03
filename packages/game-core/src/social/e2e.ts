@@ -262,6 +262,10 @@ export function seal(key: Uint8Array, header: EnvelopeHeader, message: string, r
  * commitment that does not match its text (so that a sender cannot show a reader a text other than the one committed to).
  */
 export function open(key: Uint8Array, envelope: Envelope): OpenedMessage | null {
+  return openWith(key, envelope, checkCommitment);
+}
+
+function openWith(key: Uint8Array, envelope: Envelope, check: (revealed: Committed & { frankingKey: string }, expected: string) => boolean): OpenedMessage | null {
   try {
     assertKey(key);
     const nonce = hexToBytes(envelope.nonce);
@@ -271,10 +275,39 @@ export function open(key: Uint8Array, envelope: Envelope): OpenedMessage | null 
     if (!plain) return null;
     const h = envelope.header;
     const revealed = { text: plain.text, frankingKey: bytesToHex(plain.frankingKey), conversation: h.conversation, sender: h.sender, at: h.at };
-    return checkCommitment(revealed, envelope.commitment) ? { text: plain.text, frankingKey: revealed.frankingKey } : null;
+    return check(revealed, envelope.commitment) ? { text: plain.text, frankingKey: revealed.frankingKey } : null;
   } catch {
     return null;
   }
+}
+
+// --- The scheme before #1220, for the mock's stored chats only ----------------------------------------------------------
+//
+// Until #1220 a private conversation's key had the info `paved/dm/v1|<a>|<b>` (no public keys), and a commitment was the HMAC
+// of a JSON array. The mock's chats stored then (version 2) are opened with these once and sealed again (`settleChat`); no
+// new message is sealed with them.
+
+/** A private conversation's key as it was derived before #1220. */
+export function legacyConversationKey(conversation: ConversationId, me: string, mine: MessagingKeyPair, theirs: PublicMessagingKey): Uint8Array {
+  const [a, b] = privateVersions(conversation, me, mine.version, theirs.version);
+  return hkdf(sha256, sharedSecret(mine.secretKey, theirs.publicKey), text(conversation), text(`paved/dm/v1|${a}|${b}`), E2E_KEY_BYTES);
+}
+
+const legacyCommitment = (frankingKey: Uint8Array, m: Committed): Uint8Array =>
+  hmac(sha256, frankingKey, text(JSON.stringify(["paved/frank/v1", m.text, m.conversation, playerKey(m.sender), m.at])));
+
+/** Opens a message sealed before #1220 (its commitment the HMAC of a JSON array), or null. */
+export function openLegacy(key: Uint8Array, envelope: Envelope): OpenedMessage | null {
+  return openWith(key, envelope, (r, expected) => equalBytes(legacyCommitment(hexToBytes(r.frankingKey), r), hexToBytes(expected)));
+}
+
+/** Seals a message as before #1220 (the franking key drawn first, as `seal` draws it): for the migration's tests only. */
+export function sealLegacy(key: Uint8Array, header: EnvelopeHeader, message: string, random: RandomBytes = defaultRandom): Envelope {
+  const frankingKey = random(E2E_KEY_BYTES);
+  let drawn = false;
+  const sealed = seal(key, header, message, (n) => (drawn ? random(n) : ((drawn = true), frankingKey)));
+  const committed = legacyCommitment(frankingKey, { text: message, conversation: header.conversation, sender: header.sender, at: header.at });
+  return { ...sealed, commitment: bytesToHex(committed) };
 }
 
 /**
