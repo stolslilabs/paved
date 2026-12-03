@@ -25,7 +25,8 @@
     "clean": "rm -rf dist",
     "generate:tables": "bun scripts/generate-tables.ts",
     "generate:parity": "bun scripts/transcribe-goldens.ts",
-    "generate:typed-data": "bun scripts/typed-data-vectors.ts"
+    "generate:typed-data": "bun scripts/typed-data-vectors.ts",
+    "generate:e2e": "bun scripts/e2e-vectors.ts"
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0",

@@ -92,21 +92,35 @@ function sharedSecret(secretKey: Uint8Array, publicKey: Uint8Array): Uint8Array 
  * what its envelopes' headers carry and its key is derived with, the same on both sides.
  */
 export function privateVersions(conversation: ConversationId, me: string, mine: number, theirs: number): [number, number] {
+  return mineFirst(conversation, me) ? [mine, theirs] : [theirs, mine];
+}
+
+/** Whether `me` is the first player of a private conversation's ID; throws when it is not theirs, or not private. */
+function mineFirst(conversation: ConversationId, me: string): boolean {
   const c = parseConversation(conversation);
   if (c?.kind !== "private") throw new Error("e2e: not a private conversation");
   const k = playerKey(me);
-  if (c.players[0] === k) return [mine, theirs];
-  if (c.players[1] === k) return [theirs, mine];
+  if (c.players[0] === k) return true;
+  if (c.players[1] === k) return false;
   throw new Error("e2e: not a player of this conversation");
 }
 
+/** A whole number as 8 bytes, big-endian. */
+function u64(n: number): Uint8Array {
+  const out = new Uint8Array(8);
+  new DataView(out.buffer).setBigUint64(0, BigInt(n));
+  return out;
+}
+
 /**
- * A private conversation's key: HKDF-SHA-256 over X25519 (my secret key, their public key), salted with the conversation's
- * ID, its info `paved/dm/v1` and both versions. Both players derive the same key, so the sender reads what they sent.
+ * A private conversation's key (`messaging-encryption.md` 5): HKDF-SHA-256 over X25519 (my secret key, their public key),
+ * salted with the conversation's ID, its info `paved/dm/v1`, both public keys, then both versions (8 bytes big-endian each),
+ * in the conversation's order. Both players derive the same key, so the sender reads what they sent.
  */
 export function conversationKey(conversation: ConversationId, me: string, mine: MessagingKeyPair, theirs: PublicMessagingKey): Uint8Array {
-  const [a, b] = privateVersions(conversation, me, mine.version, theirs.version);
-  return hkdf(sha256, sharedSecret(mine.secretKey, theirs.publicKey), text(conversation), text(`paved/dm/v1|${a}|${b}`), E2E_KEY_BYTES);
+  const [a, b] = mineFirst(conversation, me) ? [mine, theirs] : [theirs, mine];
+  const info = concatBytes(text("paved/dm/v1"), a.publicKey, b.publicKey, u64(a.version), u64(b.version));
+  return hkdf(sha256, sharedSecret(mine.secretKey, theirs.publicKey), text(conversation), info, E2E_KEY_BYTES);
 }
 
 // --- Envelopes ---------------------------------------------------------------------------------------------------------
@@ -195,10 +209,22 @@ export interface Committed {
   at: number;
 }
 
-/** A message's commitment: HMAC-SHA-256 under its franking key over the text, the conversation, the sender and the time. */
+/** A field of the commitment: its length (4 bytes, big-endian), then its bytes. */
+function field(bytes: Uint8Array): Uint8Array {
+  const out = new Uint8Array(4 + bytes.length);
+  new DataView(out.buffer).setUint32(0, bytes.length);
+  out.set(bytes, 4);
+  return out;
+}
+
+/**
+ * A message's commitment (`messaging-encryption.md` 8): HMAC-SHA-256 under its franking key over `paved/frank/v1`, the text,
+ * the conversation, the sender (its player key) and the time (8 bytes, big-endian), each field preceded by its length.
+ */
 export function commitment(frankingKey: Uint8Array, m: Committed): Uint8Array {
   if (frankingKey.length !== E2E_KEY_BYTES) throw new Error("e2e: a franking key is 32 bytes");
-  return hmac(sha256, frankingKey, text(JSON.stringify(["paved/frank/v1", m.text, m.conversation, playerKey(m.sender), m.at])));
+  const fields = [text("paved/frank/v1"), text(m.text), text(m.conversation), text(playerKey(m.sender)), u64(m.at)];
+  return hmac(sha256, frankingKey, concatBytes(...fields.map(field)));
 }
 
 /**
@@ -236,6 +262,10 @@ export function seal(key: Uint8Array, header: EnvelopeHeader, message: string, r
  * commitment that does not match its text (so that a sender cannot show a reader a text other than the one committed to).
  */
 export function open(key: Uint8Array, envelope: Envelope): OpenedMessage | null {
+  return openWith(key, envelope, checkCommitment);
+}
+
+function openWith(key: Uint8Array, envelope: Envelope, check: (revealed: Committed & { frankingKey: string }, expected: string) => boolean): OpenedMessage | null {
   try {
     assertKey(key);
     const nonce = hexToBytes(envelope.nonce);
@@ -245,10 +275,39 @@ export function open(key: Uint8Array, envelope: Envelope): OpenedMessage | null 
     if (!plain) return null;
     const h = envelope.header;
     const revealed = { text: plain.text, frankingKey: bytesToHex(plain.frankingKey), conversation: h.conversation, sender: h.sender, at: h.at };
-    return checkCommitment(revealed, envelope.commitment) ? { text: plain.text, frankingKey: revealed.frankingKey } : null;
+    return check(revealed, envelope.commitment) ? { text: plain.text, frankingKey: revealed.frankingKey } : null;
   } catch {
     return null;
   }
+}
+
+// --- The scheme before #1220, for the mock's stored chats only ----------------------------------------------------------
+//
+// Until #1220 a private conversation's key had the info `paved/dm/v1|<a>|<b>` (no public keys), and a commitment was the HMAC
+// of a JSON array. The mock's chats stored then (version 2) are opened with these once and sealed again (`settleChat`); no
+// new message is sealed with them.
+
+/** A private conversation's key as it was derived before #1220. */
+export function legacyConversationKey(conversation: ConversationId, me: string, mine: MessagingKeyPair, theirs: PublicMessagingKey): Uint8Array {
+  const [a, b] = privateVersions(conversation, me, mine.version, theirs.version);
+  return hkdf(sha256, sharedSecret(mine.secretKey, theirs.publicKey), text(conversation), text(`paved/dm/v1|${a}|${b}`), E2E_KEY_BYTES);
+}
+
+const legacyCommitment = (frankingKey: Uint8Array, m: Committed): Uint8Array =>
+  hmac(sha256, frankingKey, text(JSON.stringify(["paved/frank/v1", m.text, m.conversation, playerKey(m.sender), m.at])));
+
+/** Opens a message sealed before #1220 (its commitment the HMAC of a JSON array), or null. */
+export function openLegacy(key: Uint8Array, envelope: Envelope): OpenedMessage | null {
+  return openWith(key, envelope, (r, expected) => equalBytes(legacyCommitment(hexToBytes(r.frankingKey), r), hexToBytes(expected)));
+}
+
+/** Seals a message as before #1220 (the franking key drawn first, as `seal` draws it): for the migration's tests only. */
+export function sealLegacy(key: Uint8Array, header: EnvelopeHeader, message: string, random: RandomBytes = defaultRandom): Envelope {
+  const frankingKey = random(E2E_KEY_BYTES);
+  let drawn = false;
+  const sealed = seal(key, header, message, (n) => (drawn ? random(n) : ((drawn = true), frankingKey)));
+  const committed = legacyCommitment(frankingKey, { text: message, conversation: header.conversation, sender: header.sender, at: header.at });
+  return { ...sealed, commitment: bytesToHex(committed) };
 }
 
 /**

@@ -84,6 +84,14 @@ impl U256 {
         }
     }
 
+    /// Its 32 big-endian bytes.
+    pub fn to_be_bytes(&self) -> [u8; 32] {
+        let mut out = [0; 32];
+        out[..16].copy_from_slice(&self.high.to_be_bytes());
+        out[16..].copy_from_slice(&self.low.to_be_bytes());
+        out
+    }
+
     pub(crate) fn struct_hash(&self) -> Felt {
         poseidon_hash_many(&[starknet_keccak(U256_TYPE.as_bytes()), self.low.into(), self.high.into()])
     }

@@ -15,6 +15,15 @@ starknet-curve = { version = "0.6.0", default-features = false }
 # Keccak-256, for SNIP-12's type hashes (starknet_keccak).
 sha3.workspace = true
 serde = { version = "1.0.229", default-features = false, features = ["std", "derive"] }
+# The end-to-end encryption (`messaging-encryption.md` 2.2 and 2.4, #1220): X25519 (RFC 7748), HKDF-SHA-256 (RFC 5869),
+# HMAC-SHA-256, XChaCha20-Poly1305; no random source of their own (no `getrandom`): the caller passes one. Secrets are
+# zeroed on drop.
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"] }
+hkdf = "0.12.4"
+hmac = "0.12.1"
+sha2.workspace = true
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 # The TypeScript declaration of the wire types (packages/chain/src/wire.ts), derived only with the `ts` feature: the
 # services, the WASM and the Swift builds do not carry it.
 ts-rs = { version = "12.0.1", default-features = false, features = ["serde-compat"], optional = true }
