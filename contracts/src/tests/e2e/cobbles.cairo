@@ -106,7 +106,15 @@ fn test_cobbles_e2e_paid_game_over_writes_the_ledger() {
     assert_eq!(store.game(context.game_id).score, 4450);
     assert_eq!(
         day,
-        Progress { games: 1, structures: 2, forests: 1, points: 4450, claimed: 0, credit: false },
+        Progress {
+            games: 1,
+            structures: 2,
+            forests: 1,
+            points: 4450,
+            claimed: 0,
+            credit: false,
+            milestones: 0,
+        },
     );
     // [Info] Day 14 is in week 1 (Monday 1970-01-12 is day 11)
     assert_eq!(cobbles(@systems).week_progress(p, 1), day);

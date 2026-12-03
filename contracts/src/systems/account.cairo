@@ -198,6 +198,7 @@ pub mod Account {
     use paved::ports::draw::DrawPort;
     use paved::ports::economy::EconomyPort;
     use paved::ports::estate::{Estate, IEstate};
+    use paved::ports::facts::{IFacts, IFactsCredit};
     use paved::ports::ledger::LedgerPort;
     use paved::ports::purse::{IPurse, PursePort};
     use paved::ports::spoils::{ISpoils, SpoilsTrait};
@@ -453,6 +454,23 @@ pub mod Account {
 
         fn shop_offers(self: @ContractState, day: u32) -> u32 {
             self.shop.shop_offers(day)
+        }
+    }
+
+    /// The `Facts` port's remote side (#1191): the tutorial's facts held here, a chest opened, a
+    /// tile bought, the level; with a claim's credit, so `Missions` makes one call here.
+    #[abi(embed_v0)]
+    impl FactsImpl of IFacts<ContractState> {
+        fn facts(self: @ContractState, player_id: felt252) -> u32 {
+            self.level.facts(player_id, self.chest.chests(player_id).opened)
+        }
+    }
+
+    #[abi(embed_v0)]
+    impl FactsCreditImpl of IFactsCredit<ContractState> {
+        fn credit_facts(ref self: ContractState, player_id: felt252, cobbles: u32) -> felt252 {
+            let opened = self.chest.chests(player_id).opened;
+            self.level.credit_facts(player_id, cobbles, opened)
         }
     }
 

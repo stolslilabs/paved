@@ -14,12 +14,19 @@
 //!   purse's: one call through the `Purse` port per claim (remote in `Missions`, local where the
 //!   purse is a sibling component). A Story star's cobbles and XP go to `Account` in one grant
 //!   (`Spoils` port, #1185): the XP is `Account`'s, with the purse.
+//! - **The milestones and the tutorial** (#1191, B7; `paved::missions::milestones`,
+//!   `paved::missions::tutorial`): a period's milestones pay once the quests done in it reach
+//!   their count, counted at the claim from the ledger the reports already write (the listed
+//!   quests, `list_quest`); a tutorial step pays once the steps up to it are completed, its facts
+//!   read where they live (`Facts` port) at the first claim that needs them. Without the
+//!   `Challenge` (`challenge_off`), a week's credit pays the bonus Cobbles instead of a free game.
 
 #[starknet::component]
 pub mod MissionsComponent {
     use paved::constants;
     use paved::level::curve::{STAR_XP, XP_STORY};
     use paved::matchmaker::leagues::{LEAGUE_GROUPS, groups_of};
+    use paved::missions::milestones::{BONUS_COBBLES, milestone, milestone_bit, milestone_refusal};
     use paved::missions::packing::{
         AchievementCobblesPacking, ProgressPacking, ProgressTrait, PvpProgressPacking,
         PvpProgressTrait, QuestCobblesPacking, QuestCobblesTrait, RecordPacking, RecordTrait,
@@ -31,11 +38,20 @@ pub mod MissionsComponent {
         QUEST_COBBLES_MAX, QUEST_COBBLES_MIN, STAR_COBBLES, WEEKLY, assert_tasks, bit, is_pvp_task,
         schedule_kind, week_of,
     };
+    use paved::missions::tutorial::{
+        ACCOUNT_STEPS, STEP_ATTACK, STEP_CHALLENGE, STEP_MILESTONE, STEP_WIN, Tutorial,
+        TutorialPacking, VILLAGE_STEPS, errors as tutorial_errors, needed, refusal, step_bit,
+        step_cobbles, steps_of,
+    };
     use paved::ports::access::AccessPort;
-    use paved::ports::herald::{FLAG_THREE_STARS, FLAG_UNCOUNTED, FLAG_WON, MODE_ATTACK, Outcome};
+    use paved::ports::facts::FactsPort;
+    use paved::ports::herald::{
+        FLAG_THREE_STARS, FLAG_UNCOUNTED, FLAG_WON, MODE_ATTACK, MODE_CHALLENGE, Outcome,
+    };
     use paved::ports::purse::PursePort;
     use paved::ports::spoils::{Spoils as RunSpoils, SpoilsPort};
     use paved::purse::errors;
+    use paved::quests::{achievement_entries, decode, is_free, quest_entries};
     use paved::systems::missions::{AchievementCobbles, Progress, PvpProgress, QuestCobbles, Record};
     use quiver_achievement::component::AchievementComponent;
     use quiver_achievement::component::AchievementComponent::InternalTrait as AchievementInternalTrait;
@@ -50,7 +66,10 @@ pub mod MissionsComponent {
     use quiver_quest::types::mode::Mode as QuestMode;
     use quiver_quest::types::schedule::QuestSchedule;
     use quiver_quest::types::task::QuestTask;
-    use starknet::storage::{Map, StorageMapReadAccess, StorageMapWriteAccess};
+    use starknet::storage::{
+        Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
+        StoragePointerWriteAccess,
+    };
     use starknet::{ContractAddress, get_block_timestamp, get_caller_address};
 
     #[storage]
@@ -89,6 +108,13 @@ pub mod MissionsComponent {
         /// (`paved::systems::missions::Record`; the cobbles and the XP are the purse's); written by
         /// `report`, `claim_achievement`, the credits' claims and `spend_credit`.
         pub records: Map<felt252, Record>,
+        /// #1191 (B7). A player's tutorial: the steps claimed and the steps known completed
+        /// (`paved::missions::tutorial::Tutorial`); written by `claim_tutorial_step`, and once each
+        /// by an attack's report (steps 3, 4) and a claim of the day's milestone (step 7).
+        pub tutorials: Map<felt252, Tutorial>,
+        /// #1191 (B7). The deployment has no `Challenge`: a week's credit pays the bonus Cobbles,
+        /// a day's has none, and the PvP weeklies count for it. Written by `set_challenge_off`.
+        pub challenge_off: bool,
     }
 
     #[event]
@@ -99,6 +125,59 @@ pub mod MissionsComponent {
         CobblesClaimed: CobblesClaimed,
         CreditClaimed: CreditClaimed,
         CreditSpent: CreditSpent,
+        QuestListed: QuestListed,
+        MilestoneClaimed: MilestoneClaimed,
+        TutorialStepClaimed: TutorialStepClaimed,
+        BonusClaimed: BonusClaimed,
+        ChallengeOffSet: ChallengeOffSet,
+    }
+
+    /// A quest listed for its period's milestones and credit with no cobbles of its own (#1191):
+    /// `kind` 1 daily, 2 weekly. Removed as one with cobbles is (`QuestCobblesSet`, `cobbles` 0).
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct QuestListed {
+        #[key]
+        pub quest_id: u32,
+        pub kind: u8,
+    }
+
+    /// A milestone of a day (`kind` 1) or a week (2) claimed: `step` 0 or 1; `balance`, the
+    /// player's cobbles after it.
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct MilestoneClaimed {
+        #[key]
+        pub player_id: felt252,
+        pub kind: u8,
+        pub period: u64,
+        pub step: u8,
+        pub cobbles: u32,
+        pub balance: u64,
+    }
+
+    /// A step of the tutorial claimed (1 to 8).
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct TutorialStepClaimed {
+        #[key]
+        pub player_id: felt252,
+        pub step: u8,
+        pub cobbles: u32,
+        pub balance: u64,
+    }
+
+    /// A week's bonus Cobbles claimed in place of its free-game credit (no `Challenge`).
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct BonusClaimed {
+        #[key]
+        pub player_id: felt252,
+        pub period: u64,
+        pub cobbles: u32,
+        pub balance: u64,
+    }
+
+    /// The owner's flag of a deployment with no `Challenge`.
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct ChallengeOffSet {
+        pub off: bool,
     }
 
     /// The cobbles of a quest set by the owner, or removed (`cobbles` 0, also on `retire_quest`);
@@ -169,6 +248,7 @@ pub mod MissionsComponent {
         impl Access: AccessPort<TContractState>,
         impl Purse: PursePort<TContractState>,
         impl Spoils: SpoilsPort<TContractState>,
+        impl Facts: FactsPort<TContractState>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
         // Definitions (`IMissions`)
@@ -206,8 +286,8 @@ pub mod MissionsComponent {
             Access::assert_owner(@contract);
             let mut quest = Quest::get_component_mut(ref contract);
             quest.retire(quest_id);
-            // [Effect] A retired quest has no cobbles (cobbles v1, 3.2)
-            if self.quest_cobbles.read(quest_id).cobbles != 0 {
+            // [Effect] A retired quest has no cobbles and is not listed (cobbles v1, 3.2)
+            if self.quest_cobbles.read(quest_id).kind != 0 {
                 self.clear_quest_cobbles(quest_id);
             }
         }
@@ -271,9 +351,21 @@ pub mod MissionsComponent {
             // [Check] Caller is a reporter. `set_reporter` is the only writer of both components'
             // allowlists and writes them together, so the quests' one stands for both (one read).
             // The contract's state is built once, and quiver's components taken from it
-            let mut contract = self.get_contract_mut();
-            Access::assert_reporter(@contract, get_caller_address());
+            let contract = self.get_contract();
+            Access::assert_reporter(contract, get_caller_address());
+            self.progress(player_id, quests, achievements);
+        }
+
+        /// A game over's progress, for the player the reporter names: quiver's, then the ledger.
+        /// The caller has checked the reporter.
+        fn progress(
+            ref self: ComponentState<TContractState>,
+            player_id: felt252,
+            quests: Span<QuestProgress>,
+            achievements: Span<AchievementProgress>,
+        ) {
             // [Effect] The progress, for the player the reporter names
+            let mut contract = self.get_contract_mut();
             let mut quest = Quest::get_component_mut(ref contract);
             quest.progress_many(player_id, quests, QuestMode::Event);
             let mut achievement = Achievement::get_component_mut(ref contract);
@@ -334,8 +426,7 @@ pub mod MissionsComponent {
         #[inline(always)]
         fn set_quest_cobbles(ref self: ComponentState<TContractState>, quest_id: u32, cobbles: u8) {
             // [Check] The owner, an id of the claim bitmaps
-            let mut contract = self.get_contract_mut();
-            Access::assert_owner(@contract);
+            Access::assert_owner(self.get_contract());
             assert(quest_id != 0 && quest_id <= MAX_COBBLE_ID, errors::INVALID_ID);
             // [Effect] 0 removes the cobbles
             if cobbles == 0 {
@@ -346,8 +437,27 @@ pub mod MissionsComponent {
                 cobbles >= QUEST_COBBLES_MIN && cobbles <= QUEST_COBBLES_MAX,
                 errors::INVALID_COBBLES,
             );
+            let kind = self.list(quest_id, cobbles);
+            self.emit(QuestCobblesSet { quest_id, cobbles, kind });
+        }
+
+        /// Lists a defined, live quest for its period's milestones and credit, with no cobbles of
+        /// its own (#1191: a quest pays nothing itself), owner only; the checks of
+        /// `set_quest_cobbles`.
+        #[inline(always)]
+        fn list_quest(ref self: ComponentState<TContractState>, quest_id: u32) {
+            Access::assert_owner(self.get_contract());
+            assert(quest_id != 0 && quest_id <= MAX_COBBLE_ID, errors::INVALID_ID);
+            let kind = self.list(quest_id, 0);
+            self.emit(QuestListed { quest_id, kind });
+        }
+
+        /// The copy of a quest's definition with `cobbles`, and its id in its kind's list: a
+        /// defined, live quest of one task the ledger sums, daily or weekly. Returns its kind.
+        fn list(ref self: ComponentState<TContractState>, quest_id: u32, cobbles: u8) -> u8 {
             // [Check] A defined, live quest of one task the ledger sums, daily or weekly
-            let quest = Quest::get_component(@contract);
+            let contract = self.get_contract();
+            let quest = Quest::get_component(contract);
             let (head, tasks, conditions) = quest.definition(quest_id);
             assert(!head.retired, errors::RETIRED);
             assert(tasks.len() == 1, errors::ONE_TASK);
@@ -388,7 +498,7 @@ pub mod MissionsComponent {
                 ids.append(quest_id);
                 self.quest_lists.write(kind, list_word(ids.span()));
             }
-            self.emit(QuestCobblesSet { quest_id, cobbles, kind });
+            kind
         }
 
         /// Sets the cobbles of a defined, live achievement, owner only: 10 to 90, or 0 to remove
@@ -519,9 +629,12 @@ pub mod MissionsComponent {
 
         /// The caller's credit of a day (`DAILY`) or a week (`WEEKLY`): every quest of that kind's
         /// list live in the period is completed in it, at least one is live, and the credit is not
-        /// claimed yet.
+        /// claimed yet. Without the `Challenge` (#1191), a week's pays the bonus Cobbles and counts
+        /// the PvP weeklies, and a day's has none.
         fn claim_credit(ref self: ComponentState<TContractState>, kind: u8, period: u64) {
             let player_id: felt252 = get_caller_address().into();
+            let off = self.challenge_off.read();
+            assert(!off || kind == WEEKLY, errors::NO_LIVE_QUEST);
             let key = (player_id, period);
             let mut progress = if kind == WEEKLY {
                 self.weeks.read(key)
@@ -530,17 +643,11 @@ pub mod MissionsComponent {
             };
             // [Check] Not claimed yet
             assert(!progress.credit, errors::CREDIT_CLAIMED);
-            // [Check] Every live quest of the list completed, at least one live
-            let mut live: u32 = 0;
-            for id in list_ids(self.quest_lists.read(kind)) {
-                let entry = self.quest_cobbles.read(id);
-                // A PvP mission is not part of the credit: it never depends on PvP (#644)
-                if !is_pvp_task(entry.task) && entry.is_active(entry.period_start(period)) {
-                    assert(progress.count(entry.task) >= entry.total, errors::NOT_COMPLETED);
-                    live += 1;
-                }
-            }
+            // [Check] Every live quest of the list completed, at least one live. A PvP mission is
+            // not part of a free game's credit: it never depends on PvP (#644)
+            let (live, done) = self.count_done(player_id, kind, period, @progress, off);
             assert(live != 0, errors::NO_LIVE_QUEST);
+            assert(done == live, errors::NOT_COMPLETED);
             // [Effect] Claimed, then the credit
             progress.credit = true;
             if kind == WEEKLY {
@@ -548,10 +655,150 @@ pub mod MissionsComponent {
             } else {
                 self.days.write(key, progress);
             }
+            if off {
+                // [Interaction] The bonus Cobbles, to the purse
+                let mut contract = self.get_contract_mut();
+                let balance = Purse::credit(ref contract, player_id, BONUS_COBBLES);
+                self.emit(BonusClaimed { player_id, period, cobbles: BONUS_COBBLES, balance });
+                return;
+            }
             let mut record = self.records.read(player_id);
             record.credits += 1;
             self.records.write(player_id, record);
             self.emit(CreditClaimed { player_id, kind, period, credits: record.credits });
+        }
+
+        /// The caller claims milestone `step` of its day (`DAILY`) or week (`WEEKLY`) `period`,
+        /// once: the listed quests done in it reach the milestone's count (#1191).
+        fn claim_milestone(
+            ref self: ComponentState<TContractState>, kind: u8, period: u64, step: u8,
+        ) {
+            let player_id: felt252 = get_caller_address().into();
+            // [Check] A milestone, not claimed, reached: game-core's order
+            let key = (player_id, period);
+            let mut progress = if kind == WEEKLY {
+                self.weeks.read(key)
+            } else {
+                self.days.read(key)
+            };
+            let (_, done) = self.count_done(player_id, kind, period, @progress, true);
+            let refused = milestone_refusal(kind, step, done, progress.milestones);
+            assert(refused == 0, refused);
+            let (_, cobbles) = milestone(kind, step).unwrap();
+            let flag = milestone_bit(step);
+            // [Effect] Claimed in the same write; a day's milestone is the tutorial's step 7
+            progress.milestones = progress.milestones | flag;
+            if kind == WEEKLY {
+                self.weeks.write(key, progress);
+            } else {
+                self.days.write(key, progress);
+                self.reach_steps(player_id, STEP_MILESTONE);
+            }
+            // [Interaction] The cobbles, to the purse
+            let mut contract = self.get_contract_mut();
+            let balance = Purse::credit(ref contract, player_id, cobbles);
+            self.emit(MilestoneClaimed { player_id, kind, period, step, cobbles, balance });
+        }
+
+        /// The quests of `kind`'s list live in `period` and how many are done in it, from the
+        /// period's `progress` and, with `pvp`, its PvP sums (read once, when a PvP quest is live).
+        fn count_done(
+            self: @ComponentState<TContractState>,
+            player_id: felt252,
+            kind: u8,
+            period: u64,
+            progress: @Progress,
+            pvp: bool,
+        ) -> (u32, u32) {
+            let mut live: u32 = 0;
+            let mut done: u32 = 0;
+            let mut pvp_progress: Option<PvpProgress> = Option::None;
+            for id in list_ids(self.quest_lists.read(kind)) {
+                let entry = self.quest_cobbles.read(id);
+                if !entry.is_active(entry.period_start(period)) {
+                    continue;
+                }
+                let count = if is_pvp_task(entry.task) {
+                    if !pvp {
+                        continue;
+                    }
+                    let sums = match pvp_progress {
+                        Option::Some(sums) => sums,
+                        Option::None => {
+                            let sums = self.pvp_progress(player_id, kind, period);
+                            pvp_progress = Option::Some(sums);
+                            sums
+                        },
+                    };
+                    sums.count(entry.task)
+                } else {
+                    progress.count(entry.task)
+                };
+                live += 1;
+                if count >= entry.total {
+                    done += 1;
+                }
+            }
+            (live, done)
+        }
+
+        /// The caller claims step `step` (1 to 8) of the tutorial, once: steps 1 to `step` are
+        /// completed (#1191). The facts it does not know yet are read where they live: `Village`
+        /// (a view) and `Account` (with the credit, `credit_facts`); at most two calls.
+        fn claim_tutorial_step(ref self: ComponentState<TContractState>, step: u8) {
+            let player_id: felt252 = get_caller_address().into();
+            let mut tutorial = self.tutorials.read(player_id);
+            let cobbles = step_cobbles(step).expect(tutorial_errors::NO_STEP);
+            // [Check] Not claimed (the refusal below says it in its order)
+            let flag = step_bit(step);
+            let claimed = tutorial.claimed;
+            assert(claimed & flag == 0, refusal(step, tutorial.reached, claimed));
+            // [Check] The facts the claim needs and the slot does not hold: the local ones, then
+            // `Village`'s
+            let need = needed(step);
+            if need & STEP_CHALLENGE & ~tutorial.reached != 0
+                && self.records.read(player_id).games != 0 {
+                tutorial.reached = tutorial.reached | STEP_CHALLENGE;
+            }
+            if need & VILLAGE_STEPS & ~tutorial.reached != 0 {
+                let facts = Facts::village_facts(self.get_contract(), player_id);
+                tutorial.reached = tutorial.reached | steps_of(facts);
+            }
+            let ask_account = need & ACCOUNT_STEPS & ~tutorial.reached != 0;
+            // [Effect] Claimed, before the call
+            tutorial.claimed = claimed | flag;
+            self.tutorials.write(player_id, tutorial);
+            // [Interaction] The cobbles, to the purse, with `Account`'s facts when it holds one the
+            // claim needs; then the check, which reverts the whole claim
+            let mut contract = self.get_contract_mut();
+            let balance = if ask_account {
+                let (balance, facts) = Facts::credit_facts(ref contract, player_id, cobbles);
+                tutorial.reached = tutorial.reached | steps_of(facts);
+                self.tutorials.write(player_id, tutorial);
+                balance
+            } else {
+                Purse::credit(ref contract, player_id, cobbles)
+            };
+            let refused = refusal(step, tutorial.reached, claimed);
+            assert(refused == 0, refused);
+            self.emit(TutorialStepClaimed { player_id, step, cobbles, balance });
+        }
+
+        #[inline(always)]
+        fn tutorial(self: @ComponentState<TContractState>, player_id: felt252) -> Tutorial {
+            self.tutorials.read(player_id)
+        }
+
+        /// The owner's flag of a deployment with no `Challenge` (#1191).
+        fn set_challenge_off(ref self: ComponentState<TContractState>, off: bool) {
+            Access::assert_owner(self.get_contract());
+            self.challenge_off.write(off);
+            self.emit(ChallengeOffSet { off });
+        }
+
+        #[inline(always)]
+        fn challenge_off(self: @ComponentState<TContractState>) -> bool {
+            self.challenge_off.read()
         }
 
         /// Spends one credit of `player_id` for the free game `game_id`: an allowlisted reporter
@@ -684,9 +931,12 @@ pub mod MissionsComponent {
             balance
         }
 
-        /// A game over's report (`Herald`, #1190), from an allowlisted reporter only. An attack's
+        /// A game over's report (`Herald`, #1190), from an allowlisted reporter only. A Challenge
+        /// game's (`MODE_CHALLENGE`, #1191) carries its tally (`paved::quests::encode`): the
+        /// entries `report` takes, built here (a free game's, its achievements only). An attack's
         /// (`MODE_ATTACK`, `Matchmaker`'s) counts the PvP missions of its stars (0 to 3) and
-        /// flags; the other modes are refused until their issues build them.
+        /// flags, and the tutorial's steps 3 and 4. The other modes are refused until their issues
+        /// build them.
         #[inline(always)]
         fn herald(
             ref self: ComponentState<TContractState>,
@@ -697,6 +947,16 @@ pub mod MissionsComponent {
             // [Check] Caller is a reporter (`Matchmaker`), an attack, at most three stars
             let mut contract = self.get_contract_mut();
             Access::assert_reporter(@contract, get_caller_address());
+            if outcome.mode == MODE_CHALLENGE {
+                let tally = decode(outcome.tally, player_id);
+                let quests = if is_free(outcome.tally) {
+                    array![]
+                } else {
+                    quest_entries(tally)
+                };
+                self.progress(player_id, quests.span(), achievement_entries(tally).span());
+                return;
+            }
             assert(outcome.mode == MODE_ATTACK, errors::INVALID_MODE);
             let stars = outcome.stars;
             assert(stars <= 3, errors::INVALID_STARS);
@@ -728,6 +988,13 @@ pub mod MissionsComponent {
             }
             let mut quest = Quest::get_component_mut(ref contract);
             quest.progress_many(player_id, quests.span(), QuestMode::Event);
+            // [Effect] The tutorial's steps 3 and 4, written once in a player's life
+            let steps = if outcome.flags & FLAG_WON != 0 {
+                STEP_ATTACK | STEP_WIN
+            } else {
+                STEP_ATTACK
+            };
+            self.reach_steps(player_id, steps);
             // [Effect] The PvP ledger of the day and of the week (from week 0)
             let time = get_block_timestamp();
             let key = (player_id, time / DAY);
@@ -739,6 +1006,16 @@ pub mod MissionsComponent {
                 let mut week = self.pvp_weeks.read(key);
                 week.add(stars);
                 self.pvp_weeks.write(key, week);
+            }
+        }
+
+        /// Adds `steps` to the tutorial steps known completed of `player_id`; writes only when one
+        /// is new.
+        fn reach_steps(ref self: ComponentState<TContractState>, player_id: felt252, steps: u8) {
+            let mut tutorial = self.tutorials.read(player_id);
+            if tutorial.reached & steps != steps {
+                tutorial.reached = tutorial.reached | steps;
+                self.tutorials.write(player_id, tutorial);
             }
         }
 
@@ -838,10 +1115,11 @@ pub mod MissionsComponent {
             self.credit_quest(player_id, quest_id, period, entry.cobbles);
         }
 
-        /// Removes the cobbles of a quest: its copy, and its id from its kind's list.
+        /// Removes the cobbles of a quest, or its listing: its copy, and its id from its kind's
+        /// list.
         fn clear_quest_cobbles(ref self: ComponentState<TContractState>, quest_id: u32) {
             let entry = self.quest_cobbles.read(quest_id);
-            if entry.cobbles != 0 {
+            if entry.kind != 0 {
                 let mut kept: Array<u32> = array![];
                 for id in list_ids(self.quest_lists.read(entry.kind)) {
                     if id != quest_id {

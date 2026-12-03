@@ -21,6 +21,7 @@ pub mod LayoutComponent {
     use paved::estate::rules::{LAYOUT_SLOTS, slot_bit};
     use paved::ports::access::AccessPort;
     use paved::ports::estate::EstatePort;
+    use paved::ports::facts::FACT_LAYOUT_SAVED;
     use paved::ports::replay::ReplayPort;
     use paved::systems::village::Layout;
     use paved::village::errors;
@@ -189,6 +190,19 @@ pub mod LayoutComponent {
         /// The active layout of `player_id`: what an attack faces (empty: none saved there).
         fn active_of(self: @ComponentState<TContractState>, player_id: felt252) -> Layout {
             self.layout_of(player_id, self.actives.read(player_id))
+        }
+
+        /// The tutorial's facts held here (#1191, `IFacts`): `FACT_LAYOUT_SAVED` once a slot holds
+        /// a layout with a tile placed. One read per slot, at most `LAYOUT_SLOTS`.
+        fn facts(self: @ComponentState<TContractState>, player_id: felt252) -> u32 {
+            let mut slot: u8 = 0;
+            while slot < LAYOUT_SLOTS {
+                if unpack_head(self.heads.read((player_id, slot))).tiles != 0 {
+                    return FACT_LAYOUT_SAVED;
+                }
+                slot += 1;
+            }
+            0
         }
     }
 }

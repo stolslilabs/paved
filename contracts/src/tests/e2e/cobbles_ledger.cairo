@@ -232,8 +232,9 @@ fn round_trip_achievement(value: AchievementCobbles) {
 }
 
 #[test]
-// #1188 (B4): the purse's `shop` field, measured 2,450,169 + 5 %.
-#[available_gas(l2_gas: 2572678)]
+// #1188 (B4): the purse's `shop` field, measured 2,450,169 + 5 %. #1191 (B7): a day's
+// `milestones` field and its round trip, measured 2,704,127 + 5 %.
+#[available_gas(l2_gas: 2839334)]
 fn test_cobbles_packing_round_trips_at_zero_one_and_maximum() {
     let m16 = Bounded::<u16>::MAX;
     let m32 = Bounded::<u32>::MAX;
@@ -272,15 +273,24 @@ fn test_cobbles_packing_round_trips_at_zero_one_and_maximum() {
     round_trip_account(Account { xp: XP_FIELD_MAX, ..Default::default() });
     round_trip_progress(Default::default());
     round_trip_progress(
-        Progress { games: 1, structures: 1, forests: 1, points: 1, claimed: 1, credit: true },
+        Progress {
+            games: 1, structures: 1, forests: 1, points: 1, claimed: 1, credit: true, milestones: 1,
+        },
     );
     round_trip_progress(
         Progress {
-            games: m16, structures: m16, forests: m16, points: m32, claimed: m64, credit: true,
+            games: m16,
+            structures: m16,
+            forests: m16,
+            points: m32,
+            claimed: m64,
+            credit: true,
+            milestones: Bounded::<u8>::MAX,
         },
     );
     round_trip_progress(Progress { points: m32, ..Default::default() });
     round_trip_progress(Progress { credit: true, ..Default::default() });
+    round_trip_progress(Progress { milestones: Bounded::<u8>::MAX, ..Default::default() });
     round_trip_quest(Default::default());
     round_trip_quest(
         QuestCobbles { cobbles: 1, kind: 1, task: 1, total: 1, start: 1, interval: 1 },
@@ -1182,7 +1192,15 @@ fn test_cobbles_report_writes_the_ledger() {
     let day = cobbles_of(setup).day_progress(p, time / DAY);
     assert_eq!(
         day,
-        Progress { games: 1, structures: 3, forests: 2, points: 1200, claimed: 0, credit: false },
+        Progress {
+            games: 1,
+            structures: 3,
+            forests: 2,
+            points: 1200,
+            claimed: 0,
+            credit: false,
+            milestones: 0,
+        },
     );
     assert_eq!(cobbles_of(setup).week_progress(p, 3), day);
     let account = account_of(setup, p);
@@ -1501,8 +1519,8 @@ fn test_cobbles_report_pvp_by_a_reporter_only_and_saturates() {
     as_caller(setup, REPORTER());
     let four = OutcomeTrait::attack(4).pack();
     assert_eq!(error_of(herald.report_outcome(PLAYER().into(), four, 0)), 'Setup: invalid stars');
-    // #1190: a mode not built yet is refused
-    let other = Outcome { mode: 2, ..Default::default() }.pack();
+    // #1190: a mode not built yet is refused (2 is the Challenge's since #1191)
+    let other = Outcome { mode: 3, ..Default::default() }.pack();
     assert_eq!(error_of(herald.report_outcome(PLAYER().into(), other, 0)), 'Herald: invalid mode');
     stop_cheat_caller_address(setup);
     // Before week 0 there is no week: the day only

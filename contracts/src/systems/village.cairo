@@ -63,6 +63,7 @@ pub mod Village {
     use paved::events::Event as PavedEvent;
     use paved::ports::access::AccessPort;
     use paved::ports::estate::{Estate, EstatePort, IEstateDispatcher, IEstateDispatcherTrait};
+    use paved::ports::facts::IFacts;
     use paved::ports::replay::ReplayPort;
     use starknet::storage::StoragePointerReadAccess;
     use starknet::{ClassHash, ContractAddress};
@@ -141,6 +142,14 @@ pub mod Village {
 
         fn active_layout(self: @ContractState, player_id: felt252) -> Layout {
             self.layout.active_of(player_id)
+        }
+    }
+
+    /// The `Facts` port's remote side (#1191): a layout saved, for the tutorial's step 1.
+    #[abi(embed_v0)]
+    impl FactsImpl of IFacts<ContractState> {
+        fn facts(self: @ContractState, player_id: felt252) -> u32 {
+            self.layout.facts(player_id)
         }
     }
 

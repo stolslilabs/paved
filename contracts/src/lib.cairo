@@ -130,8 +130,10 @@ pub mod shop {
 }
 
 pub mod missions {
+    pub mod milestones;
     pub mod packing;
     pub mod rules;
+    pub mod tutorial;
 }
 
 pub mod packs {
@@ -148,6 +150,7 @@ pub mod ports {
     pub mod economy;
     pub mod engine;
     pub mod estate;
+    pub mod facts;
     pub mod herald;
     pub mod ledger;
     pub mod matchup;
@@ -226,6 +229,7 @@ pub mod mocks {
     pub mod challenge_host;
     pub mod drawer;
     pub mod engine_host;
+    pub mod facts;
     pub mod layout_host;
     pub mod reentrant_token;
     pub mod router;
@@ -266,6 +270,7 @@ pub mod tests {
     pub mod legacy_g7a;
     pub mod matchmaker;
     pub mod matchmaker_system;
+    pub mod milestones;
     pub mod oracle;
     pub mod owners;
     pub mod properties;

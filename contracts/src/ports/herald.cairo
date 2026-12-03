@@ -1,14 +1,16 @@
 //! The `Herald` port (#1190, B6; `docs/architecture/contracts-v2.md`, section 3): what a game over
 //! tells `Missions`, in one packed argument, so a game's end makes one call there. Owned by
-//! `Missions` (`IHerald::report_outcome`, an allowlisted reporter only: `report` is already the
-//! quests' report `Challenge` makes). B6 builds the attack's report
-//! (`MODE_ATTACK`, from `Matchmaker.settle`); the other modes come with their issues and are
+//! `Missions` (`IHerald::report_outcome`, an allowlisted reporter only). B6 builds the attack's
+//! report (`MODE_ATTACK`, from `Matchmaker.settle`), B7 (#1191) the Challenge's (`MODE_CHALLENGE`,
+//! from `Challenge`'s game over, its tally); the other modes come with their issues and are
 //! refused until then (`'Herald: invalid mode'`).
 
 use paved::helpers::packing::{MASK_8, TWO_POW_16, TWO_POW_8, halves, word};
 
 /// The modes of a report.
 pub const MODE_ATTACK: u8 = 1;
+/// A Challenge game over (#1191): the tally of `paved::quests::encode` in `tally`, the rest 0.
+pub const MODE_CHALLENGE: u8 = 2;
 /// The flags of an outcome.
 pub const FLAG_WON: u8 = 1;
 pub const FLAG_THREE_STARS: u8 = 2;

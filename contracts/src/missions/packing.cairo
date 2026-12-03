@@ -14,6 +14,8 @@ use paved::systems::missions::{AchievementCobbles, Progress, PvpProgress, QuestC
 use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
 use quiver_quest::types::batch::TaskProgress as QuestProgress;
 
+const TWO_POW_88: u128 = 0x10000000000000000000000;
+
 /// Layout: `credits` [0, 16) · `games` [16, 32) · `forests` [32, 48) · `wonders` [48, 64) ·
 /// `big`
 /// [64, 80) · `high` [80, 96) · `achievements_claimed` [128, 192).
@@ -89,7 +91,8 @@ pub impl ProgressPacking of starknet::storage_access::StorePacking<Progress, fel
             + value.structures.into() * TWO_POW_16
             + value.forests.into() * TWO_POW_32
             + value.points.into() * TWO_POW_48
-            + credit;
+            + credit
+            + value.milestones.into() * TWO_POW_88;
         word(low, value.claimed.into())
     }
 
@@ -101,7 +104,8 @@ pub impl ProgressPacking of starknet::storage_access::StorePacking<Progress, fel
             forests: field(low, TWO_POW_32, MASK_16).try_into().unwrap(),
             points: field(low, TWO_POW_48, MASK_32).try_into().unwrap(),
             claimed: high.try_into().unwrap(),
-            credit: low / TWO_POW_80 != 0,
+            credit: field(low, TWO_POW_80, 1) != 0,
+            milestones: field(low, TWO_POW_88, MASK_8).try_into().unwrap(),
         }
     }
 }
