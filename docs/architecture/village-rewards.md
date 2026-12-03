@@ -62,8 +62,10 @@ the raw address of their names.
 - **The queue's bound** (open point 1, the default): 8 pending chests (`MAX_PENDING`); a chest beyond is dropped,
   `ChestDropped { reason: 2 }`, as the cap does, and is not counted in the day's cap. A day gives at most 3 PvP chests and a
   Story level one chest once, so a player who opens what they win never meets it; one who lets chests pile up loses the
-  newest, never one already held.
-- Queued at the end: `ChestGranted { player_id, rank, league, origin, index }`.
+  newest, never one already held. A Story chest dropped so is lost for good (its level grants it once): 3 PvP chests a day
+  fill the queue in under 3 days without an opening. The client should push to open before the queue is full.
+- Queued at the end: `ChestGranted { player_id, rank, league, origin, index }`, `index` its place at the grant (an opening
+  moves the later chests down one place, so an indexer never keys a chest by it).
 
 The ranks themselves are the callers': `pvp_rank(stars)` (1 star basic, 2 rare, 3 epic, none at 0) and
 `story_rank(level, levels, best, stars)` (3 stars the first time: the first half of a campaign basic, then rare, the last
@@ -88,6 +90,13 @@ the queue):
    to the purse at once (`Purse` port, local).
 4. **The slot**: the entry leaves the queue (the later ones move down), `opened` grows by one, the open chest is written.
    `ChestOpened { player_id, index, rank, origin, plans, cobbles }`.
+
+**Which chest takes a draw.** The salt is keyed by the count of openings, not by the chest, so the random word of the next
+opening is fixed whatever `index` is sent. A player's multicall can open, read `chests(player)` and revert when it does not
+like the result, then send the same opening for another pending chest: it cannot draw again, but it chooses which of its
+chests the word goes to (a good word to an epic or a high league chest, a poor one to a basic). No chest and no Cobble is
+gained beyond the grants; the gain is in which plans and Cobble odds meet. Opening only the oldest chest would close it;
+the issue's `open_chest(index)` is built as written, and this is put to the owner (section 10).
 
 The draw is the opening's one call, made before the slot is written. The provider is the owner's (Cartridge's on Sepolia
 and mainnet); a provider that re-entered `open_chest` would be refused by the component's one-draw-per-transaction check
@@ -169,3 +178,12 @@ peak 6.1 GB). The CI runs the whole suite.
 1. **A full queue**: the default, 8 pending chests; a grant beyond is dropped with `ChestDropped` (reason 2).
 2. **The odds and the boost**: the default, the client's figures (2 / 5 / 10 %, x1 to x2 by league), constants of
    `paved::chests::rules`.
+
+Raised by the audit, for the owner:
+
+- **`open_chest(index)` lets a player choose which chest a known draw goes to** (section 4). Opening the oldest chest only
+  (no `index`) would close it at the cost of the player's choice of which chest to open.
+- **The chest's grant checks no caller of its own**: `ChestComponent::grant` trusts its host, as the purse's `credit` does;
+  `ISpoils::grant` calls the level's grant first, which checks the reporter. A host that called it alone would have to check.
+- **A chest's Cobbles** are in `ChestOpened.cobbles`; the purse's credit emits no event of its own, so an indexer that
+  keeps balances adds them from there.
