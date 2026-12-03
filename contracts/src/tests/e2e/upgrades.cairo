@@ -15,6 +15,7 @@ use openzeppelin_interfaces::votes::{IVotesDispatcher, IVotesDispatcherTrait};
 use openzeppelin_upgrades::UpgradeableComponent;
 use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
 use paved::level::curve::XP_ATTACK;
+use paved::ports::herald::{IHeraldDispatcher, IHeraldDispatcherTrait, OutcomeTrait};
 use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsTrait};
 use paved::systems::account::{
     ChestsPacking, IAccountChestsDispatcher, IAccountChestsDispatcherTrait, IAccountDispatcher,
@@ -398,7 +399,8 @@ fn test_upgrade_layout_pins_setup_components_by_name() {
     paid_report(setup, PLAYER(), time, 1, 10, 1);
     start_cheat_caller_address(setup, REPORTER());
     let league = IMissionsLeagueDispatcher { contract_address: setup };
-    league.report_pvp(player, 3);
+    IHeraldDispatcher { contract_address: setup }
+        .report_outcome(player, OutcomeTrait::attack(3).pack(), 0);
     league.report_league(player, 1);
     stop_cheat_caller_address(setup);
     // An attack's spoils on `Account` (`Missions` its reporter): 100 cobbles and a basic chest

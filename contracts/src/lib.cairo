@@ -76,7 +76,12 @@ pub mod helpers {
 pub mod matchmaker {
     pub mod crowns;
     pub mod leagues;
-    pub mod stars;
+}
+
+pub mod attack {
+    pub mod errors;
+    pub mod packing;
+    pub mod rules;
 }
 
 pub mod schedule {
@@ -143,18 +148,22 @@ pub mod ports {
     pub mod economy;
     pub mod engine;
     pub mod estate;
+    pub mod herald;
     pub mod ledger;
+    pub mod matchup;
     pub mod mint;
     pub mod missions;
     pub mod purchase;
     pub mod purse;
     pub mod replay;
+    pub mod snapshot;
     pub mod spoils;
     pub mod stars;
     pub mod stock;
 }
 
 pub mod components {
+    pub mod attacks;
     pub mod bucketable;
     pub mod campaigns;
     pub mod challenge;
@@ -174,7 +183,6 @@ pub mod components {
     pub mod payable;
     pub mod playable;
     pub mod purse;
-    pub mod recordable;
     pub mod schedulable;
     pub mod seasonable;
     pub mod shieldable;
