@@ -228,7 +228,8 @@ fn round_trip_achievement(value: AchievementCobbles) {
 }
 
 #[test]
-#[available_gas(l2_gas: 2410684)]
+// #1188 (B4): the purse's `shop` field, measured 2,450,169 + 5 %.
+#[available_gas(l2_gas: 2572678)]
 fn test_cobbles_packing_round_trips_at_zero_one_and_maximum() {
     let m16 = Bounded::<u16>::MAX;
     let m32 = Bounded::<u32>::MAX;

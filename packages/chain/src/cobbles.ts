@@ -71,7 +71,7 @@ export interface AchievementCobbles {
 
 /** The struct fields of the views, in ABI order (camelCased); a test checks them against `contracts/abis/Account.json` and `Missions.json`. */
 export const COBBLE_VIEW_FIELDS = {
-  "paved::systems::account::Purse": ["cobbles", "xp", "estate"],
+  "paved::systems::account::Purse": ["cobbles", "xp", "estate", "shop"],
   "paved::systems::missions::Record": ["credits", "games", "forests", "wonders", "big", "high", "achievementsClaimed"],
   "paved::systems::missions::Progress": ["games", "structures", "forests", "points", "claimed", "credit"],
   "paved::systems::missions::QuestCobbles": ["cobbles", "kind", "task", "total", "start", "interval"],

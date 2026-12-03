@@ -357,12 +357,12 @@ fn test_upgrade_town_hall_refusals_in_order() {
     let refused = safe_as_player(account).upgrade_town_hall(40);
     assert_eq!(*refused.unwrap_err().at(0), 'Estate: not founded');
     // Level 1, player level 1 (0 XP), 1,000 cobbles: level too low before the price
-    set_purse(account, Purse { cobbles: 1000, xp: 0, estate: hall_byte(1, 0) });
+    set_purse(account, Purse { cobbles: 1000, xp: 0, estate: hall_byte(1, 0), shop: 0 });
     #[feature("safe_dispatcher")]
     let refused = safe_as_player(account).upgrade_town_hall(41);
     assert_eq!(*refused.unwrap_err().at(0), 'Estate: level too low');
     // Player level 2 (100 XP): the price
-    set_purse(account, Purse { cobbles: 39, xp: 100, estate: hall_byte(1, 0) });
+    set_purse(account, Purse { cobbles: 39, xp: 100, estate: hall_byte(1, 0), shop: 0 });
     #[feature("safe_dispatcher")]
     let refused = safe_as_player(account).upgrade_town_hall(41);
     assert_eq!(*refused.unwrap_err().at(0), 'Estate: price changed');
@@ -371,7 +371,7 @@ fn test_upgrade_town_hall_refusals_in_order() {
     let refused = safe_as_player(account).upgrade_town_hall(40);
     assert_eq!(*refused.unwrap_err().at(0), 'Setup: not enough cobbles');
     // The last level
-    set_purse(account, Purse { cobbles: 5000, xp: 19000, estate: hall_byte(10, 0) });
+    set_purse(account, Purse { cobbles: 5000, xp: 19000, estate: hall_byte(10, 0), shop: 0 });
     #[feature("safe_dispatcher")]
     let refused = safe_as_player(account).upgrade_town_hall(0);
     assert_eq!(*refused.unwrap_err().at(0), 'Estate: max level');
@@ -380,7 +380,7 @@ fn test_upgrade_town_hall_refusals_in_order() {
 #[test]
 fn test_upgrade_town_hall_spends_and_raises() {
     let account = deploy_account();
-    set_purse(account, Purse { cobbles: 100, xp: 100, estate: hall_byte(1, 4) });
+    set_purse(account, Purse { cobbles: 100, xp: 100, estate: hall_byte(1, 4), shop: 0 });
     let mut spy = spy_events();
     as_player(account).upgrade_town_hall(40);
     let player_id: felt252 = PLAYER().into();
@@ -412,14 +412,14 @@ fn test_upgrade_town_hall_spends_and_raises() {
             ],
         );
     // One slot: the cobbles, the level, the XP and the slots bought together
-    assert_eq!(purse(account), Purse { cobbles: 60, xp: 100, estate: hall_byte(2, 4) });
+    assert_eq!(purse(account), Purse { cobbles: 60, xp: 100, estate: hall_byte(2, 4), shop: 0 });
     assert_eq!(estate(account).slots, 11);
 }
 
 #[test]
 fn test_upgrade_town_hall_to_the_last_level() {
     let account = deploy_account();
-    set_purse(account, Purse { cobbles: 4720, xp: 19000, estate: hall_byte(1, 0) });
+    set_purse(account, Purse { cobbles: 4720, xp: 19000, estate: hall_byte(1, 0), shop: 0 });
     let hall = as_player(account);
     let mut level: u8 = 1;
     while level != TOWN_HALL_LEVELS {
@@ -427,7 +427,9 @@ fn test_upgrade_town_hall_to_the_last_level() {
         level += 1;
     }
     // 40 + 80 + 150 + 250 + 400 + 600 + 800 + 1,000 + 1,200 = 4,520
-    assert_eq!(purse(account), Purse { cobbles: 200, xp: 19000, estate: hall_byte(10, 0) });
+    assert_eq!(
+        purse(account), Purse { cobbles: 200, xp: 19000, estate: hall_byte(10, 0), shop: 0 },
+    );
     assert_eq!(estate(account).slots, 27);
 }
 
@@ -437,7 +439,7 @@ fn test_buy_layout_slot_refusals_in_order() {
     #[feature("safe_dispatcher")]
     let refused = safe_as_player(account).buy_layout_slot(1, 100);
     assert_eq!(*refused.unwrap_err().at(0), 'Estate: not founded');
-    set_purse(account, Purse { cobbles: 99, xp: 0, estate: hall_byte(1, 0) });
+    set_purse(account, Purse { cobbles: 99, xp: 0, estate: hall_byte(1, 0), shop: 0 });
     #[feature("safe_dispatcher")]
     let refused = safe_as_player(account).buy_layout_slot(3, 100);
     assert_eq!(*refused.unwrap_err().at(0), 'Estate: not a slot');
@@ -450,7 +452,7 @@ fn test_buy_layout_slot_refusals_in_order() {
     #[feature("safe_dispatcher")]
     let refused = safe_as_player(account).buy_layout_slot(1, 100);
     assert_eq!(*refused.unwrap_err().at(0), 'Setup: not enough cobbles');
-    set_purse(account, Purse { cobbles: 999, xp: 0, estate: hall_byte(1, 2) });
+    set_purse(account, Purse { cobbles: 999, xp: 0, estate: hall_byte(1, 2), shop: 0 });
     #[feature("safe_dispatcher")]
     let refused = safe_as_player(account).buy_layout_slot(1, 100);
     assert_eq!(*refused.unwrap_err().at(0), 'Estate: slot open');
@@ -459,7 +461,7 @@ fn test_buy_layout_slot_refusals_in_order() {
 #[test]
 fn test_buy_layout_slots_in_any_order() {
     let account = deploy_account();
-    set_purse(account, Purse { cobbles: 400, xp: 7, estate: hall_byte(3, 0) });
+    set_purse(account, Purse { cobbles: 400, xp: 7, estate: hall_byte(3, 0), shop: 0 });
     let mut spy = spy_events();
     let hall = as_player(account);
     hall.buy_layout_slot(2, 250);
@@ -491,14 +493,16 @@ fn test_buy_layout_slots_in_any_order() {
         );
     assert_eq!(estate(account).bought, 1 | slot_bit(2));
     hall.buy_layout_slot(1, 100);
-    assert_eq!(purse(account), Purse { cobbles: 50, xp: 7, estate: hall_byte(3, 6) });
+    assert_eq!(purse(account), Purse { cobbles: 50, xp: 7, estate: hall_byte(3, 6), shop: 0 });
     assert_eq!(estate(account).bought, 7);
 }
 
 #[test]
 fn test_purse_slot_layout() {
     // `estate` [128, 136): the cobbles and the XP keep their bits
-    let purse = Purse { cobbles: 0xffffffffffffffff, xp: 0xffffffff, estate: hall_byte(10, 6) };
+    let purse = Purse {
+        cobbles: 0xffffffffffffffff, xp: 0xffffffff, estate: hall_byte(10, 6), shop: 0,
+    };
     let word: u256 = PursePacking::pack(purse).into();
     assert_eq!(word, u256 { low: 0xffffffffffffffffffffffff, high: 10 + 6 * 0x10 });
     assert_eq!(PursePacking::unpack(word.try_into().unwrap()), purse);

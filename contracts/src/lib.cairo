@@ -113,6 +113,11 @@ pub mod estate {
     pub mod starters;
 }
 
+pub mod shop {
+    pub mod errors;
+    pub mod rules;
+}
+
 pub mod missions {
     pub mod packing;
     pub mod rules;
@@ -166,6 +171,7 @@ pub mod components {
     pub mod schedulable;
     pub mod seasonable;
     pub mod shieldable;
+    pub mod shop;
     pub mod skin;
     pub mod stock;
 }
@@ -250,6 +256,7 @@ pub mod tests {
     pub mod schedulable;
     pub mod seed;
     pub mod setup;
+    pub mod shop;
     pub mod story;
     pub mod village;
     pub mod vrf;

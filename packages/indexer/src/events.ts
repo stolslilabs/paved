@@ -549,6 +549,9 @@ export const IGNORED = [
   "ChestDropped",
   "ChestOpened",
   "ChestClaimed",
+  // The daily tile shop in Account (#1188): an offer bought into the inventory. No table reads it yet; its Cobbles are in the
+  // `CobblesSpent` (reason `SHOP_TILE`) indexed with it. Known by name so that the strict decoder never halts on it.
+  "TileBought",
 ] as const;
 
 /**
