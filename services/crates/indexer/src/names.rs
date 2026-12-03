@@ -64,6 +64,22 @@ impl Default for Limits {
 /// A longer username is not a username (in UTF-16 units, as JavaScript counts).
 const MAX_NAME_LENGTH: usize = 64;
 
+thread_local! {
+    /// The players `Resolver::read` was asked for on this thread, while `asked` records them.
+    static ASKED: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `read` (a synchronous read of an answer), with the players whose cached names it asked the resolver for: an
+/// answer kept in the cache asks for them again at each hit (`Resolver::touch`).
+pub fn asked<T>(read: impl FnOnce() -> T) -> (T, Vec<String>) {
+    let before = ASKED.with_borrow_mut(|asked| asked.replace(Vec::new()));
+    let out = read();
+    let asked = ASKED
+        .with_borrow_mut(|asked| std::mem::replace(asked, before))
+        .unwrap_or_default();
+    (out, asked)
+}
+
 /// Whether the lookup runs: on for a known public network only (it fails closed), off with `--no-names`, forced on
 /// with `--names`.
 pub fn names_enabled(network: &str, no_names: bool, names: bool) -> bool {
@@ -278,6 +294,15 @@ impl Resolver {
         lock(&self.state).pending.len()
     }
 
+    /// Asks for the cached names of `ids` again, for an answer kept with them: queues those unknown, stale, or whose
+    /// lookup failed, as `read` does.
+    pub fn touch(&self, db: &Connection, ids: &[String]) -> Result<(), Failure> {
+        for id in ids {
+            self.read(db, id)?;
+        }
+        Ok(())
+    }
+
     /// The cached name of `id` (padded), read with `db`: a found name whatever its age (it is refreshed in the background
     /// once stale), else None. Queues it when unknown or stale. No network.
     pub fn read(&self, db: &Connection, id: &str) -> Result<Option<String>, Failure> {
@@ -296,6 +321,11 @@ impl Resolver {
                 (self.clocks.now)().saturating_sub(*checked_at) >= ttl
             }
         };
+        ASKED.with_borrow_mut(|asked| {
+            if let Some(asked) = asked {
+                asked.push(id.to_owned());
+            }
+        });
         let mut state = lock(&self.state);
         if stale
             && !state.asking.contains(id)
