@@ -15,7 +15,7 @@
 //!   and reports the missions.
 //!
 //! Ports: `Matchup`, `Snapshot` (remote in `Arena`), `Replay`, `Draw`, `Access` (local). Storage,
-//! flat: `attacks`, `attack_defenders`, `npc_levels`, `matchmaker`, `village`, `story`.
+//! flat: `attack_slots`, `attack_defenders`, `npc_levels`, `matchmaker`, `village`, `story`.
 
 #[starknet::component]
 pub mod AttacksComponent {
@@ -57,7 +57,7 @@ pub mod AttacksComponent {
     #[storage]
     pub struct Storage {
         /// An attacker's last attack (`attack::packing`).
-        pub attacks: Map<ContractAddress, felt252>,
+        pub attack_slots: Map<ContractAddress, felt252>,
         /// An attacker's last defender.
         pub attack_defenders: Map<ContractAddress, ContractAddress>,
         /// The Story level of an NPC village (key its id): `campaign` [0, 8) · `level` [8, 16).
@@ -350,7 +350,7 @@ pub mod AttacksComponent {
                 );
             // The next tile in view, while the deck has one
             if attack.played < attack.size {
-                self.attacks.write(attacker, pack(attack));
+                self.attack_slots.write(attacker, pack(attack));
                 let next = index + VIEW;
                 if next < attack.size {
                     let mut decks = get_dep_component_mut!(ref self, Deck);
@@ -362,7 +362,7 @@ pub mod AttacksComponent {
             attack.status = STATUS_FINISHED;
             attack.stars = stars(attack.score, attack.target);
             attack.defender = self.attack_defenders.read(attacker);
-            self.attacks.write(attacker, pack(attack));
+            self.attack_slots.write(attacker, pack(attack));
             self.settle(attacker, attack, false);
             attack.stars
         }
@@ -374,17 +374,17 @@ pub mod AttacksComponent {
             assert(attack.status == STATUS_OPEN, errors::NO_ATTACK);
             attack.status = STATUS_SURRENDERED;
             attack.stars = 0;
-            self.attacks.write(attacker, pack(attack));
+            self.attack_slots.write(attacker, pack(attack));
             self.settle(attacker, attack, true);
         }
 
         fn attack_of(self: @ComponentState<TContractState>, attacker: ContractAddress) -> Attack {
-            unpack(self.attacks.read(attacker), self.attack_defenders.read(attacker))
+            unpack(self.attack_slots.read(attacker), self.attack_defenders.read(attacker))
         }
 
         /// `attacker`'s last attack, its slot alone (its defender zero): one read.
         fn slot_of(self: @ComponentState<TContractState>, attacker: ContractAddress) -> Attack {
-            unpack(self.attacks.read(attacker), Zero::zero())
+            unpack(self.attack_slots.read(attacker), Zero::zero())
         }
 
         fn npc_level(self: @ComponentState<TContractState>, npc_id: u8) -> NpcLevel {
@@ -521,7 +521,7 @@ pub mod AttacksComponent {
         fn write(
             ref self: ComponentState<TContractState>, attacker: ContractAddress, attack: Attack,
         ) {
-            self.attacks.write(attacker, pack(attack));
+            self.attack_slots.write(attacker, pack(attack));
             self.attack_defenders.write(attacker, attack.defender);
         }
     }

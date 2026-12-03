@@ -579,7 +579,7 @@ own calls (rare paths). The design and the measures are in `docs/architecture/pv
 
 - **Sizes** (release CASM, main `632c9b63a` against this change): `Arena` 65,994 -> 18,065 (22.1 % of the cap);
   `Matchmaker` 35,613 -> 36,514; `Missions` 36,766 -> 36,945.
-- **Gas** (test profile): start 26,296,922, a move 7,729,529, the end 15,616,607 (v1's replay: 245,468,090), a surrender
+- **Gas** (test profile): start 26,653,292, a move 7,729,529, the end 15,616,607 (v1's replay: 245,468,090), a surrender
   3,193,611.
 
 ## How it was measured

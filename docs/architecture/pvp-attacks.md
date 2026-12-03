@@ -113,7 +113,7 @@ The last move (the deck played out) or `surrender`:
    - **one `Account.grant`** (`Spoils`): XP 0 / 5 / 10 / 20 by the stars (`level::curve::attack_xp`), the chest of the
      stars (`chests::rules::pvp_rank`: none, basic, rare, epic), source `XP_ATTACK`, and the attacker's league after the
      settlement (the chest's chance of Cobbles). A 0-star attack has no spoils: no call.
-   - **one `Missions.report`** (`Herald`): the mode (attack), the stars and the flags (won, three stars, surrendered) in
+   - **one `Missions.report_outcome`** (`Herald`): the mode (attack), the stars and the flags (won, three stars) in
      one felt; `Missions` counts the PvP tasks and the day's and week's PvP ledger (v1's `report_pvp`, which goes).
 3. **Rare paths keep their own calls**: a season's close pays its league credit (`credit_league`), and a village entering
    a league group for the first time in the season reports it (`report_league`), as v1.
@@ -133,11 +133,12 @@ indexer or the client can replay an attack off chain (game-core's `QueuedAttack.
 
 ## 8. Storage
 
-New names only where a layout changes (`upgrades.md`); a fresh deployment is the plan's default (#1178 open point 4).
+New names only where a layout changes (`upgrades.md`): v1's `attacks` changed its layout, so its slot is `attack_slots`; a fresh
+deployment is the plan's default (#1178 open point 4).
 
 | Variable | Key | Value |
 |---|---|---|
-| `attacks` | attacker | the last attack, one felt (`attack::packing`): `id` [0, 32) · `status` [32, 40) · `npc` [40, 48) · `target` [48, 80) · `game` [80, 112) · `size` [112, 120) · `played` [120, 128) in the low half; `started_at` [0, 64) · `score` [64, 96) · `stars` [96, 104) in the high half |
+| `attack_slots` | attacker | the last attack, one felt (`attack::packing`): `id` [0, 32) · `status` [32, 40) · `npc` [40, 48) · `target` [48, 80) · `game` [80, 112) · `size` [112, 120) · `played` [120, 128) in the low half; `started_at` [0, 64) · `score` [64, 96) · `stars` [96, 104) in the high half |
 | `attack_defenders` | attacker | the defender |
 | `npc_levels` | NPC id | `campaign` [0, 8) · `level` [8, 16) |
 | `matchmaker`, `village`, `story` | | the wiring |
@@ -190,14 +191,14 @@ against v1's (`paved::tests::arena` at `632c9b63a`, its committed ceilings' meas
 
 | Call | v1 | v2 | |
 |---|---:|---:|---|
-| `start`, a layout of 26 tiles | 13,182,634 | 26,296,922 (z68) | the deck of 32 ordered (37 Poseidons) and written, the board laid by `Engine` on a kept game |
+| `start`, a layout of 26 tiles | 13,182,634 | 26,653,292 (z68) | the deck of 32 ordered (37 Poseidons) and written, the board laid by `Engine` on a kept game |
 | a move | 4,281,619 | 7,729,529 (z69) | the engine's whole move (placement, assessment) instead of a fit check and a VRF draw |
 | the end (the last move) | 245,468,090 | 15,616,607 (z70) | no replay; `settle` with the spoils and the report |
 | `surrender` | 3,281,829 | 3,193,611 (z71) | |
 | a whole attack of 26 moves | about 366,000,000 | about 235,000,000 | start + 25 moves + the end |
 
 `Matchmaker.settle` (z20) 4,996,496 -> 6,160,227 and across a season's end (z32) 6,140,608 -> 7,585,743: the spoils' call to
-`Account` (XP and chest in one grant); `report_outcome` (z40) 1,096,190, as `report_pvp` was.
+`Account` (XP and chest in one grant); `report_outcome` (z40) 1,096,190, under the ceiling `report_pvp` had.
 
 **Parity**: `contracts/fixtures/attack.json` (`packages/game-core/scripts/attack-fixture.ts`): 21 decks from a random word
 (the starters at level 1, the Town Hall alone at levels 1 to 10, NPC decks with no slots), 144 star cases round the

@@ -277,9 +277,9 @@ pub const CEILING_ACTIVE_LAYOUT_VIEW: u128 = 502897;
 // z68 to z71: the attack v2 (#1190, B6, `docs/architecture/pvp-attacks.md`, test profile, snforge
 // 0.64.0), measured + 5 %: the start on a layout of 26 tiles (a Town Hall at level 10, a deck of
 // 32), a move (a stop beside the Town Hall), the end (the 26th move of a deck of 26, with
-// `Matchmaker.settle`, the spoils and the report), and a surrender: 26,296,922, 7,729,529,
+// `Matchmaker.settle`, the spoils and the report), and a surrender: 26,653,292, 7,729,529,
 // 15,616,607 and 3,193,611 (2026-12-03).
-pub const CEILING_ARENA_START: u128 = 27611769;
+pub const CEILING_ARENA_START: u128 = 27985957;
 pub const CEILING_ARENA_MOVE: u128 = 8116006;
 pub const CEILING_ARENA_END: u128 = 16397438;
 pub const CEILING_ARENA_SURRENDER: u128 = 3353292;
@@ -2595,7 +2595,7 @@ fn force_stops(arena: IArenaDispatcher) {
         }
     }
     attack.size = 26;
-    let slot = map_entry_address(selector!("attacks"), array![player].span());
+    let slot = map_entry_address(selector!("attack_slots"), array![player].span());
     store_felts(address, slot, array![pack_attack(attack)].span());
 }
 

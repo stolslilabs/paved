@@ -306,7 +306,7 @@ fn force(world: World, plans: Span<u8>, target: u32) {
     }
     attack.size = plans.len().try_into().unwrap();
     attack.target = target;
-    let slot = map_entry_address(selector!("attacks"), array![alice].span());
+    let slot = map_entry_address(selector!("attack_slots"), array![alice].span());
     store(arena, slot, array![pack(attack)].span());
 }
 
@@ -1205,9 +1205,12 @@ fn test_arena_storage_is_pinned_by_name() {
     assert(raw(address, selector!("story")) == world.story.contract_address.into(), 'Pin: story');
     assert(raw(address, selector!("vrf_provider")) == world.provider.into(), 'Pin: vrf_provider');
     assert(raw(address, selector!("engine_class")) == engine_class(), 'Pin: engine_class');
-    assert(raw_entry(address, selector!("attacks"), array![alice]) == pack(attack), 'Pin: attacks');
-    let word: u256 = raw_entry(address, selector!("attacks"), array![alice]).into();
-    assert(word.low & 0xffffffffff == 1 + 0x100000000, 'Pin: attacks id, status');
+    assert(
+        raw_entry(address, selector!("attack_slots"), array![alice]) == pack(attack),
+        'Pin: attack_slots',
+    );
+    let word: u256 = raw_entry(address, selector!("attack_slots"), array![alice]).into();
+    assert(word.low & 0xffffffffff == 1 + 0x100000000, 'Pin: attack_slots id, status');
     assert(
         raw_entry(address, selector!("attack_defenders"), array![alice]) == BOB().into(),
         'Pin: attack_defenders',
