@@ -114,6 +114,8 @@ jobs:
               # The clock's parity cases and the schedule felts game-core's clock and decoder tests read (#1183, #1204).
               - 'contracts/src/tests/schedulable.cairo'
               - 'contracts/fixtures/**'
+              # The services' SNIP-12 vectors (#1219), replayed by game-core's and chain's tests.
+              - 'services/fixtures/typed-data.json'
             # The app's Playwright tests (packages/app/e2e): the app they drive and the rules it plays by; bun.lock and the
             # root package.json change the versions the browser runs.
             e2e:
@@ -304,6 +306,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      # The protocol crate is pure (no I/O, no clock, no global state) and builds for the web (#1219).
+      - name: Protocol for wasm32-unknown-unknown
+        run: cargo build -p paved-protocol --target wasm32-unknown-unknown --locked
       - name: Third-party notices are current
         run: sh ../scripts/services/notices.sh --check
       - name: Licences and advisories (cargo-deny)
