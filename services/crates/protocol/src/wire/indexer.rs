@@ -1,0 +1,466 @@
+//! The indexer's answers, `GET /v1/...` (`services.md` 8.2), field for field those of `packages/indexer/src/api.ts`
+//! (its field notes are there until I5, #1227, removes it). Every 200 answer is its rows flattened beside the `Envelope`.
+//! Addresses are `0x` and 64 hex digits as the indexer pads them; USDC and PAVED amounts are decimal strings.
+
+wire! {
+    /// The block every answer is read at.
+    pub struct ApiHead { pub number: u64, pub hash: String, pub timestamp: u64 }
+
+    #[serde(rename_all = "lowercase")]
+    pub enum IndexerState { Loading, Ok, Rewinding, Halted }
+
+    /// The non-`ok` states, the `status` of a 503.
+    #[serde(rename_all = "lowercase")]
+    pub enum Unavailable { Loading, Rewinding, Halted }
+
+    #[serde(rename_all = "lowercase")]
+    pub enum OkStatus { Ok }
+
+    #[serde(rename_all = "lowercase")]
+    pub enum ErrorStatus { Error }
+
+    #[serde(rename_all = "lowercase")]
+    pub enum GameContract { Challenge }
+
+    /// Every 200 answer carries these, then the rows of its route; `behind`: blocks between the served block and the tip.
+    pub struct Envelope {
+        #[cfg_attr(feature = "ts", ts(type = "1"))]
+        pub version: u8,
+        pub status: OkStatus,
+        pub head: ApiHead,
+        pub behind: u64,
+    }
+
+    /// A 4xx or 500 answer.
+    pub struct ErrorAnswer {
+        #[cfg_attr(feature = "ts", ts(type = "1"))]
+        pub version: u8,
+        pub status: ErrorStatus,
+        pub error: String,
+        pub state: IndexerState,
+        pub head: Option<ApiHead>,
+    }
+
+    /// A 503 answer: the indexer is not `ok`.
+    pub struct UnavailableAnswer {
+        #[cfg_attr(feature = "ts", ts(type = "1"))]
+        pub version: u8,
+        pub status: Unavailable,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub reason: Option<String>,
+        pub head: Option<ApiHead>,
+    }
+
+    /// `arena`, `vault` and `avatar` are absent for a deployment without them.
+    pub struct HeadContracts {
+        pub challenge: String,
+        pub account: String,
+        pub missions: String,
+        pub economy: String,
+        pub collection: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub arena: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub vault: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub avatar: Option<String>,
+    }
+
+    pub struct HeadChecks { pub definitions_excluded: u64 }
+
+    /// `GET /v1/head`.
+    pub struct HeadAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub state: OkStatus,
+        pub chain_id: String,
+        pub from_block: u64,
+        pub contracts: HeadContracts,
+        pub checks: HeadChecks,
+    }
+
+    pub struct TournamentSummary {
+        pub id: u64,
+        pub start_time: u64,
+        pub end_time: u64,
+        pub games_spawned: u64,
+        pub players: u64,
+        pub best_score: u64,
+    }
+
+    /// `GET /v1/tournaments`: `next` is the next page's `before`.
+    pub struct TournamentsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub tournaments: Vec<TournamentSummary>,
+        pub next: Option<u64>,
+    }
+
+    pub struct TournamentDetail {
+        #[serde(flatten)] pub summary: TournamentSummary,
+        pub games_finished: u64,
+    }
+
+    /// A UTC day of Economy; `mean` to `closed_at` are null until `DayClosed`.
+    pub struct DayEconomy {
+        pub games_purchased: u64,
+        pub games_recorded: u64,
+        pub games_settled: u64,
+        pub unsettled: Vec<u64>,
+        pub unsettled_count: u64,
+        pub rewards: String,
+        pub closed: bool,
+        pub mean: Option<u64>,
+        pub weight: Option<u64>,
+        pub prior: Option<u64>,
+        pub ema_after: Option<u64>,
+        pub closed_at: Option<u64>,
+    }
+
+    /// `GET /v1/tournaments/{day}`.
+    pub struct TournamentAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub tournament: TournamentDetail,
+        pub economy: DayEconomy,
+    }
+
+    /// `name` is the cached Cartridge username, display only.
+    pub struct LeaderboardEntry {
+        pub rank: u64,
+        pub player_id: String,
+        pub best_score: u64,
+        pub best_game_id: u64,
+        pub games_played: u64,
+        pub games_finished: u64,
+        pub finished_at: u64,
+        pub free: bool,
+        pub name: Option<String>,
+    }
+
+    /// `GET /v1/tournaments/{day}/leaderboard`: `next_offset` is the next page's `offset`.
+    pub struct LeaderboardAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub tournament_id: u64,
+        pub start_time: u64,
+        pub end_time: u64,
+        pub total: u64,
+        pub entries: Vec<LeaderboardEntry>,
+        pub next_offset: Option<u64>,
+    }
+
+    pub struct PlayerInfo { pub player_id: String, pub name: Option<String>, pub created: u64 }
+
+    pub struct PlayerStats {
+        pub challenge_games: u64,
+        pub challenge_finished: u64,
+        pub best_score: u64,
+        pub paid_games: u64,
+        pub settled_games: u64,
+        pub rewards: String,
+    }
+
+    pub struct UnsettledGame { pub game_id: u64, pub day: u64, pub expired: bool }
+
+    /// `GET /v1/players/{id}`: every field null for a player the indexer does not know.
+    pub struct PlayerAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player: Option<PlayerInfo>,
+        pub stats: Option<PlayerStats>,
+        pub unsettled: Option<Vec<UnsettledGame>>,
+        pub unsettled_count: Option<u64>,
+    }
+
+    /// `score`, `counted_day_id` and `end_time` are null while the game runs.
+    pub struct GameRow {
+        pub contract: GameContract,
+        pub game_id: u64,
+        pub player_id: String,
+        pub mode: u64,
+        pub start_time: u64,
+        pub day_id: u64,
+        pub over: bool,
+        pub score: Option<u64>,
+        pub counted_day_id: Option<u64>,
+        pub end_time: Option<u64>,
+        pub economy: Option<GameEconomy>,
+        pub token_id: Option<u64>,
+        pub free: bool,
+    }
+
+    /// A bought game's terms; `threshold` and `reward` are null until settled.
+    pub struct GameEconomy {
+        pub day: u64,
+        pub stake: u64,
+        pub price: String,
+        pub referrer: Option<String>,
+        pub referral: String,
+        pub burned: String,
+        pub factor: u64,
+        pub reference: String,
+        pub purchased_at: u64,
+        pub recorded: bool,
+        pub expired: bool,
+        pub settled: bool,
+        pub threshold: Option<u64>,
+        pub reward: Option<String>,
+    }
+
+    /// `GET /v1/players/{id}/games`: `next` is `<start_time>:<contract>:<game_id>`.
+    pub struct PlayerGamesAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub games: Vec<GameRow>,
+        pub next: Option<String>,
+    }
+
+    /// `GET /v1/games/{contract}/{id}`.
+    pub struct GameAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub game: GameRow,
+    }
+
+    /// `GET /v1/players/{id}/tournaments/{day}`.
+    pub struct EntryAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub tournament_id: u64,
+        pub entry: Option<LeaderboardEntry>,
+    }
+
+    pub struct TaskTarget { pub task_id: u64, pub total: u64 }
+
+    #[serde(rename_all = "lowercase")]
+    pub enum CobblesKind { Daily, Weekly }
+
+    pub struct QuestDefinition {
+        pub quest_id: u64,
+        pub start_time: u64,
+        pub end_time: u64,
+        pub duration: u64,
+        pub interval: u64,
+        pub tasks: Vec<TaskTarget>,
+        pub conditions: Vec<u64>,
+        pub defined_at: u64,
+        pub retired: bool,
+        pub retired_at: Option<u64>,
+        pub cobbles: u64,
+        pub cobbles_kind: Option<CobblesKind>,
+    }
+
+    pub struct AchievementDefinition {
+        pub achievement_id: u64,
+        pub start_time: u64,
+        pub end_time: u64,
+        pub tasks: Vec<TaskTarget>,
+        pub points: u64,
+        pub defined_at: u64,
+        pub retired: bool,
+        pub retired_at: Option<u64>,
+        pub cobbles: u64,
+    }
+
+    /// `GET /v1/definitions`.
+    pub struct DefinitionsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub quests: Vec<QuestDefinition>,
+        pub achievements: Vec<AchievementDefinition>,
+    }
+
+    pub struct TaskProgress {
+        #[serde(flatten)] pub target: TaskTarget,
+        pub count: u64,
+    }
+
+    pub struct PlayerQuest {
+        pub quest_id: u64,
+        pub interval_id: u64,
+        pub tasks: Vec<TaskProgress>,
+        pub completed: bool,
+        pub completed_at: Option<u64>,
+        pub retired: bool,
+    }
+
+    /// `GET /v1/players/{id}/quests`.
+    pub struct PlayerQuestsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub day: u64,
+        pub start_time: u64,
+        pub end_time: u64,
+        pub quests: Vec<PlayerQuest>,
+    }
+
+    pub struct PlayerAchievement {
+        pub achievement_id: u64,
+        pub points: u64,
+        pub tasks: Vec<TaskProgress>,
+        pub completed: bool,
+        pub completed_at: Option<u64>,
+        pub retired: bool,
+    }
+
+    /// `GET /v1/players/{id}/achievements`.
+    pub struct PlayerAchievementsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub points: u64,
+        pub achievements: Vec<PlayerAchievement>,
+    }
+
+    /// `GET /v1/players/{id}/cobbles`.
+    pub struct PlayerCobblesAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub cobbles: u64,
+        pub credits: u64,
+        pub credits_claimed: u64,
+        pub credits_spent: u64,
+        pub achievements_claimed: Vec<u64>,
+        pub skins_bought: u64,
+        pub skins_spent: u64,
+        pub xp: u64,
+        pub level: u64,
+    }
+
+    pub struct Pack { pub pack_id: u64, pub cobbles: u64, pub price: String, pub active: bool }
+
+    /// `GET /v1/packs`.
+    pub struct PacksAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub packs: Vec<Pack>,
+    }
+
+    pub struct PackPurchase {
+        pub pack_id: u64,
+        pub cobbles: u64,
+        pub price: String,
+        pub balance: u64,
+        pub referrer: Option<String>,
+        pub referral: String,
+        pub block: u64,
+        pub tx: u64,
+        pub idx: u64,
+        pub purchased_at: u64,
+    }
+
+    /// `GET /v1/players/{id}/packs`: `next` is `<block>:<tx>:<idx>`.
+    pub struct PlayerPacksAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub purchases: Vec<PackPurchase>,
+        pub next: Option<String>,
+    }
+
+    pub struct SkinPrice { pub theme: u64, pub plan: u64, pub cobbles: u64 }
+
+    /// `GET /v1/skins`.
+    pub struct SkinsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub theme: Option<u64>,
+        pub prices: Vec<SkinPrice>,
+    }
+
+    pub struct OwnedSkins { pub theme: u64, pub plans: Vec<u64> }
+
+    /// `GET /v1/players/{id}/skins`.
+    pub struct PlayerSkinsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub owned: Vec<OwnedSkins>,
+        pub active: Vec<u64>,
+    }
+
+    pub struct ReferralTotal { pub count: u64, pub total: String }
+
+    /// `GET /v1/players/{id}/referrals`.
+    pub struct PlayerReferralsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub total: String,
+        pub games: ReferralTotal,
+        pub packs: ReferralTotal,
+    }
+
+    pub struct PvpAttack {
+        pub attacker: String,
+        pub id: u64,
+        pub defender: String,
+        pub npc: bool,
+        pub target: u64,
+        pub tiles: u64,
+        pub score: u64,
+        pub stars: u64,
+        pub surrendered: bool,
+        pub gained: u64,
+        pub lost: u64,
+        pub opened_at: u64,
+        pub finished_at: u64,
+    }
+
+    #[serde(rename_all = "lowercase")]
+    pub enum AttackSide { Attacker, Defender }
+
+    /// `GET /v1/players/{id}/attacks` and `/defences`.
+    pub struct PlayerAttacksAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub side: AttackSide,
+        pub attacks: Vec<PvpAttack>,
+    }
+
+    /// `GET /v1/players/{id}/attacks/{n}`.
+    pub struct PlayerAttackAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub attack: PvpAttack,
+    }
+
+    #[serde(rename_all = "lowercase")]
+    pub enum CobbleClaimKind { Quest, Achievement }
+
+    pub struct CobbleClaim { pub kind: CobbleClaimKind, pub id: u64, pub period: u64, pub cobbles: u64, pub claimed_at: u64 }
+
+    pub struct CreditClaim { pub kind: CobblesKind, pub period: u64, pub claimed_at: u64 }
+
+    /// `GET /v1/players/{id}/claims`.
+    pub struct PlayerClaimsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub day: u64,
+        pub week: Option<u64>,
+        pub claims: Vec<CobbleClaim>,
+        pub credits: Vec<CreditClaim>,
+    }
+
+    #[serde(rename_all = "lowercase")]
+    pub enum VaultClaimKind { Claim, Collect }
+
+    pub struct VaultClaim {
+        pub kind: VaultClaimKind,
+        pub amount: String,
+        pub recipient: Option<String>,
+        pub block: u64,
+        pub tx: u64,
+        pub idx: u64,
+        pub transaction_hash: String,
+        pub claimed_at: u64,
+    }
+
+    /// `GET /v1/players/{id}/vault/claims`: `next` is `<block>:<tx>:<idx>`.
+    pub struct PlayerVaultClaimsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub claimed: String,
+        pub count: u64,
+        pub collected: String,
+        pub collected_count: u64,
+        pub claims: Vec<VaultClaim>,
+        pub next: Option<String>,
+    }
+
+    #[serde(rename_all = "lowercase")]
+    pub enum NameSource { Chain, Cartridge }
+
+    /// `GET /v1/names/{name}`: `player_id` and `source` are null for nobody known.
+    pub struct NameHolderAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub name: String,
+        pub player_id: Option<String>,
+        pub source: Option<NameSource>,
+    }
+}

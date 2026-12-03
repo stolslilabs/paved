@@ -317,3 +317,6 @@ export type { VrfRequest } from "./vrf";
 export { ECONOMY_ABIS, createEconomyCodecs } from "./abis";
 export type { EconomyCodecs, EconomyContractName } from "./abis";
 export * from "./economy";
+
+// The services' wire types (#1219), generated from the protocol crate: `wire.IndexerState`, `wire.SocialError`, ...
+export type * as wire from "./wire";
