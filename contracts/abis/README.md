@@ -31,6 +31,11 @@ Since #1187 (Contracts v2 B3) `Rewards.json` is gone: the chests are `Account`'s
 `ISpoils::grant`), and `Missions.json` loses `IMissionsRewards`. The old `Rewards.json` is in git (`git show
 2b315198d:contracts/abis/Rewards.json`); `@paved/chain` keeps a frozen copy for the v1 village's client.
 
+Since #1189 (Contracts v2 B5) `Village.json` is the village v2 (`save_layout`, `activate_layout`, `layout`, `active_layout`,
+`set_estate`, `estate`, the `Engine` class's `set_engine_class`; `LayoutSaved`, `LayoutActivated`, `EstateSet`), and
+`Arena.json`'s `Attack` loses `parcels`. The v1 files are in git (`git show bc65c550b:contracts/abis/Village.json`, and
+`Arena.json`); `@paved/chain` keeps frozen copies of both for the v1 village's and attack's client.
+
 Regenerate them after any change of the contract interface (functions, events, types):
 
 ```sh

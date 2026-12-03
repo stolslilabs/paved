@@ -45,7 +45,7 @@ export interface VillageTile extends VillageCell {
   orientation: number;
 }
 
-/** The struct fields of the views, in ABI order (camelCased); a test checks them against `contracts/abis/Village.json`. */
+/** The struct fields of the views, in ABI order (camelCased); a test checks them against the frozen v1 ABI (`legacy/village-v1.abi.json`). */
 export const VILLAGE_INFO_FIELDS = ["gameId", "cells", "tiles", "score", "nextParcel", "nextPrice", "nextLevel"];
 export const DEMOLITION_OFFER_FIELDS = ["day", "count", "price"];
 export const VILLAGE_CELL_FIELDS = ["x", "y"];

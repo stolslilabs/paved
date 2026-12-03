@@ -118,8 +118,8 @@ pub trait IAccountPacks<TContractState> {
 #[starknet::interface]
 pub trait IAccountEstate<TContractState> {
     /// Founds the caller's village, once: the Town Hall at level 1 and the 8 tiles of the starter
-    /// layout its address picks in the inventory. `Village.found` saves the layout (the client
-    /// sends both in one multicall). Emits `Founded`.
+    /// layout its address picks in the inventory. `Village.save_layout` saves the layout into slot
+    /// 0 (the client sends both in one multicall, this call first). Emits `Founded`.
     fn found(ref self: TContractState);
     /// Raises the caller's Town Hall one level at `confirmed_price`, the price the page showed
     /// (`'Estate: not founded'`, `'Estate: max level'`, `'Estate: level too low'`, `'Estate: price

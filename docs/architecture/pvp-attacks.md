@@ -1,5 +1,10 @@
 # PvP attacks: VRF draws, stars, crowns, replays (#643, design)
 
+> **Since #1189 (Contracts v2 B5)** the defender's village is its active layout round the Town Hall (`village-v2.md`,
+> sections 6 to 11): the snapshot is one read of `Village.active_layout` (the plans of its tiles, its score), the board is the
+> Town Hall's four cells, and there is no territory: the parcels (sections 4 and the `parcels` field of `attacks`) are gone.
+> The attack v2 is #1190 (B6).
+
 Track CORE's design for #643, part of the PvP plan #637. It builds on #638 (`DrawableComponent`, `vrf-draws.md`), #639
 (`Matchmaker` and its pieces, `matchmaker.md`), #640 (`Village`, `village-territory.md`), #642 (`Rewards`,
 `village-rewards.md`) and #644 (leagues, `leagues.md`).

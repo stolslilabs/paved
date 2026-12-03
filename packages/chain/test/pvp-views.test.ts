@@ -1,7 +1,7 @@
 /** The PvP flow's reads and writes (#647 PR 2): `Matchmaker`'s and `Arena`'s views through the codec, the fakes, the writes and their typed refusals, the crowns and the leagues. */
 import { describe, expect, test, vi } from "vitest";
 import matchmakerAbi from "../../../contracts/abis/Matchmaker.json";
-import arenaAbi from "../../../contracts/abis/Arena.json";
+import arenaAbi from "../src/legacy/arena-v1.abi.json";
 import { createCodecs } from "../src/abis";
 import { CONTROLLER_ENTRY_POINTS, controllerPolicies } from "../src/auth/controller";
 import { AbiCodec, type Abi } from "../src/codec";
