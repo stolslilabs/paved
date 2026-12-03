@@ -259,8 +259,8 @@ one variable, the flat `engine_host` substorage of `EngineHostComponent`; nothin
   deployed `Challenge` is planned. If one runs, it is one multicall: declare `Engine` first, then `upgrade` and
   `set_engine_class` in the same transaction, so no transaction runs the new class with the slot at 0. Run alone, the
   upgrade fails closed: a game in flight is untouched and plays on once the class is set.
-  `scripts/deploy.sh --upgrade-challenge` (G1, G4) declares no `Engine` and does not set the class: it is not the path
-  for this class.
+  `scripts/deploy.sh --upgrade-challenge` (G1, G4) is not that path: it is retired since #1182 and exits before it
+  reads or sends anything (`uc_state`, tested by `scripts/test-deploy-url.sh`).
 
 **Pins.** `tests::e2e::access::test_access_challenge_engine_class_not_set_fails_closed` writes 0 at the raw address of
 `engine_class` with a game in flight (the state an in-place upgrade leaves): `spawn`, `spawn_free`, `build`, `discard` and
