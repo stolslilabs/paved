@@ -1,0 +1,263 @@
+{
+  "recorded": "starknet-devnet 0.10.0 (JSON-RPC 0.10.2), --seed 42, three devnet_mint of STRK to the first predeployed account (blocks 1 to 3), 2026-12-03",
+  "starknet_chainId": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": "0x534e5f5345504f4c4941"
+  },
+  "starknet_blockHashAndNumber": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "block_hash": "0x272c0c44bdf9438b02fe329e539cad4001c7d946bdcf4f240463e0753ddbc5c",
+      "block_number": 3
+    }
+  },
+  "starknet_getBlockWithTxHashes block_number 1": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "status": "ACCEPTED_ON_L2",
+      "block_hash": "0x1071880ec66c2e537184a8fa9304574a578007bf1e4afc4939ef9b05f855b88",
+      "parent_hash": "0x4a10c2fd222f725e3db93d83feb166cc5385e1ffca6a231d0efbec699038f30",
+      "block_number": 1,
+      "sequencer_address": "0x1000",
+      "new_root": "0x0",
+      "timestamp": 1796291733,
+      "starknet_version": "0.14.4",
+      "l1_gas_price": {
+        "price_in_fri": "0x3b9aca00",
+        "price_in_wei": "0x3b9aca00"
+      },
+      "l2_gas_price": {
+        "price_in_fri": "0x3b9aca00",
+        "price_in_wei": "0x3b9aca00"
+      },
+      "l1_data_gas_price": {
+        "price_in_fri": "0x3b9aca00",
+        "price_in_wei": "0x3b9aca00"
+      },
+      "l1_da_mode": "BLOB",
+      "state_diff_commitment": "0x30d1e345ae666c19eb21dbd7f5be76ff407c124cbb43d454f3813d1635796d",
+      "state_diff_length": 6,
+      "transaction_commitment": "0x73ea56160c5f6042fa7192b485a7c76fd3479cc25e5a80155ffef84675a54d5",
+      "event_commitment": "0x245fdf8ee132da0ba7d4caf54e14759cf9aae280e67328cd43ca123b4489d04",
+      "transaction_count": 1,
+      "event_count": 2,
+      "receipt_commitment": "0x6f0e6f5de48a44f404b03859d5b0e3306eefea5067c57b298a257a12fc93265",
+      "transactions": [
+        "0x5bdd9c190700f05ce6a14de5b5cf9ea254cbba9e3697c8e8b1579e464240188"
+      ]
+    }
+  },
+  "starknet_getBlockWithTxHashes l1_accepted": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "error": {
+      "code": 24,
+      "message": "Block not found"
+    }
+  },
+  "starknet_getBlockWithTxHashes block_number 99": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "error": {
+      "code": 24,
+      "message": "Block not found"
+    }
+  },
+  "starknet_getBlockWithTxHashes pre_confirmed": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "block_number": 4,
+      "sequencer_address": "0x1000",
+      "timestamp": 1796291733,
+      "starknet_version": "0.14.4",
+      "l1_gas_price": {
+        "price_in_fri": "0x3b9aca00",
+        "price_in_wei": "0x3b9aca00"
+      },
+      "l2_gas_price": {
+        "price_in_fri": "0x3b9aca00",
+        "price_in_wei": "0x3b9aca00"
+      },
+      "l1_data_gas_price": {
+        "price_in_fri": "0x3b9aca00",
+        "price_in_wei": "0x3b9aca00"
+      },
+      "l1_da_mode": "BLOB",
+      "transactions": []
+    }
+  },
+  "starknet_getEvents block_hash of block 1, chunk_size 100": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "events": [
+        {
+          "transaction_hash": "0x5bdd9c190700f05ce6a14de5b5cf9ea254cbba9e3697c8e8b1579e464240188",
+          "transaction_index": 0,
+          "event_index": 0,
+          "block_hash": "0x1071880ec66c2e537184a8fa9304574a578007bf1e4afc4939ef9b05f855b88",
+          "block_number": 1,
+          "from_address": "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+          "keys": [
+            "0x99cd8bde557814842a3121e8ddfd433a539b8c9f14bf31ebf108d12e6196e9",
+            "0x0",
+            "0x34ba56f92265f0868c57d3fe72ecab144fc96f97954bbbc4252cef8e8a979ba"
+          ],
+          "data": [
+            "0x5",
+            "0x0"
+          ]
+        },
+        {
+          "transaction_hash": "0x5bdd9c190700f05ce6a14de5b5cf9ea254cbba9e3697c8e8b1579e464240188",
+          "transaction_index": 0,
+          "event_index": 1,
+          "block_hash": "0x1071880ec66c2e537184a8fa9304574a578007bf1e4afc4939ef9b05f855b88",
+          "block_number": 1,
+          "from_address": "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+          "keys": [
+            "0x99cd8bde557814842a3121e8ddfd433a539b8c9f14bf31ebf108d12e6196e9",
+            "0x1caf2df5ed5dde1ae3faef4acd72522ac3cb16e23f6dc4c7f9faed67124c511",
+            "0x1000"
+          ],
+          "data": [
+            "0x548b015c18000",
+            "0x0"
+          ]
+        }
+      ]
+    }
+  },
+  "starknet_getEvents blocks 1 to 3, chunk_size 2": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "events": [
+        {
+          "transaction_hash": "0x5bdd9c190700f05ce6a14de5b5cf9ea254cbba9e3697c8e8b1579e464240188",
+          "transaction_index": 0,
+          "event_index": 0,
+          "block_hash": "0x1071880ec66c2e537184a8fa9304574a578007bf1e4afc4939ef9b05f855b88",
+          "block_number": 1,
+          "from_address": "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+          "keys": [
+            "0x99cd8bde557814842a3121e8ddfd433a539b8c9f14bf31ebf108d12e6196e9",
+            "0x0",
+            "0x34ba56f92265f0868c57d3fe72ecab144fc96f97954bbbc4252cef8e8a979ba"
+          ],
+          "data": [
+            "0x5",
+            "0x0"
+          ]
+        },
+        {
+          "transaction_hash": "0x5bdd9c190700f05ce6a14de5b5cf9ea254cbba9e3697c8e8b1579e464240188",
+          "transaction_index": 0,
+          "event_index": 1,
+          "block_hash": "0x1071880ec66c2e537184a8fa9304574a578007bf1e4afc4939ef9b05f855b88",
+          "block_number": 1,
+          "from_address": "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+          "keys": [
+            "0x99cd8bde557814842a3121e8ddfd433a539b8c9f14bf31ebf108d12e6196e9",
+            "0x1caf2df5ed5dde1ae3faef4acd72522ac3cb16e23f6dc4c7f9faed67124c511",
+            "0x1000"
+          ],
+          "data": [
+            "0x548b015c18000",
+            "0x0"
+          ]
+        }
+      ],
+      "continuation_token": "1"
+    }
+  },
+  "starknet_getEvents blocks 1 to 3, chunk_size 2, continuation_token 1": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "events": [
+        {
+          "transaction_hash": "0x347eb1669c7b6c890b41a686840dfa5dd88bc05d5fc840e87123ab3ca397d77",
+          "transaction_index": 0,
+          "event_index": 0,
+          "block_hash": "0x676d9da7c2f12b3f119b907bfb80693b80d8e23235f35479b9af9f96ac7b4a2",
+          "block_number": 2,
+          "from_address": "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+          "keys": [
+            "0x99cd8bde557814842a3121e8ddfd433a539b8c9f14bf31ebf108d12e6196e9",
+            "0x0",
+            "0x34ba56f92265f0868c57d3fe72ecab144fc96f97954bbbc4252cef8e8a979ba"
+          ],
+          "data": [
+            "0x7",
+            "0x0"
+          ]
+        },
+        {
+          "transaction_hash": "0x347eb1669c7b6c890b41a686840dfa5dd88bc05d5fc840e87123ab3ca397d77",
+          "transaction_index": 0,
+          "event_index": 1,
+          "block_hash": "0x676d9da7c2f12b3f119b907bfb80693b80d8e23235f35479b9af9f96ac7b4a2",
+          "block_number": 2,
+          "from_address": "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+          "keys": [
+            "0x99cd8bde557814842a3121e8ddfd433a539b8c9f14bf31ebf108d12e6196e9",
+            "0x1caf2df5ed5dde1ae3faef4acd72522ac3cb16e23f6dc4c7f9faed67124c511",
+            "0x1000"
+          ],
+          "data": [
+            "0x548b015c18000",
+            "0x0"
+          ]
+        }
+      ],
+      "continuation_token": "2"
+    }
+  },
+  "starknet_getEvents blocks 1 to 3, chunk_size 2, continuation_token 2": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "events": [
+        {
+          "transaction_hash": "0xd125bac99049194d7790daf2025fd6123711a7602f69735124ce6fd742ba01",
+          "transaction_index": 0,
+          "event_index": 0,
+          "block_hash": "0x272c0c44bdf9438b02fe329e539cad4001c7d946bdcf4f240463e0753ddbc5c",
+          "block_number": 3,
+          "from_address": "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+          "keys": [
+            "0x99cd8bde557814842a3121e8ddfd433a539b8c9f14bf31ebf108d12e6196e9",
+            "0x0",
+            "0x34ba56f92265f0868c57d3fe72ecab144fc96f97954bbbc4252cef8e8a979ba"
+          ],
+          "data": [
+            "0x9",
+            "0x0"
+          ]
+        },
+        {
+          "transaction_hash": "0xd125bac99049194d7790daf2025fd6123711a7602f69735124ce6fd742ba01",
+          "transaction_index": 0,
+          "event_index": 1,
+          "block_hash": "0x272c0c44bdf9438b02fe329e539cad4001c7d946bdcf4f240463e0753ddbc5c",
+          "block_number": 3,
+          "from_address": "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+          "keys": [
+            "0x99cd8bde557814842a3121e8ddfd433a539b8c9f14bf31ebf108d12e6196e9",
+            "0x1caf2df5ed5dde1ae3faef4acd72522ac3cb16e23f6dc4c7f9faed67124c511",
+            "0x1000"
+          ],
+          "data": [
+            "0x548b015c18000",
+            "0x0"
+          ]
+        }
+      ]
+    }
+  }
+}
