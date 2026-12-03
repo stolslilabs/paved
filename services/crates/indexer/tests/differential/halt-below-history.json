@@ -1,0 +1,151 @@
+{
+ "about": "A node that went back below the kept history (two blocks) halts the indexer.",
+ "options": {
+  "depth": 2
+ },
+ "steps": [
+  {
+   "mine": [
+    [
+     []
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x1",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      },
+      {
+       "source": "challenge",
+       "name": "Built",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x5",
+        "0x3"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x2",
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x3",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x1",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x32",
+        "0xf4240",
+        "0xf42a4"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "economy",
+       "name": "Upgraded",
+       "keys": [],
+       "data": [
+        "0x123"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x3",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x9",
+        "0xf4240",
+        "0xf42a4"
+       ]
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "empty": 6
+  },
+  {
+   "settle": true
+  },
+  {
+   "reorg": {
+    "depth": 8,
+    "blocks": [
+     [],
+     [],
+     [],
+     [],
+     [],
+     [],
+     [],
+     [],
+     []
+    ]
+   }
+  },
+  {
+   "settle": true
+  }
+ ]
+}

@@ -1,0 +1,169 @@
+{
+ "about": "Devnet's quirk: the replacement blocks keep the replaced blocks' hashes, their commitments differ; one is under the tip.",
+ "options": {
+  "depth": 1000,
+  "recheck": 10
+ },
+ "steps": [
+  {
+   "interval": 40000
+  },
+  {
+   "mine": [
+    [
+     []
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x1",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      },
+      {
+       "source": "challenge",
+       "name": "Built",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x5",
+        "0x3"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x2",
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x3",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x1",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x32",
+        "0xf4240",
+        "0xf42a4"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "economy",
+       "name": "Upgraded",
+       "keys": [],
+       "data": [
+        "0x123"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x3",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x9",
+        "0xf4240",
+        "0xf42a4"
+       ]
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "empty": 2
+  },
+  {
+   "settle": true
+  },
+  {
+   "reorg": {
+    "depth": 4,
+    "blocks": [
+     [
+      [
+       {
+        "source": "challenge",
+        "name": "GameOver",
+        "keys": [
+         "0x1",
+         "0xa1",
+         "0xc"
+        ],
+        "data": [
+         "0x1",
+         "0x4d",
+         "0xf4240",
+         "0xf42a4"
+        ]
+       }
+      ]
+     ],
+     [],
+     [],
+     []
+    ],
+    "same_hash": true
+   }
+  },
+  {
+   "settle": true
+  }
+ ]
+}

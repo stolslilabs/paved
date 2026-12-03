@@ -1,0 +1,47 @@
+{
+ "about": "A first range whose first block holds nothing, over a single day boundary.",
+ "options": {
+  "depth": "l1",
+  "range": 10000,
+  "concurrency": 1
+ },
+ "steps": [
+  {
+   "interval": 20000
+  },
+  {
+   "empty": 6
+  },
+  {
+   "mine": [
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x1",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "empty": 3
+  },
+  {
+   "l1": 10
+  },
+  {
+   "settle": true
+  }
+ ]
+}

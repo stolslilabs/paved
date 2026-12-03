@@ -12,7 +12,7 @@ whole suite is the CI's job on the pull request, gated by paths. Pre-push hooks 
 |---|---|---|
 | Contracts (`contracts/`, package `paved`, toolchain pinned by `.tool-versions`) | `snforge test <filter>` with the module path of what changed, e.g. `snforge test paved::types::` | Measure first. Linux: `prlimit --as=16106127360 -- /usr/bin/time -v snforge test <filter>` (15 GiB cap, from VmPeak). macOS: `/usr/bin/time -l snforge test <filter>`, no cap (see "On the Mac (P-33)") |
 | Client package `@paved/game-core`, `@paved/chain`, `@paved/renderer`, `@paved/ui`, `@paved/app`, `@paved/indexer` | `bun run test --filter <package>` | Node: see "Node test peaks" below. Cap: `NODE_OPTIONS=--max-old-space-size=<MB>`, never `prlimit --as` |
-| Services (`services/`, Rust, toolchain pinned by `services/rust-toolchain.toml`) | In `services/`: `cargo test -p <crate>`, e.g. `cargo test -p paved-services`; the whole check is `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` | Cold build 418 MB RSS (largest process; 1.6 GB summed over the tree), tests 452 MB (see "Services peaks" below). No cap: one cargo run at a time, under `nice -n 10` |
+| Services (`services/`, Rust, toolchain pinned by `services/rust-toolchain.toml`) | In `services/`: `cargo test -p <crate>`, e.g. `cargo test -p paved-services`; the whole check is `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` | Cold build 422 MB RSS (largest process; 1.6 GB summed over the tree), tests 452 MB (see "Services peaks" below). No cap: one cargo run at a time, under `nice -n 10` |
 
 **Slow profile for a loaded machine.** `PAVED_TEST_SLOW` multiplies every wait ceiling of `@paved/app`'s tests (the vitest
 `testTimeout`, Testing Library's `asyncUtilTimeout`, each explicit `{ timeout }` and per-test timeout of the load-bound route
@@ -94,6 +94,16 @@ build the chain crate a second time, with its test features, so the run after a 
 
 The cold build's sum over its own process tree (every process under the `cargo` run, sampled every 0.2 s) peaked at
 1,604,312 kB (1.53 GiB).
+
+Re-measured after the indexer's store (#1225) brought SQLite, compiled from its bundled C source (rusqlite: 178 third-party
+crates), same machine and commands, 2026-12-03, load average 5 to 15 during the runs; the sum is over the run's own process
+tree, sampled every 0.2 s:
+
+| Run | Peak RSS (largest process) | Sum over the tree | Wall time |
+|---|---|---|---|
+| `cargo build --workspace --locked`, cold (`cargo clean` first) | 422,352 kB (412.5 MiB) | 1,690,072 kB (1.61 GiB) | 68.0 s |
+| `cargo test --workspace --locked`, after that build (builds the test targets, runs 52 tests) | 437,520 kB (427.3 MiB) | 1,698,768 kB (1.62 GiB) | 45.9 s |
+| `cargo test --workspace --locked`, cold (`cargo clean` first) | 424,152 kB (414.2 MiB) | 1,674,208 kB (1.60 GiB) | 73.5 s |
 
 Memory figures and the VPS/Mac rule:
 
