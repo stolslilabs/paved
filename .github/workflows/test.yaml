@@ -313,6 +313,13 @@ jobs:
         run: cargo build -p paved-protocol --target wasm32-unknown-unknown --locked
       - name: Third-party notices are current
         run: sh ../scripts/services/notices.sh --check
+      # The shadow run's comparison of the two indexers (#1227): Node's own test runner, no install.
+      # actions/setup-node v7.0.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+      - name: Indexer shadow comparison
+        run: node --test ../scripts/services/shadow-compare.test.mts
       - name: Licences and advisories (cargo-deny)
         run: |
           archive="cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl"

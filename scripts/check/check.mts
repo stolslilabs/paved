@@ -204,11 +204,13 @@ step("format", () => {
 // The pre-push run takes the format alone.
 step("services", () => {
   if (!p.services) return skip("no services change");
+  // The shadow run's comparison of the two indexers (#1227): Node only, so it runs without cargo too.
+  const compared = prePush ? [] : [sh("node", ["--test", "scripts/services/shadow-compare.test.mts"])];
   if (!onPath("cargo")) {
     console.log("cargo is not on PATH: the services are not checked here (the CI checks them)");
-    return skip("cargo absent");
+    return compared.length > 0 ? all(compared) : skip("cargo absent");
   }
-  const outcomes = [sh("cargo", ["fmt", "--check"], { cwd: "services" })];
+  const outcomes = [...compared, sh("cargo", ["fmt", "--check"], { cwd: "services" })];
   if (!prePush) {
     outcomes.push(sh("cargo", ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"], { cwd: "services" }));
     outcomes.push(sh("cargo", ["test", "--workspace", "--locked"], { cwd: "services" }));

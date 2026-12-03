@@ -1,0 +1,16 @@
+# The shadow run's comparison (#1227), every hour (paved-indexer-shadow.timer): TypeScript (8787) against Rust (8789). A
+# difference fails the unit and is in its journal; each run is a line of report.jsonl. Its own budget is 15 minutes.
+[Unit]
+Description=Paved indexer shadow comparison
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=paved-indexer-shadow
+ExecStart=/usr/bin/node /opt/paved-services/current/shadow-compare.mts --ts http://127.0.0.1:8787 --rust http://127.0.0.1:8789 \
+  --report /var/lib/paved-indexer-shadow/report.jsonl
+TimeoutStartSec=20min
+# DynamicUser= implies ProtectSystem=strict, NoNewPrivileges= and PrivateTmp=.
+ProtectHome=true
+PrivateDevices=true
+CapabilityBoundingSet=
