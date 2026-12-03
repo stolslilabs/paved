@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { guildConversation, playerKey, privateConversation, type GuildDraft } from "@paved/game-core";
-import { checkCommitment, hexToBytes, openEpoch, safetyCode } from "@paved/game-core/e2e";
-import { MOCK_REPLY_MIN_S, MOCK_REQUEST_S, type StoredChat, type StoredChatV1 } from "../src/data/mock/chat";
+import { checkCommitment, guildMessageKey, hexToBytes, keyPairOf, legacyConversationKey, openEpoch, publicOf, safetyCode, sealLegacy, type Envelope } from "@paved/game-core/e2e";
+import { MOCK_REPLY_MIN_S, MOCK_REQUEST_S, type StoredChat, type StoredChatV1, type StoredChatV2 } from "../src/data/mock/chat";
 import { REPLY_LINES, REQUEST_LINES } from "../src/data/mock/chat-lines";
 import { followBackDelay } from "../src/data/mock/follows";
 import { seededGuildWorld } from "../src/data/mock/guilds";
@@ -507,7 +507,7 @@ describe("reports that reveal (#997, point 7)", () => {
   });
 });
 
-describe("the stored chat's version 2 (#997, point 5)", () => {
+describe("the stored chat's versions 2 (#997, point 5) and 3 (#1220)", () => {
   it("seals version 1's private and guild texts in place on load, keeps the World's, and converts its reports", async () => {
     const { chat, social, store, clock, stored } = world();
     known(store, ME, OTHER);
@@ -542,13 +542,54 @@ describe("the stored chat's version 2 (#997, point 5)", () => {
     expect((await messagesOf(chat, OTHER, dm)).map((m) => m.text)).toEqual(["old private line", "old answer"]);
     expect((await messagesOf(chat, ME, guild)).map((m) => m.text)).toEqual(["old guild line"]);
     const now = stored();
-    expect(now.version).toBe(2);
+    expect(now.version).toBe(3);
     const raw = JSON.stringify({ ...now, reports: [] });
     expect(raw).not.toContain("old private line");
     expect(raw).not.toContain("old answer");
     expect(raw).not.toContain("old guild line");
     expect(now.messages.world).toEqual(v1.messages.world);
     expect(now.reports).toEqual([expect.objectContaining({ message: "m2", revealed: [expect.objectContaining({ id: "m2", text: "old private line", checked: null })] })]);
+  });
+});
+
+describe("the stored chat's version 3 (#1220)", () => {
+  it("opens version 2's envelopes, sealed with the scheme of before #1220, and seals them again under the same headers", async () => {
+    const { chat, social, store, clock, stored, restore, reopen } = world();
+    known(store, ME, OTHER);
+    const gid = await social.createGuild(ME, draft());
+    await social.joinGuild(OTHER, gid);
+    const dm = privateConversation(ME, OTHER);
+    const guild = guildConversation(gid);
+    clock.now += 1;
+    const asked = await chat.send(ME, dm, "saved private message");
+    await chat.send(OTHER, dm, "saved answer", asked.id);
+    await chat.send(OTHER, guild, "saved guild message");
+    const texts = new Map((await Promise.all([messagesOf(chat, ME, dm), messagesOf(chat, ME, guild)])).flat().map((m) => [m.id, m.text] as const));
+    const before = stored();
+    restore((c) => {
+      const pair = (p: string) => keyPairOf(hexToBytes(c.keys[playerKey(p)]![0]!.secretKey), 1);
+      const legacyKey = (id: string, h: Envelope) => {
+        if ("versions" in h.header) return legacyConversationKey(id, ME, pair(ME), publicOf(pair(OTHER)));
+        const epoch = h.header.epoch;
+        return guildMessageKey(openEpoch(c.epochs[id]!.find((e) => e.epoch === epoch)!, ME, [pair(ME)])!, id, epoch);
+      };
+      for (const id of [dm, guild])
+        c.messages[id] = c.messages[id]!.map((m) => (m.sealed ? { ...m, sealed: sealLegacy(legacyKey(id, m.sealed), m.sealed.header, texts.get(m.id)!) } : m));
+      (c as unknown as StoredChatV2).version = 2;
+    });
+    const v2 = stored();
+    const reader = reopen().chat as MockChatSource;
+    expect((await messagesOf(reader, OTHER, dm)).map((m) => [m.text, m.replyTo?.id ?? null])).toEqual([["saved private message", null], ["saved answer", asked.id]]);
+    expect((await messagesOf(reader, ME, guild)).map((m) => m.text)).toContain("saved guild message");
+    const now = stored();
+    expect(now.version).toBe(3);
+    for (const id of [dm, guild])
+      for (const [i, m] of now.messages[id]!.entries()) {
+        if (!m.sealed) continue;
+        expect(m.sealed.header).toEqual(before.messages[id]![i]!.sealed!.header);
+        expect(m.sealed.commitment).not.toBe(v2.messages[id]![i]!.sealed!.commitment);
+      }
+    expect(JSON.stringify(now)).not.toContain("saved private message");
   });
 });
 
