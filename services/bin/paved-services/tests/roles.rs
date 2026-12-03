@@ -54,7 +54,12 @@ impl Files {
 
     fn args(&self) -> Vec<String> {
         let path = |name: &str| self.0.join(name).to_string_lossy().into_owned();
-        vec!["--deployment".into(), path("deployment.json"), "--db".into(), path("indexer.sqlite")]
+        vec![
+            "--deployment".into(),
+            path("deployment.json"),
+            "--db".into(),
+            path("indexer.sqlite"),
+        ]
     }
 }
 

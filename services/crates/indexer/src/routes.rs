@@ -43,8 +43,8 @@ pub fn route(parts: &[&str], query: &str) -> Checked<Option<Read>> {
     let (a, b) = (parts.get(3).copied(), parts.get(4).copied());
     Ok(Some(match (parts.get(2).copied(), parts.len()) {
         (Some("names"), 4) => {
-            let name = decode(a.unwrap_or_default())
-                .ok_or_else(|| BadRequest("name is not percent-encoded UTF-8".into()))?;
+            let name =
+                decode(a.unwrap_or_default()).ok_or_else(|| BadRequest("name is not percent-encoded UTF-8".into()))?;
             if name_key(&name).is_none() {
                 return Err(BadRequest(
                     "name must be a player name: 3 to 15 characters, single spaces or hyphens between words".into(),
@@ -57,7 +57,9 @@ pub fn route(parts: &[&str], query: &str) -> Checked<Option<Read>> {
         (Some("tournaments"), 3) => {
             let p = parameters(query, NONE, &["limit", "before"])?;
             let limit = limit_of(get(&p, "limit"))?;
-            let before = get(&p, "before").map(|b| tournament_id(Some(b), "before")).transpose()?;
+            let before = get(&p, "before")
+                .map(|b| tournament_id(Some(b), "before"))
+                .transpose()?;
             read(move |db, head| tournaments(db, head, limit, before))
         }
         (Some("tournaments"), 4) => {
@@ -83,7 +85,9 @@ pub fn route(parts: &[&str], query: &str) -> Checked<Option<Read>> {
         }
         (Some("skins"), 3) => {
             let p = parameters(query, NONE, &["theme"])?;
-            let theme = get(&p, "theme").map(|t| integer(Some(t), "theme", 1, 255)).transpose()?;
+            let theme = get(&p, "theme")
+                .map(|t| integer(Some(t), "theme", 1, 255))
+                .transpose()?;
             read(move |db, head| {
                 Ok(Obj::new()
                     .opt("theme", theme)
@@ -173,7 +177,9 @@ fn tournament(db: &Connection, head: i64, id: u64) -> Result<Tournament> {
         });
     }
     let spawned = db
-        .prepare_cached("SELECT count(*) FROM games WHERE contract = 'challenge' AND spawn_day = ? AND spawned_block <= ?")?
+        .prepare_cached(
+            "SELECT count(*) FROM games WHERE contract = 'challenge' AND spawn_day = ? AND spawned_block <= ?",
+        )?
         .query_row(params![id, head], |row| row.get(0))?;
     let (finished, players, best) = db
         .prepare_cached(
@@ -210,10 +216,7 @@ fn tournaments(db: &Connection, head: i64, limit: u64, before: Option<u64>) -> R
         .map(|id| Ok(tournament(db, head, *id as u64)?.obj(false).end()))
         .collect::<Result<Vec<_>>>()?;
     let next = (ids.len() as u64 > limit).then(|| page.last()).flatten();
-    Ok(Obj::new()
-        .raw("tournaments", list(summaries))
-        .opt("next", next)
-        .end())
+    Ok(Obj::new().raw("tournaments", list(summaries)).opt("next", next).end())
 }
 
 /// Economy's figures of a UTC day (the tournament id): its paid games, its unsettled ones, and its close.
@@ -225,12 +228,7 @@ fn day_economy(db: &Connection, head: i64, day: u64) -> Result<String> {
              WHERE day = :d AND purchased_block <= :h ORDER BY game_id",
         )?
         .query_map(named_params! {":d": day as i64, ":h": head}, |row| {
-            Ok((
-                row.get(0)?,
-                at(row.get(1)?),
-                at(row.get(2)?),
-                text(row, "reward")?,
-            ))
+            Ok((row.get(0)?, at(row.get(1)?), at(row.get(2)?), text(row, "reward")?))
         })?
         .collect::<rusqlite::Result<_>>()?;
     let recorded: Vec<_> = games.iter().filter(|(_, recorded, _, _)| *recorded).collect();
@@ -245,7 +243,9 @@ fn day_economy(db: &Connection, head: i64, day: u64) -> Result<String> {
         .map(|(id, _, _, _)| id.to_string())
         .collect();
     let closed: Option<[i64; 5]> = db
-        .prepare_cached("SELECT mean, weight, prior, ema_after, closed_time FROM economy_days WHERE day = ? AND closed_block <= ?")?
+        .prepare_cached(
+            "SELECT mean, weight, prior, ema_after, closed_time FROM economy_days WHERE day = ? AND closed_block <= ?",
+        )?
         .query_row(params![day as i64, head], |row| {
             Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?])
         })

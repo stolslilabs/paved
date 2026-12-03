@@ -68,9 +68,23 @@ impl Drop for Dir {
 fn command(dir: &Dir, node: &FakeNode, extra: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_paved-services"));
     command
-        .args(["--role", "indexer", "--host", "127.0.0.1", "--port", "0", "--poll", "20"])
+        .args([
+            "--role",
+            "indexer",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "0",
+            "--poll",
+            "20",
+        ])
         .args(["--depth", "1000", "--allow-origin", ORIGIN, "--rate", "0"])
-        .args(["--deployment", &dir.path("deployment.json"), "--db", &dir.path("indexer.sqlite")])
+        .args([
+            "--deployment",
+            &dir.path("deployment.json"),
+            "--db",
+            &dir.path("indexer.sqlite"),
+        ])
         .args(extra)
         .env("PAVED_RPC_URL", node.url());
     command
@@ -180,7 +194,10 @@ async fn the_indexer_follows_the_node_and_serves_the_api() {
         assert_eq!(head["contracts"]["challenge"], fake::CHALLENGE);
         let (status, headers, body) = get(addr, "/v1/tournaments");
         assert_eq!(status, 200);
-        assert!(headers.contains(&format!("access-control-allow-origin: {ORIGIN}")), "{headers}");
+        assert!(
+            headers.contains(&format!("access-control-allow-origin: {ORIGIN}")),
+            "{headers}"
+        );
         assert_eq!(body["tournaments"], serde_json::json!([]));
         assert_eq!(get(addr, "/v1/games/challenge/1").0, 404);
         assert_eq!(get(addr, "/v1/nope").0, 404);

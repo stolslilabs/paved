@@ -77,10 +77,7 @@ pub fn start(
     check_rebuild(&setup)?;
     let store = Store::open(&setup.db, setup.rebuild).map_err(|e| e.to_string())?;
     if setup.rebuild {
-        tracing::info!(
-            from = setup.deployment.deployed_block,
-            "rebuild: the database is empty"
-        );
+        tracing::info!(from = setup.deployment.deployed_block, "rebuild: the database is empty");
     }
     let config = store::Config {
         addresses: setup.deployment.addresses.clone(),

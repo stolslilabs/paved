@@ -294,7 +294,8 @@ fn player_answer(db: &Connection, head: i64, player: &str) -> Result<String> {
 }
 
 /// A game row and its purchase (`p_` columns), as the API serves it at `head`.
-pub(crate) const GAME_COLUMNS: &str = "g.contract, g.game_id, g.player_id, g.mode, g.spawn_day, g.start_time, g.over, g.score,
+pub(crate) const GAME_COLUMNS: &str =
+    "g.contract, g.game_id, g.player_id, g.mode, g.spawn_day, g.start_time, g.over, g.score,
   g.day_id, g.end_time, g.over_block, g.token_id, g.price,
   p.day AS p_day, p.stake AS p_stake, p.price AS p_price, p.referrer AS p_referrer, p.referral AS p_referral,
   p.burned AS p_burned, p.factor AS p_factor, p.reference AS p_reference, p.purchased_time AS p_time,
