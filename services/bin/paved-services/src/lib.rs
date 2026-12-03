@@ -5,7 +5,7 @@
 //! The configuration comes from the flags, each with an environment variable of the same meaning. The chain's RPC URL
 //! comes from the environment only (`PAVED_RPC_URL`; on a devnet, the deployment file's local node by default), and is
 //! never logged: it can carry a provider's key. The indexer's flags are those of `@paved/indexer`'s `run` and `rebuild`
-//! (`packages/indexer/README.md`), its display names (`--names`) aside: the names' lookup is not ported yet.
+//! (`packages/indexer/README.md`).
 
 use std::fmt;
 use std::future::{Future, IntoFuture};
@@ -17,6 +17,7 @@ use axum::Router;
 use clap::{Parser, ValueEnum};
 use paved_chain::deployment::{default_rpc_url, read_deployment};
 use paved_indexer::follow::{self, Depth, RANGE_SPAN};
+use paved_indexer::names::{DEFAULT_NAMES_URL, names_enabled};
 use paved_indexer::ratelimit::{DEFAULT_BURST, DEFAULT_RATE};
 use paved_indexer::{api, service};
 use tokio::net::TcpListener;
@@ -120,6 +121,15 @@ pub struct IndexerArgs {
     /// The burst of a client address.
     #[arg(long, env = "PAVED_BURST", default_value_t = DEFAULT_BURST as u64, value_parser = clap::value_parser!(u64).range(1..))]
     pub burst: u64,
+    /// Display names looked up (Cartridge usernames), whatever the network (default: on for sepolia and mainnet only).
+    #[arg(long, env = "PAVED_NAMES")]
+    pub names: bool,
+    /// No display names looked up, whatever the network.
+    #[arg(long, env = "PAVED_NO_NAMES")]
+    pub no_names: bool,
+    /// The names' lookup.
+    #[arg(long, env = "PAVED_NAMES_URL", default_value = DEFAULT_NAMES_URL)]
+    pub names_url: String,
 }
 
 fn depth(value: &str) -> Result<Depth, String> {
@@ -220,7 +230,15 @@ impl Config {
                 .ok_or(format!("no RPC URL: {RPC_URL_ENV}"))?
                 .to_owned(),
         };
+        let names = names_enabled(&deployment.network, a.no_names, a.names).then(|| a.names_url.clone());
+        if names
+            .as_deref()
+            .is_some_and(|url| url::Url::parse(url).map_or(true, |u| !matches!(u.scheme(), "http" | "https")))
+        {
+            return Err("--names-url must be an http(s) URL".into());
+        }
         Ok(Some(service::Setup {
+            names,
             deployment,
             rpc_url,
             db,

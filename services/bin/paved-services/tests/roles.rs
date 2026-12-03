@@ -59,6 +59,8 @@ impl Files {
             path("deployment.json"),
             "--db".into(),
             path("indexer.sqlite"),
+            // No player is read here; no test reaches a third party all the same.
+            "--no-names".into(),
         ]
     }
 }

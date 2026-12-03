@@ -1325,6 +1325,192 @@
    ]
   },
   {
+   "about": "With the names' resolver: a player with no name on chain shows its cached Cartridge username, a name on chain wins, an unknown or nameless player is null; the name route finds a cached username.",
+   "scenario": "player.json",
+   "server": {
+    "origins": [
+     "http://localhost:5173"
+    ],
+    "rate": 0,
+    "burst": 20,
+    "names": {
+     "0x00000000000000000000000000000000000000000000000000000000000000b2": "Ada Mason",
+     "0x00000000000000000000000000000000000000000000000000000000000000a1": "Not Shown",
+     "0x00000000000000000000000000000000000000000000000000000000000000f9": null
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"start_time\":950400,\"end_time\":1036800,\"total\":2,\"entries\":[{\"rank\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"best_score\":120,\"best_game_id\":1,\"games_played\":2,\"games_finished\":1,\"finished_at\":1010000,\"free\":false,\"name\":\"李小龙\"},{\"rank\":2,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"best_score\":90,\"best_game_id\":2,\"games_played\":1,\"games_finished\":1,\"finished_at\":1010100,\"free\":true,\"name\":\"Ada Mason\"}],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/11/leaderboard"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"start_time\":950400,\"end_time\":1036800,\"total\":2,\"entries\":[{\"rank\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"best_score\":120,\"best_game_id\":1,\"games_played\":2,\"games_finished\":1,\"finished_at\":1010000,\"free\":false,\"name\":\"李小龙\"},{\"rank\":2,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"best_score\":90,\"best_game_id\":2,\"games_played\":1,\"games_finished\":1,\"finished_at\":1010100,\"free\":true,\"name\":\"Ada Mason\"}],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/tournaments/12/leaderboard"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":12,\"start_time\":1036800,\"end_time\":1123200,\"total\":1,\"entries\":[{\"rank\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"best_score\":60,\"best_game_id\":4,\"games_played\":1,\"games_finished\":1,\"finished_at\":1041000,\"free\":true,\"name\":\"李小龙\"}],\"next_offset\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":{\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"created\":1003601,\"name\":\"Ada Mason\"},\"stats\":{\"challenge_games\":1,\"challenge_finished\":1,\"best_score\":90,\"paid_games\":0,\"settled_games\":0,\"rewards\":\"0\"},\"unsettled\":[],\"unsettled_count\":0}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":{\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"created\":1003601,\"name\":\"李小龙\"},\"stats\":{\"challenge_games\":3,\"challenge_finished\":2,\"best_score\":120,\"paid_games\":2,\"settled_games\":1,\"rewards\":\"231000000000000000000\"},\"unsettled\":[{\"game_id\":3,\"day\":11,\"expired\":true}],\"unsettled_count\":1}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000f9"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":null,\"stats\":null,\"unsettled\":null,\"unsettled_count\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000d4"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"player\":null,\"stats\":null,\"unsettled\":null,\"unsettled_count\":null}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000b2/tournaments/11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"entry\":{\"rank\":2,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"best_score\":90,\"best_game_id\":2,\"games_played\":1,\"games_finished\":1,\"finished_at\":1010100,\"free\":true,\"name\":\"Ada Mason\"}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/tournaments/11"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"tournament_id\":11,\"entry\":{\"rank\":1,\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000a1\",\"best_score\":120,\"best_game_id\":1,\"games_played\":2,\"games_finished\":1,\"finished_at\":1010000,\"free\":false,\"name\":\"李小龙\"}}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/Ada%20Mason"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"name\":\"Ada Mason\",\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"source\":\"cartridge\"}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/ada%20mason"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"name\":\"ada mason\",\"player_id\":\"0x00000000000000000000000000000000000000000000000000000000000000b2\",\"source\":\"cartridge\"}"
+     }
+    },
+    {
+     "request": {
+      "target": "/v1/names/Not%20Shown"
+     },
+     "answer": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json",
+       "cache-control": "no-store",
+       "vary": "Origin"
+      },
+      "body": "{\"version\":1,\"status\":\"ok\",\"head\":{\"number\":16,\"hash\":\"0xb010011\",\"timestamp\":1054001},\"behind\":0,\"name\":\"Not Shown\",\"player_id\":null,\"source\":null}"
+     }
+    }
+   ]
+  },
+  {
    "about": "Halted: these routes are 503 with the reason.",
    "scenario": "halt-unknown.json",
    "server": {

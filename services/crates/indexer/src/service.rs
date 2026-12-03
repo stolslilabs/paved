@@ -19,6 +19,7 @@ use tokio::sync::{oneshot, watch};
 
 use crate::api::{self, Api};
 use crate::follow::{self, Indexer};
+use crate::names;
 use crate::store::{self, Store};
 
 /// How the indexer runs: the deployment it follows, the node, the database, the follow loop's options and the API's.
@@ -34,6 +35,8 @@ pub struct Setup {
     /// The wait between two steps when there is nothing to do, or after a failed step.
     pub poll: Duration,
     pub api: api::Options,
+    /// The names' lookup URL when display names are on (`names::names_enabled`), None when off.
+    pub names: Option<String>,
 }
 
 fn chain(setup: &Setup) -> Result<Chain, String> {
@@ -87,7 +90,21 @@ pub fn start(
     let mut indexer = Indexer::new(chain(&setup)?, store, &config, setup.follow).map_err(|e| e.to_string())?;
     // The API's own connection, read-only: the follow loop is the one writer.
     let reader = Connection::open_with_flags(&setup.db, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
-    let api = Arc::new(Api::new(indexer.serving(), reader, &setup.api));
+    let mut api = Api::new(indexer.serving(), reader, &setup.api);
+    // Display names (N1): looked up in the background, cached in the database. Never in the follow loop.
+    let resolver = match &setup.names {
+        None => None,
+        Some(url) => {
+            let writer = Connection::open(&setup.db).map_err(|e| e.to_string())?;
+            writer.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+            let limits = names::Limits::default();
+            let lookup = names::cartridge_lookup(url, Duration::from_millis(limits.timeout))?;
+            let resolver = Arc::new(names::Resolver::new(writer, lookup, limits, names::Clocks::default()));
+            api = api.with_names(resolver.clone());
+            Some(resolver)
+        }
+    };
+    let api = Arc::new(api);
     let router = Router::new().nest("/v1", crate::health()).merge(api::router(api));
     let check = chain(&setup)?;
     // The follow loop holds the store across its awaits (a SQLite connection is not `Sync`): it runs on a thread of its
@@ -95,6 +112,7 @@ pub fn start(
     // at once, mid-step too: a step dropped at an await holds no open transaction (a block is applied in one, with no
     // await inside).
     let mut stopping = stop.clone();
+    let names_stop = stop.clone();
     let follow = move || async move {
         // The node must be the deployment's chain: a file for one chain read from another would index nothing, or the
         // wrong thing.
@@ -113,6 +131,7 @@ pub fn start(
             concurrency = setup.follow.concurrency,
             rate = setup.api.rate,
             burst = setup.api.burst,
+            names = setup.names.is_some(),
             "following"
         );
         indexer.run(setup.poll, stop).await;
@@ -136,6 +155,11 @@ pub fn start(
             let _ = done.send(result);
         })
         .map_err(|e| e.to_string())?;
-    let follow = async move { outcome.await.unwrap_or_else(|_| Err("the follow loop stopped".into())) };
+    let follow = async move {
+        if let Some(resolver) = resolver {
+            tokio::spawn(resolver.run(names_stop));
+        }
+        outcome.await.unwrap_or_else(|_| Err("the follow loop stopped".into()))
+    };
     Ok((router, follow))
 }

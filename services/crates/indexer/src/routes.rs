@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::api::{BadRequest, Failure, Read, integer, limit_of, parameters};
 use crate::json::{Obj, decimal_sum, list};
+use crate::names::Resolver;
 use crate::player_name::name_key;
 use crate::players::{
     BOARD, DAY, GAME_COLUMNS, GAME_FROM, MAX_TOURNAMENT_ID, U32_MAX, UNSETTLED_PAGE, board_entry, game_row, number,
@@ -27,7 +28,7 @@ const OFFSET_MAX: u64 = 1 << 31;
 const NONE: &[&str] = &[];
 
 fn read(f: impl FnOnce(&Connection, i64) -> Result<String> + Send + 'static) -> Read {
-    Box::new(move |db, served| f(db, i64::try_from(served.number).unwrap_or(i64::MAX)))
+    Box::new(move |db, served, _| f(db, i64::try_from(served.number).unwrap_or(i64::MAX)))
 }
 
 fn tournament_id(value: Option<&str>, name: &str) -> Checked<u64> {
@@ -77,7 +78,16 @@ pub fn route(parts: &[&str], query: &str) -> Checked<Option<Read>> {
             let p = parameters(query, NONE, &["limit", "offset"])?;
             let limit = limit_of(get(&p, "limit"))?;
             let offset = get(&p, "offset").map_or(Ok(0), |o| integer(Some(o), "offset", 0, OFFSET_MAX))?;
-            read(move |db, head| leaderboard(db, head, id, limit, offset))
+            Box::new(move |db, served, names| {
+                leaderboard(
+                    db,
+                    i64::try_from(served.number).unwrap_or(i64::MAX),
+                    id,
+                    limit,
+                    offset,
+                    names,
+                )
+            })
         }
         (Some("packs"), 3) => {
             parameters(query, NONE, NONE)?;
@@ -267,9 +277,16 @@ fn day_economy(db: &Connection, head: i64, day: u64) -> Result<String> {
         .end())
 }
 
-/// A page of a tournament's leaderboard (each entry with its name on chain), the number of players ranked and the next
-/// page's offset.
-fn leaderboard(db: &Connection, head: i64, id: u64, limit: u64, offset: u64) -> Result<String> {
+/// A page of a tournament's leaderboard (each entry with its name: on chain, else its Cartridge username), the number of
+/// players ranked and the next page's offset.
+fn leaderboard(
+    db: &Connection,
+    head: i64,
+    id: u64,
+    limit: u64,
+    offset: u64,
+    names: Option<&Resolver>,
+) -> Result<String> {
     let mut entries = Vec::new();
     if id != 0 {
         let mut statement = db.prepare_cached(BOARD)?;
@@ -277,7 +294,7 @@ fn leaderboard(db: &Connection, head: i64, id: u64, limit: u64, offset: u64) -> 
             ":t": id as i64, ":h": head, ":p": None::<String>, ":limit": limit as i64, ":offset": offset as i64,
         })?;
         while let Some(row) = rows.next()? {
-            entries.push(board_entry(db, head, row)?);
+            entries.push(board_entry(db, head, row, names)?);
         }
     }
     let total = tournament(db, head, id)?.players;

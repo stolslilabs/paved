@@ -5,6 +5,7 @@ pub mod api;
 pub mod decode;
 pub mod follow;
 pub mod json;
+pub mod names;
 pub mod player_name;
 pub mod players;
 pub mod queries;

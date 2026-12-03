@@ -27,6 +27,7 @@ use serde_json::json;
 use tokio::sync::watch;
 
 use crate::follow::{Serving, Status};
+use crate::names::Resolver;
 use crate::queries;
 use crate::ratelimit::{RateLimiter, Verdict, client_address};
 
@@ -199,8 +200,9 @@ pub fn parameters(query: &str, required: &[&str], optional: &[&str]) -> Result<H
     Ok(found)
 }
 
-/// A read made as of the served block: the rows of an answer, a JSON object.
-pub type Read = Box<dyn FnOnce(&Connection, &Header) -> Result<String, Failure> + Send>;
+/// A read made as of the served block: the rows of an answer, a JSON object. With the names' resolver (`names`), a player
+/// row's name falls back on the player's Cartridge username.
+pub type Read = Box<dyn FnOnce(&Connection, &Header, Option<&Resolver>) -> Result<String, Failure> + Send>;
 
 /// A whole number in `[min, max]`, decimal, without sign or leading zeros (at most 16 digits, read as a JavaScript
 /// number is).
@@ -245,13 +247,13 @@ fn route(path: &str, query: &str) -> Result<Option<Read>, BadRequest> {
 
 // --- R6: answers kept for the served block ------------------------------------------------------------
 
-/// The rows of the answers read at one served block, by target; emptied when another block is served and at every
-/// rewind. Bounded by the length of their JSON (in UTF-16 units, as the TypeScript cache counts it): `max_bytes` in
+/// The rows of the answers read at one served block, by target; emptied when another block is served, at every
+/// rewind, and when the names' resolver writes names (the TypeScript server adds names after its cache). Bounded by the length of their JSON (in UTF-16 units, as the TypeScript cache counts it): `max_bytes` in
 /// all, the oldest forgotten first; an answer longer than `max_entry` is not kept.
 pub struct AnswerCache {
     max_bytes: usize,
     max_entry: usize,
-    block: Option<(Header, u64)>,
+    block: Option<(Header, u64, u64)>,
     answers: HashMap<String, String>,
     order: VecDeque<(String, usize)>,
     pub bytes: usize,
@@ -284,24 +286,24 @@ impl AnswerCache {
         self.answers.is_empty()
     }
 
-    /// The rows of `target` at the served block (after `rewinds` rewinds): kept ones, or read by `read` (and kept if
-    /// they fit).
+    /// The rows of `target` at the served block (after `rewinds` rewinds, and `names` batches of names written): kept
+    /// ones, or read by `read` (and kept if they fit).
     pub fn read(
         &mut self,
         served: &Header,
-        rewinds: u64,
+        (rewinds, names): (u64, u64),
         target: &str,
         read: impl FnOnce() -> Result<String, Failure>,
     ) -> Result<String, Failure> {
         let same = self
             .block
             .as_ref()
-            .is_some_and(|(block, at)| block.same_block(served) && *at == rewinds);
+            .is_some_and(|(block, at, named)| block.same_block(served) && *at == rewinds && *named == names);
         if !same {
             self.answers.clear();
             self.order.clear();
             self.bytes = 0;
-            self.block = Some((served.clone(), rewinds));
+            self.block = Some((served.clone(), rewinds, names));
         }
         if let Some(rows) = self.answers.get(target) {
             self.hits += 1;
@@ -337,6 +339,7 @@ pub struct Api {
     pub cache: Mutex<AnswerCache>,
     limiter: Option<Mutex<RateLimiter>>,
     origins: HashSet<String>,
+    names: Option<Arc<Resolver>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -352,6 +355,15 @@ impl Api {
             cache: Mutex::new(AnswerCache::new(AnswerCache::MAX_BYTES, AnswerCache::MAX_ENTRY)),
             limiter: RateLimiter::new(options.rate, options.burst).map(Mutex::new),
             origins: options.allowed_origins.iter().cloned().collect(),
+            names: None,
+        }
+    }
+
+    /// The API with the names' resolver: the player rows carry the Cartridge usernames of its cache.
+    pub fn with_names(self, names: Arc<Resolver>) -> Api {
+        Api {
+            names: Some(names),
+            ..self
         }
     }
 
@@ -405,7 +417,9 @@ impl Api {
                 } else {
                     format!("{path}?{query}")
                 };
-                lock(&self.cache).read(served, serving.rewinds, &target, || read(&db, served))?
+                let names = self.names.as_deref();
+                let epoch = (serving.rewinds, names.map_or(0, Resolver::generation));
+                lock(&self.cache).read(served, epoch, &target, || read(&db, served, names))?
             }
         };
         let inner = rows.strip_prefix('{').unwrap_or("}");
@@ -519,22 +533,24 @@ mod tests {
         let mut cache = AnswerCache::new(10, 6);
         let at = block(1, "0xa");
         let rows = |text: &'static str| move || Ok::<_, Failure>(text.to_owned());
-        cache.read(&at, 0, "a", rows("{1234}")).unwrap();
-        cache.read(&at, 0, "b", rows("{12}")).unwrap();
+        cache.read(&at, (0, 0), "a", rows("{1234}")).unwrap();
+        cache.read(&at, (0, 0), "b", rows("{12}")).unwrap();
         assert_eq!((cache.len(), cache.bytes), (2, 10));
-        cache.read(&at, 0, "c", rows("{1}")).unwrap(); // over 10: a goes
+        cache.read(&at, (0, 0), "c", rows("{1}")).unwrap(); // over 10: a goes
         assert_eq!((cache.len(), cache.bytes), (2, 7));
-        cache.read(&at, 0, "d", rows("{123456}")).unwrap(); // over the entry cap: not kept
+        cache.read(&at, (0, 0), "d", rows("{123456}")).unwrap(); // over the entry cap: not kept
         assert_eq!(cache.len(), 2);
-        assert_eq!(cache.read(&at, 0, "b", rows("other")).unwrap(), "{12}");
+        assert_eq!(cache.read(&at, (0, 0), "b", rows("other")).unwrap(), "{12}");
         assert_eq!((cache.hits, cache.misses), (1, 4));
         // "é" is one UTF-16 unit, two bytes of UTF-8: counted as JSON.stringify's length.
-        cache.read(&at, 0, "e", rows("éé")).unwrap();
+        cache.read(&at, (0, 0), "e", rows("éé")).unwrap();
         assert_eq!(cache.bytes, 9);
-        cache.read(&at, 1, "b", rows("{rewound}")).unwrap();
+        cache.read(&at, (1, 0), "b", rows("{rewound}")).unwrap();
         assert_eq!((cache.len(), cache.bytes), (0, 0)); // a rewind: emptied, and the new rows too long to keep
-        cache.read(&block(2, "0xb"), 1, "b", rows("{x}")).unwrap();
+        cache.read(&block(2, "0xb"), (1, 0), "b", rows("{x}")).unwrap();
         assert_eq!(cache.len(), 1);
+        // Names written: the answers kept before lack them.
+        assert_eq!(cache.read(&block(2, "0xb"), (1, 1), "b", rows("{y}")).unwrap(), "{y}");
     }
 
     #[test]

@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { NameResolver } from "./names.ts";
 import { serve } from "./server.ts";
 import { FakeNode } from "./testing/fake-node.ts";
 import { replay, type Scenario } from "./testing/scenario.ts";
@@ -27,7 +28,8 @@ type Request = { method?: string; target: string; headers?: Record<string, strin
 type Group = {
   about: string;
   scenario: string | null;
-  server: { origins: string[]; rate: number; burst: number };
+  /** `names`: a names' resolver (never flushed) over these cached Cartridge usernames (null: looked up, none). */
+  server: { origins: string[]; rate: number; burst: number; names?: Record<string, string | null> };
   requests: Request[];
 };
 
@@ -429,6 +431,27 @@ const ROUTES: Group[] = [
     ],
   },
   {
+    about:
+      "With the names' resolver: a player with no name on chain shows its cached Cartridge username, a name on chain wins, " +
+      "an unknown or nameless player is null; the name route finds a cached username.",
+    scenario: "player.json",
+    server: { ...OPEN, names: { [PB]: "Ada Mason", [PA]: "Not Shown", [PZ]: null } },
+    requests: [
+      get("/v1/tournaments/11/leaderboard"),
+      get("/v1/tournaments/11/leaderboard"),
+      get("/v1/tournaments/12/leaderboard"),
+      player(PB),
+      player(PA),
+      player(PZ),
+      player(PR),
+      player(PB, "/tournaments/11"),
+      player(PA, "/tournaments/11"),
+      get("/v1/names/Ada%20Mason"),
+      get("/v1/names/ada%20mason"),
+      get("/v1/names/Not%20Shown"),
+    ],
+  },
+  {
     about: "Halted: these routes are 503 with the reason.",
     scenario: "halt-unknown.json",
     server: OPEN,
@@ -468,9 +491,13 @@ async function answers(group: Group) {
     group.scenario === null
       ? indexerOf(new FakeNode())
       : (await replay(JSON.parse(readFileSync(`${SCENARIOS}${group.scenario}`, "utf8")) as Scenario)).indexer;
+  const cached = group.server.names;
+  if (cached) indexer.store.putNames(Object.entries(cached).map(([address, name]) => ({ address, name, checked_at: Date.now() })));
   const server = serve(indexer, {
     allowedOrigins: group.server.origins,
     rateLimit: { rate: group.server.rate, burst: group.server.burst },
+    // Never flushed: the names are the cache's.
+    names: cached ? new NameResolver({ store: indexer.store, lookup: () => new Promise(() => {}) }) : undefined,
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {

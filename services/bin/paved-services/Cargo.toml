@@ -21,6 +21,7 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 paved-chain = { workspace = true, features = ["fake-node"] }
 serde_json.workspace = true
+rusqlite.workspace = true
 
 [lints]
 workspace = true

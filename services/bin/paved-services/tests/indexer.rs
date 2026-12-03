@@ -10,6 +10,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use paved_chain::fake::{self, FakeNode};
@@ -65,6 +66,7 @@ impl Drop for Dir {
     }
 }
 
+/// The binary's command; display names off unless `extra` names their URL (no test reaches a third party).
 fn command(dir: &Dir, node: &FakeNode, extra: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_paved-services"));
     command
@@ -85,15 +87,20 @@ fn command(dir: &Dir, node: &FakeNode, extra: &[&str]) -> Command {
             "--db",
             &dir.path("indexer.sqlite"),
         ])
+        .args(if extra.contains(&"--names-url") {
+            &[][..]
+        } else {
+            &["--no-names"][..]
+        })
         .args(extra)
         .env("PAVED_RPC_URL", node.url());
     command
 }
 
 /// Starts the binary; its address once it listens, and its log lines.
-fn start(dir: &Dir, node: &FakeNode) -> (Running, SocketAddr, Receiver<String>) {
+fn start(dir: &Dir, node: &FakeNode, extra: &[&str]) -> (Running, SocketAddr, Receiver<String>) {
     let mut child = Running(
-        command(dir, node, &[])
+        command(dir, node, extra)
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -186,7 +193,7 @@ fn refused(mut command: Command) -> (bool, String) {
 async fn the_indexer_follows_the_node_and_serves_the_api() {
     let node = FakeNode::start(5).await;
     let dir = Dir::new("follows", fake::CHAIN_ID);
-    let (mut child, addr, _lines) = tokio::task::block_in_place(|| start(&dir, &node));
+    let (mut child, addr, _lines) = tokio::task::block_in_place(|| start(&dir, &node, &[]));
     tokio::task::block_in_place(|| {
         let head = served(addr, 4);
         assert_eq!(head["status"], "ok");
@@ -210,7 +217,7 @@ async fn the_indexer_follows_the_node_and_serves_the_api() {
     });
     // Restarted on the same database: it serves from where it was, and follows on.
     node.with(|n| n.mine_empty(1));
-    let (mut child, addr, _lines) = tokio::task::block_in_place(|| start(&dir, &node));
+    let (mut child, addr, _lines) = tokio::task::block_in_place(|| start(&dir, &node, &[]));
     tokio::task::block_in_place(|| {
         served(addr, 8);
         terminate(&mut child.0);
@@ -255,4 +262,54 @@ async fn the_indexer_needs_its_deployment_and_its_database() {
         assert_eq!(code, Some(2));
         assert!(err.contains("an origin"), "{err}");
     });
+}
+
+/// A player row the store does not fill yet (#1225), written beside the running indexer: the player's route reads it.
+fn add_player(dir: &Dir, player: &str) {
+    let db = rusqlite::Connection::open(dir.path("indexer.sqlite")).unwrap();
+    db.busy_timeout(CEILING).unwrap();
+    db.execute(
+        "INSERT INTO players (player_id, created_block, created_time) VALUES (?, 1, 1000000)",
+        [player],
+    )
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cartridge_username_is_looked_up_in_the_background_and_served() {
+    use axum::routing::post;
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = asked.clone();
+    let lookup = axum::Router::new().route(
+        "/lookup",
+        post(move |body: String| async move {
+            seen.lock().unwrap().push(body);
+            r#"{"results":[{"username":"Ada Mason","addresses":["0xb2"]}]}"#
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/lookup", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, lookup).await });
+    let node = FakeNode::start(3).await;
+    let dir = Dir::new("names", fake::CHAIN_ID);
+    let (mut child, addr, _lines) = tokio::task::block_in_place(|| start(&dir, &node, &["--names-url", &url]));
+    let player = format!("0x{:0>64}", "b2");
+    tokio::task::block_in_place(|| {
+        served(addr, 2);
+        add_player(&dir, &player);
+        // Null at first (the cache only), then the username once the background lookup has landed.
+        let route = format!("/v1/players/{player}");
+        assert_eq!(get(addr, &route).2["player"]["name"], Value::Null);
+        let deadline = Instant::now() + CEILING;
+        loop {
+            let body = get(addr, &route).2;
+            if body["player"]["name"] == "Ada Mason" {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the name never came: {body}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        terminate(&mut child.0);
+    });
+    assert_eq!(*asked.lock().unwrap(), [format!(r#"{{"addresses":["{player}"]}}"#)]);
 }
