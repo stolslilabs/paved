@@ -92,21 +92,35 @@ function sharedSecret(secretKey: Uint8Array, publicKey: Uint8Array): Uint8Array 
  * what its envelopes' headers carry and its key is derived with, the same on both sides.
  */
 export function privateVersions(conversation: ConversationId, me: string, mine: number, theirs: number): [number, number] {
+  return mineFirst(conversation, me) ? [mine, theirs] : [theirs, mine];
+}
+
+/** Whether `me` is the first player of a private conversation's ID; throws when it is not theirs, or not private. */
+function mineFirst(conversation: ConversationId, me: string): boolean {
   const c = parseConversation(conversation);
   if (c?.kind !== "private") throw new Error("e2e: not a private conversation");
   const k = playerKey(me);
-  if (c.players[0] === k) return [mine, theirs];
-  if (c.players[1] === k) return [theirs, mine];
+  if (c.players[0] === k) return true;
+  if (c.players[1] === k) return false;
   throw new Error("e2e: not a player of this conversation");
 }
 
+/** A whole number as 8 bytes, big-endian. */
+function u64(n: number): Uint8Array {
+  const out = new Uint8Array(8);
+  new DataView(out.buffer).setBigUint64(0, BigInt(n));
+  return out;
+}
+
 /**
- * A private conversation's key: HKDF-SHA-256 over X25519 (my secret key, their public key), salted with the conversation's
- * ID, its info `paved/dm/v1` and both versions. Both players derive the same key, so the sender reads what they sent.
+ * A private conversation's key (`messaging-encryption.md` 5): HKDF-SHA-256 over X25519 (my secret key, their public key),
+ * salted with the conversation's ID, its info `paved/dm/v1`, both public keys, then both versions (8 bytes big-endian each),
+ * in the conversation's order. Both players derive the same key, so the sender reads what they sent.
  */
 export function conversationKey(conversation: ConversationId, me: string, mine: MessagingKeyPair, theirs: PublicMessagingKey): Uint8Array {
-  const [a, b] = privateVersions(conversation, me, mine.version, theirs.version);
-  return hkdf(sha256, sharedSecret(mine.secretKey, theirs.publicKey), text(conversation), text(`paved/dm/v1|${a}|${b}`), E2E_KEY_BYTES);
+  const [a, b] = mineFirst(conversation, me) ? [mine, theirs] : [theirs, mine];
+  const info = concatBytes(text("paved/dm/v1"), a.publicKey, b.publicKey, u64(a.version), u64(b.version));
+  return hkdf(sha256, sharedSecret(mine.secretKey, theirs.publicKey), text(conversation), info, E2E_KEY_BYTES);
 }
 
 // --- Envelopes ---------------------------------------------------------------------------------------------------------
@@ -195,10 +209,22 @@ export interface Committed {
   at: number;
 }
 
-/** A message's commitment: HMAC-SHA-256 under its franking key over the text, the conversation, the sender and the time. */
+/** A field of the commitment: its length (4 bytes, big-endian), then its bytes. */
+function field(bytes: Uint8Array): Uint8Array {
+  const out = new Uint8Array(4 + bytes.length);
+  new DataView(out.buffer).setUint32(0, bytes.length);
+  out.set(bytes, 4);
+  return out;
+}
+
+/**
+ * A message's commitment (`messaging-encryption.md` 8): HMAC-SHA-256 under its franking key over `paved/frank/v1`, the text,
+ * the conversation, the sender (its player key) and the time (8 bytes, big-endian), each field preceded by its length.
+ */
 export function commitment(frankingKey: Uint8Array, m: Committed): Uint8Array {
   if (frankingKey.length !== E2E_KEY_BYTES) throw new Error("e2e: a franking key is 32 bytes");
-  return hmac(sha256, frankingKey, text(JSON.stringify(["paved/frank/v1", m.text, m.conversation, playerKey(m.sender), m.at])));
+  const fields = [text("paved/frank/v1"), text(m.text), text(m.conversation), text(playerKey(m.sender)), u64(m.at)];
+  return hmac(sha256, frankingKey, concatBytes(...fields.map(field)));
 }
 
 /**

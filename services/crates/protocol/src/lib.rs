@@ -4,8 +4,14 @@
 //!
 //! Signing a message: `message.message_hash(chain_id, signer)`, signed by the account's key; checking it:
 //! `verify(public_key, hash, &signature)`. The vectors are `services/fixtures/typed-data.json` (starknet.js's hashes).
+//!
+//! A private message: `e2e::conversation_key`, then `e2e::seal` and `e2e::open`; the service's checks with no key are
+//! `franking::check_envelope` and `franking::verify_report`. The vectors are `services/fixtures/e2e.json` (game-core's
+//! `e2e.ts`).
 
 mod account;
+pub mod e2e;
+pub mod franking;
 mod messages;
 mod snip12;
 pub mod wire;

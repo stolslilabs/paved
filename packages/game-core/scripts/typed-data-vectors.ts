@@ -68,7 +68,7 @@ const u256 = (n: bigint) => ({ low: `0x${(n & ((1n << 128n) - 1n)).toString(16)}
 /** A 256-bit value of its own for each seed (a stand-in for a SHA-256 hash). */
 const big = (seed: number) => (BigInt(hash.starknetKeccak(`paved/vector/${seed}`)) << 6n) + BigInt(seed);
 
-const keys = PRIVATE_KEYS.map((privateKey) => {
+export const keys = PRIVATE_KEYS.map((privateKey) => {
   const publicKey = ec.starkCurve.getStarkKey(privateKey);
   return { privateKey, publicKey, address: hash.calculateContractAddressFromHash(publicKey, ACCOUNT_CLASS_HASH, [publicKey], 0) };
 });
@@ -102,7 +102,7 @@ const MESSAGES: [Primary, number, Record<string, unknown>][] = [
   ["Invitation", 1, { guild: GUILD, guild_id: "1", inviter: B, invitee: A, nonce: "0", expiry: "0" }],
 ];
 
-function data(primaryType: Primary, chainId: string, message: Record<string, unknown>): TypedData {
+export function data(primaryType: Primary, chainId: string, message: Record<string, unknown>): TypedData {
   const t = TYPES[primaryType];
   return {
     types: { StarknetDomain: domainType, [primaryType]: t.fields.map(([name, type]) => ({ name, type })) },
