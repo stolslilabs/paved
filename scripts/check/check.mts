@@ -7,6 +7,9 @@
  *
  * 1. format: `scarb fmt --check` when contracts/ changed and scarb is on PATH (never a Cairo build). There is no
  *    TypeScript formatter in the repository; the CI has none either.
+ *    services: when services/ changed and cargo is on PATH, `cargo fmt --check`, `cargo clippy -- -D warnings`,
+ *    `cargo test` and the notices' check, in services/ (the CI's `services` job, its cargo-deny step aside); "skip
+ *    (cargo absent)" without cargo. The pre-push run takes `cargo fmt --check` alone.
  * 2. lint: `bun run lint` (turbo; no package has a lint script today, so it passes at once until one does).
  * 3. typecheck: the touched packages and every package that depends on one, after their workspace dependencies are
  *    built (turbo's cache makes that instant when nothing changed).
@@ -172,7 +175,7 @@ step("changes", () => {
   const files = everything ? null : changedFiles(undefined, head);
   if (files === null) {
     console.log(everything ? "--all: checking everything" : "no merge base with origin/main: checking everything");
-    p = { ...plan(["bun.lock", "contracts/", "scripts/check/"]), files: [] };
+    p = { ...plan(["bun.lock", "contracts/", "scripts/check/", "services/"]), files: [] };
     p.vercel = ["client", "storybook"];
     whole = true;
     return { outcome: "ok", note: "everything" };
@@ -181,7 +184,7 @@ step("changes", () => {
   console.log(`${files.length} file(s) changed since the merge base with ${process.env.PAVED_CHECK_BASE || "origin/main"}${head ? ` (to ${head.slice(0, 8)})` : " (working tree included)"}`);
   console.log(`touched: ${p.touched.join(", ") || "no package"}`);
   if (!prePush) console.log(`with their dependents: ${p.reach.join(", ") || "none"}`);
-  console.log(`contracts: ${p.contracts ? "changed" : "unchanged"}; Vercel projects: ${p.vercel.join(", ") || "none"}; guard tooling: ${p.guards ? "changed" : "unchanged"}`);
+  console.log(`contracts: ${p.contracts ? "changed" : "unchanged"}; services: ${p.services ? "changed" : "unchanged"}; Vercel projects: ${p.vercel.join(", ") || "none"}; guard tooling: ${p.guards ? "changed" : "unchanged"}`);
   return { outcome: "ok", note: `${p.touched.length} pkg` };
 });
 // In dependency order: `tsc -b` of a package rewrites the dist/ its dependents' types import.
@@ -195,6 +198,23 @@ step("format", () => {
     return skip("scarb absent");
   }
   return sh("scarb", ["fmt", "--check"], { cwd: "contracts" });
+});
+
+// 1b. The services (services/, Rust): the CI's `services` job but its licence and advisory check (cargo-deny, CI only).
+// The pre-push run takes the format alone.
+step("services", () => {
+  if (!p.services) return skip("no services change");
+  if (!onPath("cargo")) {
+    console.log("cargo is not on PATH: the services are not checked here (the CI checks them)");
+    return skip("cargo absent");
+  }
+  const outcomes = [sh("cargo", ["fmt", "--check"], { cwd: "services" })];
+  if (!prePush) {
+    outcomes.push(sh("cargo", ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"], { cwd: "services" }));
+    outcomes.push(sh("cargo", ["test", "--workspace", "--locked"], { cwd: "services" }));
+    outcomes.push(sh("sh", ["scripts/services/notices.sh", "--check"]));
+  }
+  return all(outcomes);
 });
 
 // 2. Lint.
