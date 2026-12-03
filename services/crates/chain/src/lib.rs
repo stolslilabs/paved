@@ -3,9 +3,10 @@
 //! no key and sends nothing: this crate knows only read methods. Nothing a node or a transport says is logged as it is,
 //! and the node's URL never is (`rpc::redact`).
 //!
-//! Decoding the events is #1224; storing them and following the chain is #1225.
+//! The events' catalogue and routing are `events` (#1224); storing them and following the chain is #1225.
 
 pub mod deployment;
+pub mod events;
 pub mod reader;
 pub mod rpc;
 pub mod throttle;

@@ -66,10 +66,14 @@ jobs:
               - '.tool-versions'
               - '.github/workflows/**'
               - '.github/actions/**'
-            # The Rust services (#1218): the workspace, its notices script, this workflow.
+            # The Rust services (#1218): the workspace, its notices script, this workflow; and what the chain crate's
+            # tests read outside it (#1224): the ABIs, the deployment files, the TypeScript indexer's events.
             services:
               - 'services/**'
               - 'scripts/services/**'
+              - 'contracts/abis/**'
+              - 'contracts/deployments/**'
+              - 'packages/indexer/src/events.ts'
               - '.github/workflows/test.yaml'
             indexer:
               - 'packages/indexer/**'
