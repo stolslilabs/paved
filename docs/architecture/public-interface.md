@@ -1480,6 +1480,31 @@ v1 village's client, `packages/chain/src/legacy/rewards-v1.abi.json`), and `Miss
 `rewards`, `credit_reward`) with its event `RewardsSet`. A game over no longer grants a v1 reward. `CobblesClaimed`'s kind
 6 (a v1 reward taken as Cobbles) is retired.
 
+## The daily tile shop (#1188, Contracts v2 B4) (`Account`)
+
+Built from `docs/architecture/village-rewards.md`, section 11. Not deployed yet. `buy_tile` acts for its caller (`player_id`
+the caller's address) and calls no other contract.
+
+### `Account` (`paved::systems::account::IAccountShop`, impl `AccountShopImpl`)
+
+| Entry point | Who | What | Errors |
+|---|---|---|---|
+| `buy_tile(day: u32, slot: u8, confirmed_price: u32)` | any account | offer `slot` (0 to 2) of today's shop (`day` = `time / 86,400`) at the price the page showed (10, 20 or 50 Cobbles by rarity): one copy of its plan into the inventory; each offer once a day | `'Shop: closed'`, `'Shop: not a slot'`, `'Shop: price changed'`, `'Shop: bought'`, `'Setup: not enough cobbles'`, in that order |
+| `shop_offers(day: u32) -> u32` (view) | anyone | the plans of `day`'s 3 offers, a byte each, slot 0 in the low byte (game-core's `shopOffers`) | |
+
+**`purse(player_id) -> Purse` changes shape again**: `Purse { cobbles: u64, xp: u32, estate: u8, shop: u32 }`, `shop` the day of
+the player's last purchase times 8 plus the bitmap of that day's offers bought (bit `i` slot `i`); a client that decodes
+`Purse` by its ABI must take the new ABI (`@paved/chain` does).
+
+Events of `Account` (`ShopComponent`, a flat variant), beside the purse's `CobblesSpent` (reason `'SHOP_TILE'`, spender
+`Account`):
+
+| Event | Keys | Data |
+|---|---|---|
+| `TileBought` | `player_id: felt252` | `day: u32`, `slot: u8`, `plan: u8`, `price: u32` |
+
+The indexer knows it by name and skips it (`IGNORED`); it applies the `CobblesSpent` emitted with it.
+
 ## Breaking change #1211 (Contracts v2 A7): `Challenge` and `Story` on the `Engine` class
 
 `Challenge` and `Story` run their moves through `Engine`, a declared class reached by library call

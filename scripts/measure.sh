@@ -78,6 +78,7 @@ COVERAGE_GROUPS=(
   "tests-engine|paved::tests::engine|"
   "tests-chests|paved::tests::chests|"
   "tests-estate|paved::tests::estate|"
+  "tests-shop|paved::tests::shop|"
   "tests-leagues|paved::tests::leagues|"
   "tests-matchmaker|paved::tests::matchmaker|"
   "tests-owners|paved::tests::owners|"

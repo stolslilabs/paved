@@ -19,6 +19,10 @@
       {
         "name": "estate",
         "type": "core::integer::u8"
+      },
+      {
+        "name": "shop",
+        "type": "core::integer::u32"
       }
     ]
   },
@@ -522,6 +526,53 @@
         ],
         "outputs": [],
         "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "AccountShopImpl",
+    "interface_name": "paved::systems::account::IAccountShop"
+  },
+  {
+    "type": "interface",
+    "name": "paved::systems::account::IAccountShop",
+    "items": [
+      {
+        "type": "function",
+        "name": "buy_tile",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "slot",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "confirmed_price",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "shop_offers",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "view"
       }
     ]
   },
@@ -1205,6 +1256,50 @@
   },
   {
     "type": "event",
+    "name": "paved::components::shop::ShopComponent::TileBought",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "slot",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "plan",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "price",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::shop::ShopComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "TileBought",
+        "type": "paved::components::shop::ShopComponent::TileBought",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::components::drawable::DrawableComponent::VrfProviderSet",
     "kind": "struct",
     "members": [
@@ -1282,6 +1377,11 @@
       {
         "name": "ChestEvent",
         "type": "paved::components::chest::ChestComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "ShopEvent",
+        "type": "paved::components::shop::ShopComponent::Event",
         "kind": "flat"
       },
       {

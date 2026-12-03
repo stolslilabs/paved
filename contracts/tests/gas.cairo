@@ -56,11 +56,13 @@ use paved::schedule::clock::{
     KIND_EXPEDITION, Schedule, default_of, starts_at as schedule_starts_at,
 };
 use paved::seed::SeedSource;
+use paved::shop::rules::{DAY as SHOP_DAY, offer_at, offers, price as shop_price};
 use paved::systems::account::{
     IAccountChestsDispatcher, IAccountChestsDispatcherTrait, IAccountDispatcher,
     IAccountDispatcherTrait, IAccountEstateDispatcher, IAccountEstateDispatcherTrait,
     IAccountLevelDispatcher, IAccountLevelDispatcherTrait, IAccountPacksDispatcher,
-    IAccountPacksDispatcherTrait, Purse, PursePacking, XP_ATTACK,
+    IAccountPacksDispatcherTrait, IAccountShopDispatcher, IAccountShopDispatcherTrait, Purse,
+    PursePacking, XP_ATTACK,
 };
 use paved::systems::avatar::{
     IAvatarDispatcher, IAvatarDispatcherTrait, IAvatarNameDispatcher, IAvatarNameDispatcherTrait,
@@ -247,6 +249,13 @@ pub const CEILING_CLAIM_CHEST: u128 = 813242;
 pub const CEILING_ACCOUNT_SET_VRF_PROVIDER: u128 = 283868;
 pub const CEILING_CHESTS_VIEW: u128 = 244298;
 pub const CEILING_ACCOUNT_VRF_PROVIDER: u128 = 136889;
+// z60 to z62: the daily tile shop (#1188, B4, `docs/architecture/village-rewards.md`, section 11,
+// 2026-12-03, test profile, snforge 0.64.0), measured + 5 %: buy_tile 902,368, the day's first
+// 1,190,400, the `shop_offers` view 322,982, the draw alone 244,322 (a storage read 35,980).
+pub const CEILING_BUY_TILE: u128 = 947487;
+pub const CEILING_BUY_TILE_FIRST: u128 = 1249920;
+pub const CEILING_SHOP_OFFERS_VIEW: u128 = 339132;
+pub const CEILING_SHOP_OFFERS_DRAW: u128 = 256539;
 // CHALLENGE-VRF (#645): z24, a move with nothing left to queue; z25, the move that fills the queue
 // of a game spawned before #645; z26, `set_vrf_provider` (measured + 5 %).
 pub const CEILING_MOVE_WITHOUT_DRAW: u128 = 4868005;
@@ -286,7 +295,9 @@ pub const CEILING_MM_LEAGUE_RECORD: u128 = 172165;
 // which the roll counts.
 pub const CEILING_MM_LEAGUE: u128 = 1202309;
 // #1182 (A4): measured 610623: the claim's call to the purse, or the level's to `Missions`.
-pub const CEILING_CREDIT_LEAGUE: u128 = 641155;
+// #1188 (B4): measured 646,430 (+11,294 on main): the purse's `shop` field, packed and unpacked
+// with every write of the slot. Reset to measured + 5 %.
+pub const CEILING_CREDIT_LEAGUE: u128 = 678752;
 pub const CEILING_REPORT_PVP: u128 = 1121073;
 pub const CEILING_PVP_PROGRESS: u128 = 207493;
 // #1182 (A4): measured 1670926: the claim's call to the purse, or the level's to `Missions`.
@@ -2014,7 +2025,7 @@ fn test_gas_z46_found() {
 /// written once, `CobblesSpent` and `TownHallUpgraded`.
 #[test]
 fn test_gas_z47_upgrade_town_hall() {
-    let account = estate_account(Purse { cobbles: 100, xp: 100, estate: hall_byte(1, 0) });
+    let account = estate_account(Purse { cobbles: 100, xp: 100, estate: hall_byte(1, 0), shop: 0 });
     let estate = IAccountEstateDispatcher { contract_address: account };
     let before = get_available_gas();
     estate.upgrade_town_hall(40);
@@ -2026,7 +2037,7 @@ fn test_gas_z47_upgrade_town_hall() {
 /// `LayoutSlotBought`.
 #[test]
 fn test_gas_z48_buy_layout_slot() {
-    let account = estate_account(Purse { cobbles: 400, xp: 0, estate: hall_byte(1, 0) });
+    let account = estate_account(Purse { cobbles: 400, xp: 0, estate: hall_byte(1, 0), shop: 0 });
     let estate = IAccountEstateDispatcher { contract_address: account };
     let before = get_available_gas();
     estate.buy_layout_slot(1, 100);
@@ -2217,4 +2228,92 @@ fn test_gas_z59_account_vrf_provider() {
     let after = get_available_gas();
     assert(provider.is_non_zero(), 'Gas: a provider');
     report("z59_account_vrf_provider", before - after, CEILING_ACCOUNT_VRF_PROVIDER);
+}
+
+// The daily tile shop (#1188, B4, `docs/architecture/village-rewards.md`, section 11): `Account`
+// alone, `PLAYER`'s purse holding cobbles and a Town Hall, on a day of the parity fixture.
+
+const SHOP_TODAY: u32 = 20_406;
+
+/// z60. `buy_tile` of the day's second offer when the first was bought: the day's offers read
+/// (stored by the first), the purse's slot read once (cobbles, the day's purchases) and written
+/// once, `CobblesSpent`, the inventory's page read and written, `TileBought`. No call.
+#[test]
+fn test_gas_z60_buy_tile() {
+    let account = estate_account(Purse { cobbles: 500, xp: 100, estate: hall_byte(1, 0), shop: 0 });
+    start_cheat_block_timestamp_global(SHOP_TODAY.into() * SHOP_DAY + 3_600);
+    let shop = IAccountShopDispatcher { contract_address: account };
+    let drawn = offers(SHOP_TODAY);
+    shop.buy_tile(SHOP_TODAY, 0, shop_price(offer_at(drawn, 0)));
+    let cost = shop_price(offer_at(drawn, 1));
+    let before = get_available_gas();
+    shop.buy_tile(SHOP_TODAY, 1, cost);
+    let after = get_available_gas();
+    let purse = IAccountDispatcher { contract_address: account }.purse(PLAYER().into());
+    assert(purse.shop == SHOP_TODAY * 8 + 3, 'Gas: two offers bought');
+    report("z60_buy_tile", before - after, CEILING_BUY_TILE);
+}
+
+/// z60b. The day's first `buy_tile`, by anyone: as z60, the offers drawn (three Poseidons) and
+/// stored for the day instead of read.
+#[test]
+fn test_gas_z60b_buy_tile_first_of_the_day() {
+    let account = estate_account(Purse { cobbles: 500, xp: 100, estate: hall_byte(1, 0), shop: 0 });
+    start_cheat_block_timestamp_global(SHOP_TODAY.into() * SHOP_DAY + 3_600);
+    let shop = IAccountShopDispatcher { contract_address: account };
+    let cost = shop_price(offer_at(offers(SHOP_TODAY), 1));
+    let before = get_available_gas();
+    shop.buy_tile(SHOP_TODAY, 1, cost);
+    let after = get_available_gas();
+    report("z60b_buy_tile_first", before - after, CEILING_BUY_TILE_FIRST);
+}
+
+/// z61. The `shop_offers` view: the day's offers drawn, no storage.
+#[test]
+fn test_gas_z61_shop_offers_view() {
+    let account = estate_account(Default::default());
+    let shop = IAccountShopDispatcher { contract_address: account };
+    let before = get_available_gas();
+    let drawn = shop.shop_offers(SHOP_TODAY);
+    let after = get_available_gas();
+    assert(drawn == offers(SHOP_TODAY), 'Gas: the day offers');
+    report("z61_shop_offers_view", before - after, CEILING_SHOP_OFFERS_VIEW);
+}
+
+/// z62. The issue's proposal 1, decided by measure: the day's offers drawn (three Poseidons and the
+/// partial Fisher-Yates, `paved::shop::rules::offers`) against one storage read, the cost of the
+/// offers stored once a day. Each is run 10 times in a loop (straight-line code pays its gas
+/// before the measure starts; a loop pays it each turn), and the mean reported. The draw costs
+/// more than the read, so the day's first purchase stores the offers (`ShopComponent`); if the
+/// draw became the cheaper, this test fails and the store should go. It checks that condition
+/// only: the store also costs the day's first purchase a write, weighed in
+/// `village-rewards.md`, section 11 (z60 against z60b, both variants).
+#[test]
+fn test_gas_z62_shop_offers_draw_against_a_read() {
+    let mut drawn: u32 = 0;
+    let mut day = SHOP_TODAY;
+    let before = get_available_gas();
+    while day != SHOP_TODAY + 10 {
+        drawn = drawn | offers(day);
+        day += 1;
+    }
+    let after = get_available_gas();
+    let draw = (before - after) / 10;
+    let mut stored: felt252 = 0;
+    let mut key: felt252 = 0;
+    let before = get_available_gas();
+    while key != 10 {
+        let address = starknet::storage_access::storage_address_from_base(
+            starknet::storage_access::storage_base_address_from_felt252(key),
+        );
+        stored += starknet::syscalls::storage_read_syscall(0, address).unwrap();
+        key += 1;
+    }
+    let after = get_available_gas();
+    let read = (before - after) / 10;
+    assert(drawn != 0 && stored == 0, 'Gas: drawn, nothing stored');
+    println!("GAS z62_storage_read: {}", read);
+    println!("GAS z62_draw: {}", draw);
+    assert(draw > read, 'Gas: the draw is cheaper');
+    report("z62_shop_offers_draw", draw, CEILING_SHOP_OFFERS_DRAW);
 }

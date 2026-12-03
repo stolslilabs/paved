@@ -1,7 +1,7 @@
 //! `Account`, what a player owns (#1182, Contracts v2 A4; `docs/architecture/contracts-v2.md`): the
 //! Cobbles ledger (cobbles v1, P-61, `docs/architecture/cobbles-v1.md`), the level (#641) and the
 //! cobble packs. Split from `Setup` with `Missions` (the quests and achievements); the skins went
-//! to `Avatar`. The inventory, the Town Hall and the chests are here, and the tile shop will be, so
+//! to `Avatar`. The inventory, the Town Hall, the chests and the tile shop are here, so
 //! a purchase or a chest never leaves it.
 //!
 //! This file holds the assembly only (`contracts-v2.md`, section 6): the records and the
@@ -17,6 +17,8 @@
 //! - `StockComponent` (`components/stock.cairo`): the inventory, the tiles a player holds (#1186).
 //! - `HallComponent` (`components/hall.cairo`): the founding, the Town Hall and the layout slots
 //!   bought, in the purse's slot (#1186); the `Estate` port's owner (`paved::ports::estate`).
+//! - `ShopComponent` (`components/shop.cairo`): the daily tile shop, its purchases in the purse's
+//!   slot (#1188).
 //! - `ChestComponent` (`components/chest.cairo`): the chests a game over grants (with the XP, one
 //!   `Spoils` grant), opened with one VRF draw (`DrawableComponent`) and claimed into the
 //!   inventory (#1187).
@@ -40,18 +42,20 @@ pub use paved::purse::packing::PursePacking;
 use starknet::ContractAddress;
 
 /// A player's purse (one slot, key `player_id`): its cobbles, its XP (#1185, stopped at
-/// `XP_CAP`), its Town Hall's level and the layout slots it bought (#1186): an upgrade or a slot's
-/// purchase reads and writes this one slot. Layout: `cobbles` [0, 64) · `xp` [64, 96) · `estate`
-/// [128, 136), one byte as stored: the Town Hall's level in its low 4 bits (0: no village
+/// `XP_CAP`), the offers of the daily tile shop it bought (#1188), its Town Hall's level and the
+/// layout slots it bought (#1186): a purchase, an upgrade or a slot's purchase reads and writes
+/// this one slot. Layout: `cobbles` [0, 64) · `xp` [64, 96) · `shop` [96, 128), the day of the
+/// last tile bought times 8 plus the bitmap of that day's offers bought (`paved::shop::rules`) ·
+/// `estate` [128, 136), one byte as stored: the Town Hall's level in its low 4 bits (0: no village
 /// founded), the layout slots bought above them (`paved::estate::rules::hall_level`,
-/// `hall_bought`). The lifetime counts, the free-game credits and the claimed
-/// achievements are `Missions`' (`paved::systems::missions::Record`): a game over writes that one
-/// slot.
+/// `hall_bought`). The lifetime counts, the free-game credits and the claimed achievements are
+/// `Missions`' (`paved::systems::missions::Record`): a game over writes that one slot.
 #[derive(Copy, Drop, Debug, PartialEq, Serde, Default)]
 pub struct Purse {
     pub cobbles: u64,
     pub xp: u32,
     pub estate: u8,
+    pub shop: u32,
 }
 
 /// A player's XP and level (#641, `IAccountLevel::player_level`): its level starts at `floor` XP
@@ -147,6 +151,22 @@ pub trait IAccountChests<TContractState> {
     fn set_vrf_provider(ref self: TContractState, provider: ContractAddress);
 }
 
+/// The daily tile shop (#1188, B4, `docs/architecture/village-rewards.md`, section 11): 3 base
+/// plans a day, the same for everyone, computed from the day (`paved::shop::rules::offers`, as
+/// game-core's `shopOffers`); each bought once a day per player. A purchase makes no call.
+#[starknet::interface]
+pub trait IAccountShop<TContractState> {
+    /// Buys offer `slot` (0 to 2) of `day`'s shop for the caller at `confirmed_price`, the price
+    /// the page showed (`'Shop: closed'` for another day than today's, `'Shop: not a slot'`,
+    /// `'Shop: price changed'`, `'Shop: bought'`, `'Setup: not enough cobbles'`, in that order):
+    /// one copy of the plan into the inventory. Emits `CobblesSpent` (`'SHOP_TILE'`) and
+    /// `TileBought`.
+    fn buy_tile(ref self: TContractState, day: u32, slot: u8, confirmed_price: u32);
+    /// The plans of `day`'s 3 offers, a byte each, slot 0 in the low byte (any day: the shop is
+    /// predictable by design).
+    fn shop_offers(self: @TContractState, day: u32) -> u32;
+}
+
 /// The player's XP and level (#641, #1185, `docs/architecture/xp-level.md`): credited by the
 /// allowlisted reporters only (a Story star through `Missions`, a game over by
 /// `paved::ports::spoils::ISpoils::grant`), stopped at `XP_CAP`; the level is computed from the
@@ -172,6 +192,7 @@ pub mod Account {
     use paved::components::pack::PackComponent;
     use paved::components::payable::{IERC20Dispatcher, IERC20DispatcherTrait};
     use paved::components::purse::PurseComponent;
+    use paved::components::shop::ShopComponent;
     use paved::components::stock::StockComponent;
     use paved::ports::access::AccessPort;
     use paved::ports::draw::DrawPort;
@@ -189,8 +210,8 @@ pub mod Account {
     // Local imports
 
     use super::{
-        Chests, IAccount, IAccountChests, IAccountEstate, IAccountLevel, IAccountPacks, Pack,
-        PlayerLevel, Purse,
+        Chests, IAccount, IAccountChests, IAccountEstate, IAccountLevel, IAccountPacks,
+        IAccountShop, Pack, PlayerLevel, Purse,
     };
 
     // Components
@@ -213,6 +234,8 @@ pub mod Account {
     impl HallInternalImpl = HallComponent::InternalImpl<ContractState>;
     component!(path: ChestComponent, storage: chest, event: ChestEvent);
     impl ChestInternalImpl = ChestComponent::InternalImpl<ContractState>;
+    component!(path: ShopComponent, storage: shop, event: ShopEvent);
+    impl ShopInternalImpl = ShopComponent::InternalImpl<ContractState>;
     component!(path: DrawableComponent, storage: drawable, event: DrawableEvent);
     #[abi(embed_v0)]
     impl DrawableImpl = DrawableComponent::DrawableImpl<ContractState>;
@@ -244,6 +267,9 @@ pub mod Account {
         /// `chests`.
         #[substorage(v0)]
         chest: ChestComponent::Storage,
+        /// `day_offers`; a player's purchases are in the purse's slot.
+        #[substorage(v0)]
+        shop: ShopComponent::Storage,
         /// `vrf_provider`, `vrf_last_draw_tx`.
         #[substorage(v0)]
         drawable: DrawableComponent::Storage,
@@ -272,6 +298,8 @@ pub mod Account {
         HallEvent: HallComponent::Event,
         #[flat]
         ChestEvent: ChestComponent::Event,
+        #[flat]
+        ShopEvent: ShopComponent::Event,
         #[flat]
         DrawableEvent: DrawableComponent::Event,
         EconomySet: EconomySet,
@@ -414,6 +442,17 @@ pub mod Account {
 
         fn buy_layout_slot(ref self: ContractState, slot: u8, confirmed_price: u32) {
             self.hall.buy_layout_slot(slot, confirmed_price);
+        }
+    }
+
+    #[abi(embed_v0)]
+    impl AccountShopImpl of IAccountShop<ContractState> {
+        fn buy_tile(ref self: ContractState, day: u32, slot: u8, confirmed_price: u32) {
+            self.shop.buy_tile(day, slot, confirmed_price);
+        }
+
+        fn shop_offers(self: @ContractState, day: u32) -> u32 {
+            self.shop.shop_offers(day)
         }
     }
 

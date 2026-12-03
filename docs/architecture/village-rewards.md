@@ -195,3 +195,85 @@ Raised by the audit, for the owner:
   `ISpoils::grant` calls the level's grant first, which checks the reporter. A host that called it alone would have to check.
 - **A chest's Cobbles** are in `ChestOpened.cobbles`; the purse's credit emits no event of its own, so an indexer that
   keeps balances adds them from there.
+
+## 11. The daily tile shop (#1188, Contracts v2 B4)
+
+Issue #1188, after #1186 (B2, the inventory). It supersedes #737, whose owner decisions (2026-10-24) hold: 3 plans a day, the
+same for everyone, from the date; prices by rarity; each offer once a day. The rules are game-core's `rules/shop.ts` and
+`rules/rarity.ts`.
+
+- **`ShopComponent`** (`contracts/src/components/shop.cairo`) in `Account`, the rules in `contracts/src/shop/` (`rules.cairo`,
+  `errors.cairo`). Ports: `Ledger` (the purse's slot, its `debit`) and `Stock` (the inventory), both local: a purchase calls
+  no other contract (the tests deploy `Account` alone).
+- **The offers** (`shop::rules::offers`): game-core's partial Fisher-Yates over the 19 base plans, the `k`-th pick
+  `k + Poseidon('SHOP', day, k) % (19 - k)`, computed at the three positions it reads (no array of the pool, no loop over
+  the plans); the modulo in `u128` halves (gas rule 5). The rarity is the base deck's copies (5 or more common, 3 or more
+  uncommon, else mythic), the prices 10 / 20 / 50 Cobbles, constants (open point 1, the default).
+- **The day's offers are stored by the day's first purchase**, decided by measure (proposal 1, below): `day_offers`, one
+  `u64` for every player, the day times 2^24 plus the 3 plans a byte each. A purchase reads it; if it holds another day's,
+  the purchase draws today's and writes them.
+- **A player's purchases** sit in the purse's slot (`Purse.shop`, bits [96, 128) of the low half, free until now): the day of
+  the last purchase times 8 plus the bitmap of that day's offers bought. A purchase reads and writes the purse once, as its
+  `debit` needs it anyway (proposal 2); a new day reads an empty bitmap. The inventory's page has 11 free bits, too few for a
+  day.
+- **`buy_tile(day, slot, confirmed_price)`**: `'Shop: closed'` (another day than the chain's, `time / 86,400`),
+  `'Shop: not a slot'` (above 2), `'Shop: price changed'`, `'Shop: bought'`, `'Setup: not enough cobbles'`, in that order;
+  then the Cobbles spent and the offer marked in one write of the purse, one copy of the plan added to the inventory.
+  Emits the purse's `CobblesSpent` (reason `'SHOP_TILE'`, spender `Account`) and `TileBought { player_id, day, slot, plan,
+  price }`. No village is needed (the inventory exists before the founding, as in the client's mock).
+- **The inventory's cap**: a plan's count stops at 4,095 (B2's open point 2), so a player who holds 4,095 copies of an offer
+  still pays and the count stays (the client's mock has no cap). Raised by the audit; left as B2's default, for the owner.
+- **`shop_offers(day) -> u32`** (view): the plans of any day's offers, drawn (the shop is predictable by design).
+
+**The refusals' order** is the client's mock (`buyTile` in `packages/app/src/data/mock/ledger.ts`: `shop-closed`,
+`not-a-slot`, `price-changed`, `bought`, `not-enough-cobbles`); the issue lists "a slot bought" before "a price that differs".
+game-core's `rules/shop.ts` has no refusal function. Reported, not settled: the contract follows the client.
+
+**Parity**: `contracts/fixtures/shop.json` (generated from game-core's `shopOffers`) holds the prices, the 19 plans'
+rarities and the offers of 103 days (0 to 9, 20,400 to 20,489, 65,535, 1,000,000 and 2^29 - 1, the largest the purse's field
+holds). Both sides read it: `paved::tests::shop` and game-core's `__tests__/shop-parity.test.ts`. No difference found.
+
+### Proposal 1, decided by measure
+
+z62 (`contracts/tests/gas.cairo`) measures the draw alone against one storage read, each in a loop of 10 (straight-line code
+pays its gas before a measure starts): the draw costs **54,359** L2 gas in release (244,322 in the test profile), a read
+**27,329** (35,980). The draw is dearer, so, as the issue asks, the day's first purchase stores the offers. Both variants of
+`buy_tile` were built and measured on the same scenarios (release, the purse's field at [136, 168) for both, 2026-12-03):
+
+| Scenario | Offers drawn each time | Offers stored by the day's first purchase |
+|---|---:|---:|
+| A purchase, the day's offers already stored (z60) | 521,796 | 503,250 (-18,546) |
+| The day's first purchase (z60b) | 520,596 | 610,126 (+89,530) |
+
+The stored variant comes out ahead from about 5 purchases a day across all players (each player can make 3); it adds one
+storage diff a day (its L1 data gas is not in these figures). The audit's review of this choice: z62's assertion checks
+only that the draw costs more than a read; the table above is what weighs the first purchase's write. z62 fails if the draw ever becomes the cheaper, so the choice is checked at each run.
+
+### Gas and sizes
+
+Gas (L2 gas, snforge 0.64.0, 2026-12-03; the ceilings are the test profile's measure + 5 %):
+
+| Scenario | Test profile | Release | Ceiling |
+|---|---:|---:|---:|
+| z60, `buy_tile`, the day's offers stored (the purse and the inventory's page read and written) | 902,368 | 498,758 | 947,487 |
+| z60b, `buy_tile`, the day's first purchase (the offers drawn and stored) | 1,190,400 | 605,724 | 1,249,920 |
+| z61, the `shop_offers` view | 322,982 | 135,796 | 339,132 |
+| z62, the draw alone (a storage read: 35,980 / 27,329) | 244,322 | 54,359 | 256,539 |
+
+**The purse's field** is packed with every write of the purse. Two layouts were measured: `shop` above the Town Hall's byte
+in the high half ([136, 168)) cost a read and a write +5,920 in release (z22, a grant) and a read +1,950 (z23); in the low
+half ([96, 128), as built), with both halves split by divisions instead of masks, +3,654 and **-916** (release; test profile
++12,514 and -2,116). Every scenario that writes the purse moves by +11,294 to +12,694 in the test profile (z1, z2, z7 to
+z11, z18, z22, z22b, z28, z33, z39, z42, z45 to z48, z52; z32 +22,588, two purses); z39 passed its ceiling and is reset to
+measured + 5 % (678,752), as is the purse's packing test's budget (`e2e::cobbles_ledger`, 2,572,678). The chests' openings
+moved with the layout of `Account`'s code, as section 9 notes (z53 -205,334, z54 -59,296, z55 +86,742; all under their
+ceilings).
+
+Sizes (`scripts/class-sizes.sh`, release CASM felts): `Account` 22,097 -> 25,262 (30.8 % of the 81,920 cap, far under the
+73,728 line); `Missions` 36,766, as on main.
+
+**How it was measured**: as sections 4 of `village-v2.md` and 9 above, on copies of the package (every source module, only the
+test modules this change touches: `paved::tests::{chests, estate, ledger, setup, shop, xp_level}` and
+`e2e::{cobbles_ledger, upgrades}`, 103 tests, peak RSS 7.3 GB; and the gas without the unit tests, 98 scenarios, against
+`main` built the same way). The release run of the whole first copy passed the machine's 8 GB scope and was not used. The CI
+runs the whole suite.

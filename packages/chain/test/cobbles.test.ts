@@ -55,9 +55,9 @@ describe("the Cobbles views follow Account.json and Missions.json", () => {
     expect(codecs.Account.hasFunction("purse")).toBe(true);
   });
 
-  test("account: the balance and the XP of Account.purse (#1185; its Town Hall byte, #1186, not read), the credits and the claimed bits (a bigint, bit 63 included) of Missions.record", async () => {
+  test("account: the balance and the XP of Account.purse (#1185; its Town Hall byte, #1186, and its shop's field, #1188, not read), the credits and the claimed bits (a bigint, bit 63 included) of Missions.record", async () => {
     const top = (1n << 63n) | (1n << 2n);
-    const { views: v, calls } = views((entrypoint) => (entrypoint === "purse" ? ["0xf0", "0x8c", "0x11"] : ["0x2", "0x7", "0x3", "0x1", "0x0", "0x0", `0x${top.toString(16)}`]));
+    const { views: v, calls } = views((entrypoint) => (entrypoint === "purse" ? ["0xf0", "0x8c", "0x11", "0x9f5b2"] : ["0x2", "0x7", "0x3", "0x1", "0x0", "0x0", `0x${top.toString(16)}`]));
     expect(await v.account(PLAYER)).toEqual({ cobbles: 240, credits: 2, games: 7, forests: 3, wonders: 1, big: 0, high: 0, achievementsClaimed: top, xp: 140 });
     expect(calls.map((c) => [BigInt(c.contractAddress), c.entrypoint, c.calldata.map(Number)])).toEqual([[6n, "purse", [5]], [3n, "record", [5]]]);
   });
