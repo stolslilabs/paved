@@ -15,7 +15,19 @@ use std::time::{Duration, Instant};
 const CEILING: Duration = Duration::from_secs(20);
 const SECRET: &str = "https://rpc.example/v1/key-of-the-provider";
 
-fn start(role: &str) -> (Child, Receiver<String>) {
+/// The started binary, killed when dropped: a failed assertion never leaves it running.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Ok(None) = self.0.try_wait() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+fn start(role: &str) -> (Running, Receiver<String>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_paved-services"))
         .args(["--role", role, "--host", "127.0.0.1", "--port", "0"])
         .env("PAVED_RPC_URL", SECRET)
@@ -32,7 +44,7 @@ fn start(role: &str) -> (Child, Receiver<String>) {
             }
         }
     });
-    (child, lines)
+    (Running(child), lines)
 }
 
 /// The addresses of the `listening` lines, by role, read until `n` are there.
@@ -105,7 +117,7 @@ fn health_then_sigterm(role: &str, expected: &[&str]) {
             "the routes are under /v1 only"
         );
     }
-    assert!(terminate(&mut child).success());
+    assert!(terminate(&mut child.0).success());
     log.extend(lines.iter());
     let log = log.join("\n");
     assert!(log.contains("SIGTERM: stopping") && log.contains("stopped"), "{log}");
