@@ -22,6 +22,12 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "s
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "derive", "env"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt"] }
+# The chain reader (#1223): JSON over HTTP(S) to the node, the selectors (starknet_keccak) and the URL's hash.
+serde_json = "1.0.149"
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-native-roots"] }
+httpdate = "1.0.3"
+sha2 = "0.10.9"
+sha3 = "0.10.8"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
