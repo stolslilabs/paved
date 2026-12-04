@@ -247,7 +247,7 @@ pub mod setup {
         seed
     }
 
-    fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
+    pub fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
         let class = declare(name).unwrap().contract_class();
         let (address, _) = class.deploy(@calldata).unwrap();
         address

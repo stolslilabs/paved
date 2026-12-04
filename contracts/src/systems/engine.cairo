@@ -8,7 +8,9 @@ pub mod Engine {
     use paved::components::drawable::DrawableComponent;
     use paved::components::hostable::HostableComponent;
     use paved::components::playable::PlayableComponent;
-    use paved::engine::{Board, ENGINE_VERSION, IEngine, MoveRandom, ReplayMove, Replayed, replay};
+    use paved::engine::{
+        Board, ENGINE_VERSION, IEngine, MoveRandom, ReplayMove, Replayed, Seeding, replay,
+    };
     use paved::events::Event as PavedEvent;
     use paved::seed::VrfSeed;
     use paved::types::mode::Mode;
@@ -54,8 +56,10 @@ pub mod Engine {
             ENGINE_VERSION
         }
 
-        fn start(ref self: ContractState, mode: Mode, random: felt252, free: bool) -> (u32, u256) {
-            self.hostable.spawn_with(mode, @VrfSeed { random }, free)
+        fn start(
+            ref self: ContractState, mode: Mode, random: felt252, free: bool, seeding: Seeding,
+        ) -> (u32, u256) {
+            self.hostable.spawn_with(mode, @VrfSeed { random }, free, seeding)
         }
 
         fn build(

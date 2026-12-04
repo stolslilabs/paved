@@ -620,6 +620,74 @@ the client's wiring is part 2 (B8b).
   + 5 %. The grant costs about 850,000 over a run with no call, the chest about 370,000 more. The 38-tile run of
   `tests::story` measures 163,769,421, under its ceiling.
 
+## 17. `Trial`: the seeded games and the Puzzle (C1, #1193)
+
+The Puzzle, the Joust's games and the Tournament's play one game: the 38 cards of the simple deck, the same for every player
+of a context, each game drawing them in its own order. `Trial` runs the three on one engine: `SeededComponent`
+(`components/seeded.cairo`) is the game, `PuzzleComponent` (`components/puzzle.cairo`) the Puzzle's rules, the pure rules and
+slots in `contracts/src/trial/`. The Puzzle's "as built" is `puzzle-mode.md`, section 8.
+
+- **The context** (`trial/context.cairo`): `(kind, period, sub)` in 48 bits of a `u64`, kind 1 the Puzzle (period: the UTC
+  day, sub 0), 2 the Joust (its day: period its week, sub the day of its joust), 3 the Tournament (its round). A start takes
+  it (`start(context)`), and the game keeps it in its `GameConfig` with its end and its boost, the high half of the config's
+  felt (`Game.context`, `Game.ends_at`, `Game.boost`): a move reads nothing more.
+- **The Joust's boost** is a parameter of the context's kind (`trial/context.cairo`, `boost_of`): a Joust's week doubles
+  roads in an even week and cities in an odd one (game-core's `joustBoostOf`), any other kind nothing. The start writes it
+  with the context (`Seeding.boost`), and the engine's scoring of a closed road or city reads it from the game it loaded
+  (`structure::assessment::score_generic`): `roads`, a road on the city's base points; `cities`, a city's points doubled
+  (game-core's `EngineConfig.boost`). A game with no boost takes the scoring path it had. The parity fixture plays a game of
+  the day with each boost, and lists the boosts of four weeks.
+- **The secret**: the context's deck seed is Poseidon(kind, period, sub, secret), the secret the VRF word of the context's first
+  start, and the seed is written once (`seeds[context]`). No deck is known before its context's first game; from then on it is
+  public (`deck_seed(context)`), as the owner wants the Puzzle's. The first start draws once, as every start: the same word is
+  its game's random, and Poseidon keeps the two apart.
+- **The engine**: `IEngine::start` takes a `Seeding` (the deck seed, the context, the end; the default for `Challenge`).
+  `GameImpl::start_on(time, seed, deck_seed)` withdraws the deck's extra cards with the deck seed and keeps `seed` for the
+  draws: game-core's `EngineConfig.deckSeed`. `expires_at` is the game's end when it has one, else its 24 h: a move at or after
+  a context's end is refused (`'Game: expired'`), a surrender never. `ENGINE_VERSION` is `'PAVED_ENGINE_2'`: a host built for
+  the old `start` refuses the new class (`set_engine_class`), and a new host the old one.
+- **The port** (`ports/organiser.cairo`): `Organiser`, `enter(player, context, game_id) -> ends_at` and `record(player,
+  context, game_id, score, time)`. `Trial` implements it by the context's kind: the Puzzle locally (`PuzzleComponent`, no
+  call), any other kind by one call to the organiser of the kind's wiring (`set_organiser(kind, address)`; `IOrganiser`, its
+  arguments in one felt each). A game that ends after its context's end is recorded nowhere: `record` is not called. The
+  organiser answers the end, so `Trial` needs no calendar of its own: the Tournament and the Joust read theirs (`Schedulable`)
+  where they run. The A1 table's `enter(player, entry) -> felt252` (the game's seed) changed: the seed is `Trial`'s. The
+  record is part of the move that ends a game: an organiser whose `record` reverts, or a kind's organiser unset while its
+  games are open, blocks those games' last move and their surrender until the context's end (a surrender then records
+  nothing). An organiser must therefore never revert a `record`, and the owner changes a kind's organiser between contexts.
+- **No payment, no token, no mint, no report**: the Puzzle reports nothing to `Missions`, so its end makes no call.
+
+**Calls** (the row "start a Puzzle game; end one" of section 5 is as built: 0; 0): a Puzzle start, any move and a Puzzle end
+call no contract (the VRF apart); a claim makes one call for its batch (`Account.credit`, `Trial` a reporter of `Account`); a
+start and an end of another kind make one call each (`IOrganiser`). `tests::trial` plays a Puzzle game with no `Account` and
+no organiser set, and shows each call with a mock organiser.
+
+- **Sizes** (release CASM, `scripts/class-sizes.sh`, main `988f7387f` against this change): `Trial` 19,304 (23.6 % of the
+  cap); before the boost it was 19,167, and 14,176 without the Puzzle (`PuzzleComponent` and its port branches out; measured,
+  not merged), so the Puzzle costs about 5,000; `Engine` 63,814 -> 65,973 (80.5 %: the seeded start and the config's high
+  half 1,118, the boost's scoring 1,041); `Challenge` 16,234 -> 16,562 (the `Seeding` it passes). `Challenge` was 69,494 before the `Engine` class: `Trial` is well under it, as the issue asks.
+- **Gas** (`contracts/tests/gas.cairo`, t1 to t6, test profile, measured by CI's "Test game" job of #1275, run 47425929565,
+  `Trial` at a fixed address so that its draws do not move with a class hash; each ceiling the figure + 5 %):
+
+  | Test | Entry point | L2 gas |
+  |---|---|---:|
+  | t1 | `start`, the day's first (the deck seed written, the player's id given) | 8,268,848 |
+  | t2 | `start`, a known player's next game | 7,472,369 |
+  | t3 | `build`, a0's open move (a road east of the starter, the queue drawn) | 5,981,326 |
+  | t3 | the same move on `Challenge`, same run | 5,792,000 |
+  | t6 | `discard`, the queue drawn | 2,774,522 |
+  | t4 | `surrender` of a game of 900 in its day (the order, the best, the lead) | 2,046,655 |
+  | t5 | `claim` of one day (one call to `Account`) | 976,720 |
+
+  A move of `Trial` makes no read or call that `Challenge`'s does not: both are one library call to `Engine`. The +189,326
+  (+3.3 %) of t3 most likely comes from the queue's draw, whose walk of the deck bitmap (`slot_card`) depends on the game's
+  deck and random, which differ between the two games; it is not proved here. The boost and the config's high half cost
+  every game about 10,000 a move (a0 5,780,737 -> 5,792,000 between the first and the last run of #1275). The release figures
+  were not measured: a Cairo test run of this crate does not fit the build machine's memory rule.
+- **The engine host of the gas tests** (e1 to e6) is deployed at a fixed address too: at a deployed address, which hashes the
+  class of `Engine`, a change of the engine moved its VRF draws and their cost (e3 2,458,542 -> 2,728,102 with no change to a
+  discard); at the fixed address e3 measures 2,469,705, under its ceiling.
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its

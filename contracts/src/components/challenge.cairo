@@ -136,7 +136,9 @@ pub mod ChallengeComponent {
             let random = self.spawn_random();
             // [Effect] Spawn a game
             let mut contract = self.get_contract_mut();
-            let (game_id, unit) = Engine::start(ref contract, Mode::Challenge, random, false);
+            let (game_id, unit) = Engine::start(
+                ref contract, Mode::Challenge, random, false, Default::default(),
+            );
             // [Interaction] The game is purchased
             self.purchase(economy, game_id, unit, stake, referrer, min_out);
             // [Interaction] The game is minted to its player, under its own id and no other
@@ -155,7 +157,9 @@ pub mod ChallengeComponent {
             // [Effect] Spawn a free game, its seed drawn
             let random = self.spawn_random();
             let mut contract = self.get_contract_mut();
-            let (game_id, _) = Engine::start(ref contract, Mode::Challenge, random, true);
+            let (game_id, _) = Engine::start(
+                ref contract, Mode::Challenge, random, true, Default::default(),
+            );
             // [Interaction] One credit of the caller spent for it (reverts without one)
             Missions::spend_credit(ref contract, missions, get_caller_address().into(), game_id);
             // [Interaction] The game is minted to its player

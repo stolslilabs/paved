@@ -8,6 +8,10 @@ use paved::types::orientation::Orientation;
 #[starknet::interface]
 pub trait IEngineHostMock<TContractState> {
     fn start(ref self: TContractState, random: felt252, free: bool) -> u32;
+    /// A seeded game (#1193): `start` with a deck seed, a context and an end.
+    fn start_seeded(
+        ref self: TContractState, random: felt252, seeding: paved::engine::Seeding,
+    ) -> u32;
     fn build(
         ref self: TContractState,
         game_id: u32,
@@ -88,7 +92,17 @@ pub mod EngineHostMock {
     #[abi(embed_v0)]
     impl EngineHostMockImpl of IEngineHostMock<ContractState> {
         fn start(ref self: ContractState, random: felt252, free: bool) -> u32 {
-            let (game_id, _) = self.engine_host.engine().start(Mode::Challenge, random, free);
+            let (game_id, _) = self
+                .engine_host
+                .engine()
+                .start(Mode::Challenge, random, free, Default::default());
+            game_id
+        }
+
+        fn start_seeded(
+            ref self: ContractState, random: felt252, seeding: paved::engine::Seeding,
+        ) -> u32 {
+            let (game_id, _) = self.engine_host.engine().start(Mode::Trial, random, false, seeding);
             game_id
         }
 
