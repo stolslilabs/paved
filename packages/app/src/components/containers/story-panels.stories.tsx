@@ -3,7 +3,7 @@ import { fn } from "storybook/test";
 import { CAMPAIGNS, PlanType } from "@paved/game-core";
 import { angledTileArt, appRenders } from "../../mocks/assets";
 import { EndStars, endXp } from "./game-end";
-import { DeckPresentation, FirstStonePanel, StoryCoach, StoryEnd } from "./story-panels";
+import { DeckPresentation, FirstStonePanel, StoryCoach, StoryEnd, StoryProgressState } from "./story-panels";
 
 /**
  * The panels of a Story level (#546, #593, #721): the opening that presents its deck (STORY-INTRO: the HUD's window over the board,
@@ -158,3 +158,11 @@ export const EndChestErrorUnderThree: Story = {
 };
 /** The network serves no chests (no v2 writes): carved, nothing to open here. */
 export const EndChestUnavailable: Story = { args: TUTORIAL_1, render: () => <StoryEnd {...END} score={321} stars={3} fills={fillsOf(321)} chest={{ state: "unavailable", rank: "basic" }} /> };
+
+/** On chain (#1192): the player's Story progress being read from the chain; no level opens on the device's word meanwhile. */
+export const ProgressLoading: Story = { args: TUTORIAL_1, render: () => <StoryProgressState state={{ kind: "loading" }} /> };
+/** On chain (#1192): the read of the progress failed: its message and Retry, and still no level opened from the device. */
+export const ProgressError: Story = {
+  args: TUTORIAL_1,
+  render: () => <StoryProgressState state={{ kind: "error", message: "The RPC did not answer.", onRetry: fn() }} />,
+};
