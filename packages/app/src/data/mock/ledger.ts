@@ -542,6 +542,8 @@ interface ChatSubscriber {
   since: number;
   heard: Set<string>;
   timer: ReturnType<typeof setTimeout> | null;
+  /** Its first load of the encryption failed: woken by the next one that succeeds (`chatReady`). */
+  dormant?: boolean;
 }
 
 const fresh = (): StoredState => ({ version: 1, players: {}, vault: { assets: MOCK_VAULT.assets.toString(), supply: MOCK_VAULT.supply.toString() }, transactions: 0 });
@@ -1917,6 +1919,8 @@ export class MockLedger {
     this.sync();
     const version = (this.state.chat as { version?: number } | undefined)?.version;
     await Promise.all([loadEncryption(), version === 2 || version === 3 ? loadLegacyChat() : null]);
+    // A subscriber whose own load failed has no timer: the load is in now, so it hears what comes again.
+    for (const sub of this.chatSubscribers) if (sub.dormant) this.wakeChat(sub);
   }
 
   /** One chat write under the lock: the chat settled, the change applied and stored, or, refused, left as it was. */
@@ -1974,6 +1978,7 @@ export class MockLedger {
   /** Sets a subscriber's timer to the next line due for it (`nextDue`): no polling, one timer to what comes next. */
   private wakeChat(sub: ChatSubscriber): void {
     if (!this.chatSubscribers.has(sub)) return;
+    sub.dormant = false;
     const due = this.chatRead(sub.player, (stored, w) => chat.nextDue(stored, w, sub.player, sub.conversation));
     if (due === null) return;
     sub.timer = setTimeout(
@@ -2003,8 +2008,12 @@ export class MockLedger {
       subscribe: (player, conversation, listener) => {
         const sub: ChatSubscriber = { player: addressKey(player), conversation, listener, since: this.second(), heard: new Set(), timer: null };
         this.chatSubscribers.add(sub);
-        // Its timer once the encryption is in: what it hears is read sealed. A load that fails leaves it unwoken until a write.
-        this.chatReady().then(() => this.wakeChat(sub), () => {});
+        // Its timer once the encryption is in: what it hears is read sealed. A load that fails leaves it dormant, woken by the
+        // next load that succeeds (`chatReady`: a read, a write).
+        this.chatReady().then(
+          () => this.wakeChat(sub),
+          () => (sub.dormant = true),
+        );
         return () => {
           if (sub.timer) clearTimeout(sub.timer);
           this.chatSubscribers.delete(sub);
