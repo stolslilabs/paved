@@ -47,12 +47,11 @@ pub mod ChallengeHostMock {
     use paved::ports::mint::MintPort;
     use paved::ports::missions::MissionsPort;
     use paved::ports::purchase::PurchasePort;
+    use paved::quests::{achievement_entries, decode, is_free, quest_entries};
     use paved::systems::challenge::Wiring;
     use paved::types::mode::Mode;
     use paved::types::orientation::Orientation;
     use paved::vrf::draw_salt;
-    use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
-    use quiver_quest::types::batch::TaskProgress as QuestProgress;
     use starknet::storage::{
         Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
         StoragePointerWriteAccess,
@@ -113,7 +112,7 @@ pub mod ChallengeHostMock {
         pub drawn: felt252,
     }
 
-    /// `Missions::report`: the number of quest and of achievement entries.
+    /// `Missions::report`: the number of quest and of achievement entries `Missions` builds.
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct Reported {
         pub missions: ContractAddress,
@@ -293,18 +292,17 @@ pub mod ChallengeHostMock {
 
     impl MissionsLocal of MissionsPort<ContractState> {
         fn report(
-            ref self: ContractState,
-            missions: ContractAddress,
-            player_id: felt252,
-            quests: Span<QuestProgress>,
-            achievements: Span<AchievementProgress>,
+            ref self: ContractState, missions: ContractAddress, player_id: felt252, over: u128,
         ) {
-            self
-                .emit(
-                    Reported {
-                        missions, player_id, quests: quests.len(), achievements: achievements.len(),
-                    },
-                );
+            // The entries `Missions` builds from the tally (#1191)
+            let tally = decode(over, player_id);
+            let quests = if is_free(over) {
+                0
+            } else {
+                quest_entries(tally).len()
+            };
+            let achievements = achievement_entries(tally).len();
+            self.emit(Reported { missions, player_id, quests, achievements });
         }
 
         fn spend_credit(

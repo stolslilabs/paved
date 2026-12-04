@@ -220,16 +220,14 @@ pub mod SpyEconomy {
     }
 }
 
-/// A `Missions` (`Setup` until #1182) that records each `report`: how many, who called, for whom,
-/// and the Poseidon of the entries (`entries_hash`). It accepts any caller. The wiring is
-/// `Challenge`'s own since #1182.
+/// A `Missions` (`Setup` until #1182) that records each report: how many, who called, for whom,
+/// and the Poseidon of the entries `Missions` builds from it (`entries_hash`). It accepts any
+/// caller. The wiring is `Challenge`'s own since #1182; the report is the `Herald`'s since #1191
+/// (`report_outcome`, a Challenge game's tally).
 #[starknet::interface]
 pub trait ISpySetup<TContractState> {
-    fn report(
-        ref self: TContractState,
-        player_id: felt252,
-        quests: Span<QuestProgress>,
-        achievements: Span<AchievementProgress>,
+    fn report_outcome(
+        ref self: TContractState, player_id: felt252, outcome: felt252, rival_id: felt252,
     );
     /// The number of reports, the caller and the player of the last one, and its entries' hash.
     fn reported(self: @TContractState) -> (u32, ContractAddress, felt252, felt252);
@@ -247,8 +245,8 @@ pub fn entries_hash(
 
 #[starknet::contract]
 pub mod SpySetup {
-    use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
-    use quiver_quest::types::batch::TaskProgress as QuestProgress;
+    use paved::ports::herald::{MODE_CHALLENGE, OutcomeTrait};
+    use paved::quests::{achievement_entries, decode, is_free, quest_entries};
     use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
     use starknet::{ContractAddress, get_caller_address};
     use super::{ISpySetup, entries_hash};
@@ -263,16 +261,21 @@ pub mod SpySetup {
 
     #[abi(embed_v0)]
     impl SpySetupImpl of ISpySetup<ContractState> {
-        fn report(
-            ref self: ContractState,
-            player_id: felt252,
-            quests: Span<QuestProgress>,
-            achievements: Span<AchievementProgress>,
+        fn report_outcome(
+            ref self: ContractState, player_id: felt252, outcome: felt252, rival_id: felt252,
         ) {
+            let outcome = OutcomeTrait::unpack(outcome);
+            assert(outcome.mode == MODE_CHALLENGE, 'Spy: not a Challenge game');
+            let tally = decode(outcome.tally, player_id);
+            let quests = if is_free(outcome.tally) {
+                array![]
+            } else {
+                quest_entries(tally)
+            };
             self.count.write(self.count.read() + 1);
             self.caller.write(get_caller_address());
             self.player_id.write(player_id);
-            self.entries.write(entries_hash(quests, achievements));
+            self.entries.write(entries_hash(quests.span(), achievement_entries(tally).span()));
         }
 
         fn reported(self: @ContractState) -> (u32, ContractAddress, felt252, felt252) {
