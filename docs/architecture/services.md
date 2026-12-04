@@ -199,10 +199,11 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   `POST /v1/conversations/world/messages/{id}/delete` is the author's (the texts and signature go, unless a report holds
   the message); `POST /v1/reports` takes a World report, once per player and message (20 a minute per player). Mutes,
   read marks and the overview (part 10): the mutes of `POST /v1/me/mute` (S2) are the one mute store, which hides an
-  author from the muter's World page, sockets and counts; `POST /v1/conversations/world/read` keeps the World's last
-  message id as the player's read mark, and a message after it, another's, not deleted and not hidden, is unread;
-  `GET /v1/chat` serves the overview (the World with its last message and unread count, which never badges: the badge
-  and the requests are 0 until S4, #1234), and the page and each socket head carry the same count;
+  author from the muter's World page and counts (their sockets: part 11); `POST /v1/conversations/world/read` keeps
+  the World's last message id as the player's read mark, and a message after it, another's, not deleted and not
+  hidden, is unread; `GET /v1/chat` serves the overview (the World with its last message and unread count, which never
+  badges: the badge and the requests are 0 until S4, #1234), and the page carries the same count (the socket's heads:
+  part 11);
   `POST /v1/me/notice-seen` and `POST /v1/me/chat-visited` keep when the player first saw the private messages'
   notice and opened the Chat tab. The units' values on the host are the owner's act.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's

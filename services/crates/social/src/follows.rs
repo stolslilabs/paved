@@ -158,31 +158,18 @@ impl Store {
     }
 
     /// `muter` mutes `muted` (any address) from `at` (`chat.ts`'s `muteRefusal`: not oneself); a mute already there
-    /// keeps its time. The one mute store of the World and, with S4 (#1234), a guild's conversation (`hiddenFrom`):
-    /// the pages, the overview's counts and the muter's sockets leave the author out.
+    /// keeps its time.
     pub fn mute(&self, muter: Felt, muted: Felt, at: u64) -> store::Result<Written> {
         if muter == muted {
             return Ok(Err(refused(ErrorCode::SelfTarget)));
         }
+        let (a, b) = (hex(muter), hex(muted));
         let insert = "INSERT OR IGNORE INTO mutes (muter, muted, at) VALUES (?1, ?2, ?3)";
-        self.muting(insert, muter, muted, Some(at))
+        self.write(|db| Ok(Ok(db.execute(insert, params![a, b, sql(at)])? > 0)))
     }
 
     pub fn unmute(&self, muter: Felt, muted: Felt) -> store::Result<Written> {
-        self.muting("DELETE FROM mutes WHERE muter = ?1 AND muted = ?2", muter, muted, None)
-    }
-
-    /// Runs a mute's `write`, its mark counted under the writer, as a block's, so that the muter's sockets read it.
-    fn muting(&self, write: &str, muter: Felt, muted: Felt, at: Option<u64>) -> store::Result<Written> {
-        let (a, b) = (hex(muter), hex(muted));
-        self.write(|db| {
-            let changed = match at {
-                Some(at) => db.execute(write, params![a, b, sql(at)])?,
-                None => db.execute(write, params![a, b])?,
-            };
-            self.marked(&a);
-            Ok(Ok(changed > 0))
-        })
+        self.undo("DELETE FROM mutes WHERE muter = ?1 AND muted = ?2", muter, muted)
     }
 
     /// `player` saw their followers at `at` (the service's clock): those stored by then are no longer new.

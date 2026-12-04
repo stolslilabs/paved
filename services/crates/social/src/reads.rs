@@ -22,38 +22,6 @@ const UNREAD: &str = concat!(
     world::shown!()
 );
 
-/// What `me` (`""` a guest) is shown of the World as one snapshot: the authors they hide (they block or mute), the
-/// last message they see, their read mark, their unread count (0 for a guest) and the World's last event, which the
-/// count includes.
-#[derive(Default)]
-pub(crate) struct Seen {
-    pub hidden: std::collections::HashSet<String>,
-    pub last: Option<ChatRow>,
-    pub mark: i64,
-    pub unread: u64,
-    pub seq: u64,
-}
-
-pub(crate) fn seen(db: &Connection, me: &str) -> rusqlite::Result<Seen> {
-    let snapshot = db.unchecked_transaction()?;
-    let mut hidden = snapshot.prepare_cached(
-        "SELECT blocked FROM blocks WHERE blocker = ?1 UNION SELECT muted FROM mutes WHERE muter = ?1",
-    )?;
-    let hidden = hidden.query_map([me], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let mark = "SELECT message FROM reads WHERE player = ?1 AND conversation = 'world'";
-    let mark = snapshot
-        .prepare_cached(mark)?
-        .query_row([me], |r| r.get(0))
-        .optional()?;
-    Ok(Seen {
-        hidden,
-        last: world::last_row(&snapshot, me)?,
-        mark: mark.unwrap_or(0),
-        unread: unread(&snapshot, me)?,
-        seq: crate::events::head(&snapshot, WORLD)?,
-    })
-}
-
 /// `me`'s unread count of the World; 0 for a guest.
 pub(crate) fn unread(db: &Connection, me: &str) -> rusqlite::Result<u64> {
     if me.is_empty() {
@@ -98,8 +66,7 @@ impl Social {
         })
     }
 
-    /// `player` read the World up to now: its last message is their mark (a mark never goes back). Their sockets read
-    /// it again.
+    /// `player` read the World up to now: its last message is their mark (a mark never goes back).
     pub async fn mark_read(&self, player: Player) -> Result<(), Refusal> {
         let me = hex(player.account);
         self.db(move |store| {
@@ -110,7 +77,6 @@ impl Social {
                      ON CONFLICT (player, conversation) DO UPDATE SET message = max(message, excluded.message)",
                     [&me],
                 )?;
-                store.marked(&me);
                 Ok(())
             })
         })

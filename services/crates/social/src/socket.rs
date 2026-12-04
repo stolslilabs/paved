@@ -6,9 +6,8 @@
 //! (#1234) the player's guild and their private conversations; until then the World is the only one a socket may
 //! follow, its messages and deletions. A client that reconnects with `after` is
 //! sent what it missed from the store's events (`events`, part 5), or told to `resync` past their window. A reader
-//! `BACKLOG` events behind, or whose frame waits `WAIT` to go, is dropped. A blocked or muted author's messages are
-//! not sent to the blocker or the muter, nor shown as their head's last; the head's unread count follows the events from
-//! a snapshot of the store (part 10), read again when the player's blocks, mutes or read mark change.
+//! `BACKLOG` events behind, or whose frame waits `WAIT` to go, is dropped. A blocked author's messages are not sent to
+//! the blocker, nor shown as their head's last.
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -18,15 +17,15 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use futures_util::stream::{BoxStream, SelectAll, StreamExt, unfold};
-use paved_protocol::wire::chat::{ChatHead, ChatRow};
+use paved_protocol::wire::chat::{ChatHead, ChatKind, ChatRow, ConversationSummary};
 use paved_protocol::wire::social::{ClientFrame, ErrorCode, ServerFrame};
+use rusqlite::Connection;
 use tokio::sync::broadcast::{self, Receiver, error::RecvError, error::SendError};
 use tokio::time::timeout;
 
 use crate::Social;
 use crate::events::{self, Kind, Stored};
 use crate::levels::LEVEL_KEPT_S;
-use crate::reads::{self, Seen};
 use crate::refusal::Refusal;
 use crate::rules::CHAT_WORLD_MIN_LEVEL;
 use crate::store::hex;
@@ -115,10 +114,9 @@ pub async fn socket(State(social): State<Social>, upgrade: WebSocketUpgrade) -> 
 }
 
 /// One socket's reader: their session's token (`None` a guest's), who they are (`""` a guest) and their head's own
-/// parts as of the last check of their session (`checked_at`), what they are shown of the World (`Seen`, read at the
-/// store's block count and their own mark count kept, its unread count since moved by the events after its `seq`), the
-/// conversations they follow with the last `seq` sent of each, and those whose broadcast their socket reads (kept
-/// after an `unsubscribe`, for a return).
+/// parts as of the last check of their session (`checked_at`), the authors they block (read at the store's block count
+/// kept), the World's last message they may see, as a guest is served it, the conversations they follow with the last
+/// `seq` sent of each, and those whose broadcast their socket reads (kept after an `unsubscribe`, for a return).
 struct Reader {
     social: Social,
     token: Option<String>,
@@ -126,7 +124,8 @@ struct Reader {
     write_refusal: Option<ErrorCode>,
     next_send_at: u64,
     checked_at: u64,
-    seen: (Seen, (u64, u64)),
+    blocked: (HashSet<String>, u64),
+    last: Option<ChatRow>,
     followed: HashMap<String, u64>,
     streamed: HashSet<String>,
 }
@@ -144,7 +143,8 @@ async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
         write_refusal: Some(ErrorCode::Unauthenticated),
         next_send_at: 0,
         checked_at: 0,
-        seen: Default::default(),
+        blocked: (HashSet::new(), 0),
+        last: None,
         followed: HashMap::new(),
         streamed: HashSet::new(),
     };
@@ -262,20 +262,18 @@ impl Reader {
             });
             events.push(stream.boxed());
         }
-        // What the reader is shown first, then what they missed: an event of both moves no count twice.
-        let (me, counts) = (self.me.clone(), self.counts());
+        let (me, count) = (self.me.clone(), self.block_count());
         let read = self.social.db(move |s| {
             s.read(|db| {
-                let seen = reads::seen(db, &me)?;
                 let missed = match after {
                     Some(after) => events::world_since(db, after)?.map(|events| (after, events)),
-                    None => Some((seen.seq, Vec::new())),
+                    None => Some((events::head(db, WORLD)?, Vec::new())),
                 };
-                Ok((missed, seen))
+                Ok((missed, seen(db, &me)?))
             })
         });
-        let (missed, seen) = read.await.map_err(|_| "the store failed")?;
-        self.seen = (seen, counts);
+        let (missed, (blocked, last)) = read.await.map_err(|_| "the store failed")?;
+        (self.blocked, self.last) = ((blocked, count), last);
         let Some((seq, missed)) = missed else {
             self.followed.remove(&conversation);
             return send(ws, &ServerFrame::Resync { conversation }).await;
@@ -297,51 +295,36 @@ impl Reader {
         Ok(())
     }
 
-    /// The store's block count and the reader's own mark count.
-    fn counts(&self) -> (u64, u64) {
-        let store = &self.social.inner.store;
-        (store.blocks_changed.load(Ordering::SeqCst), store.marks_of(&self.me))
+    fn block_count(&self) -> u64 {
+        self.social.inner.store.blocks_changed.load(Ordering::SeqCst)
     }
 
     /// Sends `event` if its conversation is followed, it is past the last sent and its author (a deletion's too) is not
-    /// hidden; what the player is shown is read again first when a block, or a mute or read mark of theirs, was
-    /// written since. An event after the snapshot moves the unread count: another's message up, its deletion down.
+    /// blocked; the player's blocks are read again first when some were written since.
     async fn forward(&mut self, ws: &mut WebSocket, event: &Event) -> Result<(), &'static str> {
         let fresh = self.followed.get_mut(&event.conversation);
         let Some(sent) = fresh.filter(|sent| event.seq > **sent) else {
             return Ok(());
         };
         *sent = event.seq;
-        let counts = if self.me.is_empty() { self.seen.1 } else { self.counts() };
-        if counts != self.seen.1 {
+        let count = self.block_count();
+        if !self.me.is_empty() && count != self.blocked.1 {
             let me = self.me.clone();
-            let read = self.social.db(move |s| s.read(|db| Ok(reads::seen(db, &me)?)));
-            self.seen = (read.await.map_err(|_| "the store failed")?, counts);
+            let read = self.social.db(move |s| s.read(|db| Ok(seen(db, &me)?)));
+            let (blocked, last) = read.await.map_err(|_| "the store failed")?;
+            (self.blocked, self.last) = ((blocked, count), last);
         }
-        let (seen, me) = (&mut self.seen.0, &self.me);
-        let (author, id) = match &event.kind {
-            Kind::Message(row) => (&row.author.address, row.id.parse::<i64>().unwrap_or(0)),
-            Kind::Deleted { author, id } => (author, id.parse().unwrap_or(0)),
-        };
-        if seen.hidden.contains(author) {
-            return Ok(());
-        }
-        let counted = !me.is_empty() && author != me && event.seq > seen.seq;
+        let id = |row: &ChatRow| row.id.parse::<i64>().ok();
         match &event.kind {
-            Kind::Message(row) => {
-                if Some(id) >= seen.last.as_ref().and_then(|last| last.id.parse().ok()) {
-                    seen.last = Some(row.clone());
-                }
-                seen.unread += u64::from(counted);
-            }
+            Kind::Message(ChatRow { author, .. }) if self.blocked.0.contains(&author.address) => return Ok(()),
+            Kind::Deleted { author, .. } if self.blocked.0.contains(author) => return Ok(()),
+            Kind::Message(row) if id(row) >= self.last.as_ref().and_then(id) => self.last = Some(row.clone()),
             Kind::Deleted { id: deleted, .. } => {
-                if let Some(last) = seen.last.as_mut().filter(|last| &last.id == deleted) {
+                if let Some(last) = self.last.as_mut().filter(|last| &last.id == deleted) {
                     last.body = None;
                 }
-                if counted && id > seen.mark {
-                    seen.unread = seen.unread.saturating_sub(1);
-                }
             }
+            Kind::Message(_) => {}
         }
         if self.social.now() >= self.checked_at + LEVEL_KEPT_S {
             self.check(ws, false).await?;
@@ -364,9 +347,16 @@ impl Reader {
         {
             self.next_send_at = next;
         }
-        let last = self.seen.0.last.clone().map(|row| self.mine(row));
+        let conversation = ConversationSummary {
+            id: WORLD.into(),
+            kind: ChatKind::World,
+            guild: None,
+            other: None,
+            last: self.last.clone().map(|row| self.mine(row)),
+            unread: 0,
+        };
         let head = Box::new(ChatHead {
-            conversation: reads::world_summary(last, self.seen.0.unread),
+            conversation,
             standing: None,
             awaits_reply: false,
             write_refusal: self.write_refusal.clone(),
@@ -387,6 +377,15 @@ impl Reader {
             },
         }
     }
+}
+
+/// The authors `me` blocks (none for a guest), and the World's last message that `me` may see.
+fn seen(db: &Connection, me: &str) -> rusqlite::Result<(HashSet<String>, Option<ChatRow>)> {
+    let mut blocked = db.prepare_cached("SELECT blocked FROM blocks WHERE blocker = ?1")?;
+    let blocked = blocked
+        .query_map([me], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok((blocked, world::last_row(db, me)?))
 }
 
 #[cfg(test)]

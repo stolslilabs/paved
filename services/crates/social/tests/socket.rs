@@ -1,9 +1,8 @@
-//! The socket (#1233 parts 6 to 10): a guest reads the World only and no frame writes; each reader's events carry
-//! their own head; a deletion reaches every reader; every socket reads the World's one broadcast, and one that leaves
-//! it and comes back gets each event once; a block or a mute stops its author's messages to the reader at once, live
-//! and on a resume, and the head counts what the reader has not read; a client cut off resumes with nothing missed and
-//! nothing twice, or is told to resync when the gap is too large; the session is checked again: the level, presence
-//! and its end.
+//! The socket (#1233 parts 6 to 9): a guest reads the World only and no frame writes; each reader's events carry their
+//! own head; a deletion reaches every reader; every socket reads the World's one broadcast, and one that leaves it and
+//! comes back gets each event once; a block stops its author's messages to the blocker at once, live and on a
+//! resume; a client cut off resumes with nothing missed and nothing twice, or is told to resync when the gap is too
+//! large; the session is checked again: the level, presence and its end.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -292,54 +291,6 @@ fn a_block_hides_its_author_from_the_blocker_live_on_resume_and_in_the_head() {
             (("message", 6), &json!("shown"))
         );
         assert_eq!(shown["head"]["conversation"]["last"]["body"]["text"], "shown");
-    }
-}
-
-#[test]
-fn a_mute_hides_its_author_on_the_socket_and_the_heads_unread_count_follows_the_events() {
-    let file = TempFile::new("socket-reads");
-    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
-    let (mut alice, mut bob) = (Writer::new(&server, 0, 2), Writer::new(&server, 1, 5));
-    let target = json!({ "target": alice.account.to_hex_string() }).to_string();
-    let token = bob.token.clone();
-    let write = |path: &str| assert_eq!(server.send("POST", path, Some(&token), &target).0, 204);
-    let (mut socket, _) = Client::player(&server, &bob.token, None);
-    let next = |socket: &mut Client| {
-        let event = socket.next();
-        let head = &event["head"]["conversation"];
-        let text = head["last"]["body"]["text"].as_str().map(str::to_owned);
-        (kind_seq(&event).1, head["unread"].as_u64().unwrap(), text)
-    };
-    // Another's message counts, one's own not; its deletion takes it back.
-    let one = alice.write(&server, "one", 0);
-    assert_eq!(next(&mut socket), (1, 1, Some("one".into())));
-    bob.write(&server, "mine", 0);
-    assert_eq!(next(&mut socket), (2, 1, Some("mine".into())));
-    delete(&server, &alice, &one.id);
-    assert_eq!(next(&mut socket), (3, 0, Some("mine".into())));
-    // Marked read over HTTP: the next event's head has read it again.
-    server.at(START + 10);
-    alice.write(&server, "two", 0);
-    assert_eq!(next(&mut socket), (4, 1, Some("two".into())));
-    write("/v1/conversations/world/read");
-    server.at(START + 20);
-    alice.write(&server, "three", 0);
-    assert_eq!(next(&mut socket), (5, 1, Some("three".into())));
-    // Muted: her messages are not sent, nor counted, nor the head's last; on a resume neither, nothing counted twice.
-    write("/v1/me/mute");
-    server.at(START + 30);
-    alice.write(&server, "hidden", 0);
-    bob.write(&server, "after", 0);
-    assert_eq!(next(&mut socket), (7, 0, Some("after".into())));
-    let (mut resumed, _) = Client::player(&server, &bob.token, Some(0));
-    assert_eq!(next(&mut resumed), (2, 0, Some("after".into())));
-    assert_eq!(next(&mut resumed), (7, 0, Some("after".into())));
-    // Unmuted: her messages since the mark count again, the one that comes with it once.
-    write("/v1/me/unmute");
-    server.at(START + 40);
-    alice.write(&server, "shown", 0);
-    for socket in [&mut socket, &mut resumed] {
-        assert_eq!(next(socket), (8, 3, Some("shown".into())));
     }
 }
 
