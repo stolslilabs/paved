@@ -343,6 +343,36 @@ mod tests {
     }
 
     #[test]
+    fn a_follow_signed_ahead_before_migration_8_is_not_new_once_seen() {
+        let file = TempFile::new("stored-at");
+        let mut db = Connection::open(&file.0).unwrap();
+        migrate(&mut db, 7).unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let (a, b) = (Felt::from(0xau32), Felt::from(0xbu32));
+        let (ha, hb) = (hex(a), hex(b));
+        let follow = format!(
+            "INSERT INTO players (account, since) VALUES ('{ha}', 0), ('{hb}', 0); \
+             INSERT INTO follows VALUES ('{hb}', '{ha}', {}, '0x1', '0x2')",
+            now + 60
+        );
+        db.execute_batch(&follow).unwrap();
+        drop(db);
+        let store = Store::open(&file.0).unwrap();
+        let new = |store: &Store| {
+            store.lists(a, now).unwrap()[2]
+                .iter()
+                .map(|r| r.is_new)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(new(&store), [true]);
+        store.see_followers(a, now).unwrap();
+        assert_eq!(new(&store), [false]);
+    }
+
+    #[test]
     fn a_newer_or_foreign_file_is_refused_untouched() {
         let newer = TempFile::new("newer");
         Connection::open(&newer.0)
