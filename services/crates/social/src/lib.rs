@@ -3,10 +3,11 @@
 //! migrations, the sessions and the bearer authentication, the rate limits' mechanism, `GET /v1/config` and the
 //! refusals; then the login by a signed challenge (part 2); the follows and the blocks (S2, #1232), then their other
 //! writes and presence (part 2); and the World's rules (S3, #1233): its levels and word list, writing in it,
-//! then reading, deleting and reporting.
+//! then reading, deleting and reporting, and the events a socket resumes from.
 
 pub mod accounts;
 pub mod auth;
+pub mod events;
 pub mod follows;
 pub mod levels;
 pub mod limits;

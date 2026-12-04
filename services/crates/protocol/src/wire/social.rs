@@ -3,7 +3,7 @@
 //! `chat` (S3, S4) and `guild` (S5). A write the service accepts answers 204 unless its route names an answer; a request
 //! after the login carries the session's token as a bearer header. Addresses in answers are `0x` and 64 hex digits.
 
-use super::chat::ChatRow;
+use super::chat::{ChatHead, ChatRow};
 use crate::{Login, Signature};
 use starknet_types_core::felt::Felt;
 
@@ -104,20 +104,32 @@ wire! {
     /// A page of a list: `next` is the cursor of the following page (`?cursor=`), null at the end.
     pub struct Page<T> { pub items: Vec<T>, pub next: Option<String> }
 
-    /// A frame the client sends on the socket (`GET /v1/socket`): `auth` first, with the session's token; then the
-    /// conversations it follows, `null` for every conversation of the player (the overview's badge).
+    /// A frame the client sends on the socket (`GET /v1/socket`): `auth` first, with the session's token (a socket whose
+    /// first frame is another reads the World only, as a guest); then the conversations it follows, `null` for every
+    /// conversation of the player (the overview's badge). `after`: the last `seq` the client holds of that conversation,
+    /// to be sent what came since (a resume); absent, only what comes from now on.
     #[serde(tag = "type", rename_all = "kebab-case")]
     pub enum ClientFrame {
         Auth { token: String },
-        Subscribe { conversation: Option<String> },
+        Subscribe {
+            conversation: Option<String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[cfg_attr(feature = "ts", ts(optional))]
+            after: Option<u64>,
+        },
         Unsubscribe { conversation: Option<String> },
     }
 
-    /// A frame the service sends on the socket: a new message, one deleted, a new guild epoch, or a refusal.
+    /// A frame the service sends on the socket: a subscription taken, from `seq` on; a new message, one deleted (each
+    /// with its conversation's `seq`, one higher than the last, and the conversation's head after it, as `me` sees it);
+    /// `resync` when a resume's gap is too large (read the latest page over HTTP, then subscribe again); a new guild
+    /// epoch, or a refusal.
     #[serde(tag = "type", rename_all = "kebab-case")]
     pub enum ServerFrame {
-        Message { message: Box<ChatRow> },
-        Deleted { conversation: String, id: String },
+        Subscribed { conversation: String, seq: u64 },
+        Message { message: Box<ChatRow>, seq: u64, head: Box<ChatHead> },
+        Deleted { conversation: String, id: String, seq: u64, head: Box<ChatHead> },
+        Resync { conversation: String },
         Epoch { guild: u64, number: u64 },
         Error { error: SocialError },
     }
