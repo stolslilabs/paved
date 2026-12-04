@@ -194,7 +194,11 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   `POST /v1/conversations/world` takes a signed `WorldMessage` (its key the session's, its counter rising, its time within
   5 minutes of the service's), then game-core's rules in their order, then the reply's target; the filtered text is served,
   the text as signed kept for the moderators, and a message's repeat key outlives its deletion. Reading, deleting and
-  reports are part 4. The units' values on the host are the owner's act.
+  reports (part 4): `GET /v1/conversations/world?before=` serves a page of 50, oldest first, to anyone, a guest included
+  (its `write_refusal` is `unauthenticated` for a guest, `chain-unavailable` for a player whose level cannot be read);
+  `POST /v1/conversations/world/messages/{id}/delete` is the author's (the texts and signature go, unless a report holds
+  the message); `POST /v1/reports` takes a World report, once per player and message (20 a minute per player). The
+  units' values on the host are the owner's act.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
