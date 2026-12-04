@@ -90,7 +90,7 @@ impl Social {
                 world,
                 levels: Mutex::default(),
                 seen: Mutex::default(),
-                hub: socket::Hub::default(),
+                hub: tokio::sync::broadcast::channel(socket::BACKLOG).0,
                 clock: Box::new(clock),
             }),
         }

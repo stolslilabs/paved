@@ -340,7 +340,7 @@ impl Social {
                     // The row as a guest is served it: each socket makes it its reader's.
                     let row = tx.query_row(&format!("{ROWS} AND id = ?2"), params!["", id], |r| row("", r))?;
                     tx.commit()?;
-                    hub.publish(Event(seq, row, next));
+                    let _ = hub.send(Arc::new(Event(seq, row, next)));
                     Ok(Ok(id))
                 })
             })

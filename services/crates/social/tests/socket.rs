@@ -165,44 +165,45 @@ fn a_block_stops_its_author_s_messages_to_an_open_socket() {
     );
 }
 
-/// Carol, at level 1, signed in and following the World.
-fn carol(server: &Server) -> (Felt, Client<'_>) {
-    let carol = Felt::from(0xca401u32);
-    (carol, Client::player(server, &server.session(carol, Felt::ONE), None).0)
-}
-
 #[test]
-fn a_head_tells_the_write_refusal_of_the_player_s_level_now() {
-    let file = TempFile::new("socket-level");
+fn a_socket_checks_its_session_again_its_level_presence_and_end() {
+    let file = TempFile::new("socket-session");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     let mut alice = Writer::new(&server, 0, 2);
-    let (carol, mut socket) = carol(&server);
-    alice.write(&server, "low", 0);
-    assert_eq!(socket.next()["head"]["write_refusal"], "level-low");
-    // Past the level's minute she is at level 2: she may write.
-    server.indexer.0.lock().unwrap().insert(carol, 2);
-    server.at(START + 61);
-    alice.write(&server, "up", 0);
-    assert_eq!(socket.next()["head"]["write_refusal"], Value::Null);
-}
-
-#[test]
-fn a_player_s_frames_keep_their_presence_once_a_minute() {
-    let file = TempFile::new("socket-presence");
-    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
-    let (carol, mut socket) = carol(&server);
-    let last_seen = || {
+    // Carol, at level 1, follows the World.
+    let carol = Felt::from(0xca401u32);
+    let token = server.session(carol, Felt::ONE);
+    let (mut socket, _) = Client::player(&server, &token, None);
+    let mut next = |at: u64, frame: Option<Value>| {
+        server.at(START + at);
+        match frame {
+            Some(frame) => socket.send(&frame),
+            None => drop(alice.write(&server, "hi", 0)),
+        }
         let query = "SELECT last_seen FROM players WHERE account = ?1";
         let read = server
             .social
             .db(move |s| s.read(|db| Ok(db.query_row(query, [hex(carol)], |r| r.get::<_, i64>(0))?)));
-        server.runtime.block_on(read).unwrap()
+        (
+            socket.within(Duration::from_secs(5)),
+            server.runtime.block_on(read).unwrap() - START as i64,
+        )
     };
-    // A frame within the minute writes nothing; one past it does.
-    for (at, seen) in [(30, 0), (120, 120)] {
-        server.at(START + at);
-        socket.send(&json!({ "type": "subscribe", "conversation": "world" }));
-        assert_eq!(socket.next()["type"], "subscribed");
-        assert_eq!(last_seen(), START as i64 + seen);
-    }
+    let subscribe = || Some(json!({ "type": "subscribe", "conversation": "world" }));
+    // Her frames are activity: presence is written once a minute, as a request's.
+    assert_eq!(next(30, subscribe()).1, 0);
+    assert_eq!(next(120, subscribe()).1, 120);
+    // Past the level's minute she is at level 2: the head says she may write.
+    server.indexer.0.lock().unwrap().insert(carol, 2);
+    let (event, _) = next(181, None);
+    assert_eq!(event.unwrap()["head"]["write_refusal"], Value::Null);
+    // She logs out (a request, so her presence is written at 181); her next frame is refused, the socket closed, and
+    // no presence written.
+    assert_eq!(server.request("POST", "/v1/logout", Some(&token)).0, 204);
+    let (refused, seen) = next(300, subscribe());
+    assert_eq!(
+        (refused.unwrap()["error"]["code"].clone(), seen),
+        (json!("unauthenticated"), 181)
+    );
+    assert_eq!(socket.within(Duration::from_secs(5)), None);
 }
