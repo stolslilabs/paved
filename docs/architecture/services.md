@@ -186,6 +186,14 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   keeps is the one that made the login's signature. `POST /v1/session/challenge` gives a nonce for 5 minutes, kept in
   the file and taken once; `POST /v1/session` trades the signed challenge for a session. Both count 20 a minute per client address. The units on
   the host and their values are #1238's (the owner's act).
+- The **World over HTTP** (S3 part 1, #1233) needs `--social-indexer` (`PAVED_SOCIAL_INDEXER`, required with `--role social`
+  or `all`), the indexer's origin, read for a writer's level (`GET /v1/players/{id}/cobbles`, kept a minute), and takes
+  `--social-words` (`PAVED_SOCIAL_WORDS`), the word list's file, one word a line (none: nothing is filtered; its version in
+  `/v1/config` is then 0). `GET /v1/conversations/world?before=` serves a page to anyone, a guest included;
+  `POST /v1/conversations/world` takes a signed `WorldMessage` (its key the session's, its counter rising, its time within
+  5 minutes of the service's), then game-core's rules in their order; `POST /v1/conversations/world/messages/{id}/delete`
+  is the author's; `POST /v1/reports` takes a World report (20 a minute per player); `GET /v1/words` serves the list. The
+  World's refusal cases are in `services/fixtures/social-rules.json` (`world`), replayed by `social`'s tests.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
