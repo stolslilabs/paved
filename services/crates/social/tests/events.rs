@@ -25,7 +25,7 @@ fn since(server: &Server, after: u64) -> Option<Vec<(u64, String, Option<String>
     };
     let event = |Stored { seq, kind }| match kind {
         Kind::Message(row) => (seq, row.id, text(row.body)),
-        Kind::Deleted(id) => (seq, id, Some("deleted".into())),
+        Kind::Deleted { id, .. } => (seq, id, Some("deleted".into())),
     };
     Some(events.into_iter().map(event).collect())
 }

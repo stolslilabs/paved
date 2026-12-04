@@ -64,10 +64,13 @@ impl Hub {
         }));
     }
 
-    pub(crate) fn deleted(&self, seq: u64, id: i64) {
+    pub(crate) fn deleted(&self, seq: u64, id: i64, author: String) {
         let _ = self.0.send(Arc::new(Event {
             seq,
-            kind: Kind::Deleted(id.to_string()),
+            kind: Kind::Deleted {
+                id: id.to_string(),
+                author,
+            },
             next_send_at: None,
         }));
     }
@@ -256,8 +259,8 @@ impl Reader {
         self.social.inner.store.blocks_changed.load(Ordering::SeqCst)
     }
 
-    /// Sends `event` if the World is followed, it is past the last sent and its author is not blocked; the player's
-    /// blocks are read again first when some were written since.
+    /// Sends `event` if the World is followed, it is past the last sent and its author (a deletion's too) is not blocked;
+    /// the player's blocks are read again first when some were written since.
     async fn forward(&mut self, ws: &mut WebSocket, event: &Event) -> Result<(), &'static str> {
         let Some((_, sent)) = self.followed.as_mut().filter(|(_, sent)| event.seq > *sent) else {
             return Ok(());
@@ -272,9 +275,10 @@ impl Reader {
         }
         let id = |row: &ChatRow| row.id.parse::<i64>().ok();
         match &event.kind {
-            Kind::Message(row) if self.blocked.0.contains(&row.author.address) => return Ok(()),
+            Kind::Message(ChatRow { author, .. }) if self.blocked.0.contains(&author.address) => return Ok(()),
+            Kind::Deleted { author, .. } if self.blocked.0.contains(author) => return Ok(()),
             Kind::Message(row) if id(row) >= self.last.as_ref().and_then(id) => self.last = Some(row.clone()),
-            Kind::Deleted(deleted) => {
+            Kind::Deleted { id: deleted, .. } => {
                 if let Some(last) = self.last.as_mut().filter(|last| &last.id == deleted) {
                     last.body = None;
                 }
@@ -324,7 +328,7 @@ impl Reader {
                 seq,
                 head,
             },
-            Kind::Deleted(id) => ServerFrame::Deleted {
+            Kind::Deleted { id, .. } => ServerFrame::Deleted {
                 conversation: WORLD.into(),
                 id: id.clone(),
                 seq,

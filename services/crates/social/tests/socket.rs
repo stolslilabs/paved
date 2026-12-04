@@ -220,15 +220,19 @@ fn a_block_hides_its_author_from_the_blocker_live_on_resume_and_in_the_head() {
             (&json!(2), &json!("seen"))
         );
     }
-    // Nor on a resume, where the head's last is his own message, not hers written after it.
+    // Nor her deletion, live or on a resume, where the head's last is his own message, not hers written after it.
     server.at(START + 10);
-    alice.write(&server, "hidden too", 0);
+    let hidden = alice.write(&server, "hidden too", 0);
+    delete(&server, &alice, &hidden.id);
+    server.at(START + 15);
+    alice.write(&server, "hidden last", 0);
     let (mut resumed, _) = Client::player(&server, &bob.token, Some(0));
     let event = resumed.next();
     assert_eq!(kind_seq(&event), ("message", 2));
     assert_eq!(event["head"]["conversation"]["last"]["body"]["text"], "seen");
     assert_eq!(resumed.within_for(Duration::from_millis(300)), None);
-    // Unblocked, her messages come again, and her message is the head's last.
+    // Unblocked, her messages come again (the first frame since her deletion on the live socket), and her message is
+    // the head's last.
     block(false);
     server.at(START + 20);
     alice.write(&server, "shown", 0);
@@ -236,7 +240,7 @@ fn a_block_hides_its_author_from_the_blocker_live_on_resume_and_in_the_head() {
         let shown = socket.next();
         assert_eq!(
             (kind_seq(&shown), &shown["message"]["body"]["text"]),
-            (("message", 4), &json!("shown"))
+            (("message", 6), &json!("shown"))
         );
         assert_eq!(shown["head"]["conversation"]["last"]["body"]["text"], "shown");
     }

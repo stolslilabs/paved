@@ -401,7 +401,7 @@ impl Social {
                 )?;
                 let seq = events::record(&db, WORLD, id, true)?;
                 db.commit()?;
-                hub.deleted(seq, id);
+                hub.deleted(seq, id, me);
                 Ok(Ok(()))
             })
         })
