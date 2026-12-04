@@ -15,7 +15,7 @@ use paved_protocol::wire::chat::{ChatRow, WorldPost};
 use paved_protocol::wire::social::{ErrorCode, SocialError};
 use paved_protocol::{Felt, Signature, TypedMessage, WorldMessage, short_string, string_hash, verify};
 use paved_social::accounts::{Accounts, Answer};
-use paved_social::levels::{LevelAnswer, Levels};
+use paved_social::levels::{Facts, FactsAnswer, LevelAnswer, Levels};
 use paved_social::store::Store;
 use paved_social::{LoginSetup, Social, WorldSetup, routes};
 use serde_json::Value;
@@ -97,9 +97,15 @@ pub fn chain_id() -> Felt {
 }
 
 /// The indexer's levels, as the tests set them (1 for a player with none, as the indexer's); `down` fails every read and
-/// `reads` counts them.
+/// `reads` counts them; then the names (a player the indexer knows has a name or a level) and its head.
 #[derive(Default)]
-pub struct Indexer(pub Mutex<HashMap<Felt, u64>>, pub AtomicBool, pub AtomicU64);
+pub struct Indexer(
+    pub Mutex<HashMap<Felt, u64>>,
+    pub AtomicBool,
+    pub AtomicU64,
+    pub Mutex<HashMap<Felt, String>>,
+    pub Mutex<(u64, String)>,
+);
 
 impl Levels for Indexer {
     fn level(&self, account: Felt) -> LevelAnswer<'_> {
@@ -109,6 +115,23 @@ impl Levels for Indexer {
             false => Ok(self.0.lock().unwrap().get(&account).copied().unwrap_or(1)),
         };
         Box::pin(async move { answer })
+    }
+
+    fn facts(&self, account: Felt) -> FactsAnswer<'_> {
+        let name = self.3.lock().unwrap().get(&account).cloned();
+        let level = self.0.lock().unwrap().get(&account).copied();
+        let known = name.is_some() || level.is_some();
+        let head = self.4.lock().unwrap().clone();
+        let level = self.level(account);
+        Box::pin(async move {
+            let level = if known { level.await? } else { 0 };
+            Ok(Facts {
+                head,
+                known,
+                name,
+                level,
+            })
+        })
     }
 }
 

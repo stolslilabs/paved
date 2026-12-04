@@ -198,3 +198,38 @@ fn presence_is_written_once_a_minute_and_hidden_on_request() {
     assert_eq!(presence(&alice), (200, r#"{"hidden":true}"#.into()));
     assert_eq!(refused(put("{}")), (400, ErrorCode::Invalid));
 }
+
+#[test]
+fn presence_is_served_unless_hidden_and_never_across_a_block() {
+    let file = TempFile::new("presence-read");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (a, b, c) = (Felt::from(0xa11ceu32), Felt::from(0xb0bu32), Felt::from(0xcu32));
+    let (alice, bob) = (server.session(a, Felt::ONE), server.session(b, Felt::TWO));
+    let seen = |viewer: Option<Felt>| {
+        let read = move |store: &Store| store.last_seen(viewer, a);
+        server.runtime.block_on(server.social.db(read)).unwrap()
+    };
+    assert_eq!(seen(Some(b)), None, "never seen");
+    server.request("GET", "/v1/me/presence", Some(&alice));
+    assert_eq!((seen(Some(b)), seen(None)), (Some(START), Some(START)));
+
+    // Hidden: served to no one. A block either way hides it from the other only.
+    let put = |hidden: bool| {
+        server.send(
+            "PUT",
+            "/v1/me/presence",
+            Some(&alice),
+            &format!(r#"{{"hidden":{hidden}}}"#),
+        )
+    };
+    assert_eq!(put(true).0, 204);
+    assert_eq!((seen(Some(b)), seen(None), seen(Some(a))), (None, None, None));
+    assert_eq!(put(false).0, 204);
+    assert_eq!(server.write(&bob, "block", a), 204);
+    assert_eq!((seen(Some(b)), seen(Some(c))), (None, Some(START)));
+    assert_eq!(
+        [server.write(&bob, "unblock", a), server.write(&alice, "block", b)],
+        [204; 2]
+    );
+    assert_eq!((seen(Some(b)), seen(Some(c))), (None, Some(START)));
+}

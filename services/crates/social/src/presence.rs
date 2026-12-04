@@ -1,6 +1,6 @@
 //! Presence (`services.md` 8.1, #1232): a player's `last_seen` is written on their authenticated requests, at most once
 //! a minute (a write skipped while the stored one is under `PRESENCE_WRITE_EVERY_S` old), and the setting that hides it.
-//! Its reading (hidden, and never across a block) comes with the profiles.
+//! A hidden player is served as never online, to everyone; presence is never served across a block, either way.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -12,7 +12,7 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::refusal::{Refusal, json};
 use crate::rules::PRESENCE_WRITE_EVERY_S;
-use crate::store::{self, Store, hex, sql};
+use crate::store::{self, Store, hex, sql, time};
 use crate::{Player, Social};
 
 /// The players whose last write the service keeps in memory before it drops the old ones.
@@ -36,6 +36,18 @@ impl Store {
     pub fn hide_presence(&self, account: Felt, hidden: bool) -> store::Result<()> {
         let update = "UPDATE players SET presence_hidden = ?2 WHERE account = ?1";
         self.write(|db| Ok(db.execute(update, params![hex(account), hidden]).map(drop)?))
+    }
+
+    /// When `player` was last seen, as `viewer` (`None` a guest) is served it: `None` for a player never seen, hidden,
+    /// or with a block between the two, either way (the same answer as a player the service does not know).
+    pub fn last_seen(&self, viewer: Option<Felt>, player: Felt) -> store::Result<Option<u64>> {
+        let query = "SELECT last_seen FROM players WHERE account = ?2 AND NOT presence_hidden AND NOT EXISTS \
+            (SELECT 1 FROM blocks WHERE (blocker = ?1 AND blocked = ?2) OR (blocker = ?2 AND blocked = ?1))";
+        let viewer = viewer.map(hex).unwrap_or_default();
+        self.read(|db| {
+            let seen: Option<Option<i64>> = db.query_row(query, [viewer, hex(player)], |r| r.get(0)).optional()?;
+            Ok(seen.flatten().map(time))
+        })
     }
 }
 
