@@ -54,11 +54,20 @@ Node test peaks (VPS, 2026-10-10, bun 1.4.2, Node v24.21.0, vitest; after `bun i
 | `@paved/ui` | 237,084 kB (231.5 MiB) | 384 |
 | `@paved/app` | 952,816 kB (930.5 MiB) | 1536 |
 | `@paved/indexer` | 240,220 kB (234.6 MiB) | 384 |
+| `@paved/protocol` | 104,012 kB (101.6 MiB) | 192 |
 
 `@paved/app` row (2026-10-16, bun 1.4.2, commit 31314d94): measured with
 `NODE_OPTIONS=--max-old-space-size=4096 /usr/bin/time -v bun run test --filter @paved/app --force`, run twice (943,948 and
 952,816 kB, the larger kept). 1.5x the peak, rounded up to 64 MB, is 1472; the PM's 1536 is kept (PM, 2026-10-16). Both runs
 were under heavy load, and one to two timeout-bound tests failed in each (not the same ones); the peak is that of those runs.
+
+`@paved/protocol` row (2026-12-04, bun 1.4.2, the same command, run twice: 103,300 and 104,012 kB, the larger kept; turbo's
+own process is about 95 MB of it): `node --test` of the committed WASM against the shared vectors.
+
+The protocol crate's WASM (#1221, open point 2's alternative) is committed in `packages/protocol/wasm/` with its
+`SHA256SUMS`: a client or Vercel build compiles no Rust. After a change of `services/crates/protocol*`, `services/Cargo.*` or
+the toolchain, rebuild it with `nice -n 10 sh packages/protocol/scripts/build-wasm.sh` (one cargo run at a time) and
+commit the result; the CI's `services` job and `bun run check` rebuild it with `--check` and fail on any byte that differs.
 
 Example: `NODE_OPTIONS=--max-old-space-size=1536 bun run test --filter @paved/app`. Re-measure when a
 package's tests change a lot.
@@ -180,6 +189,9 @@ On the Mac (P-33, organisation rule set by the Overseer on 2026-10-09 from the P
   not due before the pull request: the CI runs it on GitHub's runners. It is the tool to reproduce a CI failure locally.
 - **Push early (R4).** Open the pull request as soon as the first quick check passes, as a draft while the work is not finished.
   The CI runs while you go on.
+- **The protocol crate's WASM (#1221).** A change to `services/crates/protocol`, `services/Cargo.*` or the Rust toolchain must
+  re-run `sh packages/protocol/scripts/build-wasm.sh` and commit the regenerated `packages/protocol/wasm/` in the same pull
+  request, or the CI's `services` job (and `bun run check`) fails on its byte check.
 - One `check` at a time per worktree (the pre-push run included): its builds write shared folders (`packages/app/storybook-static`, `dist`), so a second run clobbers the
   first. A lock in the worktree's git dir makes the second run exit 1 at once, naming the pid of the first. To wait, poll that pid
   (`while kill -0 <pid> 2>/dev/null; do sleep 5; done`); never `pgrep -f check-run`, whose pattern matches its own shell.
