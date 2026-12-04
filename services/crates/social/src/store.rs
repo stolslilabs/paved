@@ -19,7 +19,6 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0004_reports.sql"),
     include_str!("migrations/0005_follows.sql"),
     include_str!("migrations/0006_presence.sql"),
-    include_str!("migrations/0007_mutes.sql"),
 ];
 
 /// The version a file has once every migration is applied.
@@ -105,7 +104,7 @@ pub fn hex(felt: Felt) -> String {
     felt.to_fixed_hex_string()
 }
 
-pub fn felt(text: String) -> rusqlite::Result<Felt> {
+fn felt(text: String) -> rusqlite::Result<Felt> {
     Felt::from_hex(&text)
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.to_string().into()))
 }

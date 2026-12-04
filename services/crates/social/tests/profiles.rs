@@ -1,5 +1,5 @@
-//! The profiles, the follow status, the lists and the suggestions (#1232 part 3), over HTTP on a graph written in the
-//! store: the indexer's facts beside the service's, presence never across a block, and the facts kept by head and time.
+//! The profiles and the follow status (#1232 part 3), over HTTP on a graph written in the store: the indexer's facts
+//! beside the service's, presence never across a block, and the facts kept by head and time.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -10,32 +10,28 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use common::{START, Server, TempFile, refused};
 use paved_protocol::Felt;
-use paved_protocol::wire::players::{FollowLists, FollowStatus, PublicProfile};
-use paved_protocol::wire::social::{ErrorCode, Page};
+use paved_protocol::wire::players::{FollowStatus, PublicProfile};
+use paved_protocol::wire::social::ErrorCode;
 use paved_social::levels::FACTS_KEPT_S;
-use paved_social::store::hex;
+use paved_social::store::{Store, hex};
 
 const A: u32 = 0xa;
 const B: u32 = 0xb;
 const C: u32 = 0xc;
 const D: u32 = 0xd;
 const E: u32 = 0xe;
-const F: u32 = 0xf;
 const G: u32 = 0x9;
 
-/// A's graph: friends with B, following C, followed by D (new), blocking E, muting F; B follows C, E and G.
+/// A's graph: friends with B, following C, followed by D, blocking E; B follows C, E and G. B was seen long ago, C
+/// lately, D hides their presence.
 fn graph(server: &Server) {
     let h = |n: u32| hex(Felt::from(n));
-    let mut sql = vec![format!(
-        "UPDATE players SET followers_seen_at = {} WHERE account = '{}'",
-        START - 5,
-        h(A)
-    )];
+    let mut sql = Vec::new();
     for (a, b, at) in [
         (A, B, 10),
         (B, A, 20),
         (A, C, 30),
-        (D, A, START),
+        (D, A, 40),
         (B, C, 1),
         (B, E, 1),
         (B, G, 1),
@@ -47,19 +43,15 @@ fn graph(server: &Server) {
         ));
     }
     sql.push(format!("INSERT INTO blocks VALUES ('{}', '{}', 50)", h(A), h(E)));
-    sql.push(format!("INSERT INTO mutes VALUES ('{}', '{}', 60)", h(A), h(F)));
     for (p, seen, hidden) in [
         (B, START - 1000, 0),
         (C, START - 10, 0),
         (D, START - 5, 1),
         (E, START, 0),
     ] {
-        sql.push(format!(
-            "INSERT INTO players VALUES ('{}', 1, {seen}, {hidden}, 0)",
-            h(p)
-        ));
+        sql.push(format!("INSERT INTO players VALUES ('{}', 1, {seen}, {hidden})", h(p)));
     }
-    let run = move |store: &paved_social::store::Store| store.write(|db| Ok(db.execute_batch(&sql.join(";"))?));
+    let run = move |store: &Store| store.write(|db| Ok(db.execute_batch(&sql.join(";"))?));
     server.runtime.block_on(server.social.db(run)).unwrap();
 }
 
@@ -70,69 +62,33 @@ fn get(server: &Server, path: &str, token: Option<&str>) -> String {
     body
 }
 
-fn addresses(profiles: impl IntoIterator<Item = PublicProfile>) -> Vec<String> {
-    profiles.into_iter().map(|p| p.address).collect()
-}
-
 #[test]
-fn the_lists_status_and_suggestions_are_the_players_own() {
-    let file = TempFile::new("profiles-lists");
+fn the_follow_status_is_the_viewers_marks_and_the_public_counts() {
+    let file = TempFile::new("profiles-status");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
-    let alice = server.session(Felt::from(A), Felt::ONE);
     graph(&server);
-    server.indexer.3.lock().unwrap().insert(Felt::from(B), "bob".into());
-    let h = |n: u32| hex(Felt::from(n));
+    let alice = server.session(Felt::from(A), Felt::ONE);
+    let path = |n: u32| format!("/v1/players/{}/follow", hex(Felt::from(n)));
+    let status = |n: u32| serde_json::from_str::<FollowStatus>(&get(&server, &path(n), Some(&alice))).unwrap();
 
-    let lists: FollowLists = serde_json::from_str(&get(&server, "/v1/me/follows", Some(&alice))).unwrap();
-    let rows = |list: &[paved_protocol::wire::players::FollowRow]| {
-        list.iter()
-            .map(|r| (r.profile.address.clone(), r.since, r.is_new, r.profile.last_seen))
-            .collect::<Vec<_>>()
+    let marks = |s: FollowStatus| {
+        (
+            s.following,
+            s.follows_you,
+            s.friend,
+            s.blocking,
+            s.followers,
+            s.followed,
+        )
     };
-    assert_eq!(rows(&lists.friends), [(h(B), 20, false, Some(START - 1000))]);
-    // Online first (C), then the latest seen; a hidden presence is served as none, as across a block.
-    assert_eq!(
-        addresses(lists.following.iter().map(|r| r.profile.clone())),
-        [h(C), h(B)]
-    );
-    assert_eq!(
-        rows(&lists.followers),
-        [(h(B), 20, false, Some(START - 1000)), (h(D), START, true, None)]
-    );
-    assert_eq!(
-        (lists.new_followers, rows(&lists.blocked)),
-        (1, vec![(h(E), 50, false, None)])
-    );
-    let bob = &lists.friends[0].profile;
-    assert_eq!((bob.name.as_deref(), bob.level), (Some("bob"), 1));
-
-    let mutes: Page<PublicProfile> = serde_json::from_str(&get(&server, "/v1/me/mutes", Some(&alice))).unwrap();
-    assert_eq!(addresses(mutes.items), [h(F)]);
-    // The follower not followed back first, then the friends' follows; never one followed (C) or blocked (E).
-    let suggested: Page<PublicProfile> =
-        serde_json::from_str(&get(&server, "/v1/me/suggestions", Some(&alice))).unwrap();
-    assert_eq!(addresses(suggested.items), [h(D), h(G)]);
-
-    let status = |n: u32| {
-        serde_json::from_str::<FollowStatus>(&get(&server, &format!("/v1/players/{}/follow", h(n)), Some(&alice)))
-            .unwrap()
-    };
-    let of_b = FollowStatus {
-        following: true,
-        follows_you: true,
-        friend: true,
-        blocking: false,
-        followers: 1,
-        followed: 4,
-    };
-    assert_eq!((status(B), status(E).blocking), (of_b, true));
-
-    assert_eq!(server.request("POST", "/v1/me/followers/seen", Some(&alice)).0, 204);
-    let lists: FollowLists = serde_json::from_str(&get(&server, "/v1/me/follows", Some(&alice))).unwrap();
-    assert_eq!(
-        (lists.new_followers, lists.followers.iter().any(|r| r.is_new)),
-        (0, false)
-    );
+    assert_eq!(marks(status(B)), (true, true, true, false, 1, 4));
+    assert_eq!(marks(status(D)), (false, true, false, false, 0, 1));
+    assert_eq!(marks(status(E)), (false, false, false, true, 1, 0));
+    // E is not told of A's block: A reads as a player who does not follow them.
+    let erin = server.session(Felt::from(E), Felt::TWO);
+    let of_a = serde_json::from_str::<FollowStatus>(&get(&server, &path(A), Some(&erin))).unwrap();
+    assert_eq!(marks(of_a), (false, false, false, false, 2, 2));
+    assert_eq!(refused(server.request("GET", &path(B), None)).0, 401);
 }
 
 #[test]
@@ -140,35 +96,47 @@ fn a_profile_joins_the_indexers_facts_kept_by_head_and_time() {
     let file = TempFile::new("profiles-facts");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     graph(&server);
-    let (b, c) = (Felt::from(B), Felt::from(C));
-    server.indexer.0.lock().unwrap().extend([(b, 7), (c, 3)]);
+    let (b, c, d, e) = (Felt::from(B), Felt::from(C), Felt::from(D), Felt::from(E));
+    server
+        .indexer
+        .0
+        .lock()
+        .unwrap()
+        .extend([(b, 7), (c, 3), (d, 2), (e, 2), (Felt::from(A), 1)]);
     server.indexer.3.lock().unwrap().insert(b, "bob".into());
-    let path = format!("/v1/players/{}", hex(b));
+    let path = |p: Felt| format!("/v1/players/{}", hex(p));
+    let profile =
+        |p: Felt, token: Option<&str>| serde_json::from_str::<PublicProfile>(&get(&server, &path(p), token)).unwrap();
     let reads = || server.indexer.2.load(Ordering::SeqCst);
 
-    let bob: PublicProfile = serde_json::from_str(&get(&server, &path, None)).unwrap();
+    let bob = profile(b, None);
+    assert_eq!((bob.address, bob.name.as_deref(), bob.level), (hex(b), Some("bob"), 7));
+    assert_eq!((bob.crowns, bob.last_seen), (0, Some(START - 1000)));
+    assert_eq!(reads(), 1);
+    // Presence: hidden to everyone, and never across a block, either way; a guest is served it otherwise.
+    let alice = server.session(Felt::from(A), Felt::ONE);
+    let erin = server.session(e, Felt::TWO);
     assert_eq!(
-        (bob.name.as_deref(), bob.level, bob.last_seen),
-        (Some("bob"), 7, Some(START - 1000))
+        (profile(d, None).last_seen, profile(d, Some(&alice)).last_seen),
+        (None, None)
     );
-    // B's presence is served to E, whom A blocks: only a block between the two players hides it.
-    let erin = server.session(Felt::from(E), Felt::TWO);
     assert_eq!(
-        serde_json::from_str::<PublicProfile>(&get(&server, &path, Some(&erin)))
-            .unwrap()
-            .last_seen,
-        Some(START - 1000)
+        (profile(e, None).last_seen, profile(e, Some(&alice)).last_seen),
+        (Some(START), None)
     );
-    assert_eq!(reads(), 1, "kept");
+    assert_eq!(profile(Felt::from(A), Some(&erin)).last_seen, None);
+    assert_eq!(profile(b, Some(&erin)).last_seen, Some(START - 1000));
 
-    // A newer head read for C makes B's facts stale; so does time.
+    // Kept: B's facts are read once; a newer head read for C makes them stale, and so does time.
+    let before = reads();
     server.indexer.4.store(1, Ordering::SeqCst);
-    get(&server, &format!("/v1/players/{}", hex(c)), None);
-    get(&server, &path, None);
-    assert_eq!(reads(), 3);
+    profile(c, None);
+    profile(b, None);
+    assert_eq!(reads(), before + 2);
+    profile(b, None);
     server.at(START + FACTS_KEPT_S);
-    get(&server, &path, None);
-    assert_eq!(reads(), 4);
+    profile(b, None);
+    assert_eq!(reads(), before + 3);
 
     let unknown = server.request("GET", "/v1/players/0x99", None);
     assert_eq!(refused(unknown), (404, ErrorCode::UnknownPlayer));
@@ -176,19 +144,11 @@ fn a_profile_joins_the_indexers_facts_kept_by_head_and_time() {
         refused(server.request("GET", "/v1/players/zz", None)),
         (400, ErrorCode::Invalid)
     );
-
-    // The indexer down: a profile not kept is refused, the lists are served without the facts.
+    // The indexer down: a profile not kept cannot be served.
     server.indexer.1.store(true, Ordering::SeqCst);
     server.at(START + 2 * FACTS_KEPT_S);
     assert_eq!(
-        refused(server.request("GET", &path, None)),
+        refused(server.request("GET", &path(b), None)),
         (503, ErrorCode::ChainUnavailable)
-    );
-    let alice = server.session(Felt::from(A), Felt::ONE);
-    let lists: FollowLists = serde_json::from_str(&get(&server, "/v1/me/follows", Some(&alice))).unwrap();
-    let bob = &lists.friends[0].profile;
-    assert_eq!(
-        (bob.name.as_deref(), bob.level, bob.last_seen),
-        (None, 0, Some(START - 1000))
     );
 }
