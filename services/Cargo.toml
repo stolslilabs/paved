@@ -1,7 +1,7 @@
 # The off-chain services (docs/architecture/services.md, #1217): four crates and one binary with a role (#1218).
 [workspace]
 resolver = "3"
-members = ["crates/protocol", "crates/protocol-wasm", "crates/chain", "crates/indexer", "crates/social", "bin/paved-services"]
+members = ["crates/protocol", "crates/protocol-wasm", "crates/protocol-swift", "crates/chain", "crates/indexer", "crates/social", "bin/paved-services"]
 
 [workspace.package]
 version = "0.1.0"
