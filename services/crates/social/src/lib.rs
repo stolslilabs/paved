@@ -1,7 +1,8 @@
 //! The social service (docs/architecture/services.md, sections 2 and 5): its store, login, the rules, the API and the
 //! socket. This crate ships the routes the binary mounts under `/v1`. S1's frame (#1231): the database and its
 //! migrations, the sessions and the bearer authentication, the rate limits' mechanism, `GET /v1/config` and the
-//! refusals; then the login by a signed challenge (part 2); the features from S2 (#1232) on.
+//! refusals; then the login by a signed challenge (part 2); the features from S2 (#1232) on, the World's rules first
+//! (S3, #1233).
 
 pub mod accounts;
 pub mod auth;
@@ -10,6 +11,7 @@ pub mod login;
 pub mod refusal;
 pub mod rules;
 pub mod store;
+pub mod world;
 
 use std::path::Path;
 use std::sync::Arc;
