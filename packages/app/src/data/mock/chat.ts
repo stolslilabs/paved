@@ -78,7 +78,8 @@ import type { GuildPeople, GuildWorld, StoredGuild, StoredLogEntry } from "./gui
 // wrapped for each member; a new epoch starts as soon as its members change (a joining, a kick, a leave) or one changes key,
 // so that a departed member cannot open what follows, and a joiner reads from their joining on. A report reveals the reported
 // message and the 5 before it, each commitment checked as a moderator will. The encryption's code is a chunk of its own with
-// its WebAssembly, loaded by the ledger before the chat's first read or write (`loadEncryption`), never in the home's first load.
+// its WebAssembly, loaded by the ledger before the chat's first read or write (`chatReady`): after the first paint, never in the
+// first load of `/` (the home's chat badge reads the chat, so the home loads it then).
 
 /** A community player answers a private message this long after it at the earliest, and up to 5 seconds later. */
 export const MOCK_REPLY_MIN_S = 3;

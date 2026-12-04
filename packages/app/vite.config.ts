@@ -46,8 +46,9 @@ export default defineConfig(({ command, mode }) => {
           codeSplitting: {
             groups: [
               // The end-to-end encryption (#997, #1221): `@paved/protocol`, the services' crate in WebAssembly, in a chunk of its
-              // own with its `.wasm` beside it, fetched the first time the chat or a guild write needs it (`src/data/encryption.ts`),
-              // never with the home nor the pages that play. Named, so that the budget finds it (`scripts/bundle-budget.ts`).
+              // own with its `.wasm` beside it, fetched the first time the chat is read or a guild written (`src/data/encryption.ts`):
+              // the home's chat badge does, after its first paint; never in the first load of `/`, never by the pages that play.
+              // Named, so that the budget finds it (`scripts/bundle-budget.ts`).
               {
                 name: "protocol",
                 test: /[\\/]packages[\\/]protocol[\\/](dist|wasm)[\\/]/,
