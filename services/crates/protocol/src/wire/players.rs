@@ -22,6 +22,13 @@ wire! {
     /// address; a `Page<PublicProfile>`. `GET /v1/me/suggestions` and `GET /v1/me/mutes` answer the same page.
     pub struct PlayerQuery { pub q: String, pub cursor: Option<String> }
 
+    /// A player's place in the ranking (1 first, past the list too) and their profile.
+    pub struct PlayerPlace { pub place: u64, pub profile: PublicProfile }
+
+    /// `GET /v1/ranking/players`: the first 100 players by crowns, then level, then ID (game-core's `rankPlayers`), and
+    /// the session's player's place (`me`, null for a guest).
+    pub struct PlayerRanking { pub players: Vec<PublicProfile>, pub me: Option<PlayerPlace> }
+
     /// A player on a follow list: since when (the follow, the later of a friendship's two, the block); `is_new` a
     /// follower who came after `POST /v1/me/followers/seen`.
     pub struct FollowRow { pub profile: PublicProfile, pub since: u64, pub is_new: bool }

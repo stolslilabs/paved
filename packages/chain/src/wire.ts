@@ -361,6 +361,17 @@ export type PublicProfile = { address: string, name: string | null, look: string
 export type PlayerQuery = { q: string, cursor: string | null, };
 
 /**
+ * A player's place in the ranking (1 first, past the list too) and their profile.
+ */
+export type PlayerPlace = { place: number, profile: PublicProfile, };
+
+/**
+ * `GET /v1/ranking/players`: the first 100 players by crowns, then level, then ID (game-core's `rankPlayers`), and
+ * the session's player's place (`me`, null for a guest).
+ */
+export type PlayerRanking = { players: Array<PublicProfile>, me: PlayerPlace | null, };
+
+/**
  * A player on a follow list: since when (the follow, the later of a friendship's two, the block); `is_new` a
  * follower who came after `POST /v1/me/followers/seen`.
  */
