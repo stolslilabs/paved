@@ -38,7 +38,7 @@
  * gets exit 1, a crash of the runner, which lets the push through.
  */
 import { spawnSync } from "node:child_process";
-import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { APP_DIR, GUARD_TESTS, TEST_HEAP_MB, appSources, changedFiles, plan, quickAppTests, topological, workspace, type Plan } from "./touched.mts";
@@ -188,7 +188,8 @@ step("changes", () => {
   return { outcome: "ok", note: `${p.touched.length} pkg` };
 });
 // In dependency order: `tsc -b` of a package rewrites the dist/ its dependents' types import.
-const typed = topological(prePush ? p.touched : p.reach, pkgs);
+// A package with no TypeScript of its own (no tsconfig.json: @paved/protocol's generated WASM glue) has nothing to typecheck.
+const typed = topological(prePush ? p.touched : p.reach, pkgs).filter((n) => existsSync(join(ROOT, pkgs.find((x) => x.name === n)!.dir, "tsconfig.json")));
 
 // 1. Format.
 step("format", () => {
