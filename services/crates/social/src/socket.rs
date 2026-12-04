@@ -4,8 +4,10 @@
 //! minute old, as a request's. No frame writes: a message is sent over HTTP. A socket follows one conversation, the
 //! World until S4 (#1234), from the store's last event (`events`). The deletions, the guests' sockets and the resume
 //! are a later part: until then a subscription with `after` is told to `resync`. A reader `BACKLOG` events behind, or
-//! whose frame waits `WAIT` to go, is dropped. A blocked author's messages are hidden from the blocker in a later part.
+//! whose frame waits `WAIT` to go, is dropped. A blocked author's messages are not sent to the blocker.
+use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::extract::State;
@@ -48,7 +50,8 @@ pub async fn socket(State(social): State<Social>, upgrade: WebSocketUpgrade) -> 
 }
 
 /// One socket's reader: their session's token, who they are and their head's own parts as of the last check of their
-/// session (`checked_at`), and the broadcast with the last `seq` sent while they follow.
+/// session (`checked_at`), the authors they block (read at the store's block count kept), and the broadcast with the
+/// last `seq` sent while they follow.
 struct Reader {
     social: Social,
     token: String,
@@ -56,6 +59,7 @@ struct Reader {
     write_refusal: Option<ErrorCode>,
     next_send_at: u64,
     checked_at: u64,
+    blocked: (HashSet<String>, u64),
     followed: Option<(Receiver<Arc<Event>>, u64)>,
 }
 
@@ -64,7 +68,7 @@ async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
         Some(ClientFrame::Auth { token }) => token,
         _ => String::new(),
     };
-    let (me, write_refusal, followed) = (String::new(), None, None);
+    let (me, write_refusal, blocked, followed) = (String::new(), None, (HashSet::new(), 0), None);
     let mut reader = Reader {
         social,
         token,
@@ -72,6 +76,7 @@ async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
         write_refusal,
         next_send_at: 0,
         checked_at: 0,
+        blocked,
         followed,
     };
     reader.check(&mut ws, true).await?;
@@ -177,19 +182,43 @@ impl Reader {
         }
         // The broadcast before the store, so that nothing falls between the two (an event in both is sent once).
         let receiver = self.social.inner.hub.subscribe();
-        let seq = self.social.db(|s| s.read(|db| Ok(events::head(db, WORLD)?)));
-        let seq = seq.await.map_err(|_| "the store failed")?;
+        let seq = self.read().await?;
         self.followed = Some((receiver, seq));
         send(ws, &ServerFrame::Subscribed { conversation, seq }).await
     }
 
-    /// Sends `event` if the World is followed and it is past the last sent; the session is checked first once its
-    /// last check is a minute old.
+    fn block_count(&self) -> u64 {
+        self.social.inner.store.blocks_changed.load(Ordering::SeqCst)
+    }
+
+    /// Reads the authors the player blocks: the World's last `seq`.
+    async fn read(&mut self) -> Result<u64, &'static str> {
+        let (me, count) = (self.me.clone(), self.block_count());
+        let read = self.social.db(move |s| {
+            s.read(|db| {
+                let mut blocked = db.prepare_cached("SELECT blocked FROM blocks WHERE blocker = ?1")?;
+                let blocked = blocked.query_map([&me], |r| r.get(0))?.collect::<rusqlite::Result<_>>();
+                Ok((events::head(db, WORLD)?, blocked?))
+            })
+        });
+        let (seq, blocked) = read.await.map_err(|_| "the store failed")?;
+        self.blocked = (blocked, count);
+        Ok(seq)
+    }
+
+    /// Sends `event` if the World is followed, it is past the last sent and its author is not blocked; the player's
+    /// blocks are read again first when some were written since.
     async fn forward(&mut self, ws: &mut WebSocket, Event(seq, row, next): &Event) -> Result<(), &'static str> {
         let Some((_, sent)) = self.followed.as_mut().filter(|(_, sent)| seq > sent) else {
             return Ok(());
         };
         *sent = *seq;
+        if self.block_count() != self.blocked.1 {
+            self.read().await?;
+        }
+        if self.blocked.0.contains(&row.author.address) {
+            return Ok(());
+        }
         if self.social.now() >= self.checked_at + LEVEL_KEPT_S {
             self.check(ws, false).await?;
         }
