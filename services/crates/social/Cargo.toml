@@ -11,6 +11,8 @@ workspace = true
 
 [dependencies]
 paved-protocol.workspace = true
+# The node's RPC, for the login's `is_valid_signature` and the key's check at renewal (`services.md` 4).
+paved-chain.workspace = true
 axum.workspace = true
 tokio.workspace = true
 tracing.workspace = true

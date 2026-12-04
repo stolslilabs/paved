@@ -29,6 +29,9 @@ wire! {
         Unauthenticated, ChainBehind, ChainUnavailable, Invalid, RateLimited, NoKey, EpochTaken,
         // The service failed (its database): nothing about the request, try again later (S1, #1231).
         Internal,
+        // The login's (S1, #1231): a challenge past its expiry, one used already or never given, one naming another
+        // origin or signed for another chain, a signature the account (or the key sent) does not make.
+        ChallengeExpired, ChallengeUnknown, WrongOrigin, WrongChain, BadSignature,
     }
 
     /// Every refusal of the social service (a 4xx or 5xx, and the socket's `error` frame): `code` is stable, `detail`
@@ -40,18 +43,20 @@ wire! {
         pub retry_at: Option<u64>,
     }
 
-    /// `GET /v1/login`: the challenge to sign under `'Paved Social'` on `chain_id`.
+    /// `POST /v1/session/challenge`: the challenge to sign under `'Paved Social'` on `chain_id`, once, before its expiry.
     pub struct LoginChallenge {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         pub chain_id: Felt,
         pub challenge: Login,
     }
 
-    /// `POST /v1/login`, answered with a `Session`: `public_key` only for an account not deployed yet (`social.md`
-    /// 5.3), checked against the counterfactual address.
+    /// `POST /v1/session`, answered with a `Session`: `chain_id` the chain the client signed for; `public_key` only for an
+    /// account not deployed yet (`social.md` 5.3), checked against the counterfactual address.
     pub struct LoginRequest {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         pub account: Felt,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        pub chain_id: Felt,
         pub challenge: Login,
         pub signature: Signature,
         #[serde(default, skip_serializing_if = "Option::is_none")]
