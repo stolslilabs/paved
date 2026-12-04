@@ -46,7 +46,11 @@ fn graph(server: &Server) {
     }
     sql.push(format!("INSERT INTO blocks VALUES ('{}', '{}', 50)", h(A), h(E)));
     sql.push(format!("INSERT INTO mutes VALUES ('{}', '{}', 60)", h(A), h(F)));
-    let a_saw = format!("INSERT INTO players VALUES ('{}', 1, NULL, 0, {})", h(A), START - 5);
+    let a_saw = format!(
+        "INSERT INTO players (account, since, last_seen, presence_hidden, followers_seen_at) VALUES ('{}', 1, NULL, 0, {})",
+        h(A),
+        START - 5
+    );
     sql.push(a_saw);
     for (p, seen, hidden) in [
         (B, START - 1000, 0),
@@ -55,7 +59,7 @@ fn graph(server: &Server) {
         (E, START, 0),
     ] {
         sql.push(format!(
-            "INSERT INTO players VALUES ('{}', 1, {seen}, {hidden}, 0)",
+            "INSERT INTO players (account, since, last_seen, presence_hidden, followers_seen_at) VALUES ('{}', 1, {seen}, {hidden}, 0)",
             h(p)
         ));
     }

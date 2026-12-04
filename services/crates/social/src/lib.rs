@@ -4,7 +4,7 @@
 //! refusals; then the login by a signed challenge (part 2); the follows and the blocks (S2, #1232), then their other
 //! writes and presence (part 2), then the profiles and the follow status (part 3), the lists, the mutes and the
 //! suggestions (part 4); and the World's rules (S3, #1233): its levels and word list, writing in it, then reading,
-//! deleting and reporting, the events a socket resumes from, and the socket.
+//! deleting and reporting, the events a socket resumes from, the socket, and the read marks and the overview.
 
 pub mod accounts;
 pub mod auth;
@@ -15,6 +15,7 @@ pub mod limits;
 pub mod login;
 pub mod presence;
 pub mod profiles;
+pub mod reads;
 pub mod refusal;
 pub mod rules;
 pub mod search;
@@ -156,6 +157,10 @@ pub fn routes(social: Social) -> Router {
         .route("/conversations/world/messages/{id}/delete", post(world::delete))
         .route("/reports", post(world::report))
         .route("/socket", get(socket::socket))
+        .route("/chat", get(reads::overview))
+        .route("/conversations/world/read", post(reads::read))
+        .route("/me/notice-seen", post(reads::notice_seen))
+        .route("/me/chat-visited", post(reads::chat_visited))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(social)
