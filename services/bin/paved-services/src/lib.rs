@@ -23,7 +23,7 @@ use paved_indexer::names::{DEFAULT_NAMES_URL, names_enabled};
 use paved_indexer::ratelimit::{DEFAULT_BURST, DEFAULT_RATE};
 use paved_indexer::{api, service};
 use paved_protocol::Felt;
-use paved_social::{LoginSetup, Social, accounts};
+use paved_social::{LoginSetup, Social, WorldSetup, accounts, levels};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -87,6 +87,14 @@ pub struct Args {
     /// `all`): the login's challenge names it, so a challenge signed for another service is refused.
     #[arg(long, env = "PAVED_SOCIAL_ORIGIN", value_parser = origin)]
     pub social_origin: Option<String>,
+    /// The indexer the social service reads the players' levels from, `scheme://host[:port]` (required with
+    /// `--role social` or `all`; with `all` too, so that the World's check reads the indexer production runs).
+    #[arg(long, env = "PAVED_SOCIAL_INDEXER", value_parser = origin)]
+    pub social_indexer: Option<String>,
+    /// The World's word list (`GET /v1/words`): one word a line, blank lines and `#` comments skipped; none, no word is
+    /// filtered.
+    #[arg(long, env = "PAVED_SOCIAL_WORDS")]
+    pub social_words: Option<PathBuf>,
     #[command(flatten)]
     pub indexer: IndexerArgs,
 }
@@ -194,6 +202,8 @@ pub struct Config {
     pub shutdown_grace: Duration,
     pub social_db: Option<PathBuf>,
     pub social_origin: Option<String>,
+    pub social_indexer: Option<String>,
+    pub social_words: Option<PathBuf>,
     pub indexer: IndexerArgs,
 }
 
@@ -212,6 +222,9 @@ impl Config {
         }
         if args.social_origin.is_none() && args.role != Role::Indexer {
             return Err("--social-origin (PAVED_SOCIAL_ORIGIN) is required with --role social or all".into());
+        }
+        if args.social_indexer.is_none() && args.role != Role::Indexer {
+            return Err("--social-indexer (PAVED_SOCIAL_INDEXER) is required with --role social or all".into());
         }
         let services = match args.role {
             Role::Indexer => vec![at(Role::Indexer, args.port.unwrap_or(INDEXER_PORT))],
@@ -234,6 +247,8 @@ impl Config {
             rpc_url: rpc_url.filter(|u| !u.is_empty()).map(RpcUrl),
             social_db: args.social_db.clone().filter(|_| args.role != Role::Indexer),
             social_origin: args.social_origin.clone(),
+            social_indexer: args.social_indexer.clone(),
+            social_words: args.social_words.clone(),
             indexer: args.indexer.clone(),
         })
     }
@@ -248,8 +263,9 @@ impl Config {
         }
     }
 
-    /// The social service's login when the process runs it: its origin, the deployment's chain, the node's accounts.
-    pub fn social_setup(&self) -> Result<Option<LoginSetup>, String> {
+    /// The social service's login when the process runs it (its origin, the deployment's chain, the node's accounts),
+    /// and its World's (the indexer's levels, the word list read).
+    pub fn social_setup(&self) -> Result<Option<(LoginSetup, WorldSetup)>, String> {
         let Some(origin) = self.social_origin.clone().filter(|_| self.social_db.is_some()) else {
             return Ok(None);
         };
@@ -257,11 +273,25 @@ impl Config {
         let deployment = read_deployment(path).map_err(|e| e.to_string())?;
         let chain_id = Felt::from_hex(&deployment.chain_id).map_err(|_| "the deployment's chain_id is not a felt")?;
         let rpc = accounts::Rpc::new(&self.node(&deployment)?)?;
-        Ok(Some(LoginSetup {
+        let indexer = levels::Indexer::new(self.social_indexer.as_deref().ok_or("--social-indexer is required")?)?;
+        let words = match &self.social_words {
+            Some(path) => WorldSetup::parse_words(
+                &std::fs::read_to_string(path).map_err(|e| format!("--social-words {}: {e}", path.display()))?,
+            ),
+            None => Vec::new(),
+        };
+        let login = LoginSetup {
             origin,
             chain_id,
             accounts: Arc::new(rpc),
-        }))
+        };
+        Ok(Some((
+            login,
+            WorldSetup {
+                levels: Arc::new(indexer),
+                words,
+            },
+        )))
     }
 
     /// The indexer's setup when the process runs one: its deployment file read, its node and its database named.
@@ -306,11 +336,12 @@ impl Config {
 }
 
 /// Binds every service, then serves until `shutdown` resolves; each server then finishes its requests in flight. The
-/// indexer (`indexer`, its setup) also follows the chain meanwhile; the social service checks its logins with `login`.
+/// indexer (`indexer`, its setup) also follows the chain meanwhile; the social service checks its logins and its World's
+/// messages with `social`.
 pub async fn run(
     config: Config,
     mut indexer: Option<service::Setup>,
-    login: Option<LoginSetup>,
+    social: Option<(LoginSetup, WorldSetup)>,
     shutdown: impl Future<Output = ()>,
 ) -> std::io::Result<()> {
     tracing::info!(
@@ -318,8 +349,8 @@ pub async fn run(
         "starting"
     );
     // The database first: a file refused (another service's, a newer version) stops the start before any port opens.
-    let social = match (&config.social_db, login) {
-        (Some(path), Some(login)) => Some(Social::open(path, login).map_err(std::io::Error::other)?),
+    let social = match (&config.social_db, social) {
+        (Some(path), Some((login, world))) => Some(Social::open(path, login, world).map_err(std::io::Error::other)?),
         _ => None,
     };
     let (stop, stopped) = watch::channel(false);
@@ -393,7 +424,14 @@ fn settle(
 mod tests {
     use super::*;
 
-    const SOCIAL: [&str; 4] = ["--social-db", "s.sqlite", "--social-origin", "http://o"];
+    const SOCIAL: [&str; 6] = [
+        "--social-db",
+        "s.sqlite",
+        "--social-origin",
+        "http://o",
+        "--social-indexer",
+        "http://i",
+    ];
 
     fn args(argv: &[&str]) -> Args {
         Args::try_parse_from(std::iter::once("paved-services").chain(argv.iter().copied())).unwrap()
@@ -405,13 +443,7 @@ mod tests {
 
     #[test]
     fn each_role_has_its_default_port() {
-        let c = |role| {
-            Config::new(
-                &args(&["--role", role, "--social-db", "s.sqlite", "--social-origin", "http://o"]),
-                None,
-            )
-            .unwrap()
-        };
+        let c = |role| Config::new(&args(&[&["--role", role][..], &SOCIAL].concat()), None).unwrap();
         assert_eq!(ports(&c("indexer")), [(Role::Indexer, 8787)]);
         assert_eq!(ports(&c("social")), [(Role::Social, 8788)]);
         assert_eq!(ports(&c("all")), [(Role::Indexer, 8787), (Role::Social, 8788)]);
@@ -448,6 +480,7 @@ mod tests {
         assert!(Config::new(&args(&["--role", "social"]), None).is_err());
         assert!(Config::new(&args(&["--role", "all"]), None).is_err());
         assert!(Config::new(&args(&["--role", "social", "--social-db", "s.sqlite"]), None).is_err());
+        assert!(Config::new(&args(&[&["--role", "social"][..], &SOCIAL[..4]].concat()), None).is_err());
         let social = Config::new(&args(&[&["--role", "social"][..], &SOCIAL].concat()), None).unwrap();
         assert_eq!(social.social_db, Some(PathBuf::from("s.sqlite")));
         assert!(
