@@ -2,8 +2,8 @@
 //! socket. This crate ships the routes the binary mounts under `/v1`. S1's frame (#1231): the database and its
 //! migrations, the sessions and the bearer authentication, the rate limits' mechanism, `GET /v1/config` and the
 //! refusals; then the login by a signed challenge (part 2); the follows and the blocks (S2, #1232), then their other
-//! writes and presence (part 2); and the World's rules (S3, #1233): its levels and word list, writing in it,
-//! then reading, deleting and reporting, and the events a socket resumes from.
+//! writes and presence (part 2), then the profiles and the follow status (part 3); and the World's rules (S3, #1233):
+//! its levels and word list, writing in it, then reading, deleting and reporting, and the events a socket resumes from.
 
 pub mod accounts;
 pub mod auth;
@@ -13,6 +13,7 @@ pub mod levels;
 pub mod limits;
 pub mod login;
 pub mod presence;
+pub mod profiles;
 pub mod refusal;
 pub mod rules;
 pub mod store;
@@ -53,6 +54,9 @@ struct Inner {
     world: WorldSetup,
     /// The levels read from the indexer, with when (`levels::LEVEL_KEPT_S`).
     levels: Mutex<HashMap<Felt, (u64, u64)>>,
+    /// The profiles' facts read from the indexer, with when (`levels::FACTS_KEPT_S`), and the head of its latest answer.
+    facts: Mutex<HashMap<Felt, (levels::Facts, u64)>>,
+    head: Mutex<(u64, String)>,
     /// When each active player's presence was last written (`presence`).
     seen: Mutex<HashMap<Felt, u64>>,
     clock: Box<Clock>,
@@ -86,6 +90,8 @@ impl Social {
                 login,
                 world,
                 levels: Mutex::default(),
+                facts: Mutex::default(),
+                head: Mutex::default(),
                 seen: Mutex::default(),
                 clock: Box::new(clock),
             }),
@@ -128,6 +134,8 @@ pub fn routes(social: Social) -> Router {
         .route("/me/unfollow", post(follows::unfollow))
         .route("/me/remove-follower", post(follows::remove_follower))
         .route("/me/unblock", post(follows::unblock))
+        .route("/players/{address}", get(profiles::profile))
+        .route("/players/{address}/follow", get(profiles::status))
         .route("/me/presence", get(presence::setting).put(presence::set))
         .route("/words", get(world::words))
         .route("/conversations/world", get(world::page).post(world::post))
