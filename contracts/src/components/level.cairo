@@ -12,7 +12,6 @@ pub mod LevelComponent {
     use paved::level::curve::{LEVEL_CAP, MAX_GRANT_XP, XP_ATTACK, XP_STORY, level_floor, level_of};
     use paved::missions::tutorial::account_facts;
     use paved::ports::access::AccessPort;
-    use paved::ports::facts::pack_credit;
     use paved::ports::ledger::LedgerPort;
     use paved::ports::spoils::Spoils;
     use paved::purse::errors;
@@ -109,22 +108,6 @@ pub mod LevelComponent {
         fn facts(self: @ComponentState<TContractState>, player_id: felt252, opened: u32) -> u32 {
             let purse = Ledger::account(self.get_contract(), player_id);
             account_facts(opened, purse.shop, purse.xp)
-        }
-
-        /// Credits `player_id` `cobbles` and returns the balance after it with the facts
-        /// (`IFactsCredit::credit_facts`, #1191): an allowlisted reporter only, one read and one
-        /// write of the purse's slot, as `IPurse::credit`.
-        fn credit_facts(
-            ref self: ComponentState<TContractState>, player_id: felt252, cobbles: u32, opened: u32,
-        ) -> felt252 {
-            // [Check] Caller is a reporter (`Missions`)
-            let mut contract = self.get_contract_mut();
-            Access::assert_reporter(@contract, get_caller_address());
-            // [Effect] The cobbles
-            let mut purse = Ledger::account(@contract, player_id);
-            purse.cobbles += cobbles.into();
-            Ledger::set_account(ref contract, player_id, purse);
-            pack_credit(purse.cobbles, account_facts(opened, purse.shop, purse.xp))
         }
     }
 }

@@ -55,9 +55,7 @@ use paved::mocks::facts::{IFactsMockDispatcher, IFactsMockDispatcherTrait};
 use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
 use paved::models::game::{GameImpl, GameTrait};
 use paved::ports::estate::{IEstateDispatcher, IEstateDispatcherTrait};
-use paved::ports::facts::{
-    IFactsCreditDispatcher, IFactsCreditDispatcherTrait, IFactsDispatcher, IFactsDispatcherTrait,
-};
+use paved::ports::facts::{IFactsDispatcher, IFactsDispatcherTrait};
 use paved::ports::herald::{
     IHeraldDispatcher, IHeraldDispatcherTrait, MODE_CHALLENGE, Outcome, OutcomeTrait,
 };
@@ -266,7 +264,8 @@ pub const CEILING_ESTATE: u128 = 279898;
 pub const CEILING_GRANT_CHEST: u128 = 917296;
 pub const CEILING_OPEN_BASIC: u128 = 1822894;
 // #1191 (B7): z54 and z55 measured 2,159,867 and 2,509,305 (+258,230, +210,963 on main) with
-// `Account`'s `IFacts` and `IFactsCredit` in the class: reset to measured + 5 %.
+// `Account`'s `IFacts` and `IFactsCredit` in the class: reset to measured + 5 % (`IFactsCredit`
+// removed in round 4: the tutorial reads `Account`'s facts by the view).
 pub const CEILING_OPEN_RARE: u128 = 2267861;
 pub const CEILING_OPEN_EPIC: u128 = 2634771;
 pub const CEILING_CLAIM_CHEST: u128 = 813242;
@@ -444,8 +443,8 @@ impl ScenarioImpl of ScenarioTrait {
 }
 
 // #1191 (B7, test profile, snforge 0.64.0), measured + 5 %: z72 `claim_milestone` of a day,
-// z73 of a week (its 3 weeklies and the PvP sums), z74 `claim_tutorial_step` that reads both
-// `Village`'s and `Account`'s facts (two calls, the most a step's claim makes), z75 one whose
+// z73 of a week (its 3 weeklies and the PvP sums), z74 `claim_tutorial_step` that reads a fact
+// by a view (`Account`'s, then the purse: two calls, the most a step's claim makes), z75 one whose
 // facts are known (one call, the purse), z76 `list_quest`, z77 a week's bonus Cobbles with no
 // `Challenge`. Measured 955,678, 803,179, 2,045,776, 1,607,131, 1,578,810 and 1,469,906: a
 // milestone's claim reads its period's one slot (`MilestoneComponent`); z72 also writes the
@@ -461,7 +460,7 @@ pub const CEILING_LIST_QUEST: u128 = 1657751;
 // `Herald`, mode 2) with its period's live quests known (warm) and to compute (cold, the period's
 // first report); z80 to z88, every other new entry point and view: `set_village`, `village`,
 // `set_challenge_off`, `challenge_off`, `tutorial`, `milestones`, `Account.facts`,
-// `Account.credit_facts`, `Village.facts`. Measured + 5 %.
+// `Village.facts` (z87, `Account.credit_facts`, removed in round 4). Measured + 5 %.
 pub const CEILING_HERALD_CHALLENGE_WARM: u128 = 2976531;
 pub const CEILING_HERALD_CHALLENGE_COLD: u128 = 4742039;
 pub const CEILING_SET_VILLAGE: u128 = 314622;
@@ -473,7 +472,6 @@ pub const CEILING_TUTORIAL_VIEW: u128 = 162407;
 // carrying its period, which the view compares): reset to measured + 5 %.
 pub const CEILING_MILESTONES_VIEW: u128 = 200991;
 pub const CEILING_ACCOUNT_FACTS: u128 = 349592;
-pub const CEILING_CREDIT_FACTS: u128 = 570186;
 pub const CEILING_VILLAGE_FACTS: u128 = 143966;
 pub const CEILING_WEEKLY_BONUS: u128 = 1543402;
 
@@ -2748,10 +2746,10 @@ fn test_gas_z73_claim_milestone_week() {
     report("z73_claim_milestone_week", before - after, CEILING_CLAIM_MILESTONE_WEEK);
 }
 
-/// `PLAYER` with every step's fact but none read by `Missions` yet: the scenario's game (step 2),
-/// the attacks and the day's milestone in the tutorial's slot (3, 4, 7), a layout saved in a
-/// `FactsMock` wired as the `Village` (1), a chest opened, a tile bought and 300 XP in `Account`
-/// (5, 6, 8).
+/// `PLAYER` with every step's fact, `Account`'s not read by `Missions` yet: the scenario's game
+/// (step 2), the layout (1, kept by an earlier claim), the attacks and the day's milestone in the
+/// tutorial's slot (3, 4, 7), a layout saved in a `FactsMock` wired as the `Village`, a chest
+/// opened, a tile bought and 300 XP in `Account` (5, 6, 8).
 fn tutorial_scenario() -> Systems {
     let (systems, _, _) = cobbles_scenario();
     let missions = systems.missions.contract_address;
@@ -2761,7 +2759,7 @@ fn tutorial_scenario() -> Systems {
     start_cheat_caller_address(missions, OWNER());
     milestones_of(@systems).set_village(village);
     let slot = map_entry_address(selector!("tutorials"), array![PLAYER().into()].span());
-    store_felts(missions, slot, array![0x4c00].span());
+    store_felts(missions, slot, array![0x4d00].span());
     let account = systems.account.contract_address;
     let slot = map_entry_address(selector!("chests"), array![PLAYER().into()].span());
     store_felts(
@@ -2778,8 +2776,8 @@ fn tutorial_scenario() -> Systems {
     systems
 }
 
-/// z74. `claim_tutorial_step(8)` with no fact known: the record, `Village.facts` and
-/// `Account.credit_facts`, the two calls a step's claim makes at most.
+/// z74. `claim_tutorial_step(8)` with `Account`'s facts unknown: the record, `Account.facts` (a
+/// view) and the purse, the two calls a step's claim makes at most.
 #[test]
 fn test_gas_z74_tutorial_two_calls() {
     let systems = tutorial_scenario();
@@ -2910,10 +2908,9 @@ fn test_gas_z80_to_z85_missions_wiring_and_views() {
     report("z85_milestones_view", before - after, CEILING_MILESTONES_VIEW);
 }
 
-/// z86 and z87. `Account`'s facts: the view (the chests' and the purse's slots), and the credit
-/// with them, from `Missions` (a reporter).
+/// z86. `Account`'s facts: the view (the chests' and the purse's slots).
 #[test]
-fn test_gas_z86_z87_account_facts() {
+fn test_gas_z86_account_facts() {
     let systems = tutorial_scenario();
     let account = systems.account.contract_address;
     let before = get_available_gas();
@@ -2921,11 +2918,6 @@ fn test_gas_z86_z87_account_facts() {
     let after = get_available_gas();
     assert(facts == 0x306, 'Gas: facts');
     report("z86_account_facts", before - after, CEILING_ACCOUNT_FACTS);
-    start_cheat_caller_address(account, systems.missions.contract_address);
-    let before = get_available_gas();
-    IFactsCreditDispatcher { contract_address: account }.credit_facts(PLAYER().into(), 10);
-    let after = get_available_gas();
-    report("z87_credit_facts", before - after, CEILING_CREDIT_FACTS);
 }
 
 /// z88. `Village.facts` after a save: one read.

@@ -673,13 +673,17 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
   keeps `saved`, written by the first save with a tile and never cleared, so a layout emptied later keeps the step
   (`IFacts::facts`, a view of one slot). Steps 5, 6 and 8 (a chest opened, a tile bought, level 3) are `Account`'s. The
   claim reads the facts it needs and does not know yet, and keeps them.
-- **At most two calls.** `Account` is the purse a claim credits, so its facts come back with the credit
-  (`IFactsCredit::credit_facts`, one call, a reporter only, the balance in the low 64 bits and the facts above): the check
-  follows the call and reverts the whole claim when a step is short. `Village`'s is a view. A claim whose facts are known
-  makes one call (the purse).
-- **One write of the slot** (#1178's gas rule 1): the claim reads `tutorials` once, changes it in memory and writes it once:
-  before the purse's call when no `Account` fact is needed, after `credit_facts` when one is (that entry point reads and
-  writes `Account`'s purse slot and makes no call, so nothing re-enters the claim in between).
+- **One view at the claim, at most two calls.** #1191, proposal 3: "To add no call to those transactions, the claim of such
+  a step reads the fact where it lives (one view call at the claim, paid once in a player's life) rather than being told at
+  each action." Its constraint: "a tutorial step's claim at most two" calls. So a claim reads at most one view,
+  `IFacts::facts` of `Village` (step 1's layout) or of `Account` (steps 5, 6 and 8), then pays through the purse: two calls
+  at most, one when its facts are known. No call is added to `Village`'s or `Account`'s actions. When a claim needs facts of
+  both views that it does not know (a step from 5 on, step 1's layout never read), it reads `Village`'s, the earlier step,
+  only; the step is then refused (`'Tutorial: step not done'`) until a claim of a step from 1 to 4 has kept the layout,
+  after which it reads `Account`'s. Reported against game-core, which counts a fact as soon as the action is done
+  (`test_tutorial_reads_one_view_a_claim`).
+- **One write of the slot** (#1178's gas rule 1): the claim reads `tutorials` once, adds the facts read in memory, checks
+  the step, and writes the slot once, before the purse's call (checks, effect, interaction).
 - **`claim_tutorial_step(step)`**: step `n` needs steps 1 to `n` completed, whenever their action was done (the next step opens
   on completion, not on the claim). Refusals in game-core's order: `'Tutorial: no step'`, `'Tutorial: step claimed'`,
   `'Tutorial: step locked'`, `'Tutorial: step not done'`. 10, 10, 15, 15, 20, 20, 30 and 50 Cobbles, 170 in all
@@ -720,6 +724,6 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
 | A week's bonus with no `Challenge` (z77) | | 1,469,906 |
 | `set_village` (z80), `set_challenge_off` (z82) | | 299,640, 270,640 |
 | Views: `village` (z81), `challenge_off` (z83), `tutorial` (z84), `milestones` (z85) | | 128,970, 127,560, 154,673, 191,420 |
-| `Account.facts` (z86), `Account.credit_facts` (z87), `Village.facts` (z88) | | 332,944, 543,034, 137,110 |
+| `Account.facts` (z86), `Village.facts` (z88) | | 332,944, 137,110 |
 
 Each has its ceiling in `contracts/tests/gas.cairo` (measured + 5 %).

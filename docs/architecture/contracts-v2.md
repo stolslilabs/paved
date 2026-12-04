@@ -589,8 +589,8 @@ Two new components in `Missions`: `MilestoneComponent` (the quests done of a day
 deployment has no `Challenge` (`set_challenge_off`) and the `Herald`'s Challenge mode. The pure rules are
 `contracts/src/missions/milestones.cairo` and `tutorial.cairo`. New ports: `Milestones` (a report that completes a quest counts
 it), `Tutorial` (a step's action told once), `Games` (the lifetime games), all three local in `Missions`; `Facts` remote
-(`Village`'s facts by a view, `Account`'s with the claim's credit, `IFactsCredit::credit_facts`), so a step's claim makes at most
-two calls and a milestone's one. Every new slot that resets by period carries its period (section 7's rule 3): a player's
+(`Village`'s and `Account`'s facts, each by a view, one read at most a claim), so a step's claim makes at most two calls and a
+milestone's one. Every new slot that resets by period carries its period (section 7's rule 3): a player's
 milestones are one slot a kind (`(player_id, kind)`), replaced by a later period's first quest done, and the live quests
 one felt a kind, replaced by a later period's first computation. `Challenge` reports its game over through the `Herald`
 (`MODE_CHALLENGE`, its tally), so the

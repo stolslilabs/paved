@@ -573,6 +573,31 @@ fn test_tutorial_steps_in_order_from_their_facts() {
         );
 }
 
+/// A step's claim reads one view at most (#1191: "one view call at the claim", "a tutorial
+/// step's claim at most two" calls with the purse). Step 5 claimed first, with step 1's layout
+/// never read and `Account`'s chest unknown, reads `Village`'s only and is refused (reported
+/// against game-core); once step 1's claim has kept the layout, step 5 reads `Account`'s.
+#[test]
+#[feature("safe_dispatcher")]
+fn test_tutorial_reads_one_view_a_claim() {
+    let (missions, account, village) = world();
+    attack(missions, T, 1);
+    game(missions, T + 1, 0, 0, 0);
+    IFactsMockDispatcher { contract_address: village }
+        .set_facts(PLAYER().into(), FACT_LAYOUT_SAVED);
+    set_account_facts(account, 1, 0);
+    // [Check] Both facts unknown: `Village`'s read, `Account`'s not; refused, nothing kept
+    expect_refused(claim(missions, 5), tutorial_errors::NOT_DONE);
+    assert_eq!(as_player(missions).tutorial(PLAYER().into()).reached, STEP_ATTACK | STEP_WIN);
+    // [Effect] Step 1 keeps the layout; step 5 then reads `Account`'s view and pays
+    claim(missions, 1).unwrap();
+    claim(missions, 5).unwrap();
+    assert_eq!(cobbles(account), 30);
+    let tutorial = as_player(missions).tutorial(PLAYER().into());
+    assert_eq!(tutorial.claimed, 0x11);
+    assert_eq!(tutorial.reached & 0x1f, 0x1f);
+}
+
 #[test]
 #[feature("safe_dispatcher")]
 fn test_tutorial_needs_its_wiring() {

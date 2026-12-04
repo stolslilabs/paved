@@ -298,10 +298,7 @@ pub mod Missions {
     use paved::components::ownable::OwnableComponent;
     use paved::components::tutorial::TutorialComponent;
     use paved::ports::access::AccessPort;
-    use paved::ports::facts::{
-        FactsPort, IFactsCreditDispatcher, IFactsCreditDispatcherTrait, IFactsDispatcher,
-        IFactsDispatcherTrait, unpack_credit,
-    };
+    use paved::ports::facts::{FactsPort, IFactsDispatcher, IFactsDispatcherTrait};
     use paved::ports::herald::{IHerald, OutcomeTrait};
     use paved::ports::milestones::MilestonesPort;
     use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait, PursePort};
@@ -719,8 +716,7 @@ pub mod Missions {
         }
     }
 
-    /// The tutorial's facts (#1191): `Village`'s by a view, `Account`'s with the claim's credit
-    /// (`IFactsCredit::credit_facts`, `Missions` a reporter there): one call per contract.
+    /// The tutorial's facts (#1191): `Village`'s and `Account`'s, each by a view (`IFacts`).
     impl FactsRemote of FactsPort<ContractState> {
         fn village_facts(self: @ContractState, player_id: felt252) -> u32 {
             let village = self.village.read();
@@ -728,12 +724,10 @@ pub mod Missions {
             IFactsDispatcher { contract_address: village }.facts(player_id)
         }
 
-        fn credit_facts(ref self: ContractState, player_id: felt252, cobbles: u32) -> (u64, u32) {
-            let purse = self.purse.read();
-            assert(purse.is_non_zero(), errors::NO_PURSE);
-            unpack_credit(
-                IFactsCreditDispatcher { contract_address: purse }.credit_facts(player_id, cobbles),
-            )
+        fn account_facts(self: @ContractState, player_id: felt252) -> u32 {
+            let account = self.purse.read();
+            assert(account.is_non_zero(), errors::NO_PURSE);
+            IFactsDispatcher { contract_address: account }.facts(player_id)
         }
     }
 
