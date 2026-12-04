@@ -10,14 +10,19 @@
 //! free-game credits, the cobbles the reporters credit, and the league groups.
 //!
 //! Ports: `Access` (the owner, quiver's reporters) local; `Purse` (the cobbles and the XP of a
-//! claim or a report, one call to `Account`) and `Spoils` (a Story run's, one call to `Account`)
-//! remote. The v1 village rewards left with `Rewards` (#1187): the chests are `Account`'s.
+//! claim or a report, one call to `Account`), `Spoils` (a Story run's, one call to `Account`) and
+//! `Facts` (the tutorial's, `Village` and `Account`, #1191) remote. The v1 village rewards left
+//! with `Rewards` (#1187): the chests are `Account`'s.
 //!
-//! The mode contracts report to it: an allowlisted reporter (today `Challenge`) sends one `report`
-//! per game over, with the entries its own tally gives (`paved::quests`); `Missions` knows tasks,
-//! not games. It trusts the reporter for whom the report is. The tutorial is off chain (D-21): its
-//! achievement is claimed here by the player, once, with no check (P-49 ruling 2).
+//! The mode contracts report to it: an allowlisted reporter sends one `IHerald::report_outcome`
+//! per game over, one packed outcome (`Challenge` its tally, #1191; `Matchmaker` an attack's,
+//! #1190); `Missions` builds the tasks' entries. `report` takes them built (tests, tools). It
+//! trusts the reporter for whom the report is. The tutorial is off chain (D-21): its achievement is
+//! claimed here by the player, once, with no check (P-49 ruling 2).
 
+pub use paved::missions::milestones::{
+    BONUS_COBBLES, MILESTONE_STEPS, MilestonePeriod, MilestonePeriodPacking, milestone,
+};
 pub use paved::missions::packing::{
     AchievementCobblesPacking, ProgressImpl, ProgressPacking, ProgressTrait, PvpProgressImpl,
     PvpProgressPacking, PvpProgressTrait, QuestCobblesImpl, QuestCobblesPacking, QuestCobblesTrait,
@@ -29,6 +34,7 @@ pub use paved::missions::rules::{
     MAX_LISTED, MAX_QUEST_TOTAL, QUEST_COBBLES_MAX, QUEST_COBBLES_MIN, STAR_COBBLES, WEEK, WEEKLY,
     WEEK_START, bit, is_pvp_task, schedule_kind, week_of,
 };
+pub use paved::missions::tutorial::{Tutorial, TutorialPacking};
 use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
 use quiver_achievement::types::task::AchievementTask;
 use quiver_achievement::types::window::AchievementWindow;
@@ -191,6 +197,45 @@ pub trait IMissionsCobbles<TContractState> {
     fn achievement_cobbles(self: @TContractState, achievement_id: u32) -> AchievementCobbles;
 }
 
+/// The milestones, the tutorial and the bonus Cobbles (#1191, B7; `docs/architecture/quests.md`,
+/// "Milestones and the tutorial on chain"), game-core's `rules/quests.ts` and `rules/tutorial.ts`.
+#[starknet::interface]
+pub trait IMissionsMilestones<TContractState> {
+    /// Lists a defined, live quest for its period's milestones and credit with no cobbles of its
+    /// own (a quest pays nothing itself), owner only: the checks of `set_quest_cobbles`. Emits
+    /// `QuestListed`. `set_quest_cobbles(quest_id, 0)` and `retire_quest` remove it.
+    fn list_quest(ref self: TContractState, quest_id: u32);
+    /// The caller claims milestone `step` (0 or 1) of its day (`kind` 1, `period` the day number)
+    /// or week (`kind` 2, the week number), once: the listed quests its reports completed in that
+    /// period reach the milestone's count (day: 3 for 10 Cobbles, 5 for 15; week: 3 for 50, 5 for
+    /// 100).
+    /// Refused in game-core's order: `'Missions: no milestone'`, `'Missions: milestone claimed'`,
+    /// `'Missions: not reached'`. A day's is the tutorial's step 7. One call (the purse). Emits
+    /// `MilestoneClaimed`.
+    fn claim_milestone(ref self: TContractState, kind: u8, period: u64, step: u8);
+    /// The caller claims step `step` (1 to 8) of the tutorial, once: steps 1 to `step` completed,
+    /// whenever their action was done. Refused in game-core's order: `'Tutorial: no step'`,
+    /// `'Tutorial: step claimed'`, `'Tutorial: step locked'`, `'Tutorial: step not done'`. At most
+    /// two calls (`Village`'s facts, the purse with `Account`'s). Emits `TutorialStepClaimed`.
+    fn claim_tutorial_step(ref self: TContractState, step: u8);
+    /// The steps `player_id` claimed and the steps known completed (the facts read so far).
+    fn tutorial(self: @TContractState, player_id: felt252) -> Tutorial;
+    /// `player_id`'s day (`kind` 1) or week (2) `period`: its quests done and its milestones
+    /// claimed (bit `step`).
+    fn milestones(
+        self: @TContractState, player_id: felt252, kind: u8, period: u64,
+    ) -> MilestonePeriod;
+    /// The deployment has no `Challenge` (owner only): a week's credit pays `BONUS_COBBLES` (60)
+    /// instead of a free game and counts the PvP weeklies; a day's is refused. Emits
+    /// `ChallengeOffSet`.
+    fn set_challenge_off(ref self: TContractState, off: bool);
+    fn challenge_off(self: @TContractState) -> bool;
+    /// Sets the `Village` the tutorial's step 1 reads, once: the owner only, never zero. Emits
+    /// `VillageSet`.
+    fn set_village(ref self: TContractState, village: ContractAddress);
+    fn village(self: @TContractState) -> ContractAddress;
+}
+
 /// Story mode (#548, `docs/architecture/story-mode.md`): the cobbles of the stars of a level, paid
 /// to the purse for the `Story` system, an allowlisted reporter.
 #[starknet::interface]
@@ -248,14 +293,19 @@ pub mod Missions {
     use core::num::traits::Zero;
     use openzeppelin_interfaces::upgrades::IUpgradeable;
     use openzeppelin_upgrades::UpgradeableComponent;
+    use paved::components::milestone::MilestoneComponent;
     use paved::components::missions::MissionsComponent;
     use paved::components::ownable::OwnableComponent;
+    use paved::components::tutorial::TutorialComponent;
     use paved::ports::access::AccessPort;
+    use paved::ports::facts::{FactsPort, IFactsDispatcher, IFactsDispatcherTrait};
     use paved::ports::herald::{IHerald, OutcomeTrait};
+    use paved::ports::milestones::MilestonesPort;
     use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait, PursePort};
     use paved::ports::spoils::{
         ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsPort, SpoilsTrait,
     };
+    use paved::ports::tutorial::{GamesPort, TutorialPort};
     pub use paved::purse::errors;
     use quiver_achievement::component::AchievementComponent;
     use quiver_quest::component::QuestComponent;
@@ -266,8 +316,9 @@ pub mod Missions {
 
     use super::{
         AchievementCobbles, AchievementProgress, AchievementTask, AchievementWindow, DAILY,
-        IMissions, IMissionsCobbles, IMissionsLeague, IMissionsStory, Progress, PvpProgress,
-        QuestCobbles, QuestProgress, QuestSchedule, QuestTask, Record, WEEKLY,
+        IMissions, IMissionsCobbles, IMissionsLeague, IMissionsMilestones, IMissionsStory,
+        MilestonePeriod, Progress, PvpProgress, QuestCobbles, QuestProgress, QuestSchedule,
+        QuestTask, Record, Tutorial, WEEKLY,
     };
 
     // Components
@@ -291,6 +342,10 @@ pub mod Missions {
     impl AchievementHooks = paved::components::missions::hooks::AchievementHooks<ContractState>;
     component!(path: MissionsComponent, storage: missions, event: MissionsEvent);
     impl MissionsInternalImpl = MissionsComponent::InternalImpl<ContractState>;
+    component!(path: MilestoneComponent, storage: milestone, event: MilestoneEvent);
+    impl MilestoneInternalImpl = MilestoneComponent::InternalImpl<ContractState>;
+    component!(path: TutorialComponent, storage: tutorial, event: TutorialEvent);
+    impl TutorialInternalImpl = TutorialComponent::InternalImpl<ContractState>;
 
     // Storage
 
@@ -305,14 +360,23 @@ pub mod Missions {
         #[substorage(v0)]
         achievement: AchievementComponent::Storage,
         /// `tutorial_claims`, `days`, `weeks`, `quest_cobbles`, `quest_lists`,
-        /// `achievement_cobbles`, `pvp_days`, `pvp_weeks`, `league_groups`, `records`.
+        /// `achievement_cobbles`, `pvp_days`, `pvp_weeks`, `league_groups`, `records`,
+        /// `live`, `challenge_off`.
         #[substorage(v0)]
         missions: MissionsComponent::Storage,
+        /// `periods`.
+        #[substorage(v0)]
+        milestone: MilestoneComponent::Storage,
+        /// `tutorials`.
+        #[substorage(v0)]
+        tutorial: TutorialComponent::Storage,
         /// The purse the claims credit (`Account`); written once by the owner.
         purse: ContractAddress,
         /// The v1 `Rewards` a game's end granted on, retired with it (#1187): no longer read or
         /// written, kept declared so its name is never reused (`upgrades.md`).
         rewards: ContractAddress,
+        /// The `Village` the tutorial reads (#1191); written once by the owner.
+        village: ContractAddress,
     }
 
     // Events
@@ -330,12 +394,22 @@ pub mod Missions {
         AchievementEvent: AchievementComponent::Event,
         #[flat]
         MissionsEvent: MissionsComponent::Event,
+        #[flat]
+        MilestoneEvent: MilestoneComponent::Event,
+        #[flat]
+        TutorialEvent: TutorialComponent::Event,
         PurseSet: PurseSet,
+        VillageSet: VillageSet,
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct PurseSet {
         pub purse: ContractAddress,
+    }
+
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct VillageSet {
+        pub village: ContractAddress,
     }
 
     // Constructor
@@ -470,6 +544,54 @@ pub mod Missions {
     }
 
     #[abi(embed_v0)]
+    impl MissionsMilestonesImpl of IMissionsMilestones<ContractState> {
+        fn list_quest(ref self: ContractState, quest_id: u32) {
+            self.missions.list_quest(quest_id);
+        }
+
+        fn claim_milestone(ref self: ContractState, kind: u8, period: u64, step: u8) {
+            self.milestone.claim(kind, period, step);
+        }
+
+        fn claim_tutorial_step(ref self: ContractState, step: u8) {
+            self.tutorial.claim(step);
+        }
+
+        fn tutorial(self: @ContractState, player_id: felt252) -> Tutorial {
+            self.tutorial.tutorial(player_id)
+        }
+
+        fn milestones(
+            self: @ContractState, player_id: felt252, kind: u8, period: u64,
+        ) -> MilestonePeriod {
+            self.milestone.period(player_id, kind, period)
+        }
+
+        fn set_challenge_off(ref self: ContractState, off: bool) {
+            self.missions.set_challenge_off(off);
+        }
+
+        fn challenge_off(self: @ContractState) -> bool {
+            self.missions.challenge_off()
+        }
+
+        /// The wiring's setter (`docs/architecture/contracts-v2.md`, section 6).
+        fn set_village(ref self: ContractState, village: ContractAddress) {
+            // [Check] The owner, once, a real address
+            self.ownable.assert_only_owner();
+            assert(self.village.read().is_zero(), errors::VILLAGE_SET);
+            assert(village.is_non_zero(), errors::ZERO_VILLAGE);
+            // [Effect] Set it for good
+            self.village.write(village);
+            self.emit(VillageSet { village });
+        }
+
+        fn village(self: @ContractState) -> ContractAddress {
+            self.village.read()
+        }
+    }
+
+    #[abi(embed_v0)]
     impl MissionsStoryImpl of IMissionsStory<ContractState> {
         fn credit_story(
             ref self: ContractState,
@@ -568,6 +690,49 @@ pub mod Missions {
             let purse = self.purse.read();
             assert(purse.is_non_zero(), errors::NO_PURSE);
             IPurseDispatcher { contract_address: purse }.spend_cobbles(player_id, cobbles, reason)
+        }
+    }
+
+    /// The quests done of a period (#1191): `MissionsComponent`'s reports count them in
+    /// `MilestoneComponent`, a sibling.
+    impl MilestonesLocal of MilestonesPort<ContractState> {
+        fn add_done(ref self: ContractState, player_id: felt252, kind: u8, period: u64, count: u8) {
+            self.milestone.add_done(player_id, kind, period, count);
+        }
+    }
+
+    /// The tutorial's steps told by the reports and the milestones (#1191): `TutorialComponent`,
+    /// a sibling.
+    impl TutorialLocal of TutorialPort<ContractState> {
+        fn reach(ref self: ContractState, player_id: felt252, steps: u8) {
+            self.tutorial.reach(player_id, steps);
+        }
+    }
+
+    /// The lifetime games the tutorial's step 2 reads: `MissionsComponent`'s record.
+    impl GamesLocal of GamesPort<ContractState> {
+        fn games(self: @ContractState, player_id: felt252) -> u32 {
+            self.missions.record(player_id).games.into()
+        }
+    }
+
+    /// The tutorial's facts (#1191): `Village`'s and `Account`'s, each by a view (`IFacts`);
+    /// `Account`'s with the claim's credit, the purse's address read once for both calls.
+    impl FactsRemote of FactsPort<ContractState> {
+        fn village_facts(self: @ContractState, player_id: felt252) -> u32 {
+            let village = self.village.read();
+            assert(village.is_non_zero(), errors::NO_VILLAGE);
+            IFactsDispatcher { contract_address: village }.facts(player_id)
+        }
+
+        fn account_facts_credit(
+            ref self: ContractState, player_id: felt252, cobbles: u32,
+        ) -> (u64, u32) {
+            let account = self.purse.read();
+            assert(account.is_non_zero(), errors::NO_PURSE);
+            let facts = IFactsDispatcher { contract_address: account }.facts(player_id);
+            let balance = IPurseDispatcher { contract_address: account }.credit(player_id, cobbles);
+            (balance, facts)
         }
     }
 

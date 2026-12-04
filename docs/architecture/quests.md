@@ -612,3 +612,123 @@ multicall of the definitions Setup does not hold, recorded as `definitions_tx`.
   definition (the owner's `retire_*`) still passes: retirement is live state.
 - `--check-only` says which definitions a run covers; `scripts/test-deploy-url.sh` runs the step and the smoke against a
   fake node (`--check-fresh-definitions`, a test hook of the rehearsal).
+
+## As built: milestones and the tutorial on chain (#1191, Contracts v2 B7)
+
+`Missions` holds what the client's `rules/quests.ts` and `rules/tutorial.ts` decide: a day's and a week's milestones, the
+tutorial's eight steps, and a week's bonus Cobbles when the deployment has no `Challenge`. Three components, each with its own
+storage, events and ports, assembled in `Missions` (`contracts-v2.md`, section 1):
+
+| Component | Storage | Ports it needs | What it does |
+|---|---|---|---|
+| `MissionsComponent` (`components/missions.cairo`) | the ledger, the lists, `live`, `challenge_off` | `Access`, `Purse`, `Spoils`, `Milestones`, `Tutorial` | the reports; it counts the quests a report completes |
+| `MilestoneComponent` (`components/milestone.cairo`) | `periods` | `Purse`, `Tutorial` | the quests done of a period, the milestones' claims |
+| `TutorialComponent` (`components/tutorial.cairo`) | `tutorials` | `Purse`, `Facts`, `Games` | the steps known completed, the steps' claims |
+
+The ports `Milestones`, `Tutorial` and `Games` (`ports/milestones.cairo`, `ports/tutorial.cairo`) are local in `Missions`;
+`Facts` (`ports/facts.cairo`) is remote (`Village`, `Account`). The pure rules are `contracts/src/missions/milestones.cairo` and
+`tutorial.cairo`. Parity with game-core is one fixture read by both sides: `contracts/fixtures/missions.json` (the milestones,
+the bonus, the steps, 168 milestone claims and 360 tutorial claims with their refusals), `paved::tests::milestones` and
+`packages/game-core/__tests__/missions-parity.test.ts`. No difference was found.
+
+### The quests done of a period: a tally kept by the reports
+
+- **Listed quests.** A quest pays nothing itself since #869 and #976, so the owner lists it for its period with no cobbles:
+  `list_quest(quest_id)` makes the same checks and the same copy as `set_quest_cobbles` (one task the ledger sums, a daily or
+  weekly schedule, no condition) and puts the id in its kind's list, with `cobbles` 0 (`QuestListed`). `claim_quest` refuses
+  it (`'Setup: no cobbles'`); `set_quest_cobbles(id, 0)` and `retire_quest` take it out of the list. A quest with cobbles is
+  listed too and counts the same.
+- **Counted at the report that completes it** (proposal 1). A quest is done in a period when the period's sum of its task
+  reaches its total. A report already reads and writes the period's sums (`Progress` for tasks 1 to 4, `PvpProgress` for 19
+  to 22); it compares them before and after with the period's live quests and adds the quests whose total it crossed to the
+  period's tally (`MilestonePeriod.done`, through the `Milestones` port: one read and one write, only when one was crossed).
+  A quest is counted once: a later report starts above its total.
+- **The live quests of a period** (`live`, one reusable felt per kind that carries its period, `pack_live`: the period, then up
+  to `MAX_LIVE` (5) entries of a task and a total) are computed from the kind's list by the period's first report that needs
+  them, whoever makes it, and kept; every other report of that period reads that one felt, and a later period's first report
+  that computes its own overwrites it (#1178's gas rule 3: no new key a period). A period with no live quest, or with more than `MAX_LIVE`, keeps
+  nothing: each report reads the list, so every live quest counts for every player (never the first five for some). A
+  listing's change clears the felt: the next report computes it again, and a quest completed before it was listed is not
+  counted (game-core's indexer counts what it sees; reported, the owner lists before the period starts).
+- quiver stays (event mode), as open point 1's default: its completion hook needs its storage mode, whose report cost is
+  "Cost" above (3.24M to 6.46M L2 gas). Against main, this change costs a game over +192,753 L2 gas with no quest listed
+  (the two lists read) and an attack's report +466,591 (the same, and the tutorial's slot written by a player's first
+  attack); with quests live, z78 and z79 below.
+- **`claim_milestone(kind, period, step)`**: `kind` 1 a day (`period` its day number), 2 a week (its week number, Monday 00:00
+  UTC from `WEEK_START`). Day: 3 done 10 Cobbles, 5 done 15; week: 3 done 50, 5 done 100. The claim reads the kind's one
+  slot (`MilestonePeriod`: `period`, `done` and `claimed`, a bit per step), keyed `(player_id, kind)` and reused. The slot
+  is written only when a report counts a quest done or a claim pays, so a later period replaces it at the first report
+  that completes a quest in that later period; a report that completes none (an attack of 0 stars, say) leaves it alone.
+  A period's milestones are therefore claimable until the player completes a quest of the same kind in a later period,
+  then refused (`'Missions: not reached'`, nothing done in a period the slot no longer holds). Refusals in game-core's
+  order: `'Missions: no milestone'`, `'Missions: milestone claimed'`, `'Missions: not reached'`. One call, the purse. A
+  day's milestone is the tutorial's step 7 (`Tutorial` port). `milestones(player_id, kind, period)` reads the slot (`MilestoneClaimed`).
+
+### The tutorial
+
+- **One slot per player** (`tutorials`, a `u16`): the steps claimed `[0, 8)` and the steps known completed `[8, 16)`.
+- **Where each fact lives**: step 2 (a Challenge game finished) is the record's lifetime games (`Games` port, no call);
+  steps 3 and 4 (an attack settled, won) are told by the attack's report and step 7 by the claim of a day's milestone
+  (`Tutorial` port), each written once in a life. Step 1 (a layout saved with a tile) is `Village`'s: `LayoutComponent`
+  keeps `saved`, written by the first save with a tile and never cleared, so a layout emptied later keeps the step
+  (`IFacts::facts`, a view of one slot). Steps 5, 6 and 8 (a chest opened, a tile bought, level 3) are `Account`'s. The
+  claim reads the facts it needs and does not know yet, and keeps them.
+- **The facts by views, at the claim.** #1191, proposal 3: "To add no call to those transactions, the claim of such a step
+  reads the fact where it lives (one view call at the claim, paid once in a player's life) rather than being told at each
+  action." A claim reads each fact it needs and does not know yet by its holder's view, `IFacts::facts`: `Village`'s (step
+  1's layout), `Account`'s (steps 5, 6 and 8), and keeps it. No call is added to `Village`'s or `Account`'s actions.
+- **The opening rule is game-core's** (`rules/tutorial.ts`: "the next step opens when the one before is completed, not
+  claimed, so a forgotten claim never blocks the player"; "an action done before its step opened counts";
+  `tutorialStepRefusal`): step `n` is claimable once it is not claimed and steps 1 to `n` are completed, with no earlier
+  step claimed (`test_tutorial_step_claimable_with_no_earlier_claim`).
+- **Calls.** `Account` is the purse too: its view and the credit are two calls at one address, read once (#1178's gas rule
+  8). A claim whose facts are known makes one call (the purse); one that needs one holder's facts, two. The first claim to
+  need both holders' facts (a step from 5 on, before any claim has read the layout) makes three, once in a player's life
+  (z89): parity with the opening rule takes precedence there over #1191's "a tutorial step's claim at most two"; a player
+  who claims in order (the client's path) never makes it.
+- **One write of the slot** (#1178's gas rule 1): the claim reads `tutorials` once, adds the facts read in memory, checks
+  the step, and writes the slot once: before the purse's call, or after `Account`'s view and credit (the deployment's own
+  purse, which makes no call, so nothing re-enters the claim first).
+- **`claim_tutorial_step(step)`**: step `n` needs steps 1 to `n` completed, whenever their action was done (the next step opens
+  on completion, not on the claim). Refusals in game-core's order: `'Tutorial: no step'`, `'Tutorial: step claimed'`,
+  `'Tutorial: step locked'`, `'Tutorial: step not done'`. 10, 10, 15, 15, 20, 20, 30 and 50 Cobbles, 170 in all
+  (`TutorialStepClaimed`). `tutorial(player_id)` returns the slot. The wiring: `set_village(village)` (once, the owner, never
+  zero; `VillageSet`); `Missions` must be a reporter of `Account`, as for every claim.
+- First Stone (`claim_tutorial`, task 10) is unchanged and apart.
+
+### Without the Challenge
+
+- `set_challenge_off(off)` (the owner; `ChallengeOffSet`) is the deployment's flag. With it, a week's credit pays the bonus
+  Cobbles (`BONUS_COBBLES`, 60, open point 2's default; `BonusClaimed`) instead of a free-game credit, and counts the PvP
+  weeklies; a day's credit is refused (`'Setup: no live quest'`: the day has no bonus since #869). Every other rule is the
+  same with or without it, and the Challenge's quests still count when it is there. `paved::tests::milestones` deploys no
+  `Challenge`.
+- Reported, not settled (game-core's rules): the tutorial's step 2 is a Challenge game and its step 7 a day's milestone, whose
+  dailies are the Challenge's, so without the Challenge a player cannot get past step 1.
+
+### The `Herald`'s Challenge mode
+
+- `Challenge`'s game over reports through `IHerald::report_outcome` with `MODE_CHALLENGE` (2): the tally of
+  `paved::quests::encode` in the outcome's low half. `Missions` builds the entries `report` took (a free game's, its
+  achievements only) and writes the same ledger. A game over makes one call (`Missions`) and the report makes none
+  (`test_herald_reports_a_challenge_game_with_no_call` runs it on a `Missions` with no purse). `report`, the entries built by
+  the caller, stays in the ABI for the tests and tools that use it; its removal is a mechanical follow-up (about 50 test
+  calls).
+
+### Measured (test profile, snforge 0.64.0; main `76aa8ada6` against this change)
+
+| Scenario | Main | This change |
+|---|---:|---:|
+| A closing move in its day, its game over reported, no quest listed (g) | 3,835,733 | 4,028,486 |
+| The same in a week (x) | 4,130,315 | 4,472,361 |
+| An attack's report, the player's first (z40) | 1,121,339 | 1,587,930 |
+| `Missions.report_outcome` of a Challenge game, 7 quests completed: live known (z78) / the day's first (z79) | | 2,858,491 / 4,554,117 |
+| `claim_milestone`, a day (z72, the tutorial's slot written) / a week (z73) | | 970,935 / 818,436 |
+| `claim_tutorial_step`, two calls (z74: `Account`'s view, the purse) / one call (z75) / three, once in a life (z89) | | 1,892,145 / 1,606,571 / 2,100,576 |
+| `list_quest` (z76) | | 1,544,720 |
+| A week's bonus with no `Challenge` (z77) | | 1,469,906 |
+| `set_village` (z80), `set_challenge_off` (z82) | | 299,640, 270,640 |
+| Views: `village` (z81), `challenge_off` (z83), `tutorial` (z84), `milestones` (z85) | | 128,970, 127,560, 154,673, 191,420 |
+| `Account.facts` (z86), `Village.facts` (z88) | | 332,944, 137,110 |
+
+Each has its ceiling in `contracts/tests/gas.cairo` (measured + 5 %).

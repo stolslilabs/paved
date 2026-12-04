@@ -582,6 +582,24 @@ call (its outcome carries both villages' new peaks); only a season's close keeps
 - **Gas** (test profile): start 26,127,222, a move 7,729,529, the end 15,654,996 (v1's replay: 245,468,090), a surrender
   3,118,820.
 
+## 15. Missions without the Challenge (B7, #1191)
+
+Two new components in `Missions`: `MilestoneComponent` (the quests done of a day and of a week, the milestones' claims) and
+`TutorialComponent` (the tutorial's eight steps); `MissionsComponent` gains the listed quests, the bonus Cobbles when the
+deployment has no `Challenge` (`set_challenge_off`) and the `Herald`'s Challenge mode. The pure rules are
+`contracts/src/missions/milestones.cairo` and `tutorial.cairo`. New ports: `Milestones` (a report that completes a quest counts
+it), `Tutorial` (a step's action told once), `Games` (the lifetime games), all three local in `Missions`; `Facts` remote
+(`Village`'s and `Account`'s facts, each by a view; `Account`'s with the credit at one address read once), so a step's claim
+makes two calls at most but once in a player's life (three: the first to need both holders' facts), and a milestone's one. Every new slot that resets by period carries its period (section 7's rule 3): a player's
+milestones are one slot a kind (`(player_id, kind)`), replaced by a later period's first quest done, and the live quests
+one felt a kind, replaced by a later period's first computation. `Challenge` reports its game over through the `Herald`
+(`MODE_CHALLENGE`, its tally), so the
+rows "a game over" and "claim a quest, a milestone" of section 5 hold as planned: one call each. The design, the parity and the
+measures are in `docs/architecture/quests.md`, "As built: milestones and the tutorial on chain".
+
+- **Sizes** (release CASM, main `76aa8ada6` against this change): `Missions` 37,222 -> 49,410 (60.3 % of the cap); `Account`
+  25,233 -> 25,735; `Village` 10,827 -> 11,168; `Challenge` 16,519 -> 16,234.
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its

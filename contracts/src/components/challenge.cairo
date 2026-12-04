@@ -44,7 +44,7 @@ pub mod ChallengeComponent {
     use paved::ports::mint::MintPort;
     use paved::ports::missions::MissionsPort;
     use paved::ports::purchase::PurchasePort;
-    use paved::quests::{achievement_entries, decode, is_free, quest_entries};
+    use paved::quests::{decode, is_free};
     use paved::systems::challenge::{
         CollectionSet, EconomySet, GuardianSet, MissionsSet, SpawnPaused, SpawnUnpaused, Wiring,
     };
@@ -381,40 +381,26 @@ pub mod ChallengeComponent {
 
         /// A game over (`over`, the tally of `paved::quests::encode`; 0 for a move that does not
         /// end the game, which reports nothing) makes one call to `Missions`, after the `GameOver`
-        /// is emitted: the progress of the caller of the move, who is the game's player (the
-        /// move reverted otherwise, `PlayableComponent`). Entries come from constants
-        /// (`paved::quests`), so the report cannot revert for its content. Its score is then
-        /// recorded by `Economy` (P-34). With no `Missions` or no `Economy` (a zero slot) the
-        /// move reverts.
+        /// is emitted: the tally of the caller of the move, who is the game's player (the move
+        /// reverted otherwise, `PlayableComponent`), through the `Herald` (#1191). `Missions`
+        /// builds its entries from constants (`paved::quests`), so the report cannot revert for
+        /// its content. Its score is then recorded by `Economy` (P-34). With no `Missions` or no
+        /// `Economy` (a zero slot) the move reverts.
         ///
-        /// A free game's game over (cobbles v1, 4.2) reports its achievement entries only, so no
-        /// quest progress and no day or week of the ledger, and is not recorded by `Economy`,
-        /// which never sold it.
+        /// A free game's game over (cobbles v1, 4.2) reports its achievement entries only (the
+        /// tally's flag), so no quest progress and no day or week of the ledger, and is not
+        /// recorded by `Economy`, which never sold it.
         fn report(ref self: ComponentState<TContractState>, game_id: u32, over: u128) {
             if over != 0 {
                 let player_id: felt252 = get_caller_address().into();
-                let tally = decode(over, player_id);
                 let missions = self.missions_address();
                 let mut contract = self.get_contract_mut();
+                Missions::report(ref contract, missions, player_id, over);
                 if is_free(over) {
-                    Missions::report(
-                        ref contract,
-                        missions,
-                        player_id,
-                        array![].span(),
-                        achievement_entries(tally).span(),
-                    );
                     return;
                 }
                 let economy = self.economy_address();
-                Missions::report(
-                    ref contract,
-                    missions,
-                    player_id,
-                    quest_entries(tally).span(),
-                    achievement_entries(tally).span(),
-                );
-                Purchase::record(ref contract, economy, game_id, tally.score);
+                Purchase::record(ref contract, economy, game_id, decode(over, player_id).score);
             }
         }
     }
