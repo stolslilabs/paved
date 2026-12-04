@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use paved_protocol::wire::social::{ErrorCode, LoginChallenge, Session, SocialConfig, SocialError};
@@ -47,8 +47,10 @@ impl Drop for TempFile {
 }
 
 /// The deployed accounts and their keys, as the tests set them; each judges a signature as OpenZeppelin's account does.
+/// `rotation` is a key set right after the next key is read (a rotation between a login's two calls); `down` makes the
+/// node fail every key read.
 #[derive(Default)]
-struct Chain(Mutex<HashMap<Felt, Felt>>);
+struct Chain(Mutex<HashMap<Felt, Felt>>, Mutex<Option<(Felt, Felt)>>, AtomicBool);
 
 impl Chain {
     fn key(&self, account: Felt) -> Option<Felt> {
@@ -64,7 +66,19 @@ impl Accounts for Chain {
 
     fn public_key(&self, account: Felt) -> Answer<'_, Felt> {
         let key = self.key(account);
-        Box::pin(async move { Ok(key) })
+        if let Some((account, key)) = self.1.lock().unwrap().take() {
+            self.0.lock().unwrap().insert(account, key);
+        }
+        let down = self.2.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if down {
+                return Err(paved_chain::Error::Transport {
+                    method: "starknet_call",
+                    kind: "connect",
+                });
+            }
+            Ok(key)
+        })
     }
 }
 
@@ -462,4 +476,43 @@ fn a_deployed_account_signs_in_through_its_contract_and_a_key_rotation_ends_its_
             (401, ErrorCode::Unauthenticated)
         );
     }
+}
+
+#[test]
+fn a_rotation_between_the_logins_two_calls_or_a_node_down_at_renewal_keeps_no_session_alive() {
+    let file = TempFile::new("races");
+    let (body, at) = signed(false);
+    let server = Server::start(&file, Arc::new(AtomicU64::new(at)));
+    let account = felt(&body["account"]);
+    let fixture: Value = serde_json::from_str(include_str!("../../../fixtures/typed-data.json")).unwrap();
+    let (key, other) = (
+        felt(&fixture["keys"][0]["publicKey"]),
+        felt(&fixture["keys"][1]["publicKey"]),
+    );
+
+    // The key is read, then rotates before the contract judges the signature: refused, no session on either key.
+    server.chain.0.lock().unwrap().insert(account, key);
+    *server.chain.1.lock().unwrap() = Some((account, other));
+    server.give(&body, at);
+    assert_eq!(refused(server.login(&body)), (401, ErrorCode::BadSignature));
+    // Already rotated when the key is read: the new key did not sign.
+    server.give(&body, at);
+    assert_eq!(refused(server.login(&body)), (401, ErrorCode::BadSignature));
+
+    // A session, then the node fails every key read: never renewed, it ends at its first expiry.
+    server.chain.0.lock().unwrap().insert(account, key);
+    server.give(&body, at);
+    let (status, answer) = server.login(&body);
+    assert_eq!(status, 200, "{answer}");
+    let token = serde_json::from_str::<Session>(&answer).unwrap().token;
+    server.chain.2.store(true, Ordering::SeqCst);
+    for step in 1..SESSION_TTL_S / SESSION_RENEW_EVERY_S {
+        server.at(at + step * SESSION_RENEW_EVERY_S);
+        assert!(server.runtime.block_on(server.social.player(&token)).is_ok());
+    }
+    server.at(at + SESSION_TTL_S);
+    assert_eq!(
+        refused(server.request("POST", "/v1/logout", Some(&token))),
+        (401, ErrorCode::Unauthenticated)
+    );
 }

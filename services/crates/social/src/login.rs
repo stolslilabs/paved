@@ -132,7 +132,10 @@ impl Social {
         self.start_session(account, key).await
     }
 
-    /// The key of `account` once `signature` over `hash` is its own.
+    /// The key of `account` once `signature` over `hash` is its own. A deployed account's key is read first and must
+    /// make the signature itself, besides the contract's `is_valid_signature`: the key a session keeps is the one that
+    /// signed, whatever rotation falls between the two calls (each on the latest block). An account that tells no key
+    /// (0, another class than OpenZeppelin's) is judged by its contract alone.
     async fn signer_key(
         &self,
         account: Felt,
@@ -142,33 +145,36 @@ impl Social {
     ) -> Result<Felt, Refusal> {
         let accounts = &self.inner.login.accounts;
         let bad = || Refusal::new(ErrorCode::BadSignature, "the signature is not the account's");
+        let Some(key) = accounts.public_key(account).await.map_err(unavailable)? else {
+            // Not deployed: the key sent must make both the signature and the account's counterfactual address.
+            return match public_key {
+                Some(key) if account_address(key) == account && verify(key, hash, &signature) => Ok(key),
+                _ => Err(bad()),
+            };
+        };
+        if key != Felt::ZERO && !verify(key, hash, &signature) {
+            return Err(bad());
+        }
         match accounts
             .is_valid_signature(account, hash, signature)
             .await
             .map_err(unavailable)?
         {
-            Some(true) => Ok(accounts
-                .public_key(account)
-                .await
-                .map_err(unavailable)?
-                .unwrap_or(Felt::ZERO)),
-            Some(false) => Err(bad()),
-            None => match public_key {
-                Some(key) if account_address(key) == account && verify(key, hash, &signature) => Ok(key),
-                _ => Err(bad()),
-            },
+            Some(true) => Ok(key),
+            _ => Err(bad()),
         }
     }
 
-    /// Whether `account`'s key is no longer `key` on the chain (a rotation). An account still undeployed keeps the key
-    /// it signed in with; a node that does not answer judges nothing (the next renewal asks again).
-    pub(crate) async fn key_rotated(&self, account: Felt, key: Felt) -> bool {
+    /// Whether `account`'s key is still `key` on the chain: `Some(false)` after a rotation, `None` when the node does
+    /// not answer (the session is then not renewed: it keeps its expiry, and the next use asks again). An account still
+    /// undeployed keeps the key it signed in with.
+    pub(crate) async fn key_kept(&self, account: Felt, key: Felt) -> Option<bool> {
         match self.inner.login.accounts.public_key(account).await {
-            Ok(Some(now)) => now != key,
-            Ok(None) => false,
+            Ok(Some(now)) => Some(now == key),
+            Ok(None) => Some(true),
             Err(e) => {
-                tracing::warn!(error = %e, "the key's check at renewal failed");
-                false
+                tracing::warn!(error = %e, "the key's check at renewal failed: the session is not renewed");
+                None
             }
         }
     }

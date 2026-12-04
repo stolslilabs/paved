@@ -56,7 +56,8 @@ impl Social {
     }
 
     /// The player of `token`'s open session, renewing it when its last renewal is `SESSION_RENEW_EVERY_S` old or more,
-    /// unless the account's key changed since the login: then the account's sessions end.
+    /// once the account's key is read on the chain: a changed key ends the account's sessions, a key that cannot be read
+    /// leaves the session to its expiry.
     pub async fn player(&self, token: &str) -> Result<Player, Refusal> {
         let refused = || Refusal::new(ErrorCode::Unauthenticated, "no session, or it ended: sign in");
         if !well_formed(token) {
@@ -69,7 +70,8 @@ impl Social {
             .await?
             .ok_or_else(refused)?;
         if session.expires_at + SESSION_RENEW_EVERY_S <= now + SESSION_TTL_S {
-            if self.key_rotated(session.account, session.public_key).await {
+            let kept = self.key_kept(session.account, session.public_key).await;
+            if kept == Some(false) {
                 let account = session.account;
                 let ended = self.db(move |store| store.end_sessions_of(account)).await?;
                 tracing::info!(ended, "a rotated key ended its account's sessions");
@@ -78,9 +80,11 @@ impl Social {
                     "the account's key changed: sign in again",
                 ));
             }
-            let owned = token.to_owned();
-            self.db(move |store| store.renew_session(&owned, now, now + SESSION_TTL_S))
-                .await?;
+            if kept == Some(true) {
+                let owned = token.to_owned();
+                self.db(move |store| store.renew_session(&owned, now, now + SESSION_TTL_S))
+                    .await?;
+            }
         }
         Ok(Player {
             account: session.account,
