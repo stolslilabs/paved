@@ -210,17 +210,20 @@ function follow() {
     block: (g, t) => blockPlayer(g, "0xa", t, 2),
     unblock: (g, t) => unblockPlayer(g, "0xa", t),
   };
-  const cases = Object.keys(graphs).flatMap((graph) =>
-    Object.entries(writes).flatMap(([write, run]) =>
+  // Each graph is built once (the writes return a new graph, never change theirs), and its filler left out by identity.
+  const cases = Object.entries(graphs).flatMap(([graph, pairs]) => {
+    const before = graphOf(pairs);
+    const filler = new Set(before.follows.slice(0, pairs.filler));
+    return Object.entries(writes).flatMap(([write, run]) =>
       ["0xb", "0xc", "0xa", "0x0A"].map((target) => {
-        const answer = run(graphOf(graphs[graph]!), target);
-        const after = answer.ok ? answer.graph : graphOf(graphs[graph]!);
-        const kept = after.follows.filter((f) => !(f.follower === "0xa" && BigInt(f.followed) >= 0x1000n)).map((f) => [f.follower, f.followed]);
+        const answer = run(before, target);
+        const after = answer.ok ? answer.graph : before;
+        const kept = after.follows.filter((f) => !filler.has(f)).map((f) => [f.follower, f.followed]);
         const blocks = after.blocks.map((b) => [b.blocker, b.blocked]);
         return { graph, write, target, refusal: answer.ok ? null : answer.reason, changed: answer.ok && answer.changed, follows: kept, blocks };
       }),
-    ),
-  );
+    );
+  });
   return { graphs, cases };
 }
 
