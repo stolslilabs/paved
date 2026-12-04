@@ -1,5 +1,6 @@
-//! The socket (#1233 parts 6 to 8): a guest reads the World only and no frame writes; each reader's events carry their
-//! own head; a deletion reaches every reader; a block stops its author's messages to the blocker at once, live and on a
+//! The socket (#1233 parts 6 to 9): a guest reads the World only and no frame writes; each reader's events carry their
+//! own head; a deletion reaches every reader; every socket reads the World's one broadcast, and one that leaves it and
+//! comes back gets each event once; a block stops its author's messages to the blocker at once, live and on a
 //! resume; a client cut off resumes with nothing missed and nothing twice, or is told to resync when the gap is too
 //! large; the session is checked again: the level, presence and its end.
 
@@ -144,6 +145,46 @@ fn a_guest_reads_the_world_only_and_each_player_gets_their_own_head() {
         (stranger.next()["error"]["code"].clone(), stranger.within()),
         (json!("unauthenticated"), None)
     );
+}
+
+#[test]
+fn every_socket_reads_the_worlds_broadcast_and_one_that_leaves_and_comes_back_gets_each_event_once() {
+    let file = TempFile::new("socket-fan-out");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (mut alice, bob) = (Writer::new(&server, 0, 2), Writer::new(&server, 1, 5));
+    let world = json!({ "type": "subscribe", "conversation": "world" });
+    let mut readers: Vec<Client> = (0..20).map(|_| Client::open(&server, &[world.clone()])).collect();
+    let (mut bobs, _) = Client::player(&server, &bob.token, None);
+    readers.iter_mut().for_each(|reader| assert_eq!(reader.next()["type"], "subscribed"));
+    let one = alice.write(&server, "one", 0).id;
+    for reader in readers.iter_mut().chain([&mut bobs]) {
+        assert_eq!(kind_seq(&reader.next()), ("message", 1));
+    }
+
+    // Bob leaves the World: nothing reaches him, the other readers go on.
+    bobs.send(&json!({ "type": "unsubscribe", "conversation": "world" }));
+    assert_eq!(bobs.within_for(Duration::from_millis(300)), None);
+    server.at(START + 10);
+    alice.write(&server, "two", 0);
+    delete(&server, &alice, &one);
+    assert_eq!(bobs.within_for(Duration::from_millis(300)), None);
+    for reader in &mut readers {
+        assert_eq!([reader.next(), reader.next()].each_ref().map(kind_seq), [("message", 2), ("deleted", 3)]);
+    }
+
+    // He comes back from where he left: what he missed, then live, each event once.
+    bobs.send(&json!({ "type": "subscribe", "conversation": "world", "after": 1 }));
+    let back = [bobs.next(), bobs.next(), bobs.next()];
+    assert_eq!(
+        back.each_ref().map(kind_seq),
+        [("subscribed", 1), ("message", 2), ("deleted", 3)]
+    );
+    server.at(START + 20);
+    alice.write(&server, "three", 0);
+    for reader in readers.iter_mut().chain([&mut bobs]) {
+        assert_eq!(kind_seq(&reader.next()), ("message", 4));
+        assert_eq!(reader.within_for(Duration::from_millis(100)), None);
+    }
 }
 
 #[test]

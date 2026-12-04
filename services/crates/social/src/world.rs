@@ -346,7 +346,7 @@ impl Social {
                     // The row as a guest is served it: each socket makes it its reader's.
                     let row = tx.query_row(&format!("{ROWS} AND id = ?2"), params!["", id], |r| row("", r))?;
                     tx.commit()?;
-                    hub.message(seq, row, next);
+                    hub.message(WORLD, seq, row, next);
                     Ok(Ok(id))
                 })
             })
@@ -401,7 +401,7 @@ impl Social {
                 )?;
                 let seq = events::record(&db, WORLD, id, true)?;
                 db.commit()?;
-                hub.deleted(seq, id, me);
+                hub.deleted(WORLD, seq, id, me);
                 Ok(Ok(()))
             })
         })
