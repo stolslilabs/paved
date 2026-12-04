@@ -6,6 +6,8 @@ import { cn } from "../../lib/utils";
 import { BLACK_OUTLINE } from "../elements/black-outline";
 import { GOLD_ACTION, GoldShine } from "../elements/gold-action";
 import { HudFrame } from "../elements/hud-frame";
+import { InlineError } from "../elements/inline-error";
+import { Notice } from "../elements/notice";
 import { EMPTY_STAR, PaintedStars } from "../elements/painted-stars";
 import { SectionTitle } from "../elements/section-title";
 import { planCode, type TileArt } from "../elements/tile-chip";
@@ -467,3 +469,28 @@ export function FirstStonePanel({ line, onClaim, claiming, error }: FirstStonePa
   );
 }
 
+/**
+ * The chain's Story progress while it opens nothing (#1192): being read, or a failed read with its message and Retry. No level
+ * the chain has not confirmed opens on the device's word meanwhile.
+ */
+export function StoryProgressState({ state }: { state: { kind: "loading" } | { kind: "error"; message: string; detail?: Parameters<typeof InlineError>[0]["detail"]; onRetry: () => void } }) {
+  if (state.kind === "loading") {
+    return (
+      <Notice title="Reading your progress" icon={<UiIcon name="lock" px={20} className="size-5" />}>
+        Your stars are being read from the chain.
+      </Notice>
+    );
+  }
+  return (
+    <InlineError
+      title="Your progress could not be read"
+      message={state.message}
+      detail={state.detail}
+      action={
+        <Button size="sm" onClick={state.onRetry}>
+          Retry
+        </Button>
+      }
+    />
+  );
+}
