@@ -14,8 +14,10 @@ pub const BONUS_COBBLES: u32 = 60;
 
 /// A player's day or week for its milestones, in one reusable slot a kind (key `(player_id,
 /// kind)`, #1178's gas rule 3: no new key a period): the period it holds, the quests done in it,
-/// counted by the reports that complete them, and the milestones claimed (bit `step`). A new
-/// period starts it again (`in_period`). Layout: `period` [0, 64) · `done` [64, 72) · `claimed`
+/// counted by the reports that complete them, and the milestones claimed (bit `step`). It is
+/// written only when a quest is counted or a milestone claimed: the first report of a later
+/// period that completes a quest starts it again (`in_period`), and until then the period it holds
+/// stays claimable. Layout: `period` [0, 64) · `done` [64, 72) · `claimed`
 /// [72, 80).
 #[derive(Copy, Drop, Debug, PartialEq, Serde, Default)]
 pub struct MilestonePeriod {

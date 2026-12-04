@@ -25,7 +25,7 @@ pub mod MilestoneComponent {
     pub struct Storage {
         /// A player's current day or week: the period, its quests done and its milestones
         /// claimed; written by the reports that complete a quest and by the claims. One slot a
-        /// kind, reused by the next period (no new key a day).
+        /// kind, reused by a later period's first quest done (no new key a day).
         pub periods: Map<(felt252, u8), MilestonePeriod>,
     }
 
@@ -73,7 +73,7 @@ pub mod MilestoneComponent {
         /// The caller claims milestone `step` of its day (`DAILY`) or week (`WEEKLY`) `period`,
         /// once: the quests done in it reach the milestone's count. One read of the kind's slot,
         /// one call (the purse); a day's milestone is the tutorial's step 7. A period the slot no
-        /// longer holds (a later one was reported) has nothing done.
+        /// longer holds (a later period's report completed a quest) has nothing done.
         fn claim(ref self: ComponentState<TContractState>, kind: u8, period: u64, step: u8) {
             let player_id: felt252 = get_caller_address().into();
             // [Check] A milestone, not claimed, reached: game-core's order

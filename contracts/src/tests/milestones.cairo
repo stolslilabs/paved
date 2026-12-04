@@ -308,8 +308,14 @@ fn test_the_next_period_reuses_the_slot() {
     // [Setup] 3 dailies done on day N, not claimed
     game(missions, T, 8, 0, 3);
     assert_eq!(view.milestones(PLAYER().into(), DAILY, DAY_N).done, 3);
-    // [Effect] A report on day N + 1: the kind's one slot now holds that day, 1 done
-    game(missions, T + DAY, 0, 0, 0);
+    // [Check] A report of day N + 1 that completes no quest (an attack of 0 stars, no PvP daily)
+    // leaves the slot alone: day N stays claimable
+    attack(missions, T + DAY, 0);
+    let held = view.milestones(PLAYER().into(), DAILY, DAY_N);
+    assert_eq!((held.period, held.done), (DAY_N, 3));
+    // [Effect] A report of day N + 1 that completes one (Daily Run): the kind's one slot now holds
+    // that day, 1 done
+    game(missions, T + DAY + 1, 0, 0, 0);
     let slot = view.milestones(PLAYER().into(), DAILY, DAY_N + 1);
     assert_eq!((slot.period, slot.done, slot.claimed), (DAY_N + 1, 1, 0));
     // [Check] Day N is no longer held: nothing done, its milestone not reached
@@ -318,6 +324,18 @@ fn test_the_next_period_reuses_the_slot() {
     expect_refused(safe(missions).claim_milestone(DAILY, DAY_N, 0), errors::NOT_REACHED);
     // [Check] The refused claim kept day N + 1's count
     assert_eq!(view.milestones(PLAYER().into(), DAILY, DAY_N + 1).done, 1);
+}
+
+/// The review's sequence for a week: 3 weeklies done in week N, then in week N + 1 an attack of 0
+/// stars that completes no weekly; week N's milestone still pays.
+#[test]
+fn test_a_report_that_completes_nothing_keeps_the_period_claimable() {
+    let (missions, account, _) = world();
+    game(missions, T, 30, 20000, 5);
+    assert_eq!(done(missions, WEEKLY, WEEK_N), 3);
+    attack(missions, T + WEEK, 0);
+    as_player(missions).claim_milestone(WEEKLY, WEEK_N, 0);
+    assert_eq!(cobbles(account), 50);
 }
 
 #[test]

@@ -591,7 +591,9 @@ deployment has no `Challenge` (`set_challenge_off`) and the `Herald`'s Challenge
 it), `Tutorial` (a step's action told once), `Games` (the lifetime games), all three local in `Missions`; `Facts` remote
 (`Village`'s facts by a view, `Account`'s with the claim's credit, `IFactsCredit::credit_facts`), so a step's claim makes at most
 two calls and a milestone's one. Every new slot that resets by period carries its period (section 7's rule 3): a player's
-milestones are one slot a kind (`(player_id, kind)`), the live quests one felt a kind, each overwritten by the next period. `Challenge` reports its game over through the `Herald` (`MODE_CHALLENGE`, its tally), so the
+milestones are one slot a kind (`(player_id, kind)`), replaced by a later period's first quest done, and the live quests
+one felt a kind, replaced by a later period's first computation. `Challenge` reports its game over through the `Herald`
+(`MODE_CHALLENGE`, its tally), so the
 rows "a game over" and "claim a quest, a milestone" of section 5 hold as planned: one call each. The design, the parity and the
 measures are in `docs/architecture/quests.md`, "As built: milestones and the tutorial on chain".
 

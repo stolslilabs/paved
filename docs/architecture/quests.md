@@ -645,8 +645,8 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
   A quest is counted once: a later report starts above its total.
 - **The live quests of a period** (`live`, one reusable felt per kind that carries its period, `pack_live`: the period, then up
   to `MAX_LIVE` (5) entries of a task and a total) are computed from the kind's list by the period's first report that needs
-  them, whoever makes it, and kept; every other report of that period reads that one felt, and the next period's first report
-  overwrites it (#1178's gas rule 3: no new key a period). A period with no live quest, or with more than `MAX_LIVE`, keeps
+  them, whoever makes it, and kept; every other report of that period reads that one felt, and a later period's first report
+  that computes its own overwrites it (#1178's gas rule 3: no new key a period). A period with no live quest, or with more than `MAX_LIVE`, keeps
   nothing: each report reads the list, so every live quest counts for every player (never the first five for some). A
   listing's change clears the felt: the next report computes it again, and a quest completed before it was listed is not
   counted (game-core's indexer counts what it sees; reported, the owner lists before the period starts).
@@ -656,11 +656,13 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
   attack); with quests live, z78 and z79 below.
 - **`claim_milestone(kind, period, step)`**: `kind` 1 a day (`period` its day number), 2 a week (its week number, Monday 00:00
   UTC from `WEEK_START`). Day: 3 done 10 Cobbles, 5 done 15; week: 3 done 50, 5 done 100. The claim reads the kind's one
-  slot (`MilestonePeriod`: `period`, `done` and `claimed`, a bit per step), keyed `(player_id, kind)` and reused: the first
-  report of a new period starts it again, so a period's milestones are claimable until the player's next report in a later
-  period, then refused (`'Missions: not reached'`, nothing done in a period the slot no longer holds). Refusals in
-  game-core's order: `'Missions: no milestone'`, `'Missions: milestone claimed'`, `'Missions: not reached'`. One call, the purse. A day's milestone is the tutorial's step 7
-  (`Tutorial` port). `milestones(player_id, kind, period)` reads the slot (`MilestoneClaimed`).
+  slot (`MilestonePeriod`: `period`, `done` and `claimed`, a bit per step), keyed `(player_id, kind)` and reused. The slot
+  is written only when a report counts a quest done or a claim pays, so a later period replaces it at the first report
+  that completes a quest in that later period; a report that completes none (an attack of 0 stars, say) leaves it alone.
+  A period's milestones are therefore claimable until the player completes a quest of the same kind in a later period,
+  then refused (`'Missions: not reached'`, nothing done in a period the slot no longer holds). Refusals in game-core's
+  order: `'Missions: no milestone'`, `'Missions: milestone claimed'`, `'Missions: not reached'`. One call, the purse. A
+  day's milestone is the tutorial's step 7 (`Tutorial` port). `milestones(player_id, kind, period)` reads the slot (`MilestoneClaimed`).
 
 ### The tutorial
 
@@ -675,6 +677,9 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
   (`IFactsCredit::credit_facts`, one call, a reporter only, the balance in the low 64 bits and the facts above): the check
   follows the call and reverts the whole claim when a step is short. `Village`'s is a view. A claim whose facts are known
   makes one call (the purse).
+- **One write of the slot** (#1178's gas rule 1): the claim reads `tutorials` once, changes it in memory and writes it once:
+  before the purse's call when no `Account` fact is needed, after `credit_facts` when one is (that entry point reads and
+  writes `Account`'s purse slot and makes no call, so nothing re-enters the claim in between).
 - **`claim_tutorial_step(step)`**: step `n` needs steps 1 to `n` completed, whenever their action was done (the next step opens
   on completion, not on the claim). Refusals in game-core's order: `'Tutorial: no step'`, `'Tutorial: step claimed'`,
   `'Tutorial: step locked'`, `'Tutorial: step not done'`. 10, 10, 15, 15, 20, 20, 30 and 50 Cobbles, 170 in all

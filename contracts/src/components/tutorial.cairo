@@ -84,11 +84,12 @@ pub mod TutorialComponent {
                 tutorial.reached = tutorial.reached | steps_of(facts);
             }
             let ask_account = need & ACCOUNT_STEPS & ~tutorial.reached != 0;
-            // [Effect] Claimed, before the call
             tutorial.claimed = claimed | step_bit(step);
-            self.tutorials.write(player_id, tutorial);
-            // [Interaction] The cobbles, to the purse, with `Account`'s facts when it holds one the
-            // claim needs; then the check, which reverts the whole claim
+            // The slot is written once (#1178's gas rule 1). With no `Account` fact to fetch:
+            // before the call (the purse), checks, effect, interaction. With one: after the call
+            // that returns the facts with the credit; `credit_facts` is `Account`'s, a
+            // reporter-only entry point that reads and writes the purse's slot and makes no call,
+            // so nothing re-enters this claim between the call and the write.
             let mut contract = self.get_contract_mut();
             let balance = if ask_account {
                 let (balance, facts) = Facts::credit_facts(ref contract, player_id, cobbles);
@@ -96,8 +97,11 @@ pub mod TutorialComponent {
                 self.tutorials.write(player_id, tutorial);
                 balance
             } else {
+                self.tutorials.write(player_id, tutorial);
                 Purse::credit(ref contract, player_id, cobbles)
             };
+            // [Check] Steps 1 to `step` completed: a refusal reverts the whole claim, the credit
+            // and the write included
             let refused = refusal(step, tutorial.reached, claimed);
             assert(refused == 0, refused);
             self.emit(TutorialStepClaimed { player_id, step, cobbles, balance });
