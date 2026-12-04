@@ -10,6 +10,7 @@
 #[starknet::component]
 pub mod LevelComponent {
     use paved::level::curve::{LEVEL_CAP, MAX_GRANT_XP, XP_ATTACK, XP_STORY, level_floor, level_of};
+    use paved::missions::tutorial::account_facts;
     use paved::ports::access::AccessPort;
     use paved::ports::ledger::LedgerPort;
     use paved::ports::spoils::Spoils;
@@ -99,6 +100,14 @@ pub mod LevelComponent {
                 level_floor(level + 1).try_into().unwrap()
             };
             PlayerLevel { xp, level, floor, next }
+        }
+
+        /// The tutorial's facts of `player_id` this contract holds (#1191, `IFacts`): a chest
+        /// opened (`opened`, the host's `ChestComponent`), a tile bought, the level.
+        #[inline(always)]
+        fn facts(self: @ComponentState<TContractState>, player_id: felt252, opened: u32) -> u32 {
+            let purse = Ledger::account(self.get_contract(), player_id);
+            account_facts(opened, purse.shop, purse.xp)
         }
     }
 }

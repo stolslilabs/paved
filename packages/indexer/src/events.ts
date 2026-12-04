@@ -552,6 +552,16 @@ export const IGNORED = [
   // The daily tile shop in Account (#1188): an offer bought into the inventory. No table reads it yet; its Cobbles are in the
   // `CobblesSpent` (reason `SHOP_TILE`) indexed with it. Known by name so that the strict decoder never halts on it.
   "TileBought",
+  // Missions without the Challenge (#1191, docs/architecture/quests.md): a quest listed with no Cobbles of its own, a
+  // milestone of a day or a week claimed, a tutorial step claimed, a week's bonus Cobbles (no Challenge), the owner's flag of
+  // a deployment with no Challenge and the Village the tutorial reads. No table reads them yet (the client reads
+  // `day_progress`, `week_progress` and `tutorial`). Known by name so that the strict decoder never halts on them.
+  "QuestListed",
+  "MilestoneClaimed",
+  "TutorialStepClaimed",
+  "BonusClaimed",
+  "ChallengeOffSet",
+  "VillageSet",
 ] as const;
 
 /**

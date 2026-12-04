@@ -12,8 +12,9 @@
 //! Storage, flat (a new contract): `estate` (the address of the `Estate` port's owner), `heads`
 //! (a saved layout's head, `village::packing::LayoutHead`, key `(player_id, slot)`), `tiles` (its
 //! packed tiles as sent, key `(player_id, slot, felt)`), `actives` (the active slot, key
-//! `player_id`; 0 until an activation). Saving over a slot rewrites its head and its felts; the
-//! felts past a shorter layout's are left, never read (the head counts the tiles).
+//! `player_id`; 0 until an activation), `saved` (a layout with a tile ever saved, the tutorial's
+//! fact, #1191). Saving over a slot rewrites its head and its felts; the felts past a shorter
+//! layout's are left, never read (the head counts the tiles).
 
 #[starknet::component]
 pub mod LayoutComponent {
@@ -21,6 +22,7 @@ pub mod LayoutComponent {
     use paved::estate::rules::{LAYOUT_SLOTS, slot_bit};
     use paved::ports::access::AccessPort;
     use paved::ports::estate::EstatePort;
+    use paved::ports::facts::FACT_LAYOUT_SAVED;
     use paved::ports::replay::ReplayPort;
     use paved::systems::village::Layout;
     use paved::village::errors;
@@ -41,6 +43,9 @@ pub mod LayoutComponent {
         pub tiles: Map<(felt252, u8, u8), felt252>,
         /// The active slot (key `player_id`).
         pub actives: Map<felt252, u8>,
+        /// Whether the player ever saved a layout with a tile (#1191, the tutorial's step 1):
+        /// written by the first such save, never cleared, so a layout emptied later keeps it.
+        pub saved: Map<felt252, bool>,
     }
 
     #[event]
@@ -136,6 +141,10 @@ pub mod LayoutComponent {
                 self.tiles.write((player_id, slot, index), *felt);
                 index += 1;
             }
+            // [Effect] The tutorial's fact, once in a life
+            if count != 0 && !self.saved.read(player_id) {
+                self.saved.write(player_id, true);
+            }
             let active = self.actives.read(player_id) == slot;
             self
                 .emit(
@@ -189,6 +198,16 @@ pub mod LayoutComponent {
         /// The active layout of `player_id`: what an attack faces (empty: none saved there).
         fn active_of(self: @ComponentState<TContractState>, player_id: felt252) -> Layout {
             self.layout_of(player_id, self.actives.read(player_id))
+        }
+
+        /// The tutorial's facts held here (#1191, `IFacts`): `FACT_LAYOUT_SAVED` once the player
+        /// has saved a layout with a tile placed, whatever its slots hold now. One read.
+        fn facts(self: @ComponentState<TContractState>, player_id: felt252) -> u32 {
+            if self.saved.read(player_id) {
+                FACT_LAYOUT_SAVED
+            } else {
+                0
+            }
         }
     }
 }

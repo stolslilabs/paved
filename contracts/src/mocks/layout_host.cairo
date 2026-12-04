@@ -15,6 +15,8 @@ pub trait ILayoutHostMock<TContractState> {
     fn activate_layout(ref self: TContractState, slot: u8);
     fn layout(self: @TContractState, player_id: felt252, slot: u8) -> Layout;
     fn active_layout(self: @TContractState, player_id: felt252) -> Layout;
+    /// The tutorial's facts (#1191, `IFacts::facts`).
+    fn facts(self: @TContractState, player_id: felt252) -> u32;
     // The local ports' knobs
     fn set_estate_of(ref self: TContractState, level: u8, slots: u8, bought: u8, page: felt252);
 }
@@ -76,6 +78,10 @@ pub mod LayoutHostMock {
 
         fn active_layout(self: @ContractState, player_id: felt252) -> Layout {
             self.layout.active_of(player_id)
+        }
+
+        fn facts(self: @ContractState, player_id: felt252) -> u32 {
+            self.layout.facts(player_id)
         }
 
         fn set_estate_of(ref self: ContractState, level: u8, slots: u8, bought: u8, page: felt252) {

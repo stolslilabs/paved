@@ -776,7 +776,9 @@ fn test_cobbles_claim_quest_refusals() {
 
 /// A weekly quest is claimed for its week; a week before a quest's start is not live.
 #[test]
-#[available_gas(l2_gas: 105796663)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 112,460,539 + 5 %.
+#[available_gas(l2_gas: 118083566)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_claim_weekly_quest() {
     let setup = fresh_setup();
@@ -893,7 +895,9 @@ fn complete_day(setup: ContractAddress, player: ContractAddress, day: u64) {
 }
 
 #[test]
-#[available_gas(l2_gas: 112137630)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 119,321,448 + 5 %.
+#[available_gas(l2_gas: 125287521)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_daily_credit_on_every_rotation() {
     let setup = fresh_setup();
@@ -934,7 +938,9 @@ fn test_cobbles_daily_credit_on_every_rotation() {
 /// Each live daily missing by one count fails the day's credit: Daily Run (no game cannot be),
 /// so the three rotating quests of day 14 (% 3 == 2: 7, 10, 13), one player each.
 #[test]
-#[available_gas(l2_gas: 109115843)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 112,283,904 + 5 %.
+#[available_gas(l2_gas: 117898100)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_daily_credit_missing_one_quest_by_one() {
     let setup = fresh_setup();
@@ -967,7 +973,9 @@ fn test_cobbles_daily_credit_needs_a_live_quest() {
 }
 
 #[test]
-#[available_gas(l2_gas: 111917207)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 118,266,632 + 5 %.
+#[available_gas(l2_gas: 124179964)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_weekly_credit() {
     let setup = fresh_setup();
@@ -1034,7 +1042,9 @@ fn test_cobbles_A1_no_cobble_minted_outside_a_claim() {
 /// (player, achievement), and the credit per (player, day) and (player, week); no path clears a
 /// bit. Another period, or another player, has its own bit.
 #[test]
-#[available_gas(l2_gas: 124926308)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 132,274,647 + 5 %.
+#[available_gas(l2_gas: 138888380)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_A2_no_double_claim() {
     let setup = fresh_setup();
@@ -1075,7 +1085,9 @@ fn test_cobbles_A2_no_double_claim() {
 /// ledger: a player cannot claim from another's progress, and a claim moves nothing between
 /// accounts.
 #[test]
-#[available_gas(l2_gas: 100234868)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 100,764,199 + 5 %.
+#[available_gas(l2_gas: 105802409)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_A3_no_transfer_path() {
     let setup = fresh_setup();
@@ -1097,7 +1109,9 @@ fn test_cobbles_A3_no_transfer_path() {
 /// A5: a credit falls only in `spend_credit`, by one, when positive, from an allowlisted reporter;
 /// it is earned only by a credit claim, once per period.
 #[test]
-#[available_gas(l2_gas: 104688398)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 108,522,822 + 5 %.
+#[available_gas(l2_gas: 113948964)]
 #[feature("safe_dispatcher")]
 fn test_cobbles_A5_a_credit_is_spent_once() {
     let setup = fresh_setup();
@@ -1501,8 +1515,8 @@ fn test_cobbles_report_pvp_by_a_reporter_only_and_saturates() {
     as_caller(setup, REPORTER());
     let four = OutcomeTrait::attack(4).pack();
     assert_eq!(error_of(herald.report_outcome(PLAYER().into(), four, 0)), 'Setup: invalid stars');
-    // #1190: a mode not built yet is refused
-    let other = Outcome { mode: 2, ..Default::default() }.pack();
+    // #1190: a mode not built yet is refused (2 is the Challenge's since #1191)
+    let other = Outcome { mode: 3, ..Default::default() }.pack();
     assert_eq!(error_of(herald.report_outcome(PLAYER().into(), other, 0)), 'Herald: invalid mode');
     stop_cheat_caller_address(setup);
     // Before week 0 there is no week: the day only
