@@ -1,4 +1,4 @@
-import type { EconomyClient, IndexerClient, PavedClient } from "@paved/chain";
+import type { EconomyClient, GameViews, IndexerClient, PavedClient, StoryViews } from "@paved/chain";
 import { MOCKED } from "../data/data-source";
 import type { DataSources, Purchases, Settlements, VaultWrites } from "../data/sources";
 
@@ -161,6 +161,9 @@ const MOCK_SOURCES: DataSources = {
 const CHAIN_SOURCES: DataSources = {
   views: lazyChain((c) => c.views),
   events: lazyChain((c) => c.events),
+  // Story on chain (#1192): `RpcGameViews`'s Story reads; a deployment without `Story` refuses them `not-configured`, and the
+  // Story hooks keep the device's progress then.
+  story: lazyChain((c) => c.views as GameViews & StoryViews),
   economy: lazyEconomy((c) => c.views),
   pool: lazyEconomy((c) => c.poolQuoter),
   indexer: lazyIndexer(),
