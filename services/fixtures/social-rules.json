@@ -184,7 +184,11 @@
       "ass",
       "darn it",
       "Éclair",
-      "spam"
+      "spam",
+      "σ",
+      "kit",
+      "ΐ",
+      "ﬆ"
     ],
     "normal": [
       {
@@ -218,6 +222,22 @@
       {
         "text": "ass·ass assass 🙂ass",
         "normal": "ass·ass assass 🙂ass"
+      },
+      {
+        "text": "ſpam ς Σ σ ϲ",
+        "normal": "ſpam ς Σ σ ϲ"
+      },
+      {
+        "text": "kit KIT kıt Kit",
+        "normal": "kit KIT kıt Kit"
+      },
+      {
+        "text": "ΐ ΐ ﬅ",
+        "normal": "ΐ ΐ ﬅ"
+      },
+      {
+        "text": "काspam spamा ⓐspam ⅷspam",
+        "normal": "काspam spamा ⓐspam ⅷspam"
       }
     ],
     "filter": [
@@ -252,6 +272,22 @@
       {
         "text": "ass·ass assass 🙂ass",
         "filtered": "•••·••• assass 🙂•••"
+      },
+      {
+        "text": "ſpam ς Σ σ ϲ",
+        "filtered": "••• ••• ••• ••• ϲ"
+      },
+      {
+        "text": "kit KIT kıt Kit",
+        "filtered": "••• ••• kıt •••"
+      },
+      {
+        "text": "ΐ ΐ ﬅ",
+        "filtered": "••• ••• •••"
+      },
+      {
+        "text": "काspam spamा ⓐspam ⅷspam",
+        "filtered": "का••• •••ा ⓐ••• ⅷspam"
       }
     ],
     "send": [

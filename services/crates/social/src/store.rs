@@ -15,7 +15,6 @@ use sha2::{Digest, Sha256};
 pub const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_sessions.sql"),
     include_str!("migrations/0002_challenges.sql"),
-    include_str!("migrations/0003_world.sql"),
 ];
 
 /// The version a file has once every migration is applied.
@@ -107,12 +106,12 @@ fn felt(text: String) -> rusqlite::Result<Felt> {
 }
 
 /// A time (seconds) as SQLite's integer.
-pub fn sql(time: u64) -> i64 {
+fn sql(time: u64) -> i64 {
     i64::try_from(time).unwrap_or(i64::MAX)
 }
 
 /// A stored time.
-pub fn time(value: i64) -> u64 {
+fn time(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 

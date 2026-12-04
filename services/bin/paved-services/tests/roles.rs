@@ -180,17 +180,7 @@ impl Drop for TempDb {
 
 fn health_then_sigterm(role: &str, expected: &[&str]) {
     let db = TempDb::new(role);
-    let (mut child, lines) = start(
-        role,
-        &[
-            "--social-db",
-            &db.0,
-            "--social-origin",
-            "http://social.test",
-            "--social-indexer",
-            "http://127.0.0.1:1",
-        ],
-    );
+    let (mut child, lines) = start(role, &["--social-db", &db.0, "--social-origin", "http://social.test"]);
     let mut log = Vec::new();
     let services = listening(&lines, expected.len(), &mut log);
     assert_eq!(services.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>(), expected);
@@ -285,12 +275,7 @@ fn a_database_it_cannot_open_stops_the_start_before_any_port() {
     let files = Files::new();
     let out = Command::new(env!("CARGO_BIN_EXE_paved-services"))
         .args(["--role", "social", "--port", "0", "--social-db", &db.0])
-        .args([
-            "--social-origin",
-            "http://social.test",
-            "--social-indexer",
-            "http://127.0.0.1:1",
-        ])
+        .args(["--social-origin", "http://social.test"])
         .args(files.args())
         .env("PAVED_RPC_URL", SECRET)
         .output()

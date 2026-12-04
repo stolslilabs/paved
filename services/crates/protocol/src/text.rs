@@ -3,6 +3,8 @@
 //! client runs the filter on an encrypted message after opening it. `services/fixtures/social-rules.json`'s `world`
 //! section holds game-core's answers, replayed by the social service's tests.
 
+use crate::text_tables::{FOLD, WORD};
+
 /// What the filter puts in place of a listed word (game-core's `CHAT_FILTER_MASK`).
 pub const FILTER_MASK: &str = "•••";
 
@@ -44,16 +46,16 @@ pub fn chat_length(text: &str) -> usize {
 
 /// A letter or a digit (`\p{L}` or `\p{N}`): a listed word is masked only where neither precedes nor follows it.
 fn word_char(c: char) -> bool {
-    c.is_alphabetic() || c.is_numeric()
+    let c = u32::from(c);
+    let at = WORD.partition_point(|(_, hi)| *hi < c);
+    WORD.get(at).is_some_and(|(lo, _)| *lo <= c)
 }
 
-/// A character as a case-insensitive match compares it (one lower-case character, or itself).
+/// A character as the case-insensitive match compares it: the least of the code points JavaScript's `/iu` takes as
+/// equal (its simple case folding: `ſ` is `s`, `ς` is `σ`, `ı` is only itself).
 fn fold(c: char) -> char {
-    let mut lower = c.to_lowercase();
-    match (lower.next(), lower.next()) {
-        (Some(l), None) => l,
-        _ => c,
-    }
+    let at = FOLD.binary_search_by_key(&u32::from(c), |(from, _)| *from);
+    at.ok().and_then(|at| char::from_u32(FOLD[at].1)).unwrap_or(c)
 }
 
 /// The text with each listed word, whatever its case and as a whole word ("class" is not "ass"), put as `FILTER_MASK`;
