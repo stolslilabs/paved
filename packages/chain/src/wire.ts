@@ -225,7 +225,7 @@ export type NameHolderAnswer = { name: string, player_id: string | null, source:
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */
-export type ErrorCode = "empty" | "too-long" | "level-low" | "too-fast" | "per-minute" | "repeat" | "not-in-guild" | "not-yours" | "blocking" | "blocked" | "declined" | "not-author" | "rank-not-above" | "deleted" | "self" | "reported-already" | "reason" | "not-a-request" | "not-found" | "limit" | "unknown-player" | "in-guild" | "member-already" | "name-length" | "name-chars" | "name-taken" | "description-length" | "emblem" | "join-type" | "requirements" | "full" | "crowns-low" | "open" | "by-request" | "invite-only" | "request-pending" | "no-request" | "message-length" | "rank" | "kick-cooldown" | "reason-length" | "top-rank" | "bottom-rank" | "leader-must-transfer" | "announcement-empty" | "announcement-length" | "invited-already" | "invite-expired" | "unauthenticated" | "chain-behind" | "chain-unavailable" | "invalid" | "rate-limited" | "no-key" | "epoch-taken" | "internal";
+export type ErrorCode = "empty" | "too-long" | "level-low" | "too-fast" | "per-minute" | "repeat" | "not-in-guild" | "not-yours" | "blocking" | "blocked" | "declined" | "not-author" | "rank-not-above" | "deleted" | "self" | "reported-already" | "reason" | "not-a-request" | "not-found" | "limit" | "unknown-player" | "in-guild" | "member-already" | "name-length" | "name-chars" | "name-taken" | "description-length" | "emblem" | "join-type" | "requirements" | "full" | "crowns-low" | "open" | "by-request" | "invite-only" | "request-pending" | "no-request" | "message-length" | "rank" | "kick-cooldown" | "reason-length" | "top-rank" | "bottom-rank" | "leader-must-transfer" | "announcement-empty" | "announcement-length" | "invited-already" | "invite-expired" | "unauthenticated" | "chain-behind" | "chain-unavailable" | "invalid" | "rate-limited" | "no-key" | "epoch-taken" | "internal" | "challenge-expired" | "challenge-unknown" | "wrong-origin" | "wrong-chain" | "bad-signature";
 
 /**
  * Every refusal of the social service (a 4xx or 5xx, and the socket's `error` frame): `code` is stable, `detail`
@@ -234,15 +234,15 @@ export type ErrorCode = "empty" | "too-long" | "level-low" | "too-fast" | "per-m
 export type SocialError = { code: ErrorCode, detail: string, retry_at?: number, };
 
 /**
- * `GET /v1/login`: the challenge to sign under `'Paved Social'` on `chain_id`.
+ * `POST /v1/session/challenge`: the challenge to sign under `'Paved Social'` on `chain_id`, once, before its expiry.
  */
 export type LoginChallenge = { chain_id: string, challenge: Login, };
 
 /**
- * `POST /v1/login`, answered with a `Session`: `public_key` only for an account not deployed yet (`social.md`
- * 5.3), checked against the counterfactual address.
+ * `POST /v1/session`, answered with a `Session`: `chain_id` the chain the client signed for; `public_key` only for an
+ * account not deployed yet (`social.md` 5.3), checked against the counterfactual address.
  */
-export type LoginRequest = { account: string, challenge: Login, signature: Signature, public_key?: string, };
+export type LoginRequest = { account: string, chain_id: string, challenge: Login, signature: Signature, public_key?: string, };
 
 /**
  * The bearer token, and its expiry (seconds), renewed while it is used. `POST /v1/logout` ends it.

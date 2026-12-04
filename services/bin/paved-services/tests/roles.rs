@@ -73,10 +73,10 @@ impl Drop for Files {
 
 fn start(role: &str, extra: &[&str]) -> (Running, Receiver<String>) {
     let files = Files::new();
-    let indexer = if role == "social" { Vec::new() } else { files.args() };
+    // The social service reads the chain's id from the deployment file too; it ignores the indexer's other flags.
     let mut child = Command::new(env!("CARGO_BIN_EXE_paved-services"))
         .args(["--role", role, "--host", "127.0.0.1", "--port", "0"])
-        .args(indexer)
+        .args(files.args())
         .args(extra)
         .env("PAVED_RPC_URL", SECRET)
         .stdout(Stdio::null())
@@ -180,7 +180,7 @@ impl Drop for TempDb {
 
 fn health_then_sigterm(role: &str, expected: &[&str]) {
     let db = TempDb::new(role);
-    let (mut child, lines) = start(role, &["--social-db", &db.0]);
+    let (mut child, lines) = start(role, &["--social-db", &db.0, "--social-origin", "http://social.test"]);
     let mut log = Vec::new();
     let services = listening(&lines, expected.len(), &mut log);
     assert_eq!(services.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>(), expected);
@@ -272,8 +272,12 @@ fn a_database_it_cannot_open_stops_the_start_before_any_port() {
         "a text file, not a SQLite database: the store refuses it\n".repeat(64),
     )
     .expect("written");
+    let files = Files::new();
     let out = Command::new(env!("CARGO_BIN_EXE_paved-services"))
         .args(["--role", "social", "--port", "0", "--social-db", &db.0])
+        .args(["--social-origin", "http://social.test"])
+        .args(files.args())
+        .env("PAVED_RPC_URL", SECRET)
         .output()
         .expect("runs");
     let stderr = String::from_utf8_lossy(&out.stderr);

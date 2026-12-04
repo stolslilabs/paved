@@ -12,7 +12,10 @@ use sha2::{Digest, Sha256};
 
 /// The migrations, in order: migration `n` (from 1) takes the file from version `n - 1` to `n` (`PRAGMA user_version`).
 /// A migration is never edited once merged; a change is a new one.
-pub const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_sessions.sql")];
+pub const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_sessions.sql"),
+    include_str!("migrations/0002_challenges.sql"),
+];
 
 /// The version a file has once every migration is applied.
 pub const VERSION: u32 = MIGRATIONS.len() as u32;
@@ -231,6 +234,37 @@ impl Store {
         })
     }
 
+    /// Ends every session of `account` (its key rotated); how many there were.
+    pub fn end_sessions_of(&self, account: Felt) -> Result<usize> {
+        self.write(|db| Ok(db.execute("DELETE FROM sessions WHERE account = ?1", [hex(account)])?))
+    }
+
+    /// Stores a challenge given at `now`, and drops the challenges expired by then.
+    pub fn create_challenge(&self, nonce: Felt, origin: &str, now: u64, expires_at: u64) -> Result<()> {
+        self.write(|db| {
+            let tx = db.transaction()?;
+            tx.execute("DELETE FROM challenges WHERE expires_at <= ?1", [sql(now)])?;
+            tx.execute(
+                "INSERT INTO challenges (nonce, origin, expires_at) VALUES (?1, ?2, ?3)",
+                params![hex(nonce), origin, sql(expires_at)],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    /// Takes the challenge given with exactly these `nonce`, `origin` and expiry, still open at `now`: whether there was
+    /// one. A challenge is taken once.
+    pub fn take_challenge(&self, nonce: Felt, origin: &str, expires_at: u64, now: u64) -> Result<bool> {
+        self.write(|db| {
+            let taken = db.execute(
+                "DELETE FROM challenges WHERE nonce = ?1 AND origin = ?2 AND expires_at = ?3 AND expires_at > ?4",
+                params![hex(nonce), origin, sql(expires_at), sql(now)],
+            )?;
+            Ok(taken > 0)
+        })
+    }
+
     /// Ends `token`'s session; whether there was one.
     pub fn end_session(&self, token: &str) -> Result<bool> {
         self.write(|db| Ok(db.execute("DELETE FROM sessions WHERE token_hash = ?1", [token_hash(token)])? > 0))
@@ -285,6 +319,8 @@ mod tests {
             assert_eq!(version(&file.0), VERSION, "from {from}");
             store.create_session("t", Felt::ONE, Felt::TWO, 10, 20).unwrap();
             assert!(store.session("t", 10).unwrap().is_some());
+            store.create_challenge(Felt::ONE, "o", 10, 20).unwrap();
+            assert!(store.take_challenge(Felt::ONE, "o", 20, 10).unwrap());
         }
     }
 
@@ -348,6 +384,10 @@ mod tests {
             .unwrap();
         assert_eq!(count, 1);
         assert!(store.end_session("token-c").unwrap());
+        store.create_session("token-d", account, key, 400, 500).unwrap();
+        store.create_session("token-e", Felt::TWO, key, 400, 500).unwrap();
+        assert_eq!(store.end_sessions_of(account).unwrap(), 1);
+        assert!(store.session("token-e", 400).unwrap().is_some());
         assert!(!store.end_session("token-c").unwrap());
         assert!(store.session("token-c", 400).unwrap().is_none());
     }

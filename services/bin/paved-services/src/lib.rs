@@ -4,13 +4,15 @@
 //!
 //! The configuration comes from the flags, each with an environment variable of the same meaning. The chain's RPC URL
 //! comes from the environment only (`PAVED_RPC_URL`; on a devnet, the deployment file's local node by default), and is
-//! never logged: it can carry a provider's key. The indexer's flags are those of `@paved/indexer`'s `run` and `rebuild`
+//! never logged: it can carry a provider's key. The social service reads the chain's id from `--deployment` too, and the
+//! node only for its login (`is_valid_signature`, an account's key). The indexer's flags are those of `@paved/indexer`'s `run` and `rebuild`
 //! (`packages/indexer/README.md`).
 
 use std::fmt;
 use std::future::{Future, IntoFuture};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -20,7 +22,8 @@ use paved_indexer::follow::{self, Depth, RANGE_SPAN};
 use paved_indexer::names::{DEFAULT_NAMES_URL, names_enabled};
 use paved_indexer::ratelimit::{DEFAULT_BURST, DEFAULT_RATE};
 use paved_indexer::{api, service};
-use paved_social::Social;
+use paved_protocol::Felt;
+use paved_social::{LoginSetup, Social, accounts};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -80,6 +83,10 @@ pub struct Args {
     /// created and migrated at start. Its data cannot be rebuilt: it is the file the backups copy.
     #[arg(long, env = "PAVED_SOCIAL_DB")]
     pub social_db: Option<PathBuf>,
+    /// The social service's origin as its clients reach it, `scheme://host[:port]` (required with `--role social` or
+    /// `all`): the login's challenge names it, so a challenge signed for another service is refused.
+    #[arg(long, env = "PAVED_SOCIAL_ORIGIN", value_parser = origin)]
+    pub social_origin: Option<String>,
     #[command(flatten)]
     pub indexer: IndexerArgs,
 }
@@ -87,7 +94,8 @@ pub struct Args {
 /// The indexer's flags (roles `indexer` and `all`), as `@paved/indexer`'s.
 #[derive(Debug, Clone, clap::Args)]
 pub struct IndexerArgs {
-    /// The deployment file followed (`contracts/deployments/<network>.json`): the addresses, the first block, the chain.
+    /// The deployment file followed (`contracts/deployments/<network>.json`): the addresses, the first block, the chain
+    /// (the social service's logins are signed for its chain).
     #[arg(long, env = "PAVED_DEPLOYMENT")]
     pub deployment: Option<PathBuf>,
     /// The indexer's SQLite file.
@@ -185,6 +193,7 @@ pub struct Config {
     pub rpc_url: Option<RpcUrl>,
     pub shutdown_grace: Duration,
     pub social_db: Option<PathBuf>,
+    pub social_origin: Option<String>,
     pub indexer: IndexerArgs,
 }
 
@@ -200,6 +209,9 @@ impl Config {
         }
         if args.social_db.is_none() && args.role != Role::Indexer {
             return Err("--social-db (PAVED_SOCIAL_DB) is required with --role social or all".into());
+        }
+        if args.social_origin.is_none() && args.role != Role::Indexer {
+            return Err("--social-origin (PAVED_SOCIAL_ORIGIN) is required with --role social or all".into());
         }
         let services = match args.role {
             Role::Indexer => vec![at(Role::Indexer, args.port.unwrap_or(INDEXER_PORT))],
@@ -221,8 +233,35 @@ impl Config {
             shutdown_grace: Duration::from_secs(args.shutdown_grace),
             rpc_url: rpc_url.filter(|u| !u.is_empty()).map(RpcUrl),
             social_db: args.social_db.clone().filter(|_| args.role != Role::Indexer),
+            social_origin: args.social_origin.clone(),
             indexer: args.indexer.clone(),
         })
+    }
+
+    /// The node's URL: the environment's, or the deployment file's local node on a devnet.
+    fn node(&self, deployment: &paved_chain::deployment::Deployment) -> Result<String, String> {
+        match &self.rpc_url {
+            Some(url) => Ok(url.expose().to_owned()),
+            None => Ok(default_rpc_url(deployment)
+                .ok_or(format!("no RPC URL: {RPC_URL_ENV}"))?
+                .to_owned()),
+        }
+    }
+
+    /// The social service's login when the process runs it: its origin, the deployment's chain, the node's accounts.
+    pub fn social_setup(&self) -> Result<Option<LoginSetup>, String> {
+        let Some(origin) = self.social_origin.clone().filter(|_| self.social_db.is_some()) else {
+            return Ok(None);
+        };
+        let path = self.indexer.deployment.as_ref().ok_or("--deployment is required")?;
+        let deployment = read_deployment(path).map_err(|e| e.to_string())?;
+        let chain_id = Felt::from_hex(&deployment.chain_id).map_err(|_| "the deployment's chain_id is not a felt")?;
+        let rpc = accounts::Rpc::new(&self.node(&deployment)?)?;
+        Ok(Some(LoginSetup {
+            origin,
+            chain_id,
+            accounts: Arc::new(rpc),
+        }))
     }
 
     /// The indexer's setup when the process runs one: its deployment file read, its node and its database named.
@@ -234,12 +273,7 @@ impl Config {
         let path = a.deployment.as_ref().ok_or("--deployment is required")?;
         let deployment = read_deployment(path).map_err(|e| e.to_string())?;
         let db = a.db.clone().ok_or("--db is required")?;
-        let rpc_url = match &self.rpc_url {
-            Some(url) => url.expose().to_owned(),
-            None => default_rpc_url(&deployment)
-                .ok_or(format!("no RPC URL: {RPC_URL_ENV}"))?
-                .to_owned(),
-        };
+        let rpc_url = self.node(&deployment)?;
         let names = names_enabled(&deployment.network, a.no_names, a.names).then(|| a.names_url.clone());
         if names
             .as_deref()
@@ -272,10 +306,11 @@ impl Config {
 }
 
 /// Binds every service, then serves until `shutdown` resolves; each server then finishes its requests in flight. The
-/// indexer (`indexer`, its setup) also follows the chain meanwhile.
+/// indexer (`indexer`, its setup) also follows the chain meanwhile; the social service checks its logins with `login`.
 pub async fn run(
     config: Config,
     mut indexer: Option<service::Setup>,
+    login: Option<LoginSetup>,
     shutdown: impl Future<Output = ()>,
 ) -> std::io::Result<()> {
     tracing::info!(
@@ -283,9 +318,9 @@ pub async fn run(
         "starting"
     );
     // The database first: a file refused (another service's, a newer version) stops the start before any port opens.
-    let social = match &config.social_db {
-        Some(path) => Some(Social::open(path).map_err(std::io::Error::other)?),
-        None => None,
+    let social = match (&config.social_db, login) {
+        (Some(path), Some(login)) => Some(Social::open(path, login).map_err(std::io::Error::other)?),
+        _ => None,
     };
     let (stop, stopped) = watch::channel(false);
     let mut servers = tokio::task::JoinSet::new();
@@ -358,6 +393,8 @@ fn settle(
 mod tests {
     use super::*;
 
+    const SOCIAL: [&str; 4] = ["--social-db", "s.sqlite", "--social-origin", "http://o"];
+
     fn args(argv: &[&str]) -> Args {
         Args::try_parse_from(std::iter::once("paved-services").chain(argv.iter().copied())).unwrap()
     }
@@ -368,7 +405,13 @@ mod tests {
 
     #[test]
     fn each_role_has_its_default_port() {
-        let c = |role| Config::new(&args(&["--role", role, "--social-db", "s.sqlite"]), None).unwrap();
+        let c = |role| {
+            Config::new(
+                &args(&["--role", role, "--social-db", "s.sqlite", "--social-origin", "http://o"]),
+                None,
+            )
+            .unwrap()
+        };
         assert_eq!(ports(&c("indexer")), [(Role::Indexer, 8787)]);
         assert_eq!(ports(&c("social")), [(Role::Social, 8788)]);
         assert_eq!(ports(&c("all")), [(Role::Indexer, 8787), (Role::Social, 8788)]);
@@ -376,8 +419,7 @@ mod tests {
 
     #[test]
     fn all_puts_the_social_service_after_the_port() {
-        let c =
-            |argv: &[&str]| ports(&Config::new(&args(&[argv, &["--social-db", "s.sqlite"]].concat()), None).unwrap());
+        let c = |argv: &[&str]| ports(&Config::new(&args(&[argv, &SOCIAL[..]].concat()), None).unwrap());
         assert_eq!(
             c(&["--role", "all", "--port", "9000"]),
             [(Role::Indexer, 9000), (Role::Social, 9001)]
@@ -390,7 +432,7 @@ mod tests {
             c(&["--role", "all", "--port", "9000", "--social-port", "7000"]),
             [(Role::Indexer, 9000), (Role::Social, 7000)]
         );
-        let db = ["--social-db", "s.sqlite"];
+        let db = SOCIAL;
         assert!(Config::new(&args(&[&["--role", "all", "--port", "65535"][..], &db].concat()), None).is_err());
         assert!(
             Config::new(
@@ -405,8 +447,12 @@ mod tests {
     fn the_social_service_needs_its_database_and_the_indexer_ignores_it() {
         assert!(Config::new(&args(&["--role", "social"]), None).is_err());
         assert!(Config::new(&args(&["--role", "all"]), None).is_err());
-        let social = Config::new(&args(&["--role", "social", "--social-db", "s.sqlite"]), None).unwrap();
+        assert!(Config::new(&args(&["--role", "social", "--social-db", "s.sqlite"]), None).is_err());
+        let social = Config::new(&args(&[&["--role", "social"][..], &SOCIAL].concat()), None).unwrap();
         assert_eq!(social.social_db, Some(PathBuf::from("s.sqlite")));
+        assert!(
+            Args::try_parse_from(["paved-services", "--role", "social", "--social-origin", "http://o/path"]).is_err()
+        );
         let indexer = Config::new(&args(&["--role", "indexer", "--social-db", "s.sqlite"]), None).unwrap();
         assert_eq!(indexer.social_db, None);
     }

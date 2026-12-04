@@ -122,6 +122,7 @@ fn a_refusal_is_its_code_and_a_detail() {
 fn a_login_carries_the_signed_challenge() {
     let request: LoginRequest = round_trip(json!({
         "account": "0x123",
+        "chain_id": "0x534e5f5345504f4c4941",
         "challenge": { "origin": "https://social.example", "nonce": "0x7", "expiry": "1700000300" },
         "signature": { "r": "0x1", "s": "0x2" },
     }));

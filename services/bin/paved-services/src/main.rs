@@ -17,8 +17,11 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let indexer = match config.indexer_setup() {
-        Ok(indexer) => indexer,
+    let setups = config
+        .indexer_setup()
+        .and_then(|indexer| Ok((indexer, config.social_setup()?)));
+    let (indexer, login) = match setups {
+        Ok(setups) => setups,
         Err(e) => {
             eprintln!("paved-services: {e}");
             return ExitCode::from(2);
@@ -37,7 +40,7 @@ async fn main() -> ExitCode {
             _ = tokio::signal::ctrl_c() => tracing::info!("SIGINT: stopping"),
         }
     };
-    match run(config, indexer, shutdown).await {
+    match run(config, indexer, login, shutdown).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("paved-services: {e}");

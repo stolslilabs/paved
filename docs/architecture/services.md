@@ -178,6 +178,14 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   (S1, #1231). Its schema moves by numbered migrations (`crates/social/src/migrations/`, `PRAGMA user_version`), applied
   in one transaction at start and never edited once merged; a file of another program (its `application_id` is not the
   service's) or of a newer version is refused before the ports open. One writer connection; the reads use a small pool.
+- The **social service's login** (S1 part 2, #1231) also needs `--social-origin` (`PAVED_SOCIAL_ORIGIN`), its origin as
+  the clients reach it, which each challenge names, and `--deployment`, whose `chain_id` the signatures are checked on; the
+  node is `PAVED_RPC_URL` (or the devnet file's local node), called only for a deployed account's `is_valid_signature` and
+  its key (`get_public_key`, at the login and at each session's renewal, at most every 10 minutes per player: a rotated key
+  ends the account's sessions; a key that cannot be read leaves the session to its expiry, unrenewed). The key a session
+  keeps is the one that made the login's signature. `POST /v1/session/challenge` gives a nonce for 5 minutes, kept in
+  the file and taken once; `POST /v1/session` trades the signed challenge for a session. Both count 20 a minute per client address. The units on
+  the host and their values are #1238's (the owner's act).
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in

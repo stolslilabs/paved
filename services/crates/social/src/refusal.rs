@@ -44,8 +44,11 @@ impl From<store::Error> for Refusal {
 /// The HTTP status of a code: the client reads the code, the status is for proxies and logs.
 pub fn status(code: &ErrorCode) -> StatusCode {
     match code {
-        ErrorCode::Unauthenticated => StatusCode::UNAUTHORIZED,
-        ErrorCode::Invalid => StatusCode::BAD_REQUEST,
+        ErrorCode::Unauthenticated
+        | ErrorCode::BadSignature
+        | ErrorCode::ChallengeExpired
+        | ErrorCode::ChallengeUnknown => StatusCode::UNAUTHORIZED,
+        ErrorCode::Invalid | ErrorCode::WrongOrigin | ErrorCode::WrongChain => StatusCode::BAD_REQUEST,
         ErrorCode::NotFound | ErrorCode::UnknownPlayer => StatusCode::NOT_FOUND,
         ErrorCode::RateLimited | ErrorCode::TooFast | ErrorCode::PerMinute => StatusCode::TOO_MANY_REQUESTS,
         ErrorCode::ChainUnavailable => StatusCode::SERVICE_UNAVAILABLE,
