@@ -7,7 +7,7 @@
 
 use paved_protocol::wire::{chat::*, guild::*, indexer::*, players::*, social::*};
 use paved_protocol::{
-    Epoch, Felt, Invitation, JoinRequest, Login, Message, MessagingKey, Signature, U256, WorldMessage,
+    Epoch, Felt, Follow, Invitation, JoinRequest, Login, Message, MessagingKey, Signature, U256, WorldMessage,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -48,8 +48,8 @@ fn declaration() -> String {
         // The social service's: its frame, then the signed messages its requests carry, then its routes'.
         ErrorCode, SocialError, LoginChallenge, LoginRequest, Session, GuildRights, SocialConfig, WordList,
         Page<PublicProfile>, ClientFrame, ServerFrame,
-        Signature, U256, Login, WorldMessage, Message, Epoch, MessagingKey, JoinRequest, Invitation,
-        PublicProfile, PlayerQuery, FollowRow, FollowLists, FollowStatus, TargetRequest, PresenceSetting, ReportReason,
+        Signature, U256, Login, WorldMessage, Message, Epoch, MessagingKey, JoinRequest, Invitation, Follow,
+        PublicProfile, PlayerQuery, FollowRow, FollowLists, FollowStatus, FollowRequest, TargetRequest, PresenceSetting, ReportReason,
         RevealedMessage, ReportRequest,
         ChatKind, PrivateStanding, ChatAuthor, SealedEnvelope, ChatBody, ChatRow, ConversationSummary, ChatOverview,
         ConversationPage, ChatHead, WorldPost, SealedPost, AnswerRequest, KeyBinding, KeyBindings, Wrap, EpochRecord,
@@ -189,6 +189,11 @@ fn the_players_routes_carry_profiles_and_targets() {
     assert_eq!(lists.followers[0].profile.last_seen, None);
     round_trip::<Page<PublicProfile>>(json!({ "items": [profile("0x3")], "next": "c2" }));
     round_trip::<TargetRequest>(json!({ "target": "0x3" }));
+    let follow: FollowRequest = round_trip(json!({
+        "follow": { "follower": "0x1", "followed": "0x3", "at": "1800000000" },
+        "signature": { "r": "0x5", "s": "0x6" },
+    }));
+    assert_eq!(follow.follow.at, 1_800_000_000);
     let report: ReportRequest = round_trip(json!({
         "conversation": "dm:0x1:0x2", "message": "m7", "reason": "scam",
         "revealed": [{ "id": "m7", "text": "send me your key", "franking_key": "0xaa" }],

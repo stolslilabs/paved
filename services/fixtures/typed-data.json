@@ -70,6 +70,11 @@
       "domain": "Paved Guild",
       "encodedType": "\"Invitation\"(\"guild\":\"ContractAddress\",\"guild_id\":\"u128\",\"inviter\":\"ContractAddress\",\"invitee\":\"ContractAddress\",\"nonce\":\"u128\",\"expiry\":\"timestamp\")",
       "typeHash": "0x1c792de7edaaea4efa6db93a5dedd032b5d4405c6524adfc20afc101148ebe5"
+    },
+    "Follow": {
+      "domain": "Paved Social",
+      "encodedType": "\"Follow\"(\"follower\":\"ContractAddress\",\"followed\":\"ContractAddress\",\"at\":\"timestamp\")",
+      "typeHash": "0x52664d8ae2c09d5b7451fbcefa161194ff3f8bea287471ba4c11b7a9f7e1ac"
     }
   },
   "edgeSignatures": [
@@ -1136,6 +1141,122 @@
       "signature": {
         "r": "0x26ddcbc4607a7bcdc8a047255b2180964808f0a426ffad832a57e5ee9c56fff",
         "s": "0x1b83b84d3d755acd805957615968a267b80300106389ecee54dec3a4db52e92"
+      }
+    },
+    {
+      "key": 0,
+      "typedData": {
+        "types": {
+          "StarknetDomain": [
+            {
+              "name": "name",
+              "type": "shortstring"
+            },
+            {
+              "name": "version",
+              "type": "shortstring"
+            },
+            {
+              "name": "chainId",
+              "type": "shortstring"
+            },
+            {
+              "name": "revision",
+              "type": "shortstring"
+            }
+          ],
+          "Follow": [
+            {
+              "name": "follower",
+              "type": "ContractAddress"
+            },
+            {
+              "name": "followed",
+              "type": "ContractAddress"
+            },
+            {
+              "name": "at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        "primaryType": "Follow",
+        "domain": {
+          "name": "Paved Social",
+          "version": "1",
+          "chainId": "SN_SEPOLIA",
+          "revision": "1"
+        },
+        "message": {
+          "follower": "0x102b00701bf48a06074e18cb108efe9dc20b3c97367b182f2d97dc593f491dc",
+          "followed": "0xd17b1c22f2da250b982552d5140d724ea7f60c78ba83076d4133f00ea0260f",
+          "at": "1796112000"
+        }
+      },
+      "domainHash": "0x642a2f62fb6e5f1bc0565f974fe679c6a8ffd88e3d41da90aa103b630827374",
+      "structHash": "0x56409dd2b1752acb914cb91818124a48f8c3eebaa72829440876a1faa73637e",
+      "messageHash": "0x5aa652951af57b1190b9473651ac07ddb31597023a86070b427b833f05edefe",
+      "signature": {
+        "r": "0x604a97d6607a800c12d05a0e8783dda9ab376214d589467bda9a672bcc43a50",
+        "s": "0x2b610eabdc0c9083177c3f3837d9ed3c8b0c9b3ede7081a1f105311d3c9bf83"
+      }
+    },
+    {
+      "key": 1,
+      "typedData": {
+        "types": {
+          "StarknetDomain": [
+            {
+              "name": "name",
+              "type": "shortstring"
+            },
+            {
+              "name": "version",
+              "type": "shortstring"
+            },
+            {
+              "name": "chainId",
+              "type": "shortstring"
+            },
+            {
+              "name": "revision",
+              "type": "shortstring"
+            }
+          ],
+          "Follow": [
+            {
+              "name": "follower",
+              "type": "ContractAddress"
+            },
+            {
+              "name": "followed",
+              "type": "ContractAddress"
+            },
+            {
+              "name": "at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        "primaryType": "Follow",
+        "domain": {
+          "name": "Paved Social",
+          "version": "1",
+          "chainId": "0x50415645445f4c33",
+          "revision": "1"
+        },
+        "message": {
+          "follower": "0xd17b1c22f2da250b982552d5140d724ea7f60c78ba83076d4133f00ea0260f",
+          "followed": "0x102b00701bf48a06074e18cb108efe9dc20b3c97367b182f2d97dc593f491dc",
+          "at": "0"
+        }
+      },
+      "domainHash": "0x5d03ef07f1f55f96b3af3d6642132103e0d79f935e517bf7e4052acfcd37b5f",
+      "structHash": "0x3d435205eedbff66f545de20ecba8b59cda51e75e4547a180f47f679270de07",
+      "messageHash": "0x79bef1315909a851b342e6e505ac09173c2b791cfeb6d0be7c7bc05967f95dc",
+      "signature": {
+        "r": "0x4fdd4cc3d8dd76c97b52e59d471cd57381840d1464274c6873a6cf6bea944b3",
+        "s": "0x1bc10659dec175eba8ce78708eb5d0a2ce601528ae33523a66a4a1c8dddcab0"
       }
     },
     {
