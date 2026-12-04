@@ -198,3 +198,71 @@ fn presence_is_written_once_a_minute_and_hidden_on_request() {
     assert_eq!(presence(&alice), (200, r#"{"hidden":true}"#.into()));
     assert_eq!(refused(put("{}")), (400, ErrorCode::Invalid));
 }
+
+#[test]
+fn a_mute_hides_an_author_from_the_world_and_seen_followers_are_marked() {
+    let file = TempFile::new("mutes");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (a, b) = (Felt::from(0xa11ceu32), Felt::from(0xb0bu32));
+    let (alice, bob) = (server.session(a, Felt::ONE), server.session(b, Felt::TWO));
+    let rows = |me: &str| {
+        let page = server.request("GET", "/v1/conversations/world", Some(me)).1;
+        serde_json::from_str::<Value>(&page).unwrap()["messages"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let insert = "INSERT INTO messages (conversation, author, author_level, at, text, signed_at, counter, repeat_key) \
+        VALUES ('world', ?1, 2, 1, 'hi', 1, '1', zeroblob(32)) RETURNING id";
+    server.sql::<i64>(insert, vec![hex(b)]);
+
+    // A mute, twice (a no-op), hides Bob's message from Alice only; an unmute shows it again. Muting oneself is refused.
+    assert_eq!([0; 2].map(|_| server.write(&alice, "mute", b)), [204; 2]);
+    assert_eq!((rows(&alice), rows(&bob)), (0, 1));
+    assert_eq!([0; 2].map(|_| server.write(&alice, "unmute", b)), [204; 2]);
+    assert_eq!(rows(&alice), 1);
+    let target = json!({ "target": a.to_hex_string() }).to_string();
+    assert_eq!(
+        refused(server.send("POST", "/v1/me/mute", Some(&alice), &target)),
+        (422, ErrorCode::SelfTarget)
+    );
+
+    assert_eq!(server.request("POST", "/v1/me/followers/seen", Some(&alice)).0, 204);
+    let seen_at = "SELECT followers_seen_at FROM players WHERE account = ?1";
+    assert_eq!(server.sql::<i64>(seen_at, vec![hex(a)]), START as i64);
+}
+
+#[test]
+fn presence_is_served_unless_hidden_and_never_across_a_block() {
+    let file = TempFile::new("presence-read");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (a, b, c) = (Felt::from(0xa11ceu32), Felt::from(0xb0bu32), Felt::from(0xcu32));
+    let (alice, bob) = (server.session(a, Felt::ONE), server.session(b, Felt::TWO));
+    let seen = |viewer: Option<Felt>| {
+        let read = move |store: &Store| store.last_seen(viewer, a);
+        server.runtime.block_on(server.social.db(read)).unwrap()
+    };
+    assert_eq!(seen(Some(b)), None, "never seen");
+    server.request("GET", "/v1/me/presence", Some(&alice));
+    assert_eq!((seen(Some(b)), seen(None)), (Some(START), Some(START)));
+
+    // Hidden: served to no one. A block either way hides it from the other only.
+    let put = |hidden: bool| {
+        server.send(
+            "PUT",
+            "/v1/me/presence",
+            Some(&alice),
+            &format!(r#"{{"hidden":{hidden}}}"#),
+        )
+    };
+    assert_eq!(put(true).0, 204);
+    assert_eq!((seen(Some(b)), seen(None), seen(Some(a))), (None, None, None));
+    assert_eq!(put(false).0, 204);
+    assert_eq!(server.write(&bob, "block", a), 204);
+    assert_eq!((seen(Some(b)), seen(Some(c))), (None, Some(START)));
+    assert_eq!(
+        [server.write(&bob, "unblock", a), server.write(&alice, "block", b)],
+        [204; 2]
+    );
+    assert_eq!((seen(Some(b)), seen(Some(c))), (None, Some(START)));
+}
