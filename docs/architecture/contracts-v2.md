@@ -638,13 +638,17 @@ slots in `contracts/src/trial/`. The Puzzle's "as built" is `puzzle-mode.md`, se
 - **The engine**: `IEngine::start` takes a `Seeding` (the deck seed, the context, the end; the default for `Challenge`).
   `GameImpl::start_on(time, seed, deck_seed)` withdraws the deck's extra cards with the deck seed and keeps `seed` for the
   draws: game-core's `EngineConfig.deckSeed`. `expires_at` is the game's end when it has one, else its 24 h: a move at or after
-  a context's end is refused (`'Game: expired'`), a surrender never.
+  a context's end is refused (`'Game: expired'`), a surrender never. `ENGINE_VERSION` is `'PAVED_ENGINE_2'`: a host built for
+  the old `start` refuses the new class (`set_engine_class`), and a new host the old one.
 - **The port** (`ports/organiser.cairo`): `Organiser`, `enter(player, context, game_id) -> ends_at` and `record(player,
   context, game_id, score, time)`. `Trial` implements it by the context's kind: the Puzzle locally (`PuzzleComponent`, no
   call), any other kind by one call to the organiser of the kind's wiring (`set_organiser(kind, address)`; `IOrganiser`, its
   arguments in one felt each). A game that ends after its context's end is recorded nowhere: `record` is not called. The
   organiser answers the end, so `Trial` needs no calendar of its own: the Tournament and the Joust read theirs (`Schedulable`)
-  where they run. The A1 table's `enter(player, entry) -> felt252` (the game's seed) changed: the seed is `Trial`'s.
+  where they run. The A1 table's `enter(player, entry) -> felt252` (the game's seed) changed: the seed is `Trial`'s. The
+  record is part of the move that ends a game: an organiser whose `record` reverts, or a kind's organiser unset while its
+  games are open, blocks those games' last move and their surrender until the context's end (a surrender then records
+  nothing). An organiser must therefore never revert a `record`, and the owner changes a kind's organiser between contexts.
 - **No payment, no token, no mint, no report**: the Puzzle reports nothing to `Missions`, so its end makes no call.
 
 **Calls** (the row "start a Puzzle game; end one" of section 5 is as built: 0; 0): a Puzzle start, any move and a Puzzle end

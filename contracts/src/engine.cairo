@@ -31,8 +31,10 @@ use paved::types::orientation::Orientation;
 use paved::types::plan::Plan;
 
 /// What `Engine.version` answers. A host's owner sets the class only if it answers this
-/// (`EngineHostComponent::set_class`): a class hash of another class is refused.
-pub const ENGINE_VERSION: felt252 = 'PAVED_ENGINE_1';
+/// (`EngineHostComponent::set_class`): a class hash of another class is refused. 2 since #1193:
+/// `start` takes a `Seeding`, so a host built for version 1 cannot take this class, nor the
+/// reverse.
+pub const ENGINE_VERSION: felt252 = 'PAVED_ENGINE_2';
 
 /// The id of the first tile a board places before its moves (Story's and Arena's `PLACED_ID`).
 pub const PLACED_ID: u32 = 200;
