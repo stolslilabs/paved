@@ -12,6 +12,7 @@ import { buyParcelCall, foundVillageCall, type VillageCell, type VillageViews } 
 import { claimRewardCall, openRewardCalls, type RewardClaim } from "./rewards";
 import { nextCalls, searchCalls, type PvpViews } from "./matchmaker";
 import { playCall, playCalls, startAttackCalls, surrenderCall, type AttackPlay } from "./arena";
+import { submitRunCall, type StoryRunRequest } from "./story";
 
 export interface Call {
   contractAddress: string;
@@ -733,6 +734,24 @@ export class PavedWriter {
       return Promise.reject(new WriteError("No Missions contract in this deployment: the tutorial cannot be claimed"));
     }
     return this.send("Missions", [this.call("Missions", "claim_tutorial", [])]);
+  }
+
+  /**
+   * A finished Story run (#1192): `Story.submit_run(campaign_id, level_index, moves)`, which replays it, keeps the best stars and
+   * grants the stars gained their XP and the level's chest on its first 3 stars (`storyRunOf` reads its `RunSubmitted`). An
+   * illegal move or a locked level reverts. Without a Story address nothing is sent.
+   */
+  submitStoryRun(run: StoryRunRequest): Promise<WriteResult> {
+    if (!this.options.deployment.addresses.Story) {
+      return Promise.reject(new WriteError("No Story contract in this deployment: the run stays on this device"));
+    }
+    let call: Call;
+    try {
+      call = submitRunCall(this.options.deployment.addresses.Story, run);
+    } catch (error) {
+      return Promise.reject(new WriteError(error instanceof Error ? error.message : String(error)));
+    }
+    return this.send("Story", [call]);
   }
 
   /** `Missions.claim_quest(quest_id, period)`: a quest's Cobbles for its day (daily) or week (weekly) number. */

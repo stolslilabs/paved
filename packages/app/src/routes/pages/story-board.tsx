@@ -28,7 +28,7 @@ import { storyMeter } from "../../lib/score-meter";
 import { useFreeVillage, useFreeVillageWrites } from "../../data/free-village";
 import type { Slot } from "../../data/placement";
 import { useDataSources } from "../../data/sources";
-import { findLevel, levelPath, nextLevel, useDeckPresented, useStoryProgress, useStoryRun, useTutorialClaim, useTutorialClaimed } from "../../data/story";
+import { findLevel, levelPath, nextLevel, useDeckPresented, useStoryProgress, useStoryRun, useStorySubmit, useTutorialClaim, useTutorialClaimed, type StoryGrant } from "../../data/story";
 import { remainingOf } from "../../data/session-board";
 import { useAccount, type WalletState } from "../../wallet/wallet";
 import { errorDetail, useErrorDetail } from "../error-detail";
@@ -82,7 +82,7 @@ export function storyStarFills(result: { twoStars: number; target: number }, sco
   return [1, share(0, two), share(two, target)];
 }
 
-/** What the village side answered to a finished run (`reportStory`, #739): the chest it won and the XP it gave, or why it did not answer. */
+/** What a finished run was granted (`Story.submit_run` on chain, #1192; the mock's `reportStory`, #739): the chest it won and the XP it gave, or why it did not answer. */
 type StoryReportState =
   | { attempt: number; state: "pending" }
   | { attempt: number; state: "done"; chest: ChestRank | null; xp: number }
@@ -156,13 +156,24 @@ function StoryBoard({ campaign, level }: { campaign: StoryCampaign; level: Story
   const [previousBest, setPreviousBest] = useState<number | null>(null);
   const [previousStars, setPreviousStars] = useState(0);
   const recorded = useRef(-1);
-  // PvP v2 (#739, #741): a finished run is reported to the village side too (XP by the stars earned the first time, a chest on
-  // 3 stars the first time). The mock serves it in step 1; a source without the v2 writes (the chain before step 3) reports nothing.
+  // A finished run is sent for its spoils (XP by the stars earned the first time, a chest on 3 stars the first time): on chain the
+  // whole run, replayed by `Story.submit_run` (#1192); on the mock, its stars to the village side's report (#739, #741). A source
+  // with neither (no wallet) sends nothing.
   const sources = useDataSources();
   const me = sources.signer?.address ?? null;
   const v2 = useFreeVillageWrites(me);
-  const report = useRef<typeof v2.reportStory | null>(null);
-  report.current = v2.signer ? v2.reportStory : null;
+  const submit = useStorySubmit();
+  const report = useRef<((stars: number) => Promise<StoryGrant>) | null>(null);
+  report.current = submit
+    ? () => submit({ campaignId: campaign.id, levelIndex: level.id, moves: run.submission().moves })
+    : v2.signer
+      ? (stars) =>
+          v2.reportStory({ campaign: campaign.id, level: level.id, stars }).then((result) => {
+            const fields = result.events.find((e) => e.name === "StoryReported")?.fields;
+            const rank = fields?.chest;
+            return { chest: rank === "basic" || rank === "rare" || rank === "epic" ? rank : null, xp: Number(fields?.xp ?? 0) || 0 };
+          })
+      : null;
   const reporting = report.current !== null;
   // The report's answer for an attempt: the chest the run won (the report's `StoryReported`), opened on the end (END-CHEST, the owner's
   // ask of 2026-11-06: the Chests page gone), and the XP it gave (STORY-PAGE: the end's XP row, only from the report).
@@ -172,17 +183,12 @@ function StoryBoard({ campaign, level }: { campaign: StoryCampaign; level: Story
       const reportStory = report.current;
       if (!reportStory) return;
       setReported({ attempt: ran, state: "pending" });
-      reportStory({ campaign: campaign.id, level: level.id, stars }).then(
-        (result) => {
-          const fields = result.events.find((e) => e.name === "StoryReported")?.fields;
-          const rank = fields?.chest;
-          const chest = rank === "basic" || rank === "rare" || rank === "epic" ? rank : null;
-          setReported({ attempt: ran, state: "done", chest, xp: Number(fields?.xp ?? 0) || 0 });
-        },
+      reportStory(stars).then(
+        ({ chest, xp }) => setReported({ attempt: ran, state: "done", chest, xp }),
         (error: Error) => setReported({ attempt: ran, state: "failed", error }),
       );
     },
-    [campaign.id, level.id],
+    [],
   );
   const answer = reported?.attempt === attempt ? reported : null;
   const wonChest = answer?.state === "done" ? answer.chest : null;
