@@ -261,6 +261,19 @@ impl Writer {
         }
     }
 
+    /// A player of the private key `private` at `account`, with no session (the load measure's).
+    pub fn keyed(account: Felt, private: Felt) -> Writer {
+        let generator = ProjectivePoint::from_affine_unchecked(GENERATOR.x(), GENERATOR.y());
+        let key = (&generator * private).to_affine().unwrap().x();
+        Writer {
+            account,
+            key,
+            private,
+            token: String::new(),
+            counter: 0,
+        }
+    }
+
     /// Stark ECDSA, `s = k^-1 (hash + r * key) mod n`, with a nonce derived from the hash (the next one while `r` or
     /// `s^-1` is out of the range `protocol` takes).
     pub fn sign(&self, hash: Felt) -> Signature {
