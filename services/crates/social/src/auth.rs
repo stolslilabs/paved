@@ -1,7 +1,8 @@
 //! The authentication of a request (`social.md` 5.3, `services.md` 8): the session's token as a bearer header
 //! (`Authorization: Bearer <token>`), not a cookie, so the web and the Swift clients send it the same way. A route that
 //! takes a `Player` refuses a request with no open session (`unauthenticated`); a session used is renewed for a day, once
-//! the account's key is read again on the chain: a rotated key ends every session of the account (`social.md` 5.3).
+//! the account's key is read again on the chain: a rotated key ends every session of the account (`social.md` 5.3). An
+//! authenticated request is the player's activity: their presence is written (`presence`).
 
 use axum::extract::{FromRequestParts, OptionalFromRequestParts};
 use axum::http::header;
@@ -86,6 +87,7 @@ impl Social {
                     .await?;
             }
         }
+        self.seen(session.account).await?;
         Ok(Player {
             account: session.account,
             public_key: session.public_key,
