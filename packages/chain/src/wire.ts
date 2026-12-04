@@ -225,7 +225,7 @@ export type NameHolderAnswer = { name: string, player_id: string | null, source:
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */
-export type ErrorCode = "empty" | "too-long" | "level-low" | "too-fast" | "per-minute" | "repeat" | "not-in-guild" | "not-yours" | "blocking" | "blocked" | "declined" | "not-author" | "rank-not-above" | "deleted" | "self" | "reported-already" | "reason" | "not-a-request" | "not-found" | "limit" | "unknown-player" | "in-guild" | "member-already" | "name-length" | "name-chars" | "name-taken" | "description-length" | "emblem" | "join-type" | "requirements" | "full" | "crowns-low" | "open" | "by-request" | "invite-only" | "request-pending" | "no-request" | "message-length" | "rank" | "kick-cooldown" | "reason-length" | "top-rank" | "bottom-rank" | "leader-must-transfer" | "announcement-empty" | "announcement-length" | "invited-already" | "invite-expired" | "unauthenticated" | "chain-behind" | "chain-unavailable" | "invalid" | "rate-limited" | "no-key" | "epoch-taken";
+export type ErrorCode = "empty" | "too-long" | "level-low" | "too-fast" | "per-minute" | "repeat" | "not-in-guild" | "not-yours" | "blocking" | "blocked" | "declined" | "not-author" | "rank-not-above" | "deleted" | "self" | "reported-already" | "reason" | "not-a-request" | "not-found" | "limit" | "unknown-player" | "in-guild" | "member-already" | "name-length" | "name-chars" | "name-taken" | "description-length" | "emblem" | "join-type" | "requirements" | "full" | "crowns-low" | "open" | "by-request" | "invite-only" | "request-pending" | "no-request" | "message-length" | "rank" | "kick-cooldown" | "reason-length" | "top-rank" | "bottom-rank" | "leader-must-transfer" | "announcement-empty" | "announcement-length" | "invited-already" | "invite-expired" | "unauthenticated" | "chain-behind" | "chain-unavailable" | "invalid" | "rate-limited" | "no-key" | "epoch-taken" | "internal";
 
 /**
  * Every refusal of the social service (a 4xx or 5xx, and the socket's `error` frame): `code` is stable, `detail`
@@ -258,7 +258,11 @@ export type GuildRights = { invite: number, answer: number, post: number, kick: 
  * `GET /v1/config`: the figures a client draws with (`services.md` 5); lengths in characters, times in seconds;
  * a client reloads the word list (`GET /v1/words`) when `word_list_version` changes.
  */
-export type SocialConfig = { chat_message_max: number, chat_world_min_level: number, chat_world_interval_s: number, chat_world_per_minute: number, chat_interval_s: number, chat_page_size: number, follow_limit: number, guild_max_members: number, guild_name_min: number, guild_name_max: number, guild_description_max: number, guild_announcement_max: number, guild_request_message_max: number, guild_kick_reason_max: number, guild_kick_cooldown_s: number, guild_invite_ttl_s: number, guild_rights: GuildRights, online_window_s: number, word_list_version: number, };
+export type SocialConfig = { chat_message_max: number, chat_world_min_level: number, chat_world_interval_s: number, chat_world_per_minute: number, chat_interval_s: number, chat_page_size: number, follow_limit: number, guild_max_members: number, guild_name_min: number, guild_name_max: number, guild_description_max: number, guild_announcement_max: number, guild_request_message_max: number, guild_kick_reason_max: number, guild_kick_cooldown_s: number, guild_invite_ttl_s: number, guild_rights: GuildRights, online_window_s: number, word_list_version: number, 
+/**
+ * How long the service keeps a conversation's messages (`social.md` 5.2): the World's, a guild's, a private one's.
+ */
+chat_retention_world_s: number, chat_retention_guild_s: number, chat_retention_private_s: number, };
 
 /**
  * `GET /v1/words`: the word list the World's filter and the readers' clients apply, with its version.
