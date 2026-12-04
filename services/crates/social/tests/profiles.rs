@@ -1,5 +1,6 @@
-//! The profiles and the follow status (#1232 part 3), over HTTP on a graph written in the store: the indexer's facts
-//! beside the service's, presence never across a block, and the facts kept by head and time.
+//! The profiles, the follow status (#1232 part 3), the lists, the mutes and the suggestions (part 4), over HTTP on a
+//! graph written in the store: the indexer's facts beside the service's, presence never across a block, and the facts
+//! kept by head and time.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -10,8 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use common::{START, Server, TempFile, refused};
 use paved_protocol::Felt;
-use paved_protocol::wire::players::{FollowStatus, PublicProfile};
-use paved_protocol::wire::social::ErrorCode;
+use paved_protocol::wire::players::{FollowLists, FollowRow, FollowStatus, PublicProfile};
+use paved_protocol::wire::social::{ErrorCode, Page};
 use paved_social::levels::FACTS_KEPT_S;
 use paved_social::store::{Store, hex};
 
@@ -20,10 +21,11 @@ const B: u32 = 0xb;
 const C: u32 = 0xc;
 const D: u32 = 0xd;
 const E: u32 = 0xe;
+const F: u32 = 0xf;
 const G: u32 = 0x9;
 
-/// A's graph: friends with B, following C, followed by D, blocking E; B follows C, E and G. B was seen long ago, C
-/// lately, D hides their presence.
+/// A's graph: friends with B, following C, followed by D (new: after A last saw their followers), blocking E, muting F;
+/// B follows C, E and G. B was seen long ago, C lately, D hides their presence.
 fn graph(server: &Server) {
     let h = |n: u32| hex(Felt::from(n));
     let mut sql = Vec::new();
@@ -31,7 +33,7 @@ fn graph(server: &Server) {
         (A, B, 10),
         (B, A, 20),
         (A, C, 30),
-        (D, A, 40),
+        (D, A, START),
         (B, C, 1),
         (B, E, 1),
         (B, G, 1),
@@ -43,13 +45,19 @@ fn graph(server: &Server) {
         ));
     }
     sql.push(format!("INSERT INTO blocks VALUES ('{}', '{}', 50)", h(A), h(E)));
+    sql.push(format!("INSERT INTO mutes VALUES ('{}', '{}', 60)", h(A), h(F)));
+    let a_saw = format!("INSERT INTO players VALUES ('{}', 1, NULL, 0, {})", h(A), START - 5);
+    sql.push(a_saw);
     for (p, seen, hidden) in [
         (B, START - 1000, 0),
         (C, START - 10, 0),
         (D, START - 5, 1),
         (E, START, 0),
     ] {
-        sql.push(format!("INSERT INTO players VALUES ('{}', 1, {seen}, {hidden})", h(p)));
+        sql.push(format!(
+            "INSERT INTO players VALUES ('{}', 1, {seen}, {hidden}, 0)",
+            h(p)
+        ));
     }
     let run = move |store: &Store| store.write(|db| Ok(db.execute_batch(&sql.join(";"))?));
     server.runtime.block_on(server.social.db(run)).unwrap();
@@ -60,6 +68,60 @@ fn get(server: &Server, path: &str, token: Option<&str>) -> String {
     let (status, body) = server.request("GET", path, token);
     assert_eq!(status, 200, "{body}");
     body
+}
+
+fn addresses(profiles: impl IntoIterator<Item = PublicProfile>) -> Vec<String> {
+    profiles.into_iter().map(|p| p.address).collect()
+}
+
+#[test]
+fn the_lists_mutes_and_suggestions_are_the_players_own() {
+    let file = TempFile::new("profiles-lists");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    graph(&server);
+    let alice = server.session(Felt::from(A), Felt::ONE);
+    server.indexer.3.lock().unwrap().insert(Felt::from(B), "bob".into());
+    let h = |n: u32| hex(Felt::from(n));
+
+    let lists: FollowLists = serde_json::from_str(&get(&server, "/v1/me/follows", Some(&alice))).unwrap();
+    let rows = |list: &[FollowRow]| {
+        list.iter()
+            .map(|r| (r.profile.address.clone(), r.since, r.is_new, r.profile.last_seen))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows(&lists.friends), [(h(B), 20, false, Some(START - 1000))]);
+    // Online first (C), then the latest seen; a hidden presence is served as none, as across a block.
+    assert_eq!(
+        addresses(lists.following.iter().map(|r| r.profile.clone())),
+        [h(C), h(B)]
+    );
+    assert_eq!(
+        rows(&lists.followers),
+        [(h(B), 20, false, Some(START - 1000)), (h(D), START, true, None)]
+    );
+    assert_eq!(
+        (lists.new_followers, rows(&lists.blocked)),
+        (1, vec![(h(E), 50, false, None)])
+    );
+    let bob = &lists.friends[0].profile;
+    assert_eq!((bob.name.as_deref(), bob.level), (Some("bob"), 1));
+
+    let mutes: Page<PublicProfile> = serde_json::from_str(&get(&server, "/v1/me/mutes", Some(&alice))).unwrap();
+    assert_eq!(addresses(mutes.items), [h(F)]);
+    // The follower not followed back first, then the friends' follows; never one followed (C) or blocked (E).
+    let suggested: Page<PublicProfile> =
+        serde_json::from_str(&get(&server, "/v1/me/suggestions", Some(&alice))).unwrap();
+    assert_eq!(addresses(suggested.items), [h(D), h(G)]);
+
+    assert_eq!(server.request("POST", "/v1/me/followers/seen", Some(&alice)).0, 204);
+    let lists: FollowLists = serde_json::from_str(&get(&server, "/v1/me/follows", Some(&alice))).unwrap();
+    assert_eq!(
+        (lists.new_followers, lists.followers.iter().any(|r| r.is_new)),
+        (0, false)
+    );
+    for path in ["/v1/me/follows", "/v1/me/mutes", "/v1/me/suggestions"] {
+        assert_eq!(refused(server.request("GET", path, None)).0, 401, "{path}");
+    }
 }
 
 #[test]
@@ -155,11 +217,17 @@ fn a_profile_joins_the_indexers_facts_kept_by_head_and_time() {
         refused(server.request("GET", "/v1/players/zz", None)),
         (400, ErrorCode::Invalid)
     );
-    // The indexer down: a profile not kept cannot be served.
+    // The indexer down: a profile not kept cannot be served; the lists are, without the facts.
     server.indexer.1.store(true, Ordering::SeqCst);
     server.at(START + 2 * FACTS_KEPT_S);
     assert_eq!(
         refused(server.request("GET", &path(b), None)),
         (503, ErrorCode::ChainUnavailable)
+    );
+    let lists: FollowLists = serde_json::from_str(&get(&server, "/v1/me/follows", Some(&alice))).unwrap();
+    let bob = &lists.friends[0].profile;
+    assert_eq!(
+        (bob.name.as_deref(), bob.level, bob.last_seen),
+        (None, 0, Some(START - 1000))
     );
 }
