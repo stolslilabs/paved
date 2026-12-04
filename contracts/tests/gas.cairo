@@ -3067,12 +3067,14 @@ fn test_gas_z88_village_facts() {
 // a later start of a known player, t3 a move (a0's open move, measured on `Trial` and on
 // `Challenge`
 // in the same test), t4 a game's end in its day (a surrender: the order, the best, the lead), t5 a
-// claim of one day (one call, `Account`). Measured (test profile) + 5 %, rounded up.
-pub const CEILING_TRIAL_START_FIRST: u128 = 100000000;
-pub const CEILING_TRIAL_START: u128 = 100000000;
-pub const CEILING_TRIAL_MOVE: u128 = 100000000;
-pub const CEILING_TRIAL_END: u128 = 100000000;
-pub const CEILING_TRIAL_CLAIM: u128 = 100000000;
+// claim of one day (one call, `Account`). Measured by CI's "Test game" job (test profile, snforge
+// 0.64.0, PR #1275, 2026-12-04): t1 8,210,470, t2 7,830,644, t3 6,070,124 (`Challenge`'s same move
+// in that run 5,780,737), t4 2,035,829, t5 976,720; + 5 %, rounded up.
+pub const CEILING_TRIAL_START_FIRST: u128 = 8620994;
+pub const CEILING_TRIAL_START: u128 = 8222177;
+pub const CEILING_TRIAL_MOVE: u128 = 6373631;
+pub const CEILING_TRIAL_END: u128 = 2137621;
+pub const CEILING_TRIAL_CLAIM: u128 = 1025556;
 
 /// A Puzzle day of the gas tests and its context.
 const TRIAL_DAY: u32 = 20_400;

@@ -652,6 +652,27 @@ call no contract (the VRF apart); a claim makes one call for its batch (`Account
 start and an end of another kind make one call each (`IOrganiser`). `tests::trial` plays a Puzzle game with no `Account` and
 no organiser set, and shows each call with a mock organiser.
 
+- **Sizes** (release CASM, `scripts/class-sizes.sh`, main `988f7387f` against this change): `Trial` 19,167 (23.4 % of the
+  cap), 14,176 without the Puzzle (`PuzzleComponent` and its port branches out; measured, not merged), so the Puzzle costs
+  4,991; `Engine` 63,814 -> 64,932 (the seeded start, the config's high half); `Challenge` 16,234 -> 16,476 (the `Seeding`
+  it passes). `Challenge` was 69,494 before the `Engine` class: `Trial` is well under it, as the issue asks.
+- **Gas** (`contracts/tests/gas.cairo`, t1 to t5, test profile, measured by CI's "Test game" job of #1275; each ceiling the
+  figure + 5 %):
+
+  | Test | Entry point | L2 gas |
+  |---|---|---:|
+  | t1 | `start`, the day's first (the deck seed written, the player's id given) | 8,210,470 |
+  | t2 | `start`, a known player's next game | 7,830,644 |
+  | t3 | `build`, a0's open move (a road east of the starter, the queue drawn) | 6,070,124 |
+  | t3 | the same move on `Challenge`, same run | 5,780,737 |
+  | t4 | `surrender` of a game of 900 in its day (the order, the best, the lead) | 2,035,829 |
+  | t5 | `claim` of one day (one call to `Account`) | 976,720 |
+
+  A move of `Trial` makes no read or call that `Challenge`'s does not: both are one library call to `Engine`. The +289,387
+  (+5.0 %) of t3 most likely comes from the queue's draw, whose walk of the deck bitmap (`slot_card`) depends on the game's
+  deck and random, which differ between the two games; it is not proved here. The release figures were not measured: a
+  Cairo test run of this crate does not fit the build machine's memory rule.
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its
