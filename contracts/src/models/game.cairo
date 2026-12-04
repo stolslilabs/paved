@@ -110,6 +110,7 @@ pub impl GameImpl of GameTrait {
             queue: 0,
             context: 0,
             ends_at: 0,
+            boost: 0,
         }
     }
 
@@ -586,6 +587,7 @@ pub impl ZeroableGame of ZeroableGameTrait {
             queue: 0,
             context: 0,
             ends_at: 0,
+            boost: 0,
         }
     }
 

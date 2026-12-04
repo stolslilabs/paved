@@ -35,6 +35,9 @@ pub struct Game {
     /// The first second a seeded game takes no move (its context's end), from `GameConfig`; 0: the
     /// usual 24 h from its start (`GameImpl::expires_at`).
     pub ends_at: u64,
+    /// The structure a seeded game doubles (`paved::engine::BOOST_*`: 0 none, 1 roads, 2 cities;
+    /// a Joust's, #1193), from `GameConfig`; 0 for every other game.
+    pub boost: u8,
 }
 
 #[derive(Copy, Drop, Serde, Debug, PartialEq)]

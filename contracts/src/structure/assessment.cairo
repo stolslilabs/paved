@@ -16,6 +16,7 @@
 //! points are added, `Scored` is emitted with player 0 and points 0, and the closure counters still
 //! count the structure.
 
+use paved::engine::{BOOST_CITIES, BOOST_ROADS};
 use paved::events::{Event, Scored};
 use paved::helpers::multiplier::compute_multiplier;
 use paved::models::game::{Game, GameImpl};
@@ -34,7 +35,11 @@ pub fn score_generic(
     let points = if winner == 0 {
         0
     } else {
-        let points = structure_points(category, size, record);
+        let points = if game.boost == 0 {
+            structure_points(category, size, record)
+        } else {
+            boosted_points(game.boost, category, size, record)
+        };
         game.add_score(points);
         points
     };
@@ -71,6 +76,21 @@ pub fn structure_points(category: Category, size: u32, record: u64) -> u32 {
         return points;
     }
     points + marks * category.base_points()
+}
+
+/// The points of a closed road or city in a game with a boost (#1193, a Joust's; game-core's
+/// `EngineConfig.boost`): `BOOST_ROADS`, a road on the city's base points; `BOOST_CITIES`, a city's
+/// base points doubled; the marks' points (`structure_points` less the base) as in any game.
+fn boosted_points(boost: u8, category: Category, size: u32, record: u64) -> u32 {
+    let base = base_points(category, size);
+    let marks = structure_points(category, size, record) - base;
+    if boost == BOOST_ROADS && category == Category::Road {
+        return base_points(Category::City, size) + marks;
+    }
+    if boost == BOOST_CITIES && category == Category::City {
+        return 2 * base + marks;
+    }
+    base + marks
 }
 
 /// `size x base x bonus(size)`.

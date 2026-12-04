@@ -106,6 +106,7 @@ pub mod HostableComponent {
             };
             game.context = seeding.context;
             game.ends_at = seeding.ends_at;
+            game.boost = seeding.boost;
             let tile = game.start_on(time, seed, deck_seed);
 
             // [Effect] Store the starter tile, its refs and its page, from constants (G7a, C2)

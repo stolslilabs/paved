@@ -3,9 +3,11 @@
 // - `decks`: a day's deck from its deck seed: `[seed, 38 plans]`, the deck seed being `Poseidon(seed)` (a JSON number holds no felt),
 //   the plans those of `puzzleDeck`, the starter first;
 // - `games`: games of one day, each on the day's deck seed and its own random `Poseidon(game)`, every later tile `id` drawn from
-//   `Poseidon(random, "DRAW", id)` (`SeededChallenge`): `[day seed, game, n, (discard, orientation, x, y, plan, score) x n]`, each
-//   move a legal placement of the tile in hand (the first, the last or the middle one by game; a discard when none), the plan the
-//   tile in hand, the running score after it;
+//   `Poseidon(random, "DRAW", id)` (`SeededChallenge`): `[day seed, game, boost, n, (discard, orientation, x, y, plan, score) x n]`,
+//   each move a legal placement of the tile in hand (the first, the last or the middle one by game; a discard when none), the plan
+//   the tile in hand, the running score after it; `boost` 0 none, 1 roads, 2 cities (a Joust's, `EngineConfig.boost`): the
+//   Puzzle's three games, then the first again with each boost;
+// - `boosts`: `[week, boost]`, a Joust week's boost (`joustBoostOf`);
 // - `results`: the day's results in their completion order, `[player, score, second of the day]`, the games' scores and ties
 //   round them, then `winner`, the first of `rankPuzzle`.
 // Deterministic: run it again and the file is the same.
@@ -15,7 +17,8 @@
 import { writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CENTER } from "../src/engine";
+import { CENTER, type ScoreBoost } from "../src/engine";
+import { joustBoostOf } from "../src/joust";
 import { poseidon } from "../src/engine/draw";
 import { puzzleDeck, rankPuzzle } from "../src/puzzle";
 import { SeededChallenge } from "../src/sessions/seeded-challenge";
@@ -34,9 +37,13 @@ export const randomOf = (game: number): bigint => poseidon(game);
 /** The day's deck of a case, as plan codes. */
 export const deckOf = (seed: number): number[] => puzzleDeck(deckSeedOf(seed)).map((plan) => PLANS.indexOf(plan));
 
-/** Game `game` of the day of `seed`, played as the fixture plays it: the moves and the running score after each. */
-export function playGame(seed: number, game: number): number[] {
-  const session = new SeededChallenge(randomOf(game), 1n, deckSeedOf(seed));
+/** The contracts' code of a boost (`paved::engine::BOOST_*`). */
+export const BOOSTS: readonly (ScoreBoost | undefined)[] = [undefined, "roads", "cities"];
+
+/** Game `game` of the day of `seed` (with boost `boost`, a code of `BOOSTS`), played as the fixture plays it: the moves and the
+ * running score after each. */
+export function playGame(seed: number, game: number, boost = 0): number[] {
+  const session = new SeededChallenge(randomOf(game), 1n, deckSeedOf(seed), BOOSTS[boost]);
   const out: number[] = [];
   while (!session.over) {
     const hand = session.rules.hand!;
@@ -63,11 +70,14 @@ export const finalScore = (moves: readonly number[]): number => moves[moves.leng
 export function puzzleFixture() {
   const decks = [1, 2, 3].map((seed) => [seed, ...deckOf(seed)]);
   const day = 1;
-  const games = [11, 12, 13].map((game) => {
-    const moves = playGame(day, game);
-    return [day, game, moves.length / 6, ...moves];
-  });
+  const played = (game: number, boost: number) => {
+    const moves = playGame(day, game, boost);
+    return [day, game, boost, moves.length / 6, ...moves];
+  };
+  const games = [played(11, 0), played(12, 0), played(13, 0)];
   const scores = games.map((g) => finalScore(g));
+  const boosted = [played(11, 1), played(11, 2)];
+  const boosts = [2976, 2977, 2978, 2979].map((week) => [week, BOOSTS.indexOf(joustBoostOf(week))]);
   const best = Math.max(...scores);
   // The day: the three games' results, a tie with the best set later (ranks below it), a tie in the same second completed later,
   // a player's second result below their first, and a zero
@@ -81,7 +91,14 @@ export function puzzleFixture() {
     [6, 0, 600],
   ];
   const ranked = rankPuzzle(results.map(([player, score, at], order) => ({ player: player!, score: score!, at: at!, order: order + 1 })));
-  return { version: 1, decks: decks.flat(), games: games.flat(), results: results.flat(), winner: ranked[0]!.player };
+  return {
+    version: 1,
+    boosts: boosts.flat(),
+    decks: decks.flat(),
+    games: [...games, ...boosted].flat(),
+    results: results.flat(),
+    winner: ranked[0]!.player,
+  };
 }
 
 if (import.meta.main) {

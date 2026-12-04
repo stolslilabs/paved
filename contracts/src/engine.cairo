@@ -99,13 +99,23 @@ pub struct Replayed {
 /// What makes a played game a seeded one (#1193, `Trial`): the seed its deck's extra cards are
 /// withdrawn with (`GameImpl::start_on`; 0: the game's own seed, every game of `Challenge`), its
 /// context (`paved::trial::context`, kept in `GameConfig`) and the first second it takes no move
-/// (`GameImpl::expires_at`; 0: 24 h from its start). `Default`: none of it, a Challenge game.
+/// (`GameImpl::expires_at`; 0: 24 h from its start), and its boost. `Default`: none of it, a
+/// Challenge game.
 #[derive(Copy, Drop, Serde, Debug, PartialEq, Default)]
 pub struct Seeding {
     pub deck_seed: felt252,
     pub context: u64,
     pub ends_at: u64,
+    /// The structure the game doubles (`BOOST_*`, a Joust's): kept in `GameConfig`, read by the
+    /// scoring of every closed road and city (`structure::assessment::score_generic`).
+    pub boost: u8,
 }
+
+/// The boosts of a seeded game (game-core's `ScoreBoost`): none; `roads`, a closed road scores on
+/// the city's base points; `cities`, a closed city scores double.
+pub const BOOST_NONE: u8 = 0;
+pub const BOOST_ROADS: u8 = 1;
+pub const BOOST_CITIES: u8 = 2;
 
 /// Where the random of a move comes from (#645, D-30): `Given` by the host, which drew it before
 /// the move (none when the move does not draw), or `Drawn` by the engine from the host's VRF

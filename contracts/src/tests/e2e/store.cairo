@@ -51,6 +51,7 @@ fn test_store_round_trips_at_maximum_values() {
                 // #1193: a seeded game's context (48 bits) and end, all set
                 context: 0xffffffffffff,
                 ends_at: Bounded::MAX,
+                boost: Bounded::MAX,
             };
             store.set_game(game);
             assert_eq!(store.game(game.id), game);

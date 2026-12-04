@@ -39,6 +39,7 @@ const MASK_16: u128 = 0xffff;
 const MASK_24: u128 = 0xffffff;
 const MASK_32: u128 = 0xffffffff;
 const MASK_64: u128 = 0xffffffffffffffff;
+const MASK_48: u128 = 0xffffffffffff;
 
 /// Flag of a position that holds a wonder tile, above the 8 bits of the tile id.
 const POSITION_WONDER: u32 = 0x100;
@@ -188,7 +189,8 @@ pub impl StoreImpl of StoreTrait {
             queue: ((s.high / TWO_POW_112) & MASK_11).try_into().unwrap(),
             // [Info] A seeded game's (#1193): the high half of `GameConfig`, 0 in every other
             ends_at: (c.high & MASK_64).try_into().unwrap(),
-            context: (c.high / TWO_POW_64).try_into().unwrap(),
+            context: ((c.high / TWO_POW_64) & MASK_48).try_into().unwrap(),
+            boost: (c.high / TWO_POW_112).try_into().unwrap(),
         }
     }
 
@@ -308,13 +310,15 @@ pub impl StoreImpl of StoreTrait {
     }
 
     /// `GameConfig`: the player, the mode, the start time and the tile limit (the low half), and a
-    /// seeded game's end and context (#1193, the high half: `ends_at` in bits 128 to 192, the
-    /// context's 48 bits from 192). Written at spawn.
+    /// seeded game's end, context and boost (#1193, the high half: `ends_at` in bits 128 to 192,
+    /// the context's 48 bits from 192, the boost's 8 from 240). Written at spawn.
     fn set_game_config(self: Store, game: Game) {
         let low: u128 = game.mode.into()
             + game.start_time.into() * TWO_POW_8
             + game.tile_limit.into() * TWO_POW_72;
-        let high: u128 = game.ends_at.into() + game.context.into() * TWO_POW_64;
+        let high: u128 = game.ends_at.into()
+            + game.context.into() * TWO_POW_64
+            + game.boost.into() * TWO_POW_112;
         let b: felt252 = low.into() + high.into() * TWO_POW_128;
         storage().game_configs.entry(game.id).write(Slots2 { a: game.player_id, b });
     }
@@ -325,7 +329,7 @@ pub impl StoreImpl of StoreTrait {
         let config = storage().game_configs.entry(game_id).read();
         let c: u256 = config.b.into();
         let ends_at: u64 = (c.high & MASK_64).try_into().unwrap();
-        let context: u64 = (c.high / TWO_POW_64).try_into().unwrap();
+        let context: u64 = ((c.high / TWO_POW_64) & MASK_48).try_into().unwrap();
         (config.a, context, ends_at)
     }
 

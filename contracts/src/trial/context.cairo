@@ -1,13 +1,16 @@
 //! The context of a seeded game (#1193, `docs/architecture/contracts-v2.md`, section 17): the
 //! feature that runs it, its period and its round, packed in 48 bits of a `u64`. A context is what
-//! the games of one deck share: the Puzzle and its UTC day, the Joust and its day, the Tournament
-//! and its round. `Trial` keeps it in each game's `GameConfig` (`Game.context`).
+//! the games of one deck share: the Puzzle and its UTC day, the Joust and its day (its week and
+//! the day of its joust: `period` the week, `sub` the day), the Tournament and its round. `Trial`
+//! keeps it in each game's `GameConfig` (`Game.context`), with the boost of its kind (`boost_of`).
 //!
 //! Its deck seed is Poseidon(kind, period, sub, secret), the secret a VRF word drawn by the
 //! context's first start and written once: no deck is known before its context's first game.
 
 use core::hash::HashStateTrait;
 use core::poseidon::PoseidonTrait;
+use paved::engine::{BOOST_CITIES, BOOST_NONE, BOOST_ROADS};
+use paved::schedule::clock::variant;
 
 /// The kinds of a context: which organiser admits and records its games.
 pub const KIND_PUZZLE: u8 = 1;
@@ -57,9 +60,34 @@ pub fn deck_seed(context: Context, secret: felt252) -> felt252 {
         .finalize()
 }
 
+/// The structure a context's games double (`paved::engine::BOOST_*`), a parameter of its kind: a
+/// Joust's week doubles roads and cities in turn (game-core's `joustBoostOf(week)`: roads in an
+/// even week), every other kind none.
+pub fn boost_of(context: Context) -> u8 {
+    if context.kind != KIND_JOUST {
+        return BOOST_NONE;
+    }
+    if variant(context.period, 2) == 0 {
+        BOOST_ROADS
+    } else {
+        BOOST_CITIES
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Context, KIND_PUZZLE, KIND_TOURNAMENT, deck_seed, pack, unpack};
+    use paved::engine::{BOOST_CITIES, BOOST_NONE, BOOST_ROADS};
+    use super::{
+        Context, KIND_JOUST, KIND_PUZZLE, KIND_TOURNAMENT, boost_of, deck_seed, pack, unpack,
+    };
+
+    #[test]
+    fn test_only_a_joust_has_a_boost_roads_and_cities_in_turn() {
+        assert_eq!(boost_of(Context { kind: KIND_PUZZLE, period: 2_978, sub: 0 }), BOOST_NONE);
+        assert_eq!(boost_of(Context { kind: KIND_TOURNAMENT, period: 2_978, sub: 1 }), BOOST_NONE);
+        assert_eq!(boost_of(Context { kind: KIND_JOUST, period: 2_978, sub: 0 }), BOOST_ROADS);
+        assert_eq!(boost_of(Context { kind: KIND_JOUST, period: 2_979, sub: 2 }), BOOST_CITIES);
+    }
 
     #[test]
     fn test_context_round_trips() {

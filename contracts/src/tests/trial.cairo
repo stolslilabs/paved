@@ -25,7 +25,7 @@ use paved::systems::trial::{
 };
 use paved::tests::ledger::deploy_ledger;
 use paved::tests::setup::setup::{engine_class, next_tx, set_mock_vrf};
-use paved::trial::context::{Context, KIND_JOUST, KIND_PUZZLE, pack};
+use paved::trial::context::{Context, KIND_JOUST, KIND_PUZZLE, boost_of, pack};
 use paved::trial::puzzle::DAY_S;
 use paved::types::deck::{Deck, DeckImpl};
 use paved::types::mode::Mode;
@@ -156,6 +156,7 @@ fn cobbles_of(world: World, who: ContractAddress) -> u64 {
 
 #[derive(Drop, Serde)]
 struct PuzzleFixture {
+    boosts: Array<u32>,
     decks: Array<u32>,
     games: Array<u32>,
     results: Array<u32>,
@@ -235,8 +236,9 @@ fn hand_and_score(host: ContractAddress, game_id: u32) -> (u32, u32) {
 
 /// Each game of the fixture played on the engine (a host's library calls): the day's deck seed,
 /// the game's random `Poseidon(game)`, each tile `id` it queues from `Poseidon(random, 'DRAW',
-/// id)`: `[day seed, game, n, (discard, orientation, x, y, plan, score) x n]`, the plan in hand
-/// before each move and the running score after it, as game-core's.
+/// id)`, its boost (a Joust's: 1 roads, 2 cities): `[day seed, game, boost, n, (discard,
+/// orientation, x, y, plan, score) x n]`, the plan in hand before each move and the running score
+/// after it, as game-core's.
 #[test]
 fn test_parity_games_on_the_engine() {
     let fixture = fixture();
@@ -248,13 +250,14 @@ fn test_parity_games_on_the_engine() {
     while at < values.len() {
         let deck_seed = deck_seed_of(*values.at(at));
         let random = poseidon_hash_span(array![(*values.at(at + 1)).into()].span());
-        let n = *values.at(at + 2);
-        let seeding = Seeding { deck_seed, context: puzzle_of(DAY), ends_at: 0 };
+        let boost: u8 = (*values.at(at + 2)).try_into().unwrap();
+        let n = *values.at(at + 3);
+        let seeding = Seeding { deck_seed, context: puzzle_of(DAY), ends_at: 0, boost };
         let game_id = engine.start_seeded(random, seeding);
         let mut m: u32 = 0;
         let mut over: u128 = 0;
         while m != n {
-            let base = at + 3 + 6 * m;
+            let base = at + 4 + 6 * m;
             let (plan, _) = hand_and_score(host, game_id);
             assert_eq!(plan, *values.at(base + 4));
             // The tile the move queues: id 5 for the first move (the hand is tile 2)
@@ -280,10 +283,27 @@ fn test_parity_games_on_the_engine() {
             m += 1;
         }
         assert(over != 0, 'the game is over');
-        at += 3 + 6 * n;
+        at += 4 + 6 * n;
         cases += 1;
     }
-    assert_eq!(cases, 3);
+    assert_eq!(cases, 5);
+}
+
+/// A Joust week's boost (`[week, boost]`), game-core's `joustBoostOf`, whatever the day of the
+/// joust; no other kind has one.
+#[test]
+fn test_parity_joust_boosts() {
+    let values = fixture().boosts.span();
+    let mut at: u32 = 0;
+    while at < values.len() {
+        let week = *values.at(at);
+        let expected: u8 = (*values.at(at + 1)).try_into().unwrap();
+        assert_eq!(boost_of(Context { kind: KIND_JOUST, period: week, sub: 0 }), expected);
+        assert_eq!(boost_of(Context { kind: KIND_JOUST, period: week, sub: 2 }), expected);
+        assert_eq!(boost_of(Context { kind: KIND_PUZZLE, period: week, sub: 0 }), 0);
+        at += 2;
+    }
+    assert_eq!(values.len(), 8);
 }
 
 /// The day's results of the fixture played on `Trial`, in their completion order: each a game of
@@ -343,6 +363,7 @@ fn test_a_start_writes_the_deck_seed_once_and_plays_its_deck() {
             let (a, b) = (store.game(first), store.game(second));
             assert_eq!(a.mode, 4);
             assert_eq!(a.context, puzzle_of(DAY));
+            assert_eq!(a.boost, 0);
             assert_eq!(a.ends_at, (DAY.into() + 1) * DAY_S);
             // The deck bitmap before the draws: the context's
             let mut fresh = GameImpl::new(1, 0, Mode::Trial, 'PLAYER');
@@ -587,8 +608,15 @@ fn test_another_kind_enters_and_records_with_its_organiser() {
     let organiser = with_organiser(world, START + 1_000);
     let game_id = start(world, ALICE(), joust_of(DAY));
     assert_eq!(organiser.seen(), (1, pack_entry(joust_of(DAY), game_id), 0));
-    let ends_at = interact_with_state(world.trial, || StoreImpl::new().game(game_id).ends_at);
+    let (ends_at, boost) = interact_with_state(
+        world.trial, || {
+            let game = StoreImpl::new().game(game_id);
+            (game.ends_at, game.boost)
+        },
+    );
     assert_eq!(ends_at, START + 1_000);
+    // A Joust of an even week (`DAY`): roads
+    assert_eq!(boost, paved::engine::BOOST_ROADS);
     set_score(world, game_id, 700);
     surrender(world, ALICE(), game_id);
     let result = pack_result(joust_of(DAY), game_id, 700, START + 100);

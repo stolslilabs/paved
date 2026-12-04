@@ -3075,6 +3075,9 @@ pub const CEILING_TRIAL_START: u128 = 8222177;
 pub const CEILING_TRIAL_MOVE: u128 = 6373631;
 pub const CEILING_TRIAL_END: u128 = 2137621;
 pub const CEILING_TRIAL_CLAIM: u128 = 1025556;
+// t6, `discard` of the tile in hand (the queue drawn), the one entry point t1 to t5 left out (#1275
+// review). Measured by CI's "Test game" job + 5 %, rounded up.
+pub const CEILING_TRIAL_DISCARD: u128 = 100000000;
 
 /// A Puzzle day of the gas tests and its context.
 const TRIAL_DAY: u32 = 20_400;
@@ -3198,4 +3201,18 @@ fn test_gas_t5_trial_claim() {
     let gas = before - get_available_gas();
     stop_cheat_caller_address(trial);
     report("t5_trial_claim", gas, CEILING_TRIAL_CLAIM);
+}
+
+/// t6. A discard of the tile in hand on `Trial`, the game going on (the queue drawn).
+#[test]
+fn test_gas_t6_trial_discard() {
+    let (trial, _) = trial_world();
+    let (game_id, _) = trial_start(trial);
+    next_tx();
+    start_cheat_caller_address(trial, PLAYER());
+    let before = get_available_gas();
+    trial_of(trial).discard(game_id);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(trial);
+    report("t6_trial_discard", gas, CEILING_TRIAL_DISCARD);
 }

@@ -628,9 +628,15 @@ of a context, each game drawing them in its own order. `Trial` runs the three on
 slots in `contracts/src/trial/`. The Puzzle's "as built" is `puzzle-mode.md`, section 8.
 
 - **The context** (`trial/context.cairo`): `(kind, period, sub)` in 48 bits of a `u64`, kind 1 the Puzzle (period: the UTC
-  day, sub 0), 2 the Joust (its day), 3 the Tournament (its round). A start takes it (`start(context)`), and the game keeps it
-  in its `GameConfig` with its end, the high half of the config's felt (`Game.context`, `Game.ends_at`): a move reads nothing
-  more, and the Joust's boost (#1196, C4) is a parameter of the kind read from the same felt.
+  day, sub 0), 2 the Joust (its day: period its week, sub the day of its joust), 3 the Tournament (its round). A start takes
+  it (`start(context)`), and the game keeps it in its `GameConfig` with its end and its boost, the high half of the config's
+  felt (`Game.context`, `Game.ends_at`, `Game.boost`): a move reads nothing more.
+- **The Joust's boost** is a parameter of the context's kind (`trial/context.cairo`, `boost_of`): a Joust's week doubles
+  roads in an even week and cities in an odd one (game-core's `joustBoostOf`), any other kind nothing. The start writes it
+  with the context (`Seeding.boost`), and the engine's scoring of a closed road or city reads it from the game it loaded
+  (`structure::assessment::score_generic`): `roads`, a road on the city's base points; `cities`, a city's points doubled
+  (game-core's `EngineConfig.boost`). A game with no boost takes the scoring path it had. The parity fixture plays a game of
+  the day with each boost, and lists the boosts of four weeks.
 - **The secret**: the context's deck seed is Poseidon(kind, period, sub, secret), the secret the VRF word of the context's first
   start, and the seed is written once (`seeds[context]`). No deck is known before its context's first game; from then on it is
   public (`deck_seed(context)`), as the owner wants the Puzzle's. The first start draws once, as every start: the same word is
@@ -656,10 +662,10 @@ call no contract (the VRF apart); a claim makes one call for its batch (`Account
 start and an end of another kind make one call each (`IOrganiser`). `tests::trial` plays a Puzzle game with no `Account` and
 no organiser set, and shows each call with a mock organiser.
 
-- **Sizes** (release CASM, `scripts/class-sizes.sh`, main `988f7387f` against this change): `Trial` 19,167 (23.4 % of the
-  cap), 14,176 without the Puzzle (`PuzzleComponent` and its port branches out; measured, not merged), so the Puzzle costs
-  4,991; `Engine` 63,814 -> 64,932 (the seeded start, the config's high half); `Challenge` 16,234 -> 16,476 (the `Seeding`
-  it passes). `Challenge` was 69,494 before the `Engine` class: `Trial` is well under it, as the issue asks.
+- **Sizes** (release CASM, `scripts/class-sizes.sh`, main `988f7387f` against this change): `Trial` 19,304 (23.6 % of the
+  cap); before the boost it was 19,167, and 14,176 without the Puzzle (`PuzzleComponent` and its port branches out; measured,
+  not merged), so the Puzzle costs about 5,000; `Engine` 63,814 -> 65,973 (80.5 %: the seeded start and the config's high
+  half 1,118, the boost's scoring 1,041); `Challenge` 16,234 -> 16,562 (the `Seeding` it passes). `Challenge` was 69,494 before the `Engine` class: `Trial` is well under it, as the issue asks.
 - **Gas** (`contracts/tests/gas.cairo`, t1 to t5, test profile, measured by CI's "Test game" job of #1275; each ceiling the
   figure + 5 %):
 

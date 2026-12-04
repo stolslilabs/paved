@@ -24,14 +24,28 @@ describe("the Puzzle against the contracts' fixture", () => {
     const dealt: number[][] = [];
     let at = 0;
     while (at < fixture.games.length) {
-      const n = fixture.games[at + 2]!;
+      const n = fixture.games[at + 3]!;
       const plans = [deck[0]!];
-      for (let m = 0; m < n; m++) plans.push(fixture.games[at + 3 + 6 * m + 4]!);
+      for (let m = 0; m < n; m++) plans.push(fixture.games[at + 4 + 6 * m + 4]!);
       dealt.push(plans);
-      at += 3 + 6 * n;
+      at += 4 + 6 * n;
     }
-    expect(dealt).toHaveLength(3);
+    expect(dealt).toHaveLength(5);
     for (const plans of dealt) expect(sorted(plans)).toEqual(sorted(deck));
     expect(dealt[0]).not.toEqual(dealt[1]);
+  });
+
+  test("a boost changes the scores, not the deal", () => {
+    const finals: number[] = [];
+    let at = 0;
+    while (at < fixture.games.length) {
+      const n = fixture.games[at + 3]!;
+      finals.push(fixture.games[at + 4 + 6 * n - 1]!);
+      at += 4 + 6 * n;
+    }
+    // The first game, then it with roads and with cities: each boost scores more
+    expect(finals[3]).toBeGreaterThan(finals[0]!);
+    expect(finals[4]).toBeGreaterThan(finals[0]!);
+    expect(fixture.boosts).toEqual([2976, 1, 2977, 2, 2978, 1, 2979, 2]);
   });
 });

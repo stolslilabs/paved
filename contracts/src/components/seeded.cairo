@@ -41,7 +41,7 @@ pub mod SeededComponent {
     use paved::ports::organiser::OrganiserPort;
     use paved::quests::decode;
     use paved::store::StoreImpl;
-    use paved::trial::context::{KIND_COUNT, deck_seed, unpack};
+    use paved::trial::context::{KIND_COUNT, boost_of, deck_seed, unpack};
     use paved::types::mode::Mode;
     use paved::types::orientation::Orientation;
     use paved::vrf::draw_salt;
@@ -133,7 +133,8 @@ pub mod SeededComponent {
                 self.seeds.write(context, seed);
             }
             // [Effect] The game, its deck from the seed, its draws from its own random
-            let seeding = Seeding { deck_seed: seed, context, ends_at };
+            // [Info] The boost of the context's kind (a Joust's), kept in `GameConfig` with it
+            let seeding = Seeding { deck_seed: seed, context, ends_at, boost: boost_of(fields) };
             let mut contract = self.get_contract_mut();
             let (started, _) = Engine::start(ref contract, Mode::Trial, random, false, seeding);
             assert(started == game_id, errors::WRONG_GAME);
