@@ -1,0 +1,19 @@
+{
+  "name": "@paved/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "exports": {
+    "./wasm": {
+      "import": "./wasm/protocol.js",
+      "types": "./wasm/protocol.d.ts"
+    }
+  },
+  "scripts": {
+    "build:wasm": "sh scripts/build-wasm.sh",
+    "test": "node --test __tests__/wasm.test.mjs"
+  }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "paved-protocol-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The protocol crate's bindings for the web client (#1221): `packages/protocol` builds this crate for
+# wasm32-unknown-unknown and runs wasm-bindgen on it. Bytes in, bytes out; the JavaScript wrapper gives them their types.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+paved-protocol.workspace = true
+# The bindings: pinned exactly, as the wasm-bindgen command that reads the module must be the same version.
+wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true
