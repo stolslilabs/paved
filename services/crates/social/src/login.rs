@@ -197,6 +197,10 @@ pub async fn session(State(social): State<Social>, client: Client, body: String)
     social.limit(&client)?;
     let request: LoginRequest =
         serde_json::from_str(&body).map_err(|_| Refusal::new(ErrorCode::Invalid, "not a login request"))?;
+    let account = request.account;
     let body = serde_json::to_string(&social.login(request).await?).map_err(|e| Refusal::internal(&e))?;
+    // The player's facts are read now, so that the search and the ranking know their name and level.
+    let read = social.clone();
+    tokio::spawn(async move { read.facts(account).await.ok() });
     Ok(json(StatusCode::OK, body))
 }
