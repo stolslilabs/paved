@@ -10,4 +10,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+paved-protocol.workspace = true
 axum.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# The session tokens' randomness, from the system (already in the tree through ring).
+getrandom = { version = "0.2.17", default-features = false, features = ["std"] }
