@@ -1,21 +1,24 @@
 //! The social service's frame over HTTP (#1231): `GET /v1/config` equals the fixture generated from game-core, the bearer
-//! authentication, a session's end at its expiry, its renewal, and a restart that keeps it.
+//! authentication, a session's end at its expiry, its renewal, and a restart that keeps it; the login by a signed
+//! challenge (part 2), replayed from `services/fixtures/typed-data.json`'s signed `Login`, and a key's rotation.
 
 // A test crate: its helpers fail the test by panicking (clippy.toml allows it inside the `#[test]` functions only).
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
-use paved_protocol::Felt;
-use paved_protocol::wire::social::{ErrorCode, SocialConfig, SocialError};
-use paved_social::rules::{SESSION_TTL_S, WORD_LIST_VERSION};
+use paved_protocol::wire::social::{ErrorCode, LoginChallenge, Session, SocialConfig, SocialError};
+use paved_protocol::{Felt, Signature, short_string, verify};
+use paved_social::accounts::{Accounts, Answer};
+use paved_social::rules::{CHALLENGE_TTL_S, SESSION_RENEW_EVERY_S, SESSION_TTL_S, WORD_LIST_VERSION};
 use paved_social::store::Store;
-use paved_social::{Social, routes};
-use serde_json::Value;
+use paved_social::{LoginSetup, Social, routes};
+use serde_json::{Value, json};
 
 const START: u64 = 1_800_000_000;
 
@@ -43,12 +46,42 @@ impl Drop for TempFile {
     }
 }
 
+/// The deployed accounts and their keys, as the tests set them; each judges a signature as OpenZeppelin's account does.
+#[derive(Default)]
+struct Chain(Mutex<HashMap<Felt, Felt>>);
+
+impl Chain {
+    fn key(&self, account: Felt) -> Option<Felt> {
+        self.0.lock().unwrap().get(&account).copied()
+    }
+}
+
+impl Accounts for Chain {
+    fn is_valid_signature(&self, account: Felt, hash: Felt, signature: Signature) -> Answer<'_, bool> {
+        let key = self.key(account);
+        Box::pin(async move { Ok(key.map(|key| verify(key, hash, &signature))) })
+    }
+
+    fn public_key(&self, account: Felt) -> Answer<'_, Felt> {
+        let key = self.key(account);
+        Box::pin(async move { Ok(key) })
+    }
+}
+
+/// The login's origin and chain: those of the fixture's signed `Login`.
+const ORIGIN: &str = "https://social.paved.gg";
+
+fn chain_id() -> Felt {
+    short_string("SN_SEPOLIA").unwrap()
+}
+
 /// The service on `file`, served on a free port, its clock the test's.
 struct Server {
     runtime: tokio::runtime::Runtime,
     addr: SocketAddr,
     social: Social,
     clock: Arc<AtomicU64>,
+    chain: Arc<Chain>,
 }
 
 impl Server {
@@ -59,28 +92,44 @@ impl Server {
             .build()
             .unwrap();
         let read = Arc::clone(&clock);
-        let social = Social::new(Store::open(&file.0).unwrap(), move || read.load(Ordering::SeqCst));
+        let chain = Arc::new(Chain::default());
+        let login = LoginSetup {
+            origin: ORIGIN.into(),
+            chain_id: chain_id(),
+            accounts: chain.clone(),
+        };
+        let social = Social::new(Store::open(&file.0).unwrap(), login, move || {
+            read.load(Ordering::SeqCst)
+        });
         let router = axum::Router::new().nest("/v1", routes(social.clone()));
         let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
         let addr = listener.local_addr().unwrap();
-        runtime.spawn(async move { axum::serve(listener, router).await });
+        let app = router.into_make_service_with_connect_info::<SocketAddr>();
+        runtime.spawn(async move { axum::serve(listener, app).await });
         Server {
             runtime,
             addr,
             social,
             clock,
+            chain,
         }
     }
 
     /// The status and the body of a request, with `token` as its bearer header.
     fn request(&self, method: &str, path: &str, token: Option<&str>) -> (u16, String) {
+        self.send(method, path, token, "")
+    }
+
+    /// The same, with a body.
+    fn send(&self, method: &str, path: &str, token: Option<&str>, body: &str) -> (u16, String) {
         let mut stream = TcpStream::connect(self.addr).unwrap();
         let auth = token
             .map(|t| format!("Authorization: Bearer {t}\r\n"))
             .unwrap_or_default();
         write!(
             stream,
-            "{method} {path} HTTP/1.1\r\nHost: test\r\n{auth}Content-Length: 0\r\nConnection: close\r\n\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: test\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
         )
         .unwrap();
         let mut answer = String::new();
@@ -201,7 +250,7 @@ fn a_session_authenticates_until_its_expiry_and_is_renewed_while_used() {
     };
     assert_eq!(expires(&server), Some(START + SESSION_TTL_S));
 
-    // Used within the minute: not rewritten; used after: renewed for a day from then.
+    // Used within the renewal's interval: not rewritten; used after: renewed for a day from then.
     server.at(START + 30);
     player(&server).unwrap();
     assert_eq!(expires(&server), Some(START + SESSION_TTL_S));
@@ -235,4 +284,182 @@ fn a_restart_keeps_the_sessions_and_logout_ends_one() {
     );
     // The player's other session is untouched.
     assert_eq!(server.request("POST", "/v1/logout", Some(&other)).0, 204);
+}
+
+/// The fixture's signed `Login` (key 0, `SN_SEPOLIA`) as a `POST /v1/session` body, the key sent or not; and the time
+/// its challenge is given at, `CHALLENGE_TTL_S` before its expiry.
+fn signed(with_key: bool) -> (Value, u64) {
+    let fixture: Value = serde_json::from_str(include_str!("../../../fixtures/typed-data.json")).unwrap();
+    let (vector, key) = (&fixture["vectors"][0], &fixture["keys"][0]);
+    assert_eq!(vector["typedData"]["primaryType"], "Login");
+    let message = &vector["typedData"]["message"];
+    let mut body = json!({
+        "account": key["address"],
+        "chain_id": chain_id().to_hex_string(),
+        "challenge": message,
+        "signature": vector["signature"],
+    });
+    if with_key {
+        body["public_key"] = key["publicKey"].clone();
+    }
+    let expiry: u64 = message["expiry"].as_str().unwrap().parse().unwrap();
+    (body, expiry - CHALLENGE_TTL_S)
+}
+
+fn felt(value: &Value) -> Felt {
+    Felt::from_hex(value.as_str().unwrap()).unwrap()
+}
+
+impl Server {
+    /// Gives the challenge of `body` (as `POST /v1/session/challenge` would have, with its nonce), again if it is still
+    /// there.
+    fn give(&self, body: &Value, at: u64) {
+        let nonce = felt(&body["challenge"]["nonce"]);
+        let expiry = at + CHALLENGE_TTL_S;
+        self.runtime
+            .block_on(self.social.db(move |store| {
+                store.take_challenge(nonce, ORIGIN, expiry, at)?;
+                store.create_challenge(nonce, ORIGIN, at, expiry)
+            }))
+            .unwrap();
+    }
+
+    fn login(&self, body: &Value) -> (u16, String) {
+        self.send("POST", "/v1/session", None, &body.to_string())
+    }
+}
+
+#[test]
+fn a_challenge_is_random_names_the_origin_and_the_chain_and_expires_in_5_minutes() {
+    let file = TempFile::new("challenge");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let ask = || {
+        let (status, body) = server.request("POST", "/v1/session/challenge", None);
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str::<LoginChallenge>(&body).unwrap()
+    };
+    let (a, b) = (ask(), ask());
+    assert_eq!((a.chain_id, a.challenge.origin.as_str()), (chain_id(), ORIGIN));
+    assert_eq!(a.challenge.expiry, START + CHALLENGE_TTL_S);
+    assert_ne!(a.challenge.nonce, b.challenge.nonce);
+    assert!(a.challenge.nonce < Felt::from(2u8).pow(251u32));
+    // The login's routes are counted per client address: 20 a minute.
+    for _ in 2..20 {
+        ask();
+    }
+    assert_eq!(
+        refused(server.request("POST", "/v1/session/challenge", None)),
+        (429, ErrorCode::RateLimited)
+    );
+}
+
+#[test]
+fn an_undeployed_accounts_signed_challenge_gives_a_session_once() {
+    let file = TempFile::new("login");
+    let (body, at) = signed(true);
+    let server = Server::start(&file, Arc::new(AtomicU64::new(at)));
+    server.give(&body, at);
+    let (status, answer) = server.login(&body);
+    assert_eq!(status, 200, "{answer}");
+    let session: Session = serde_json::from_str(&answer).unwrap();
+    assert_eq!(session.expires_at, at + SESSION_TTL_S);
+    let player = server.runtime.block_on(server.social.player(&session.token)).unwrap();
+    assert_eq!(
+        (player.account, player.public_key),
+        (felt(&body["account"]), felt(&body["public_key"]))
+    );
+    // Replayed: the challenge was taken.
+    assert_eq!(refused(server.login(&body)), (401, ErrorCode::ChallengeUnknown));
+}
+
+#[test]
+fn a_challenge_expired_replayed_of_another_origin_or_chain_or_badly_signed_is_refused_with_its_code() {
+    let file = TempFile::new("refusals");
+    let (body, at) = signed(true);
+    let server = Server::start(&file, Arc::new(AtomicU64::new(at)));
+    let with = |change: &dyn Fn(&mut Value)| {
+        let mut changed = body.clone();
+        change(&mut changed);
+        server.give(&body, at);
+        refused(server.login(&changed))
+    };
+    let other_chain = Felt::from(0x50415645445f4c33u64).to_hex_string();
+    assert_eq!(
+        with(&|b| b["chain_id"] = json!(other_chain)),
+        (400, ErrorCode::WrongChain)
+    );
+    assert_eq!(
+        with(&|b| b["challenge"]["origin"] = json!("https://elsewhere.example")),
+        (400, ErrorCode::WrongOrigin)
+    );
+    // An undeployed account's key that does not give its address, or no key at all.
+    let fixture: Value = serde_json::from_str(include_str!("../../../fixtures/typed-data.json")).unwrap();
+    let other_key = fixture["keys"][1]["publicKey"].clone();
+    assert_eq!(
+        with(&|b| b["public_key"] = other_key.clone()),
+        (401, ErrorCode::BadSignature)
+    );
+    assert_eq!(
+        with(&|b| {
+            b.as_object_mut().unwrap().remove("public_key");
+        }),
+        (401, ErrorCode::BadSignature)
+    );
+    // A signature over another nonce: never given.
+    assert_eq!(
+        with(&|b| b["challenge"]["nonce"] = json!("0x1")),
+        (401, ErrorCode::ChallengeUnknown)
+    );
+    assert_eq!(
+        refused(server.send("POST", "/v1/session", None, "{}")),
+        (400, ErrorCode::Invalid)
+    );
+    // At its expiry.
+    server.give(&body, at);
+    server.at(at + CHALLENGE_TTL_S);
+    assert_eq!(refused(server.login(&body)), (401, ErrorCode::ChallengeExpired));
+}
+
+#[test]
+fn a_deployed_account_signs_in_through_its_contract_and_a_key_rotation_ends_its_sessions() {
+    let file = TempFile::new("deployed");
+    let (body, at) = signed(false);
+    let server = Server::start(&file, Arc::new(AtomicU64::new(at)));
+    let account = felt(&body["account"]);
+    let fixture: Value = serde_json::from_str(include_str!("../../../fixtures/typed-data.json")).unwrap();
+    let (key, other) = (
+        felt(&fixture["keys"][0]["publicKey"]),
+        felt(&fixture["keys"][1]["publicKey"]),
+    );
+
+    // Deployed with another key: the contract refuses the signature.
+    server.chain.0.lock().unwrap().insert(account, other);
+    server.give(&body, at);
+    assert_eq!(refused(server.login(&body)), (401, ErrorCode::BadSignature));
+
+    server.chain.0.lock().unwrap().insert(account, key);
+    let mut tokens = Vec::new();
+    for _ in 0..2 {
+        server.give(&body, at);
+        let (status, answer) = server.login(&body);
+        assert_eq!(status, 200, "{answer}");
+        tokens.push(serde_json::from_str::<Session>(&answer).unwrap().token);
+    }
+    let player = server.runtime.block_on(server.social.player(&tokens[0])).unwrap();
+    assert_eq!(player.public_key, key);
+
+    // The key rotates: the next renewal reads it and ends every session of the account.
+    server.chain.0.lock().unwrap().insert(account, other);
+    server.at(at + SESSION_RENEW_EVERY_S - 1);
+    assert!(
+        server.runtime.block_on(server.social.player(&tokens[0])).is_ok(),
+        "not renewed yet"
+    );
+    server.at(at + SESSION_RENEW_EVERY_S);
+    for token in &tokens {
+        assert_eq!(
+            refused(server.request("POST", "/v1/logout", Some(token))),
+            (401, ErrorCode::Unauthenticated)
+        );
+    }
 }

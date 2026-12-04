@@ -49,8 +49,11 @@ pub const WORD_LIST_VERSION: u32 = 0;
 
 /// The session's length, renewed while it is used (`social.md` 5.3: a day).
 pub const SESSION_TTL_S: u64 = 86_400;
-/// A session used is renewed at most this often (one write a minute per active player, not one per request).
-pub const SESSION_RENEW_EVERY_S: u64 = 60;
+/// A session used is renewed at most this often (one write and one read of the account's key on the chain per active
+/// player each 10 minutes, not one per request): a rotated key ends the sessions within that time of their next use.
+pub const SESSION_RENEW_EVERY_S: u64 = 600;
+/// A login's challenge is signed within this time (`social.md` 5.3: 5 minutes).
+pub const CHALLENGE_TTL_S: u64 = 300;
 
 /// `GET /v1/config`'s answer.
 pub fn config() -> SocialConfig {
