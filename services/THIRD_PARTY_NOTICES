@@ -130,6 +130,10 @@ curve25519-dalek-derive 0.1.1
   Licence: MIT/Apache-2.0
   Source:  https://github.com/dalek-cryptography/curve25519-dalek
 
+data-encoding 2.11.1
+  Licence: MIT
+  Source:  https://github.com/ia0/data-encoding
+
 digest 0.10.7
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/RustCrypto/traits
@@ -174,6 +178,10 @@ futures-core 0.3.34
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-lang/futures-rs
 
+futures-sink 0.3.34
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-lang/futures-rs
+
 futures-task 0.3.34
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-lang/futures-rs
@@ -187,6 +195,10 @@ generic-array 0.14.7
   Source:  https://github.com/fizyk20/generic-array.git
 
 getrandom 0.2.17
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-random/getrandom
+
+getrandom 0.3.4
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-random/getrandom
 
@@ -418,6 +430,10 @@ quote 1.0.47
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/dtolnay/quote
 
+r-efi 5.3.0
+  Licence: MIT OR Apache-2.0 OR LGPL-2.1-or-later
+  Source:  https://github.com/r-efi/r-efi
+
 r-efi 6.0.0
   Licence: MIT OR Apache-2.0 OR LGPL-2.1-or-later
   Source:  https://github.com/r-efi/r-efi
@@ -430,7 +446,15 @@ rand 0.8.8
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-random/rand
 
+rand 0.9.5
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-random/rand
+
 rand_chacha 0.3.1
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-random/rand
+
+rand_chacha 0.9.0
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-random/rand
 
@@ -439,6 +463,10 @@ rand_core 0.10.1
   Source:  https://github.com/rust-random/rand_core
 
 rand_core 0.6.4
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-random/rand
+
+rand_core 0.9.5
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-random/rand
 
@@ -533,6 +561,10 @@ serde_path_to_error 0.1.20
 serde_urlencoded 0.7.1
   Licence: MIT/Apache-2.0
   Source:  https://github.com/nox/serde_urlencoded
+
+sha1 0.10.7
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/RustCrypto/hashes
 
 sha2 0.10.9
   Licence: MIT OR Apache-2.0
@@ -638,6 +670,10 @@ tokio-rustls 0.26.6
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rustls/tokio-rustls
 
+tokio-tungstenite 0.29.0
+  Licence: MIT
+  Source:  https://github.com/snapview/tokio-tungstenite
+
 tower 0.5.3
   Licence: MIT
   Source:  https://github.com/tower-rs/tower
@@ -682,6 +718,10 @@ ts-rs-macros 12.0.1
   Licence: MIT
   Source:  https://github.com/Aleph-Alpha/ts-rs
 
+tungstenite 0.29.0
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/snapview/tungstenite-rs
+
 typenum 1.20.1
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/paholg/typenum
@@ -725,6 +765,10 @@ want 0.3.2
 wasi 0.11.1+wasi-snapshot-preview1
   Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   Source:  https://github.com/bytecodealliance/wasi
+
+wasip2 1.0.4+wasi-0.2.12
+  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  Source:  https://github.com/bytecodealliance/wasi-rs
 
 wasm-bindgen 0.2.130
   Licence: MIT OR Apache-2.0
@@ -805,6 +849,10 @@ windows_x86_64_gnullvm 0.52.6
 windows_x86_64_msvc 0.52.6
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/microsoft/windows-rs
+
+wit-bindgen 0.57.1
+  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  Source:  https://github.com/bytecodealliance/wit-bindgen
 
 writeable 0.6.4
   Licence: Unicode-3.0
