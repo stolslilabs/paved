@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import type { WriteResult } from "@paved/chain";
+import type { StoryCampaignProgress, StoryRunRequest, StoryViews, WriteResult } from "@paved/chain";
 import {
   CAMPAIGNS,
+  CHEST_RANKS,
   EMPTY_PROGRESS,
   STORY_KEY,
   StoryRun,
   campaignRequirement,
   campaignUnlocked,
+  deckFingerprint,
+  levelKey,
   loadProgress,
   recordRun,
   saveProgress,
+  type ChestRank,
   type KeyValueStore,
   type StoryCampaign,
   type StoryLevel,
@@ -18,7 +22,7 @@ import {
   type StorySnapshot,
 } from "@paved/game-core";
 import { queryKeys } from "./keys";
-import { deviceStore, useDataSources } from "./sources";
+import { deviceStore, useDataSources, type DataSources } from "./sources";
 
 /** A level of the plan by its campaign and index (from 1); null when there is none. */
 export function findLevel(campaignId: number, levelIndex: number): { campaign: StoryCampaign; level: StoryLevel } | null {
@@ -51,16 +55,73 @@ function entry(store: () => KeyValueStore | null) {
   return found;
 }
 
+/** `Story`'s views (#1192) where the source serves them (the chain's); null on the mock, which keeps Story on the device. */
+export function storyViews(sources: Pick<DataSources, "views">): StoryViews | null {
+  const v = sources.views as Partial<StoryViews>;
+  return typeof v.storyProgress === "function" && typeof v.storyBestScore === "function" ? (v as StoryViews) : null;
+}
+
+/** The connected signer's `Story.submit_run` (#1192); null without one that sends it (the mock's, or no wallet). */
+export function storySigner(sources: Pick<DataSources, "signer">): { address: string; submitStoryRun(run: StoryRunRequest): Promise<WriteResult> } | null {
+  const s = sources.signer as { address: string; submitStoryRun?: (run: StoryRunRequest) => Promise<WriteResult> } | null | undefined;
+  return s && typeof s.submitStoryRun === "function" ? (s as { address: string; submitStoryRun(run: StoryRunRequest): Promise<WriteResult> }) : null;
+}
+
+/** A player's stars on chain, by `levelKey`, and the best score of each level with stars (from the device, or `best_score`). */
+export type ChainStory = Readonly<Record<string, { stars: number; best: number }>>;
+
 /**
- * The Story progress of this device (#546): the best score, stars and best run of each level. `record` keeps a finished
- * run (the stars never go down); `saved` is false when the browser refused the last write.
+ * The chain's Story progress of `playerId` (#1192): `Story.progress` of each campaign of the plan, and `best_score` of the levels
+ * with stars that this device has no run of. Null where the chain does not serve Story or without a player.
+ */
+export async function readChainStory(views: StoryViews, playerId: string, device: StoryProgress, campaigns: readonly StoryCampaign[] = CAMPAIGNS): Promise<ChainStory> {
+  const read = await Promise.all(campaigns.map((c) => views.storyProgress(playerId, c.id, c.levels.length)));
+  const out: Record<string, { stars: number; best: number }> = {};
+  await Promise.all(
+    campaigns.flatMap((campaign, index) =>
+      (read[index] as StoryCampaignProgress).stars.map(async (stars, at) => {
+        if (stars === 0) return;
+        const key = levelKey(campaign.id, at + 1);
+        const held = device.levels[key];
+        out[key] = { stars, best: held ? held.best : await views.storyBestScore(playerId, campaign.id, at + 1) };
+      }),
+    ),
+  );
+  return out;
+}
+
+/**
+ * The device's progress with the chain's stars in place of its own (#1192): a level is finished as the chain says, with the stars
+ * it holds and the best of the device's run (the chain's best score where the device has none). A level the device holds and
+ * the chain does not (a run not sent, or not landed yet) is left out: the chain refuses what it has not seen finished.
+ */
+export function withChainStars(device: StoryProgress, chain: ChainStory, campaigns: readonly StoryCampaign[] = CAMPAIGNS): StoryProgress {
+  const levels: Record<string, StoryProgress["levels"][string]> = {};
+  for (const campaign of campaigns) {
+    for (const level of campaign.levels) {
+      const key = levelKey(campaign.id, level.id);
+      const on = chain[key];
+      if (!on) continue;
+      const held = device.levels[key];
+      const run = held?.run ?? { campaignId: campaign.id, levelIndex: level.id, moves: [] };
+      levels[key] = { best: Math.max(on.best, held?.best ?? 0), stars: on.stars as 1 | 2 | 3, run, deck: deckFingerprint(level) };
+    }
+  }
+  return { v: 1, levels };
+}
+
+/**
+ * The Story progress of the player (#546, #1192): the best score, stars and best run of each level. On a source that serves
+ * `Story` (the chain) with a connected player, the stars are the chain's (`withChainStars`); else the device's alone. `record`
+ * keeps a finished run on the device (the stars never go down); `saved` is false when the browser refused the last write.
  */
 export function useStoryProgress(): {
   progress: StoryProgress;
   saved: boolean;
   record: (level: StoryLevel, run: ReturnType<StoryRun["submission"]>, score: number) => void;
 } {
-  const store = deviceStore(useDataSources());
+  const sources = useDataSources();
+  const store = deviceStore(sources);
   const state = entry(store);
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -95,7 +156,47 @@ export function useStoryProgress(): {
     },
     [state, store],
   );
-  return { progress: snapshot, saved: state.saved, record };
+  const views = storyViews(sources);
+  const player = views ? (sources.signer?.address ?? null) : null;
+  const chain = useQuery({
+    queryKey: queryKeys.chain.storyProgress(player ?? "0x0"),
+    queryFn: () => readChainStory(views as StoryViews, player as string, state.progress),
+    enabled: player !== null,
+  });
+  const progress = useMemo(() => (player !== null && chain.data ? withChainStars(snapshot, chain.data) : snapshot), [player, chain.data, snapshot]);
+  return { progress, saved: state.saved, record };
+}
+
+/** What a run sent to `Story` was granted (#1192): its XP and the chest it won (its rank), from its `RunSubmitted`. */
+export interface StoryGrant {
+  xp: number;
+  chest: ChestRank | null;
+}
+
+/**
+ * The connected player's `Story.submit_run` (#1192), null where the source does not send it: the finished run (the moves the
+ * device recorded), replayed on chain; once it lands, the chain's Story progress and the player's level are read again.
+ */
+export function useStorySubmit(): ((run: StoryRunRequest) => Promise<StoryGrant>) | null {
+  const sources = useDataSources();
+  const signer = storySigner(sources);
+  const client = useQueryClient();
+  const submit = useCallback(
+    async (run: StoryRunRequest): Promise<StoryGrant> => {
+      if (!signer) throw new Error("Connect to send your run");
+      try {
+        const result = await signer.submitStoryRun(run);
+        const fields = result.events.find((e) => e.name === "RunSubmitted")?.fields;
+        const rank = Number(fields?.chest ?? 0);
+        return { xp: Number(fields?.xp ?? 0), chest: rank >= 1 && rank <= 3 ? CHEST_RANKS[rank - 1]! : null };
+      } finally {
+        void client.invalidateQueries({ queryKey: queryKeys.chain.storyProgress(signer.address) });
+        void client.invalidateQueries({ queryKey: queryKeys.chain.playerLevel(signer.address) });
+      }
+    },
+    [signer, client],
+  );
+  return signer ? submit : null;
 }
 
 /** Where the device keeps the campaigns whose unlock it has shown (#592): their ids, as a JSON array. */
