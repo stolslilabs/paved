@@ -538,5 +538,2338 @@
         "refusal": "level-low"
       }
     ]
+  },
+  "follow": {
+    "graphs": {
+      "empty": {
+        "follows": [],
+        "blocks": [],
+        "filler": 0
+      },
+      "following": {
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": [],
+        "filler": 0
+      },
+      "followed": {
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": [],
+        "filler": 0
+      },
+      "friends": {
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": [],
+        "filler": 0
+      },
+      "blocking": {
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "filler": 0
+      },
+      "blocked": {
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "filler": 0
+      },
+      "full": {
+        "follows": [],
+        "blocks": [],
+        "filler": 500
+      },
+      "full-following": {
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": [],
+        "filler": 499
+      }
+    },
+    "cases": [
+      {
+        "graph": "empty",
+        "write": "follow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "follow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xc"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "follow",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "follow",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "unfollow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "unfollow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "unfollow",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "unfollow",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "remove-follower",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "remove-follower",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "remove-follower",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "remove-follower",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "block",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "empty",
+        "write": "block",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xc"
+          ]
+        ]
+      },
+      {
+        "graph": "empty",
+        "write": "block",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "block",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "unblock",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "unblock",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "unblock",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "empty",
+        "write": "unblock",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "follow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "follow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xa",
+            "0xc"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "follow",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "follow",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "unfollow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "unfollow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "unfollow",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "unfollow",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "remove-follower",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "remove-follower",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "remove-follower",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "remove-follower",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "block",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "following",
+        "write": "block",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": [
+          [
+            "0xa",
+            "0xc"
+          ]
+        ]
+      },
+      {
+        "graph": "following",
+        "write": "block",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "block",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "unblock",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "unblock",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "unblock",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "following",
+        "write": "unblock",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "follow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "follow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xa",
+            "0xc"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "follow",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "follow",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "unfollow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "unfollow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "unfollow",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "unfollow",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "remove-follower",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "remove-follower",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "remove-follower",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "remove-follower",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "block",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "followed",
+        "write": "block",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": [
+          [
+            "0xa",
+            "0xc"
+          ]
+        ]
+      },
+      {
+        "graph": "followed",
+        "write": "block",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "block",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "unblock",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "unblock",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "unblock",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "followed",
+        "write": "unblock",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "follow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "follow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ],
+          [
+            "0xa",
+            "0xc"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "follow",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "follow",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "unfollow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "unfollow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "unfollow",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "unfollow",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "remove-follower",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "remove-follower",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "remove-follower",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "remove-follower",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "block",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "friends",
+        "write": "block",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ]
+        ],
+        "blocks": [
+          [
+            "0xa",
+            "0xc"
+          ]
+        ]
+      },
+      {
+        "graph": "friends",
+        "write": "block",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "block",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "unblock",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "unblock",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "unblock",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "friends",
+        "write": "unblock",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xc",
+            "0xa"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "blocking",
+        "write": "follow",
+        "target": "0xb",
+        "refusal": "blocking",
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "follow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xc"
+          ]
+        ],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "follow",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "follow",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "unfollow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "unfollow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "unfollow",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "unfollow",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "remove-follower",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "remove-follower",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "remove-follower",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "remove-follower",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "block",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "block",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ],
+          [
+            "0xa",
+            "0xc"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "block",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "block",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "unblock",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "blocking",
+        "write": "unblock",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "unblock",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocking",
+        "write": "unblock",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "follow",
+        "target": "0xb",
+        "refusal": "blocked",
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "follow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xc"
+          ]
+        ],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "follow",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "follow",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "unfollow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "unfollow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "unfollow",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "unfollow",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "remove-follower",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "remove-follower",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "remove-follower",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "remove-follower",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "block",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "block",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ],
+          [
+            "0xa",
+            "0xc"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "block",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "block",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "unblock",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "unblock",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "unblock",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "blocked",
+        "write": "unblock",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": [
+          [
+            "0xb",
+            "0xa"
+          ]
+        ]
+      },
+      {
+        "graph": "full",
+        "write": "follow",
+        "target": "0xb",
+        "refusal": "limit",
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "follow",
+        "target": "0xc",
+        "refusal": "limit",
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "follow",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "follow",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "unfollow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "unfollow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "unfollow",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "unfollow",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "remove-follower",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "remove-follower",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "remove-follower",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "remove-follower",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "block",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "full",
+        "write": "block",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xc"
+          ]
+        ]
+      },
+      {
+        "graph": "full",
+        "write": "block",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "block",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "unblock",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "unblock",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "unblock",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full",
+        "write": "unblock",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "follow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "follow",
+        "target": "0xc",
+        "refusal": "limit",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "follow",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "follow",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "unfollow",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "unfollow",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "unfollow",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "unfollow",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "remove-follower",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "remove-follower",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "remove-follower",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "remove-follower",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "block",
+        "target": "0xb",
+        "refusal": null,
+        "changed": true,
+        "follows": [],
+        "blocks": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ]
+      },
+      {
+        "graph": "full-following",
+        "write": "block",
+        "target": "0xc",
+        "refusal": null,
+        "changed": true,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": [
+          [
+            "0xa",
+            "0xc"
+          ]
+        ]
+      },
+      {
+        "graph": "full-following",
+        "write": "block",
+        "target": "0xa",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "block",
+        "target": "0x0A",
+        "refusal": "self",
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "unblock",
+        "target": "0xb",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "unblock",
+        "target": "0xc",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "unblock",
+        "target": "0xa",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      },
+      {
+        "graph": "full-following",
+        "write": "unblock",
+        "target": "0x0A",
+        "refusal": null,
+        "changed": false,
+        "follows": [
+          [
+            "0xa",
+            "0xb"
+          ]
+        ],
+        "blocks": []
+      }
+    ]
   }
 }

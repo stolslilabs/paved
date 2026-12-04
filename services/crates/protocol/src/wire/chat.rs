@@ -86,6 +86,16 @@ wire! {
         pub next_send_at: u64,
     }
 
+    /// A conversation's head as a page gives it, without its messages (`ChatPageHead`): what a socket's event carries,
+    /// as the conversation stands after it.
+    pub struct ChatHead {
+        pub conversation: ConversationSummary,
+        pub standing: Option<PrivateStanding>,
+        pub awaits_reply: bool,
+        pub write_refusal: Option<ErrorCode>,
+        pub next_send_at: u64,
+    }
+
     /// `POST /v1/conversations/world`, answered with the `ChatRow` kept: the signed message, the text whose
     /// `string_hash` is its `text_hash`, the signature.
     pub struct WorldPost { pub message: WorldMessage, pub text: String, pub signature: Signature }
