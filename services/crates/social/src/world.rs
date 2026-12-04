@@ -5,8 +5,8 @@
 //! the service's; then game-core's rules, in their order (the text, level 2, the rates and the repeat), then the reply's
 //! target. The text is filtered with the served word list and both texts are kept. The author deletes; another player
 //! reports, once (part 4). Each message and deletion is numbered as an event of the World (part 5, `events`) and sent
-//! to the socket's readers (part 6, `socket`); the overview is a later part; `services/fixtures/social-rules.json`'s
-//! `world` section is replayed against these functions by the tests.
+//! to the sockets (part 6, `socket`); the overview is a later part; `services/fixtures/social-rules.json`'s `world` section is replayed against
+//! these functions by the tests.
 use std::sync::Arc;
 
 use axum::extract::{Path, RawQuery, State};
@@ -21,14 +21,13 @@ use paved_protocol::{Felt, TypedMessage, string_hash, verify};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
-use crate::events::{self, Kind};
+use crate::events;
 use crate::levels::{LEVEL_KEPT_S, Levels};
 use crate::limits::{Limit, Rule, Subject};
 use crate::refusal::{Refusal, json};
 use crate::rules::{
     CHAT_MESSAGE_MAX, CHAT_PAGE_SIZE, CHAT_WORLD_INTERVAL_S, CHAT_WORLD_MIN_LEVEL, CHAT_WORLD_PER_MINUTE,
 };
-use crate::socket::Event;
 use crate::store::{hex, sql, time};
 use crate::{Player, Social};
 
@@ -168,13 +167,9 @@ pub(crate) fn row(me: &str, r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRow> 
 
 /// The World's last message, as `me` is served it.
 pub(crate) fn last_row(db: &Connection, me: &str) -> rusqlite::Result<Option<ChatRow>> {
-    let mut last = db.prepare_cached(&format!("{ROWS} ORDER BY id DESC LIMIT 1"))?;
-    last.query_row([me], |r| row(me, r)).optional()
-}
-
-/// A player's write refusal by their level.
-pub(crate) fn level_refusal(level: u64) -> Option<ErrorCode> {
-    (level < u64::from(CHAT_WORLD_MIN_LEVEL)).then_some(ErrorCode::LevelLow)
+    db.prepare_cached(&format!("{ROWS} ORDER BY id DESC LIMIT 1"))?
+        .query_row([me], |r| row(me, r))
+        .optional()
 }
 
 /// The author of the World's message `id`, and whether it is deleted.
@@ -232,11 +227,9 @@ impl Social {
                         row(&me, r)
                     })?;
                     let messages = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-                    Ok((
-                        messages,
-                        last_row(db, &me)?,
-                        if me.is_empty() { Vec::new() } else { sent(db, &me)? },
-                    ))
+                    let mut last = db.prepare_cached(&format!("{ROWS} ORDER BY id DESC LIMIT 1"))?;
+                    let last = last.query_row([&me], |r| row(&me, r)).optional()?;
+                    Ok((messages, last, if me.is_empty() { Vec::new() } else { sent(db, &me)? }))
                 })
             })
             .await?;
@@ -246,8 +239,8 @@ impl Social {
         let write_refusal = match level {
             _ if guest => Some(ErrorCode::Unauthenticated),
             Some(Err(refusal)) => Some(refusal.0.code),
-            Some(Ok(level)) => level_refusal(level),
-            None => None,
+            Some(Ok(level)) if level < u64::from(CHAT_WORLD_MIN_LEVEL) => Some(ErrorCode::LevelLow),
+            _ => None,
         };
         let conversation = ConversationSummary {
             id: WORLD.into(),
@@ -266,6 +259,32 @@ impl Social {
             write_refusal,
             next_send_at: next_send_at(&sent, now),
         })
+    }
+}
+
+/// A new message of the World, as a guest is served it.
+fn row_of(id: i64, address: String, level: u64, at: u64, text: String, reply_to: Option<i64>) -> ChatRow {
+    let author = ChatAuthor {
+        address,
+        name: None,
+        look: None,
+        level,
+        league: 0,
+        guild_tag: None,
+    };
+    let body = Some(ChatBody::Text {
+        text,
+        reply_to: reply_to.map(|id| id.to_string()),
+    });
+    let id = id.to_string();
+    ChatRow {
+        id,
+        conversation: WORLD.into(),
+        author,
+        at,
+        body,
+        may_delete: false,
+        may_report: false,
     }
 }
 
@@ -314,8 +333,8 @@ impl Social {
             ),
         };
         let filtered = filter_words(&normal_message(&text), &self.inner.world.words);
-        let (author, social) = (hex(player.account), self.clone());
-        let mut row = self
+        let (author, kept, hub) = (hex(player.account), filtered.clone(), self.inner.hub.clone());
+        let id = self
             .db(move |store| {
                 store.write(|db| {
                     let tx = db.transaction()?;
@@ -338,7 +357,7 @@ impl Social {
                     tx.execute(
                         "INSERT INTO messages (conversation, author, author_level, at, text, original, reply_to, signed_at, \
                          counter, signature_r, signature_s, repeat_key) VALUES ('world', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-                        params![author, level as i64, sql(now), filtered, text, reply_to, sql(message.at), message.counter.to_string(),
+                        params![author, level as i64, sql(now), kept, text, reply_to, sql(message.at), message.counter.to_string(),
                             hex(signature.r), hex(signature.s),
                             repeat_key(&text)],
                     )?;
@@ -349,33 +368,25 @@ impl Social {
                         params![author, message.counter.to_string()],
                     )?;
                     let seq = events::record(&tx, WORLD, id, false)?;
-                    let next_send_at = Some(next_send_at(&sent(&tx, &author)?, now));
+                    let next = next_send_at(&sent(&tx, &author)?, now);
                     tx.commit()?;
-                    // As a guest is served it; the socket makes it each reader's.
-                    let row = ChatRow {
-                        id: id.to_string(),
-                        conversation: WORLD.into(),
-                        author: ChatAuthor { address: author, name: None, look: None, level, league: 0, guild_tag: None },
-                        at: now,
-                        body: Some(ChatBody::Text { text: filtered, reply_to: reply_to.map(|id| id.to_string()) }),
-                        may_delete: false,
-                        may_report: false,
-                    };
-                    let (kind, last) = (Kind::Message(row.clone()), Some(row.clone()));
-                    social.inner.hub.publish(Event { seq, kind, last, next_send_at });
-                    Ok(Ok(row))
+                    hub.message(seq, row_of(id, author, level, now, kept, reply_to), next);
+                    Ok(Ok(id))
                 })
             })
             .await??;
-        row.may_delete = true;
-        Ok(row)
+        let row = row_of(id, hex(player.account), level, now, filtered, reply_to);
+        Ok(ChatRow {
+            may_delete: true,
+            ..row
+        })
     }
 
     /// The author deletes their World message: its texts and signature go, but for a report's (`social.md` 5.2).
     pub async fn delete_world(&self, player: Player, id: &str) -> Result<(), Refusal> {
         let not_found = || Refusal::new(ErrorCode::NotFound, "no such message");
         let id = message_id(id).ok_or_else(not_found)?;
-        let (me, now, social) = (hex(player.account), self.now(), self.clone());
+        let (me, now, hub) = (hex(player.account), self.now(), self.inner.hub.clone());
         self.db(move |store| {
             store.write(|db| {
                 let db = db.transaction()?;
@@ -398,15 +409,8 @@ impl Social {
                     params![id, sql(now)],
                 )?;
                 let seq = events::record(&db, WORLD, id, true)?;
-                let last = last_row(&db, "")?;
                 db.commit()?;
-                let kind = Kind::Deleted(id.to_string());
-                social.inner.hub.publish(Event {
-                    seq,
-                    kind,
-                    last,
-                    next_send_at: None,
-                });
+                hub.deleted(seq, id);
                 Ok(Ok(()))
             })
         })

@@ -3,6 +3,7 @@
 //! writer connection; the reads take a connection of a small pool.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -133,6 +134,8 @@ pub struct Store {
     path: PathBuf,
     writer: Mutex<Connection>,
     readers: Mutex<Vec<Connection>>,
+    /// Counts the blocks and unblocks written, so that an open socket knows to read its player's again.
+    pub(crate) blocks_changed: AtomicU64,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
@@ -154,6 +157,7 @@ impl Store {
             path,
             writer: Mutex::new(db),
             readers: Mutex::new(Vec::new()),
+            blocks_changed: AtomicU64::new(0),
         })
     }
 

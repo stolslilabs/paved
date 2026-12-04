@@ -190,25 +190,38 @@ fn a_client_cut_off_resumes_with_nothing_missed_and_nothing_twice() {
 }
 
 #[test]
-fn a_player_is_not_sent_the_messages_of_an_author_they_block() {
+fn a_block_hides_its_author_from_the_blocker_live_on_resume_and_in_the_head() {
     let file = TempFile::new("socket-blocks");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     let (mut alice, mut bob) = (Writer::new(&server, 0, 2), Writer::new(&server, 1, 5));
-    let (blocker, blocked) = (bob.account, alice.account);
-    let block = server.social.db(move |s| s.block(blocker, blocked, START));
-    server.runtime.block_on(block).unwrap().unwrap();
+    let (b, a) = (bob.account, alice.account);
+    let block = |on: bool| {
+        let write = server
+            .social
+            .db(move |s| if on { s.block(b, a, START) } else { s.unblock(b, a) });
+        server.runtime.block_on(write).unwrap().unwrap();
+    };
+    // Bob blocks Alice once subscribed: her next message is not sent to him.
     let (mut socket, _) = Client::player(&server, &bob.token, None);
-    let mut guest = Client::open(&server, json!({ "type": "subscribe", "conversation": "world" }));
-    guest.next();
-    alice.write(&server, "unseen", 0);
+    block(true);
+    alice.write(&server, "hidden", 0);
     bob.write(&server, "seen", 0);
-    assert_eq!(kind_seq(&socket.next()), ("message", 2));
-    assert_eq!(
-        [guest.next(), guest.next()].each_ref().map(kind_seq),
-        [("message", 1), ("message", 2)]
-    );
-    // Nor on a resume.
+    let seen = socket.next();
+    assert_eq!(kind_seq(&seen), ("message", 2));
+    // Nor on a resume, where the head's last is his own message, not hers written after it.
+    server.at(START + 10);
+    alice.write(&server, "hidden too", 0);
     let (mut resumed, _) = Client::player(&server, &bob.token, Some(0));
-    assert_eq!(kind_seq(&resumed.next()), ("message", 2));
+    let event = resumed.next();
+    assert_eq!(kind_seq(&event), ("message", 2));
+    assert_eq!(event["head"]["conversation"]["last"]["body"]["text"], "seen");
     assert_eq!(resumed.within(Duration::from_millis(300)), None);
+    // Unblocked, her messages come again.
+    block(false);
+    server.at(START + 20);
+    alice.write(&server, "shown", 0);
+    let event = resumed.next();
+    assert_eq!(event["message"]["body"]["text"], "shown");
+    assert_eq!(event["head"]["conversation"]["last"]["body"]["text"], "shown");
+    assert_eq!(socket.next()["message"]["body"]["text"], "shown");
 }

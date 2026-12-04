@@ -3,10 +3,11 @@
 //! another is a guest's, which reads the World only. No frame writes: a message is sent over HTTP. A socket follows one
 //! conversation, the World until S4 (#1234). A client that reconnects with `after` is sent what it missed from the
 //! store's events (`events`, part 5), or told to `resync`. A reader `BACKLOG` events behind, or whose frame waits `SEND`
-//! to go, is dropped. A player's blocks are read when they subscribe: a blocked author's messages are not sent to them.
+//! to go, is dropped. A blocked author's messages are not sent to the blocker, nor shown as their head's last.
 //! The fan-out across conversations, the ping and the measures are part 7.
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::extract::State;
@@ -14,11 +15,13 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use paved_protocol::wire::chat::{ChatHead, ChatKind, ChatRow, ConversationSummary};
 use paved_protocol::wire::social::{ClientFrame, ErrorCode, ServerFrame};
+use rusqlite::Connection;
 use tokio::sync::broadcast::{self, Receiver, error::RecvError};
 use tokio::time::timeout;
 
-use crate::events::{self, Kind};
+use crate::events::{self, Kind, Stored};
 use crate::refusal::Refusal;
+use crate::rules::CHAT_WORLD_MIN_LEVEL;
 use crate::store::hex;
 use crate::world::{self, WORLD};
 use crate::{Player, Social};
@@ -31,18 +34,18 @@ const SEND: Duration = Duration::from_secs(10);
 /// A client's frame, at most (bytes).
 const FRAME_MAX: usize = 4_096;
 
-/// An event as every reader shares it, its rows as a guest sees them; each socket makes it its reader's (`ChatEvent`).
+/// An event as every reader shares it, its row as a guest sees it; each socket makes it its reader's (`ChatEvent`).
 #[derive(Debug)]
 pub struct Event {
     pub seq: u64,
     pub kind: Kind,
-    /// The conversation's last message after the event.
-    pub last: Option<ChatRow>,
     /// After a message, when its author may write next.
     pub next_send_at: Option<u64>,
 }
 
-/// The World's broadcast.
+/// The World's broadcast. Its events are sent under the store's writer, after their commit, so they go out in `seq`
+/// order.
+#[derive(Clone)]
 pub struct Hub(broadcast::Sender<Arc<Event>>);
 
 impl Default for Hub {
@@ -52,9 +55,20 @@ impl Default for Hub {
 }
 
 impl Hub {
-    /// Sends `event` to the readers. Called under the store's writer, so events go out in `seq` order.
-    pub fn publish(&self, event: Event) {
-        let _ = self.0.send(Arc::new(event));
+    pub(crate) fn message(&self, seq: u64, row: ChatRow, next_send_at: u64) {
+        let _ = self.0.send(Arc::new(Event {
+            seq,
+            kind: Kind::Message(row),
+            next_send_at: Some(next_send_at),
+        }));
+    }
+
+    pub(crate) fn deleted(&self, seq: u64, id: i64) {
+        let _ = self.0.send(Arc::new(Event {
+            seq,
+            kind: Kind::Deleted(id.to_string()),
+            next_send_at: None,
+        }));
     }
 }
 
@@ -67,16 +81,18 @@ pub async fn socket(State(social): State<Social>, upgrade: WebSocketUpgrade) -> 
     })
 }
 
-/// The reader of one socket: who, the World's broadcast and the last `seq` sent while they follow it, and their
-/// head's own parts.
+/// The reader of one socket: who, their head's own parts, and the World's broadcast with the last `seq` sent while
+/// they follow it.
 struct Reader {
     social: Social,
     /// The player's address, `""` a guest.
     me: String,
     write_refusal: Option<ErrorCode>,
     next_send_at: u64,
-    /// The authors the player blocks, as of their last subscription.
-    blocked: HashSet<String>,
+    /// The authors the player blocks, read at the store's block count kept with them.
+    blocked: (HashSet<String>, u64),
+    /// The World's last message this reader may see, as a guest is served it.
+    last: Option<ChatRow>,
     followed: Option<(Receiver<Arc<Event>>, u64)>,
 }
 
@@ -89,7 +105,8 @@ async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
         me: String::new(),
         write_refusal: Some(ErrorCode::Unauthenticated),
         next_send_at: 0,
-        blocked: HashSet::new(),
+        blocked: (HashSet::new(), 0),
+        last: None,
         followed: None,
     };
     match first? {
@@ -141,7 +158,7 @@ impl Reader {
     async fn sign_in(&mut self, player: Player) {
         let me = hex(player.account);
         self.write_refusal = match self.social.level(player.account).await {
-            Ok(level) => world::level_refusal(level),
+            Ok(level) => (level < u64::from(CHAT_WORLD_MIN_LEVEL)).then_some(ErrorCode::LevelLow),
             Err(refusal) => Some(refusal.0.code),
         };
         let owned = me.clone();
@@ -172,46 +189,66 @@ impl Reader {
         }
         // The broadcast before the store, so that nothing falls between the two (an event in both is sent once).
         let receiver = self.social.inner.hub.0.subscribe();
-        let me = self.me.clone();
+        let (me, count) = (self.me.clone(), self.block_count());
         let read = self.social.db(move |s| {
             s.read(|db| {
                 let missed = match after {
                     Some(after) => events::world_since(db, after)?.map(|events| (after, events)),
                     None => Some((events::head(db, WORLD)?, Vec::new())),
                 };
-                Ok((missed, world::last_row(db, "")?, blocks(db, &me)?))
+                Ok((missed, seen(db, &me)?))
             })
         });
-        let (missed, last, blocked) = read.await.map_err(|_| "the store failed")?;
-        self.blocked = blocked;
+        let (missed, (blocked, last)) = read.await.map_err(|_| "the store failed")?;
+        (self.blocked, self.last) = ((blocked, count), last);
         let Some((seq, missed)) = missed else {
             self.followed = None;
             return send(ws, &ServerFrame::Resync { conversation }).await;
         };
         self.followed = Some((receiver, seq));
         send(ws, &ServerFrame::Subscribed { conversation, seq }).await?;
-        for stored in missed {
-            let event = Event {
-                seq: stored.seq,
-                kind: stored.kind,
-                last: last.clone(),
-                next_send_at: None,
-            };
-            self.forward(ws, &event).await?;
+        for Stored { seq, kind } in missed {
+            self.forward(
+                ws,
+                &Event {
+                    seq,
+                    kind,
+                    next_send_at: None,
+                },
+            )
+            .await?;
         }
         Ok(())
     }
 
-    /// Sends `event` if the World is followed and it is past the last sent.
+    fn block_count(&self) -> u64 {
+        self.social.inner.store.blocks_changed.load(Ordering::SeqCst)
+    }
+
+    /// Sends `event` if the World is followed, it is past the last sent and its author is not blocked; the player's
+    /// blocks are read again first when some were written since.
     async fn forward(&mut self, ws: &mut WebSocket, event: &Event) -> Result<(), &'static str> {
-        let Some((_, last)) = self.followed.as_mut().filter(|(_, last)| event.seq > *last) else {
+        let Some((_, sent)) = self.followed.as_mut().filter(|(_, sent)| event.seq > *sent) else {
             return Ok(());
         };
-        *last = event.seq;
-        if let Kind::Message(row) = &event.kind
-            && self.blocked.contains(&row.author.address)
-        {
-            return Ok(());
+        *sent = event.seq;
+        let count = self.block_count();
+        if !self.me.is_empty() && count != self.blocked.1 {
+            let me = self.me.clone();
+            let read = self.social.db(move |s| s.read(|db| Ok(seen(db, &me)?)));
+            let (blocked, last) = read.await.map_err(|_| "the store failed")?;
+            (self.blocked, self.last) = ((blocked, count), last);
+        }
+        let id = |row: &ChatRow| row.id.parse::<i64>().ok();
+        match &event.kind {
+            Kind::Message(row) if self.blocked.0.contains(&row.author.address) => return Ok(()),
+            Kind::Message(row) if id(row) >= self.last.as_ref().and_then(id) => self.last = Some(row.clone()),
+            Kind::Deleted(deleted) => {
+                if let Some(last) = self.last.as_mut().filter(|last| &last.id == deleted) {
+                    last.body = None;
+                }
+            }
+            Kind::Message(_) => {}
         }
         let frame = self.frame(event);
         send(ws, &frame).await
@@ -236,7 +273,7 @@ impl Reader {
             kind: ChatKind::World,
             guild: None,
             other: None,
-            last: event.last.clone().map(|row| self.mine(row)),
+            last: self.last.clone().map(|row| self.mine(row)),
             unread: 0,
         };
         let head = Box::new(ChatHead {
@@ -263,9 +300,11 @@ impl Reader {
     }
 }
 
-/// The authors `me` blocks (none for a guest).
-fn blocks(db: &rusqlite::Connection, me: &str) -> rusqlite::Result<HashSet<String>> {
+/// The authors `me` blocks (none for a guest), and the World's last message that `me` may see.
+fn seen(db: &Connection, me: &str) -> rusqlite::Result<(HashSet<String>, Option<ChatRow>)> {
     let mut blocked = db.prepare_cached("SELECT blocked FROM blocks WHERE blocker = ?1")?;
-    let rows = blocked.query_map([me], |r| r.get(0))?;
-    rows.collect()
+    let blocked = blocked
+        .query_map([me], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok((blocked, world::last_row(db, me)?))
 }
