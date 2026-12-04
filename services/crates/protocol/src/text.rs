@@ -9,7 +9,7 @@ use crate::text_tables::{FOLD, WORD};
 pub const FILTER_MASK: &str = "•••";
 
 /// JavaScript's `\s` (and what `trim` drops): Rust's `char::is_whitespace` differs by U+0085 and U+FEFF.
-fn js_space(c: char) -> bool {
+pub fn js_space(c: char) -> bool {
     c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())
 }
 

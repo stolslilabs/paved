@@ -2871,5 +2871,399 @@
         "blocks": []
       }
     ]
+  },
+  "search": {
+    "lists": {
+      "names": [
+        [
+          "0x1",
+          "ChillyNewt46"
+        ],
+        [
+          "0x2",
+          "Old Tom Cobble"
+        ],
+        [
+          "0x3",
+          "millstone_mara"
+        ],
+        [
+          "0x4",
+          "kestrel.eth"
+        ],
+        [
+          "0x5",
+          "Newton"
+        ],
+        [
+          "0x6",
+          null
+        ],
+        [
+          "0x7",
+          "tom"
+        ],
+        [
+          "0x8",
+          "İstanbul Tom"
+        ],
+        [
+          "0x9",
+          "ÉCLAIR newt"
+        ],
+        [
+          "0xa",
+          "ΣΑΣ tomΣ"
+        ],
+        [
+          "0xb",
+          "46er"
+        ],
+        [
+          "0x10",
+          "Tomato"
+        ]
+      ],
+      "many": [
+        [
+          "0x1",
+          "Old Pine 0"
+        ],
+        [
+          "0x2",
+          "Pine 1"
+        ],
+        [
+          "0x3",
+          "Old Pine 2"
+        ],
+        [
+          "0x4",
+          "Pine 3"
+        ],
+        [
+          "0x5",
+          "Old Pine 4"
+        ],
+        [
+          "0x6",
+          "Pine 5"
+        ],
+        [
+          "0x7",
+          "Old Pine 6"
+        ],
+        [
+          "0x8",
+          "Pine 7"
+        ],
+        [
+          "0x9",
+          "Old Pine 8"
+        ],
+        [
+          "0xa",
+          "Pine 9"
+        ],
+        [
+          "0xb",
+          "Old Pine 10"
+        ],
+        [
+          "0xc",
+          "Pine 11"
+        ],
+        [
+          "0xd",
+          "Old Pine 12"
+        ],
+        [
+          "0xe",
+          "Pine 13"
+        ],
+        [
+          "0xf",
+          "Old Pine 14"
+        ],
+        [
+          "0x10",
+          "Pine 15"
+        ],
+        [
+          "0x11",
+          "Old Pine 16"
+        ],
+        [
+          "0x12",
+          "Pine 17"
+        ],
+        [
+          "0x13",
+          "Old Pine 18"
+        ],
+        [
+          "0x14",
+          "Pine 19"
+        ],
+        [
+          "0x15",
+          "Old Pine 20"
+        ],
+        [
+          "0x16",
+          "Pine 21"
+        ],
+        [
+          "0x17",
+          "Old Pine 22"
+        ],
+        [
+          "0x18",
+          "Pine 23"
+        ],
+        [
+          "0x19",
+          "Old Pine 24"
+        ]
+      ]
+    },
+    "cases": [
+      {
+        "list": "names",
+        "query": "newt",
+        "found": [
+          "0x5",
+          "0x1",
+          "0x9"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "NEWT",
+        "found": [
+          "0x5",
+          "0x1",
+          "0x9"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "46",
+        "found": [
+          "0xb",
+          "0x1"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "tom c",
+        "found": [
+          "0x2"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "  tom \t  c ",
+        "found": [
+          "0x2"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "ewt",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "   ",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "tom",
+        "found": [
+          "0x7",
+          "0x10",
+          "0x2",
+          "0xa"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "mara",
+        "found": [
+          "0x3"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "eth",
+        "found": [
+          "0x4"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "é",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "éclair n",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "i",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "i̇stanbul",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "bul",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "σας",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "ς",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "0x5",
+        "found": [
+          "0x5"
+        ]
+      },
+      {
+        "list": "names",
+        "query": " 0X05 ",
+        "found": [
+          "0x5"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "0x6",
+        "found": [
+          "0x6"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "0x0b",
+        "found": [
+          "0xb"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "0x99",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "0x",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "0xg",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "0x0000000000000000000000000000000000000000000000000000000000000007",
+        "found": [
+          "0x7"
+        ]
+      },
+      {
+        "list": "names",
+        "query": "0x00000000000000000000000000000000000000000000000000000000000000007",
+        "found": []
+      },
+      {
+        "list": "names",
+        "query": "x6",
+        "found": []
+      },
+      {
+        "list": "many",
+        "query": "pine",
+        "found": [
+          "0x2",
+          "0x4",
+          "0x6",
+          "0x8",
+          "0xa",
+          "0xc",
+          "0xe",
+          "0x10",
+          "0x12",
+          "0x14",
+          "0x16",
+          "0x18",
+          "0x1",
+          "0x3",
+          "0x5",
+          "0x7",
+          "0x9",
+          "0xb",
+          "0xd",
+          "0xf"
+        ]
+      },
+      {
+        "list": "many",
+        "query": "old",
+        "found": [
+          "0x1",
+          "0x3",
+          "0x5",
+          "0x7",
+          "0x9",
+          "0xb",
+          "0xd",
+          "0xf",
+          "0x11",
+          "0x13",
+          "0x15",
+          "0x17",
+          "0x19"
+        ]
+      },
+      {
+        "list": "many",
+        "query": "1",
+        "found": [
+          "0x2",
+          "0xb",
+          "0xc",
+          "0xd",
+          "0xe",
+          "0xf",
+          "0x10",
+          "0x11",
+          "0x12",
+          "0x13",
+          "0x14"
+        ]
+      }
+    ]
   }
 }
