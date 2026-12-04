@@ -54,6 +54,7 @@
         "$TURBO_ROOT$/contracts/deployments/**",
         "$TURBO_ROOT$/contracts/fixtures/**",
         "$TURBO_ROOT$/services/fixtures/**",
+        "$TURBO_ROOT$/services/crates/protocol/src/text_tables.rs",
         "$TURBO_ROOT$/contracts/src/**",
         "$TURBO_ROOT$/scripts/**"
       ],
