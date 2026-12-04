@@ -113,19 +113,34 @@ describe("against e2e.ts", () => {
   it("refuses what e2e.ts refuses", () => {
     const key = p.conversationKey(dm(), a().player, a().pair, p.publicOf(b().pair));
     const sealed = p.seal(key, headers()[0]!, "hello");
+    // One bit flipped: always a change, whatever the byte was.
+    const flip = (hex: string, at: number) => {
+      const bytes = hexToBytes(hex);
+      bytes[at]! ^= 1;
+      return bytesToHex(bytes);
+    };
     const changed: Envelope[] = [
       { ...sealed, header: { ...sealed.header, counter: 2 } },
       { ...sealed, header: { ...sealed.header, replyTo: "m1" } },
-      { ...sealed, nonce: `00${sealed.nonce.slice(2)}` },
-      { ...sealed, ciphertext: `${sealed.ciphertext.slice(0, -2)}00` },
-      { ...sealed, commitment: `00${sealed.commitment.slice(2)}` },
+      { ...sealed, nonce: flip(sealed.nonce, 0) },
+      { ...sealed, ciphertext: flip(sealed.ciphertext, 1039) },
+      { ...sealed, commitment: flip(sealed.commitment, 0) },
       { ...sealed, nonce: sealed.nonce.slice(2) },
     ];
+    for (const e of changed.slice(2, 5)) expect(e).not.toEqual(sealed);
     for (const e of changed) {
       expect(p.open(key, e)).toBeNull();
       expect(ts.open(key, e)).toBeNull();
     }
     expect(p.open(new Uint8Array(32), sealed)).toBeNull();
+    // A leading U+FEFF is text: it opens as sealed, and its commitment holds.
+    const withBom = p.seal(key, headers()[0]!, "\uFEFFhello");
+    const bom = p.open(key, withBom)!;
+    expect(bom.text).toBe("\uFEFFhello");
+    expect(p.checkCommitment({ ...headers()[0]!, text: bom.text, frankingKey: bom.frankingKey }, withBom.commitment)).toBe(true);
+    // Too few random bytes refuse, as e2e.ts does.
+    expect(() => p.seal(key, headers()[0]!, "hello", () => new Uint8Array(0))).toThrow();
+    expect(() => ts.seal(key, headers()[0]!, "hello", () => new Uint8Array(0))).toThrow();
     expect(() => p.seal(key, headers()[0]!, "x".repeat(991))).toThrow();
     expect(() => p.conversationKey(dm(), c().player, c().pair, p.publicOf(b().pair))).toThrow();
     const { record } = p.makeEpoch({ conversation: guild, epoch: 1, creator: a().player, at: 0, members: [{ player: a().player, key: p.publicOf(a().pair) }] });

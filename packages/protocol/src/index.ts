@@ -14,7 +14,8 @@ const KEY = 32;
 const NONCE = 24;
 
 const defaultRandom: RandomBytes = (length) => crypto.getRandomValues(new Uint8Array(length));
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+// `ignoreBOM`: a leading U+FEFF is part of the text the commitment covers, never stripped.
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export function bytesToHex(bytes: Uint8Array): string {
   let out = "";
@@ -54,9 +55,12 @@ const headerArgs = (h: EnvelopeHeader) =>
   [h.conversation, h.sender, "epoch" in h, "epoch" in h ? h.epoch : h.versions[0], "epoch" in h ? 0 : h.versions[1], h.at, h.counter, h.replyTo] as const;
 
 function seal(key: Uint8Array, header: EnvelopeHeader, message: string, random: RandomBytes = defaultRandom): Envelope {
+  const [franking, nonce] = [random(KEY), random(NONCE)];
+  // Too few random bytes must refuse, never seal with zeros (a repeated nonce).
+  if (franking.length !== KEY || nonce.length !== NONCE) throw new Error("e2e: the random source gave the wrong length");
   const drawn = new Uint8Array(KEY + NONCE);
-  drawn.set(random(KEY));
-  drawn.set(random(NONCE), KEY);
+  drawn.set(franking);
+  drawn.set(nonce, KEY);
   const out = wasm.seal(key, ...headerArgs(header), message, drawn);
   return { header: { ...header }, nonce: bytesToHex(out.subarray(0, NONCE)), ciphertext: bytesToHex(out.subarray(NONCE + KEY)), commitment: bytesToHex(out.subarray(NONCE, NONCE + KEY)) };
 }
