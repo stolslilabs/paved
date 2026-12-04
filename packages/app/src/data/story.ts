@@ -22,6 +22,7 @@ import {
   type StorySnapshot,
 } from "@paved/game-core";
 import { queryKeys } from "./keys";
+import { levelViews } from "./player-progress";
 import { deviceStore, useDataSources, type DataSources } from "./sources";
 
 /** A level of the plan by its campaign and index (from 1); null when there is none. */
@@ -67,23 +68,22 @@ export function storySigner(sources: Pick<DataSources, "signer">): { address: st
   return s && typeof s.submitStoryRun === "function" ? (s as { address: string; submitStoryRun(run: StoryRunRequest): Promise<WriteResult> }) : null;
 }
 
-/** A player's stars on chain, by `levelKey`, and the best score of each level with stars (from the device, or `best_score`). */
+/** A player's stars on chain, by `levelKey`, and the best score of each level with stars (`best_score`). */
 export type ChainStory = Readonly<Record<string, { stars: number; best: number }>>;
 
 /**
- * The chain's Story progress of `playerId` (#1192): `Story.progress` of each campaign of the plan, and `best_score` of the levels
- * with stars that this device has no run of. Null where the chain does not serve Story or without a player.
+ * The chain's Story progress of `playerId` (#1192): `Story.progress` of each campaign of the plan, and `best_score` of every level
+ * with stars. The chain's best is read whatever the device holds: a level bettered on another device, or a device another account
+ * played on, never shows its own best in place of the account's.
  */
-export async function readChainStory(views: StoryViews, playerId: string, device: StoryProgress, campaigns: readonly StoryCampaign[] = CAMPAIGNS): Promise<ChainStory> {
+export async function readChainStory(views: StoryViews, playerId: string, campaigns: readonly StoryCampaign[] = CAMPAIGNS): Promise<ChainStory> {
   const read = await Promise.all(campaigns.map((c) => views.storyProgress(playerId, c.id, c.levels.length)));
   const out: Record<string, { stars: number; best: number }> = {};
   await Promise.all(
     campaigns.flatMap((campaign, index) =>
       (read[index] as StoryCampaignProgress).stars.map(async (stars, at) => {
         if (stars === 0) return;
-        const key = levelKey(campaign.id, at + 1);
-        const held = device.levels[key];
-        out[key] = { stars, best: held ? held.best : await views.storyBestScore(playerId, campaign.id, at + 1) };
+        out[levelKey(campaign.id, at + 1)] = { stars, best: await views.storyBestScore(playerId, campaign.id, at + 1) };
       }),
     ),
   );
@@ -91,9 +91,9 @@ export async function readChainStory(views: StoryViews, playerId: string, device
 }
 
 /**
- * The device's progress with the chain's stars in place of its own (#1192): a level is finished as the chain says, with the stars
- * it holds and the best of the device's run (the chain's best score where the device has none). A level the device holds and
- * the chain does not (a run not sent, or not landed yet) is left out: the chain refuses what it has not seen finished.
+ * The chain's progress as the client's (#1192): a level is finished as the chain says, with its stars and its best score. The
+ * device lends its run of a level only when that run is the chain's best (the same score); a level the chain has not seen
+ * finished is left out, whatever the device holds: the chain refuses what follows it.
  */
 export function withChainStars(device: StoryProgress, chain: ChainStory, campaigns: readonly StoryCampaign[] = CAMPAIGNS): StoryProgress {
   const levels: Record<string, StoryProgress["levels"][string]> = {};
@@ -103,20 +103,28 @@ export function withChainStars(device: StoryProgress, chain: ChainStory, campaig
       const on = chain[key];
       if (!on) continue;
       const held = device.levels[key];
-      const run = held?.run ?? { campaignId: campaign.id, levelIndex: level.id, moves: [] };
-      levels[key] = { best: Math.max(on.best, held?.best ?? 0), stars: on.stars as 1 | 2 | 3, run, deck: deckFingerprint(level) };
+      const run = held && held.best === on.best ? held.run : { campaignId: campaign.id, levelIndex: level.id, moves: [] };
+      levels[key] = { best: on.best, stars: on.stars as 1 | 2 | 3, run, deck: deckFingerprint(level) };
     }
   }
   return { v: 1, levels };
 }
 
 /**
+ * Where the Story progress comes from: the device (no chain Story, or no player), or the chain, being read, read, or failed.
+ * While the chain is read or after it failed, no level the chain has not confirmed opens (`progress` holds none).
+ */
+export type StorySourceState = { kind: "device" } | { kind: "loading" } | { kind: "ready" } | { kind: "error"; error: Error; retry: () => void };
+
+/**
  * The Story progress of the player (#546, #1192): the best score, stars and best run of each level. On a source that serves
- * `Story` (the chain) with a connected player, the stars are the chain's (`withChainStars`); else the device's alone. `record`
- * keeps a finished run on the device (the stars never go down); `saved` is false when the browser refused the last write.
+ * `Story` (the chain) with a connected player, it is the chain's (`withChainStars`), and nothing of the device's while the chain
+ * is read or failed (`source` says which, with a retry); else the device's alone. `record` keeps a finished run on the device
+ * (the stars never go down); `saved` is false when the browser refused the last write.
  */
 export function useStoryProgress(): {
   progress: StoryProgress;
+  source: StorySourceState;
   saved: boolean;
   record: (level: StoryLevel, run: ReturnType<StoryRun["submission"]>, score: number) => void;
 } {
@@ -160,17 +168,33 @@ export function useStoryProgress(): {
   const player = views ? (sources.signer?.address ?? null) : null;
   const chain = useQuery({
     queryKey: queryKeys.chain.storyProgress(player ?? "0x0"),
-    queryFn: () => readChainStory(views as StoryViews, player as string, state.progress),
+    queryFn: () => readChainStory(views as StoryViews, player as string),
     enabled: player !== null,
   });
-  const progress = useMemo(() => (player !== null && chain.data ? withChainStars(snapshot, chain.data) : snapshot), [player, chain.data, snapshot]);
-  return { progress, saved: state.saved, record };
+  const progress = useMemo(
+    () => (player === null ? snapshot : chain.data ? withChainStars(snapshot, chain.data) : EMPTY_PROGRESS),
+    [player, chain.data, snapshot],
+  );
+  const { refetch } = chain;
+  const source: StorySourceState =
+    player === null
+      ? { kind: "device" }
+      : chain.data
+        ? { kind: "ready" }
+        : chain.error
+          ? { kind: "error", error: chain.error, retry: () => void refetch() }
+          : { kind: "loading" };
+  return { progress, source, saved: state.saved, record };
 }
 
-/** What a run sent to `Story` was granted (#1192): its XP and the chest it won (its rank), from its `RunSubmitted`. */
+/**
+ * What a run sent to `Story` was granted (#1192): its XP and the chest it won (its rank), from its `RunSubmitted`, and the player's
+ * XP after it (`Account.player_level`, read once the run landed; null when that read failed or is not served).
+ */
 export interface StoryGrant {
   xp: number;
   chest: ChestRank | null;
+  total: number | null;
 }
 
 /**
@@ -188,13 +212,15 @@ export function useStorySubmit(): ((run: StoryRunRequest) => Promise<StoryGrant>
         const result = await signer.submitStoryRun(run);
         const fields = result.events.find((e) => e.name === "RunSubmitted")?.fields;
         const rank = Number(fields?.chest ?? 0);
-        return { xp: Number(fields?.xp ?? 0), chest: rank >= 1 && rank <= 3 ? CHEST_RANKS[rank - 1]! : null };
+        const level = levelViews(sources.views);
+        const total = level ? await level.playerLevel(signer.address).then((l) => l.xp, () => null) : null;
+        return { xp: Number(fields?.xp ?? 0), chest: rank >= 1 && rank <= 3 ? CHEST_RANKS[rank - 1]! : null, total };
       } finally {
         void client.invalidateQueries({ queryKey: queryKeys.chain.storyProgress(signer.address) });
         void client.invalidateQueries({ queryKey: queryKeys.chain.playerLevel(signer.address) });
       }
     },
-    [signer, client],
+    [signer, client, sources.views],
   );
   return signer ? submit : null;
 }

@@ -17,7 +17,7 @@ import {
 import { NO_SKINS, skinsOf, type TileSkins } from "@paved/renderer";
 import type { CoachTarget } from "../../components/containers/coach";
 import { endXp, type EndChest } from "../../components/containers/game-end";
-import { DeckPresentation, FirstStonePanel, StoryCoach, StoryEnd } from "../../components/containers/story-panels";
+import { DeckPresentation, FirstStonePanel, StoryCoach, StoryEnd, StoryProgressState } from "../../components/containers/story-panels";
 import { TopBar } from "../../components/containers/top-bar";
 import { InlineError } from "../../components/elements/inline-error";
 import { UiIcon } from "../../components/elements/ui-icon";
@@ -35,6 +35,7 @@ import { errorDetail, useErrorDetail } from "../error-detail";
 import { useGameBoard } from "../game-board";
 import { useEndChest } from "../end-chest";
 import { useNow } from "../now";
+import { progressState } from "../story-progress-state";
 import { useAppNavigate, useUpTo } from "../ref";
 
 /**
@@ -85,17 +86,28 @@ export function storyStarFills(result: { twoStars: number; target: number }, sco
 /** What a finished run was granted (`Story.submit_run` on chain, #1192; the mock's `reportStory`, #739): the chest it won and the XP it gave, or why it did not answer. */
 type StoryReportState =
   | { attempt: number; state: "pending" }
-  | { attempt: number; state: "done"; chest: ChestRank | null; xp: number }
+  | { attempt: number; state: "done"; chest: ChestRank | null; xp: number; total: number | null }
   | { attempt: number; state: "failed"; error: Error };
 
 /** `/story/:campaign/:level`: a level of Story mode, if it exists and is open. */
 export default function Page() {
   const params = useParams();
   const found = findLevel(Number(params.campaign), Number(params.level));
-  const { progress } = useStoryProgress();
+  const { progress, source } = useStoryProgress();
   const onBack = useUpTo("/story");
   const go = useAppNavigate();
   const open = found !== null && levelUnlocked(progress, CAMPAIGNS, found.campaign, found.level.id);
+  // On chain (#1192) a level opens on the chain's progress only: none while it is read, and a failed read says so.
+  if (found && !open && (source.kind === "loading" || source.kind === "error")) {
+    return (
+      <div className="flex min-h-dvh flex-col bg-background text-foreground">
+        <TopBar title="Story" onBack={onBack} />
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4">
+          <StoryProgressState state={progressState(source)} />
+        </main>
+      </div>
+    );
+  }
   if (!found || !open) {
     return (
       <div className="flex min-h-dvh flex-col bg-background text-foreground">
@@ -171,7 +183,7 @@ function StoryBoard({ campaign, level }: { campaign: StoryCampaign; level: Story
           v2.reportStory({ campaign: campaign.id, level: level.id, stars }).then((result) => {
             const fields = result.events.find((e) => e.name === "StoryReported")?.fields;
             const rank = fields?.chest;
-            return { chest: rank === "basic" || rank === "rare" || rank === "epic" ? rank : null, xp: Number(fields?.xp ?? 0) || 0 };
+            return { chest: rank === "basic" || rank === "rare" || rank === "epic" ? rank : null, xp: Number(fields?.xp ?? 0) || 0, total: null };
           })
       : null;
   const reporting = report.current !== null;
@@ -184,7 +196,7 @@ function StoryBoard({ campaign, level }: { campaign: StoryCampaign; level: Story
       if (!reportStory) return;
       setReported({ attempt: ran, state: "pending" });
       reportStory(stars).then(
-        ({ chest, xp }) => setReported({ attempt: ran, state: "done", chest, xp }),
+        ({ chest, xp, total }) => setReported({ attempt: ran, state: "done", chest, xp, total }),
         (error: Error) => setReported({ attempt: ran, state: "failed", error }),
       );
     },
@@ -246,7 +258,9 @@ function StoryBoard({ campaign, level }: { campaign: StoryCampaign; level: Story
   else if (answer?.state !== "done") chest = { state: "loading", rank };
   else if (result.stars >= 3 || previousStars >= 3) chest = { state: "already", rank };
   else chest = { state: "missed", rank };
-  const xp = answer?.state === "done" && answer.xp > 0 && village.data ? endXp(village.data.xp, answer.xp) : null;
+  // The XP after the run: the grant's own read of the player's level on chain (#1192), the village's on the mock.
+  const xpAfter = answer?.state === "done" ? (answer.total ?? village.data?.xp ?? null) : null;
+  const xp = answer?.state === "done" && answer.xp > 0 && xpAfter !== null ? endXp(xpAfter, answer.xp) : null;
 
   let notices;
   if (presenting) {
