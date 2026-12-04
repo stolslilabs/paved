@@ -52,6 +52,7 @@ import {
   rateRefusal,
   requestRefusal,
   sendRefusal,
+  searchPlayers,
   type FollowGraph,
   type GraphWrite,
   type GuildRank,
@@ -227,6 +228,39 @@ function follow() {
   return { graphs, cases };
 }
 
+/**
+ * `search.ts`'s answers (#1232): each query over a list of players, given by ID (the service's candidates' order), and the
+ * addresses `searchPlayers` finds, in order. `many` holds more matches than `SEARCH_LIMIT`.
+ */
+function playerSearch() {
+  const lists: Record<string, [string, string | null][]> = {
+    names: [
+      ["0x1", "ChillyNewt46"],
+      ["0x2", "Old Tom Cobble"],
+      ["0x3", "millstone_mara"],
+      ["0x4", "kestrel.eth"],
+      ["0x5", "Newton"],
+      ["0x6", null],
+      ["0x7", "tom"],
+      ["0x8", "İstanbul Tom"],
+      ["0x9", "ÉCLAIR newt"],
+      ["0xa", "ΣΑΣ tomΣ"],
+      ["0xb", "46er"],
+      ["0x10", "Tomato"],
+    ],
+    many: Array.from({ length: 25 }, (_, i) => [`0x${(i + 1).toString(16)}`, i % 2 ? `Pine ${i}` : `Old Pine ${i}`]),
+  };
+  const queries: Record<string, string[]> = {
+    names: ["newt", "NEWT", "46", "tom c", "  tom \t  c ", "ewt", "", "   ", "tom", "mara", "eth", "é", "éclair n", "i", "i̇stanbul", "bul", "σας", "ς", "0x5", " 0X05 ", "0x6", "0x0b", "0x99", "0x", "0xg", `0x${"0".repeat(63)}7`, `0x${"0".repeat(64)}7`, "x6"],
+    many: ["pine", "old", "1"],
+  };
+  const cases = Object.entries(queries).flatMap(([list, qs]) => {
+    const players = lists[list]!.map(([address, name]) => ({ address, name }));
+    return qs.map((query) => ({ list, query, found: searchPlayers(players, query).map((p) => p.address) }));
+  });
+  return { lists, cases };
+}
+
 /** The code point ranges where `test` holds. */
 function ranges(test: (c: string) => boolean): [number, number][] {
   const out: [number, number][] = [];
@@ -316,6 +350,7 @@ export function socialRules() {
     cases: cases(),
     world: world(),
     follow: follow(),
+    search: playerSearch(),
   };
 }
 

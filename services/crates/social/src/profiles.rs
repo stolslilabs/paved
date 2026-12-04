@@ -1,6 +1,6 @@
 //! The profiles, the follow status, the lists and the suggestions (S2, #1232 parts 3 and 4): the service's facts (the
 //! follows, presence) joined with the indexer's (name, level), read through its API and kept `FACTS_KEPT_S` while the
-//! indexer serves the head they were read at (a newer head, a rewind or a replaced block makes them stale). A list's
+//! indexer serves the head they were read at (and stored, for the search and the ranking: `search`) (a newer head, a rewind or a replaced block makes them stale). A list's
 //! row whose facts the indexer cannot tell is served without them (no name, level 0): the lists are the service's own
 //! and stay served while the indexer is down.
 
@@ -139,6 +139,11 @@ impl Social {
             Refusal::new(ErrorCode::ChainUnavailable, "the chain cannot be read: try again later")
         })?;
         *self.inner.head.lock().unwrap_or_else(|p| p.into_inner()) = facts.head.clone();
+        let (known, name, level) = (facts.known, facts.name.clone(), facts.level);
+        let keep = move |store: &Store| store.keep_facts(account, known, name.as_deref(), level, now);
+        if let Err(e) = self.db(keep).await {
+            tracing::warn!(error = %e.0.detail, "a player's facts could not be kept");
+        }
         let mut kept = lock();
         if kept.len() > FACTS_KEPT_MAX {
             kept.retain(|_, (_, at)| now < *at + FACTS_KEPT_S);
@@ -148,7 +153,7 @@ impl Social {
     }
 
     /// The profiles of `rows`, their facts read at once; those the indexer cannot tell left without them.
-    async fn profiles(&self, rows: &[Row]) -> Vec<PublicProfile> {
+    pub(crate) async fn profiles(&self, rows: &[Row]) -> Vec<PublicProfile> {
         let mut reads = tokio::task::JoinSet::new();
         for row in rows {
             let (social, account) = (self.clone(), row.account);

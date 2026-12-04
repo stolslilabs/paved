@@ -17,6 +17,7 @@ pub mod presence;
 pub mod profiles;
 pub mod refusal;
 pub mod rules;
+pub mod search;
 pub mod socket;
 pub mod store;
 pub mod world;
@@ -139,6 +140,8 @@ pub fn routes(social: Social) -> Router {
         .route("/me/unfollow", post(follows::unfollow))
         .route("/me/remove-follower", post(follows::remove_follower))
         .route("/me/unblock", post(follows::unblock))
+        .route("/players", get(search::search))
+        .route("/ranking/players", get(search::ranking))
         .route("/players/{address}", get(profiles::profile))
         .route("/players/{address}/follow", get(profiles::status))
         .route("/me/mute", post(follows::mute))
