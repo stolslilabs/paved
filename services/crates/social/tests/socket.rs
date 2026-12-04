@@ -153,9 +153,13 @@ fn every_socket_reads_the_worlds_broadcast_and_one_that_leaves_and_comes_back_ge
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     let (mut alice, bob) = (Writer::new(&server, 0, 2), Writer::new(&server, 1, 5));
     let world = json!({ "type": "subscribe", "conversation": "world" });
-    let mut readers: Vec<Client> = (0..20).map(|_| Client::open(&server, &[world.clone()])).collect();
+    let mut readers: Vec<Client> = (0..20)
+        .map(|_| Client::open(&server, std::slice::from_ref(&world)))
+        .collect();
     let (mut bobs, _) = Client::player(&server, &bob.token, None);
-    readers.iter_mut().for_each(|reader| assert_eq!(reader.next()["type"], "subscribed"));
+    readers
+        .iter_mut()
+        .for_each(|reader| assert_eq!(reader.next()["type"], "subscribed"));
     let one = alice.write(&server, "one", 0).id;
     for reader in readers.iter_mut().chain([&mut bobs]) {
         assert_eq!(kind_seq(&reader.next()), ("message", 1));
@@ -169,7 +173,10 @@ fn every_socket_reads_the_worlds_broadcast_and_one_that_leaves_and_comes_back_ge
     delete(&server, &alice, &one);
     assert_eq!(bobs.within_for(Duration::from_millis(300)), None);
     for reader in &mut readers {
-        assert_eq!([reader.next(), reader.next()].each_ref().map(kind_seq), [("message", 2), ("deleted", 3)]);
+        assert_eq!(
+            [reader.next(), reader.next()].each_ref().map(kind_seq),
+            [("message", 2), ("deleted", 3)]
+        );
     }
 
     // He comes back from where he left: what he missed, then live, each event once.

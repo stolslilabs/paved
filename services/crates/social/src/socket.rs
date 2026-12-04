@@ -104,7 +104,9 @@ type Events = SelectAll<BoxStream<'static, Result<Arc<Event>, RecvError>>>;
 
 /// `GET /v1/socket`.
 pub async fn socket(State(social): State<Social>, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.max_message_size(FRAME_MAX).on_upgrade(move |ws| async move {
+    // A read buffer of one frame, not tungstenite's 128 KiB: most of a socket's memory otherwise (part 9's measure).
+    let upgrade = upgrade.max_message_size(FRAME_MAX).read_buffer_size(FRAME_MAX);
+    upgrade.on_upgrade(move |ws| async move {
         if let Err(why) = run(social, ws).await {
             tracing::debug!(why, "a socket was closed");
         }
@@ -226,7 +228,12 @@ impl Reader {
         Ok(())
     }
 
-    async fn handle(&mut self, ws: &mut WebSocket, events: &mut Events, frame: ClientFrame) -> Result<(), &'static str> {
+    async fn handle(
+        &mut self,
+        ws: &mut WebSocket,
+        events: &mut Events,
+        frame: ClientFrame,
+    ) -> Result<(), &'static str> {
         let refused = |code, detail: &str| ServerFrame::Error {
             error: Refusal::new(code, detail).0,
         };
