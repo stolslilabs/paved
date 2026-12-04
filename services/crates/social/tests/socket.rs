@@ -1,5 +1,6 @@
-//! The socket (#1233 part 6): the first frame signs in and no frame writes; each player's events carry their own head;
-//! the session is checked again: the level, presence and its end.
+//! The socket (#1233 parts 6 and 7): the first frame signs in and no frame writes; each player's events carry their own
+//! head; a block stops its author's messages to the blocker at once; the session is checked again: the level, presence
+//! and its end.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -111,6 +112,42 @@ fn each_player_gets_their_own_head_and_no_frame_writes() {
             (json!("unauthenticated"), None)
         );
     }
+}
+
+#[test]
+fn a_block_stops_its_author_s_messages_to_an_open_socket() {
+    let file = TempFile::new("socket-blocks");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (mut alice, mut bob) = (Writer::new(&server, 0, 2), Writer::new(&server, 1, 5));
+    let (b, a) = (bob.account, alice.account);
+    let block = |on: bool| {
+        let write = server
+            .social
+            .db(move |s| if on { s.block(b, a, START) } else { s.unblock(b, a) });
+        server.runtime.block_on(write).unwrap().unwrap();
+    };
+    // Bob blocks Alice once subscribed: her next message is not sent to him, on that socket or one opened after.
+    let (mut socket, _) = Client::player(&server, &bob.token, None);
+    block(true);
+    let (mut later, _) = Client::player(&server, &bob.token, None);
+    alice.write(&server, "hidden", 0);
+    bob.write(&server, "seen", 0);
+    for socket in [&mut socket, &mut later] {
+        let seen = socket.next();
+        assert_eq!(
+            (&seen["seq"], &seen["message"]["body"]["text"]),
+            (&json!(2), &json!("seen"))
+        );
+    }
+    // Unblocked, her messages come again.
+    block(false);
+    server.at(START + 10);
+    alice.write(&server, "shown", 0);
+    let shown = socket.next();
+    assert_eq!(
+        (&shown["seq"], &shown["message"]["body"]["text"]),
+        (&json!(3), &json!("shown"))
+    );
 }
 
 #[test]
