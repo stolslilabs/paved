@@ -48,7 +48,7 @@ wire! {
     /// `POST /v1/me/follow`: the follow, signed by the session's player (`follower`) with the session's key.
     pub struct FollowRequest { pub follow: Follow, pub signature: Signature }
 
-    /// The player a write is about: `POST /v1/me/unfollow`, `/remove-follower`, `/block`, `/unblock`,
+    /// The player a write is about: `POST /v1/me/block`, `/unfollow`, `/remove-follower`, `/unblock`,
     /// `/mute` and `/unmute`.
     pub struct TargetRequest { pub target: String }
 

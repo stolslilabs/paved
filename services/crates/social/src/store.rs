@@ -181,7 +181,7 @@ impl Store {
     }
 
     /// Stores a new session of `account` with the key its login checked, ending at `expires_at`, and drops the sessions
-    /// already expired at `now`. The token is the caller's (random); only its hash is kept.
+    /// already expired at `now`; the account joins the players the service knows. The token is the caller's (random); only its hash is kept.
     pub fn create_session(
         &self,
         token: &str,
@@ -197,6 +197,8 @@ impl Store {
                 "INSERT INTO sessions (token_hash, account, public_key, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![token_hash(token), hex(account), hex(public_key), sql(now), sql(expires_at)],
             )?;
+            let player = "INSERT OR IGNORE INTO players (account, since) VALUES (?1, ?2)";
+            tx.execute(player, params![hex(account), sql(now)])?;
             tx.commit()?;
             Ok(())
         })
@@ -273,11 +275,11 @@ impl Store {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
     /// A fresh file in the system's temporary folder, removed with its WAL files when dropped.
-    pub(crate) struct TempFile(pub PathBuf);
+    struct TempFile(PathBuf);
 
     impl TempFile {
         pub fn new(name: &str) -> TempFile {

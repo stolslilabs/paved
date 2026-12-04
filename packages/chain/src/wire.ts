@@ -377,7 +377,7 @@ export type FollowStatus = { following: boolean, follows_you: boolean, friend: b
 export type FollowRequest = { follow: Follow, signature: Signature, };
 
 /**
- * The player a write is about: `POST /v1/me/unfollow`, `/remove-follower`, `/block`, `/unblock`,
+ * The player a write is about: `POST /v1/me/block`, `/unfollow`, `/remove-follower`, `/unblock`,
  * `/mute` and `/unmute`.
  */
 export type TargetRequest = { target: string, };
