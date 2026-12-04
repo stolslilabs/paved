@@ -4,6 +4,8 @@
 //! other writes (unfollow, remove a follower, unblock, mute, unmute, see the followers) are never refused but a mute of
 //! oneself; a no-op is answered as a change.
 
+use std::sync::atomic::Ordering;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use paved_protocol::wire::players::{FollowRequest, TargetRequest};
@@ -127,6 +129,7 @@ impl Store {
                 params![a, b, sql(at)],
             )?;
             tx.commit()?;
+            self.blocks_changed.fetch_add(1, Ordering::SeqCst);
             Ok(Ok(ended + added > 0))
         })
     }
@@ -143,10 +146,15 @@ impl Store {
         self.undo(delete, follower, followed)
     }
 
-    /// `blocker` unblocks `blocked`; the follows the block ended stay ended.
+    /// `blocker` unblocks `blocked`; the follows the block ended stay ended. The count moves under the writer, as a
+    /// block's, so that no message the writer commits after it is filtered by the old block.
     pub fn unblock(&self, blocker: Felt, blocked: Felt) -> store::Result<Written> {
-        let delete = "DELETE FROM blocks WHERE blocker = ?1 AND blocked = ?2";
-        self.undo(delete, blocker, blocked)
+        let (a, b) = (hex(blocker), hex(blocked));
+        self.write(|db| {
+            let removed = db.execute("DELETE FROM blocks WHERE blocker = ?1 AND blocked = ?2", params![a, b])? > 0;
+            self.blocks_changed.fetch_add(1, Ordering::SeqCst);
+            Ok(Ok(removed))
+        })
     }
 
     /// `muter` mutes `muted` (any address) from `at` (`chat.ts`'s `muteRefusal`: not oneself); a mute already there
