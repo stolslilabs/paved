@@ -165,25 +165,44 @@ fn a_block_stops_its_author_s_messages_to_an_open_socket() {
     );
 }
 
+/// Carol, at level 1, signed in and following the World.
+fn carol(server: &Server) -> (Felt, Client<'_>) {
+    let carol = Felt::from(0xca401u32);
+    (carol, Client::player(server, &server.session(carol, Felt::ONE), None).0)
+}
+
 #[test]
-fn a_socket_reads_its_player_s_level_again_and_keeps_their_presence() {
+fn a_head_tells_the_write_refusal_of_the_player_s_level_now() {
     let file = TempFile::new("socket-level");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     let mut alice = Writer::new(&server, 0, 2);
-    // Carol, at level 1, signs in; past the level's minute she is at level 2 and may write.
-    let carol = Felt::from(0xca401u32);
-    let (mut socket, _) = Client::player(&server, &server.session(carol, Felt::ONE), None);
+    let (carol, mut socket) = carol(&server);
+    alice.write(&server, "low", 0);
+    assert_eq!(socket.next()["head"]["write_refusal"], "level-low");
+    // Past the level's minute she is at level 2: she may write.
     server.indexer.0.lock().unwrap().insert(carol, 2);
     server.at(START + 61);
     alice.write(&server, "up", 0);
     assert_eq!(socket.next()["head"]["write_refusal"], Value::Null);
-    // Her frames are activity: her presence is written again past the minute.
-    server.at(START + 120);
-    socket.send(&json!({ "type": "subscribe", "conversation": "world" }));
-    assert_eq!(socket.next()["type"], "subscribed");
-    let query = "SELECT last_seen FROM players WHERE account = ?1";
-    let read = server
-        .social
-        .db(move |s| s.read(|db| Ok(db.query_row(query, [hex(carol)], |r| r.get::<_, i64>(0))?)));
-    assert_eq!(server.runtime.block_on(read).unwrap(), START as i64 + 120);
+}
+
+#[test]
+fn a_player_s_frames_keep_their_presence_once_a_minute() {
+    let file = TempFile::new("socket-presence");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (carol, mut socket) = carol(&server);
+    let last_seen = || {
+        let query = "SELECT last_seen FROM players WHERE account = ?1";
+        let read = server
+            .social
+            .db(move |s| s.read(|db| Ok(db.query_row(query, [hex(carol)], |r| r.get::<_, i64>(0))?)));
+        server.runtime.block_on(read).unwrap()
+    };
+    // A frame within the minute writes nothing; one past it does.
+    for (at, seen) in [(30, 0), (120, 120)] {
+        server.at(START + at);
+        socket.send(&json!({ "type": "subscribe", "conversation": "world" }));
+        assert_eq!(socket.next()["type"], "subscribed");
+        assert_eq!(last_seen(), START as i64 + seen);
+    }
 }
