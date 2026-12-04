@@ -18,8 +18,8 @@ pub const WEEKLY: u8 = 2;
 /// The kinds of a cobble claim (`CobblesClaimed.kind`).
 pub const CLAIM_QUEST: u8 = 1;
 pub const CLAIM_ACHIEVEMENT: u8 = 2;
-/// A star of a Story level (#548): `id` the level, `(campaign_id << 8) | level_id`; `period` the
-/// star, 1 to 3. Paid once per star, level and account (`ISetupStory::credit_story`).
+/// A star of a Story level (#548): retired with the stars' Cobbles (#1192, B8: a star gives XP and
+/// a chest, granted by `Story` to `Account`); kept so the kind is never given to another claim.
 pub const CLAIM_STORY: u8 = 3;
 /// A league reached for the first time in a season (#644): retired with the league bonus (#917,
 /// a lifetime league mission instead); kept so the kind is never given to another claim, and
@@ -30,8 +30,6 @@ pub const CLAIM_SEASON: u8 = 5;
 /// A village reward taken as Cobbles (#642): retired with `Rewards` (#1187, a chest's Cobbles are
 /// credited in `Account`); kept so the kind is never given to another claim.
 pub const CLAIM_REWARD: u8 = 6;
-/// The cobbles of the first, second and third star of a Story level (#548): 30 per level at most.
-pub const STAR_COBBLES: u8 = 5;
 /// The ids that can carry cobbles: 1 to 63, one bit each in the claim bitmaps (`u64`).
 pub const MAX_COBBLE_ID: u32 = 63;
 /// The most quests of one kind with cobbles: the ids of a list are 15 `u16` in one slot.

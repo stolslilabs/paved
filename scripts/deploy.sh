@@ -56,9 +56,9 @@
 # below). In order, each step skipped when what it would send has landed (read from the chain):
 #   1. declare the 12 classes (Engine first: Challenge and Story take its class hash, #1211); 2. deploy Faucet, PavedToken, MockRouter, Vault (vPAVED), then the pool (one multicall)
 #   and the owner's stake, the Vault's first shares (one multicall, D-31: no dead shares), Economy (its router, pool key and the P-46 configuration in its constructor),
-#   PavedToken.set_minter(Economy), Account, Missions, Challenge(owner, USDC, Missions, Engine), Collection, Story(owner, Missions, Engine), Avatar(owner, Account) (#1182: Setup
+#   PavedToken.set_minter(Economy), Account, Missions, Challenge(owner, USDC, Missions, Engine), Collection, Story(owner, Account, Engine), Avatar(owner, Account) (#1182: Setup
 #   split into Account and Missions); 3. wire, one multicall of what is missing: Missions.set_reporter(Challenge),
-#   Missions.set_reporter(Story), Missions.set_purse(Account), Account.set_reporter(Missions),
+#   Missions.set_purse(Account), Account.set_reporter(Missions), Account.set_reporter(Story) (#1192),
 #   Account.set_spender(Avatar),
 #   Account.set_economy, Economy.set_game(Challenge), Challenge.set_economy, Challenge.set_collection,
 #   Collection.set_minters(Challenge, 0), then read back with Economy's router, pool, config and mean; 4. define the
@@ -74,7 +74,7 @@
 #   views parts, price_bounds, rename_price and item (docs/architecture/avatar-chain.md);
 #   5. write the deployment file: `contracts` (Faucet, Challenge, Account, Missions, Collection, Economy, PavedToken, Vault,
 #   MockRouter, Story, Avatar) and `token` appear only now, after the definitions (claim_tutorial is one-shot: #346's audit); 6. smoke:
-#   owner() on Economy, Challenge, Account, Missions, Collection, Vault, Story and Avatar, Story's Missions, reporter and levels,
+#   owner() on Economy, Challenge, Account, Missions, Collection, Vault, Story and Avatar, Story's Account, reporter and levels,
 #   Avatar's purse, spender and defaults, the Vault's exit fee, Challenge.wiring(), Missions.purse(), every definition
 #   held, a paid spawn at stake 1 (the Vault's USDC grows by its margin, D-31),
 #   one D-18 build next to the starter, the surrender (a game over reported to Missions: 2 events or more), the token,
@@ -2295,13 +2295,15 @@ FRESH_ACHIEVEMENT_COBBLES=(10 10 20 40 20 20 30 30 0 40 50 40 50 80 60 80)
 FRESH_PACKS=("1 50 5000000" "2 100 9000000" "3 500 40000000" "4 1000 70000000")
 # Story mode (#546, #548, docs/architecture/story-mode.md): the campaigns and levels set on Story by its owner (set_campaign,
 # set_level) after the wiring, one multicall of what Story lacks, and read back through its views campaign and level.
-# Campaigns: `id level_count unlock_average`. Levels: `campaign level target plans placed`, the plans by Plan code in draw
+# Campaigns: `id level_count unlock_stars`. Levels: `campaign level target plans placed`, the plans by Plan code in draw
 # order (comma-separated), the placed tiles `plan:orientation:dx:dy` relative to the starter (comma-separated, `-` for
 # none); every level starts from the usual starter, RFFFRFCFR facing South at the centre, and since #721 from it alone (no
 # level of the plan has placed tiles). The Tutorial campaign of the plan (packages/game-core/src/story/plan.ts,
-# docs/client/story-mode.md; target = its exact optimum or best known score; a game-core test keeps both in step): 12
-# levels. Open Country and Dark Forest are added here with the wiring (#548), which sends the runs that earn their stars.
-FRESH_STORY_CAMPAIGNS=("1 12 2")
+# docs/client/story-mode.md; target = its exact optimum or best known score; a game-core test keeps both in step): the
+# three campaigns of the plan, Tutorial, Open Country and Dark Forest, 12 levels each (#1192, B8). The unlock is the client's
+# (campaignRequirement): Open Country and Dark Forest open once every Tutorial level is finished, `unlock_stars` 1 (the stars
+# every level of the first campaign must hold); the Tutorial's own is never read (0).
+FRESH_STORY_CAMPAIGNS=("1 12 0" "2 12 1" "3 12 1")
 FRESH_STORY_LEVELS=(
   "1 1 321 17,17 -"
   "1 2 643 4,13,8 -"
@@ -2315,6 +2317,30 @@ FRESH_STORY_LEVELS=(
   "1 10 1543 18,13,14,7,7,5,13,3 -"
   "1 11 2250 15,3,3,6,7 -"
   "1 12 1578 7,15,6,17,6,4 -"
+  "2 1 2693 7,6,6,7,3,11,14,15 -"
+  "2 2 1296 10,14,9,11,11,2,14,16,10 -"
+  "2 3 1533 18,16,10,18,11,14,11,7,14 -"
+  "2 4 2170 4,6,10,9,13,16,13,3,9,12 -"
+  "2 5 2826 19,18,11,13,2,4,14,4,11,15 -"
+  "2 6 1319 2,18,9,13,18,13,11,13,11,10,4 -"
+  "2 7 2029 14,9,15,8,10,7,4,12,7,13,2 -"
+  "2 8 2962 12,15,10,4,5,8,13,9,12,10,11,4 -"
+  "2 9 4385 11,5,12,2,11,2,5,14,4,18,4,15,11 -"
+  "2 10 2862 7,8,13,3,10,7,18,18,13,11,7,12,9 -"
+  "2 11 3641 7,5,3,16,2,18,9,13,13,10,19,12,17,10 -"
+  "2 12 4119 16,7,6,9,3,11,18,13,15,4,12,15,10,7,11 -"
+  "3 1 1122 13,2,10,16,8,18,10,7,14 -"
+  "3 2 2916 8,10,18,15,14,8,17,3,8,6 -"
+  "3 3 2231 10,13,10,4,3,13,3,7,19,15,9 -"
+  "3 4 1543 18,13,13,11,8,18,13,7,6,1,2 -"
+  "3 5 1443 13,11,10,3,7,15,7,10,4,10,7,13 -"
+  "3 6 2219 7,18,3,10,13,10,12,18,18,13,8,9 -"
+  "3 7 3490 6,10,16,7,5,10,19,2,5,18,2,13,6 -"
+  "3 8 2872 2,4,10,12,7,8,11,18,6,10,1,10,14 -"
+  "3 9 4145 11,2,8,7,4,7,14,5,13,8,19,18,7,10 -"
+  "3 10 3748 3,18,7,11,6,14,16,11,10,13,7,13,7,11 -"
+  "3 11 2716 11,3,4,8,1,12,12,2,15,7,7,13,16,4,10 -"
+  "3 12 3086 13,7,10,6,13,18,11,18,2,13,7,10,11,12,5 -"
 )
 # The avatar on chain (#627, docs/architecture/avatar-chain.md): the defaults Avatar's owner sets after the wiring, one multicall
 # of what Avatar lacks, read back through its views parts, price_bounds and item. Every value stays the owner's to change
@@ -2559,20 +2585,20 @@ fresh_cobbles_match() {
   return 1
 }
 
-# fresh_wiring_calls: the wiring calls still missing, one spec per line (#1182): Missions' reporters (Challenge, Story, and
-# Account for the XP of PvP) and purse (Account), Account's reporter (Missions, who credits), its Missions (the XP the
-# level reads), its spender (Avatar) and economy (the packs), Economy's game,
+# fresh_wiring_calls: the wiring calls still missing, one spec per line (#1182): Missions' reporter (Challenge) and purse
+# (Account), Account's reporters (Missions, who credits, and Story, whose runs grant XP and chests, #1192), its spender
+# (Avatar) and economy (the packs), Economy's game,
 # Challenge's economy and collection, Collection's minter. Fails when a read fails.
 fresh_wiring_calls() {
   local raw w
   raw="$(call "$MISSIONS" is_reporter "$CHALLENGE")" || return 1
   [[ "$(hex_int "$raw")" == 1 ]] || echo "$MISSIONS set_reporter $CHALLENGE 1"
-  raw="$(call "$MISSIONS" is_reporter "$STORY")" || return 1
-  [[ "$(hex_int "$raw")" == 1 ]] || echo "$MISSIONS set_reporter $STORY 1"
   raw="$(call "$MISSIONS" purse)" || return 1
   felt_eq "$raw" "$ACCOUNT" || echo "$MISSIONS set_purse $ACCOUNT"
   raw="$(call "$ACCOUNT" is_reporter "$MISSIONS")" || return 1
   [[ "$(hex_int "$raw")" == 1 ]] || echo "$ACCOUNT set_reporter $MISSIONS 1"
+  raw="$(call "$ACCOUNT" is_reporter "$STORY")" || return 1
+  [[ "$(hex_int "$raw")" == 1 ]] || echo "$ACCOUNT set_reporter $STORY 1"
   raw="$(call "$ACCOUNT" is_spender "$AVATAR")" || return 1
   [[ "$(hex_int "$raw")" == 1 ]] || echo "$ACCOUNT set_spender $AVATAR 1"
   raw="$(call "$ACCOUNT" economy)" || return 1
@@ -2646,14 +2672,14 @@ fresh_story_step() {
   fresh_story_smoke
 }
 
-# fresh_story_smoke: Story's Missions is Missions, Missions allows it as a reporter (it pays the stars), and every campaign and level
+# fresh_story_smoke: Story's Account is Account, Account allows it as a reporter (it grants the stars' XP and chests), and every campaign and level
 # reads back as specified. Read on a complete record too: the owner corrects a level through the table, not by hand.
 fresh_story_smoke() {
-  [[ "$(hex_int "$(call "$STORY" missions)")" == "$(hex_int "$MISSIONS")" ]] || die "Story.missions() is not Missions"
-  [[ "$(hex_int "$(call "$MISSIONS" is_reporter "$STORY")")" == 1 ]] || die "Missions does not allow Story as a reporter"
+  [[ "$(hex_int "$(call "$STORY" account)")" == "$(hex_int "$ACCOUNT")" ]] || die "Story.account() is not Account"
+  [[ "$(hex_int "$(call "$ACCOUNT" is_reporter "$STORY")")" == 1 ]] || die "Account does not allow Story as a reporter"
   v STORY_RAW fresh_story_calls
   [[ -z "$STORY_RAW" ]] || die "Story lacks: $(cut -d' ' -f2,3,4 <<<"$STORY_RAW" | tr '\n' ' ')"
-  echo "   Story: missions() is Missions, a reporter of Missions; campaign(s) ${FRESH_STORY_CAMPAIGNS[*]%% *} and ${#FRESH_STORY_LEVELS[@]} level(s) as specified (views campaign and level)"
+  echo "   Story: account() is Account, a reporter of Account; campaign(s) ${FRESH_STORY_CAMPAIGNS[*]%% *} and ${#FRESH_STORY_LEVELS[@]} level(s) as specified (views campaign and level)"
 }
 
 # fresh_avatar_calls: the Avatar calls still missing, one spec per line: the parts when the view is below FRESH_AVATAR_PARTS
@@ -3436,14 +3462,15 @@ MISSIONS="$(fresh_deploy Missions "$MISSIONS_CLASS" "$DEPLOYER_ARG")"
 CHALLENGE="$(fresh_deploy Challenge "$CHALLENGE_CLASS" "$DEPLOYER_ARG" "$USDC" "$MISSIONS" "$ENGINE_CLASS")"
 # The game NFT: without it every spawn reverts ('Challenge: collection not set'), so it is wired before the smoke.
 COLLECTION="$(fresh_deploy Collection "$COLLECTION_CLASS" "$DEPLOYER_ARG")"
-# Story mode (docs/architecture/story-mode.md): the levels and the runs; Missions pays its stars, so it is a reporter.
-STORY="$(fresh_deploy Story "$STORY_CLASS" "$DEPLOYER_ARG" "$MISSIONS" "$ENGINE_CLASS")"
+# Story mode (docs/architecture/story-mode.md): the levels and the runs; Account grants its stars' XP and chests (#1192), so
+# Story is a reporter there.
+STORY="$(fresh_deploy Story "$STORY_CLASS" "$DEPLOYER_ARG" "$ACCOUNT" "$ENGINE_CLASS")"
 # The avatar (docs/architecture/avatar-chain.md): the items, the avatars and the skins (#1182); Account debits the Cobbles
 # of an item or a skin for it, so it is a spender (IPurse).
 AVATAR="$(fresh_deploy Avatar "$AVATAR_CLASS" "$DEPLOYER_ARG" "$ACCOUNT")"
 
 echo "== wire"
-# Missions' reporters (Challenge, Story) and purse (Account), Account's reporter (Missions), spender (Avatar) and economy,
+# Missions' reporter (Challenge) and purse (Account), Account's reporters (Missions, Story), spender (Avatar) and economy,
 # Economy's game (after the stake), Challenge's wiring (Economy and Collection, its own since #1182, read in its storage at
 # spawn and at game over), Collection's minter (Challenge; no Tutorial minter since D-21). One multicall through the
 # signer of what is still missing, one invoke each on devnet.
@@ -3461,8 +3488,8 @@ fi
 v WIRING_RAW fresh_wiring_calls
 [[ -z "$WIRING_RAW" ]] || die "after the wiring, still missing: $(cut -d' ' -f2 <<<"$WIRING_RAW" | tr '\n' ' ')"
 [[ "$(hex_int "$(call "$CHALLENGE" missions)")" == "$(hex_int "$MISSIONS")" ]] || die "Challenge.missions() is not Missions"
-echo "   Missions: its reporters Challenge (game overs) and Story (the stars of the levels), its purse Account; Challenge.missions() is Missions"
-echo "   Account: its reporter Missions (the credits), its Missions (the XP), its spender Avatar (the items' and skins' Cobbles), its economy Economy (the packs)"
+echo "   Missions: its reporter Challenge (game overs), its purse Account; Challenge.missions() is Missions"
+echo "   Account: its reporters Missions (the credits) and Story (the stars' XP and chests), its Missions (the XP), its spender Avatar (the items' and skins' Cobbles), its economy Economy (the packs)"
 echo "   Challenge: wiring Economy and Collection; Collection: minter Challenge; Economy: game Challenge"
 # Challenge's guardian (PM, 2026-10-14): the deployer, set in this run (fresh_guardian_step).
 fresh_guardian_step

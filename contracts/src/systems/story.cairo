@@ -8,10 +8,11 @@
 //! contract's own storage. The class of `Engine` is the owner's (`set_engine_class`); the rules of
 //! the campaigns and the stars are `CampaignsComponent`'s.
 //! The score gives the stars (1 finished, 2 at 70 % of the target rounded up, 3 at the target);
-//! the best stars of a level are kept, 2 bits per level and player, and the stars newly gained are
-//! paid in cobbles through `Missions` (`IMissionsStory::credit_story`, 5, 10 and 15 per star), once
-//! per star, level and account. Nothing is paid in or permissioned: any account submits its own
-//! run.
+//! the best stars of a level are kept, 2 bits per level and player, and the stars newly gained give
+//! their spoils in one call to `Account` (`ISpoils::grant`, #1192, B8): 5 XP per star, once per
+//! star, level and account, and the level's chest on its first 3 stars (basic in the first half of
+//! its campaign, then rare, epic for the last level); no Cobbles (game-core's rules). Nothing is
+//! paid in or permissioned: any account submits its own run.
 
 /// The most levels of a campaign: the stars of a campaign are 2 bits per level in a `u128`.
 pub const MAX_LEVELS: u8 = 64;
@@ -28,13 +29,13 @@ pub const TWO_STARS_PERCENT: u64 = 70;
 /// The plans of a level's deck held by one storage page, a byte each.
 pub const PAGE_PLANS: u32 = 31;
 
-/// A campaign: its number of levels (1 to `MAX_LEVELS`) and its unlock rule: the average stars per
-/// level the player must hold over every level of the campaigns before it (the owner's rule is 2;
-/// the first campaign is always open). `level_count` 0: no such campaign.
+/// A campaign: its number of levels (1 to `MAX_LEVELS`) and its unlock rule (#1192): the stars the
+/// player must hold on every level of the first campaign (1: each finished, the client's rule; 0:
+/// open to all); the first campaign is always open. `level_count` 0: no such campaign.
 #[derive(Copy, Drop, Serde, Debug, PartialEq)]
 pub struct StoryCampaign {
     pub level_count: u8,
-    pub unlock_average: u8,
+    pub unlock_stars: u8,
 }
 
 /// A tile a level writes before the first draw (its starter, and the tiles it places): a plan
@@ -82,9 +83,9 @@ pub struct StoryProgress {
 #[starknet::interface]
 pub trait IStory<TContractState> {
     /// Sets a campaign, owner only: `campaign_id` 1, or the one after a campaign that exists;
-    /// `level_count` 1 to 64; `unlock_average` 0 to 3. Correctable: a lower `level_count` makes the
+    /// `level_count` 1 to 64; `unlock_stars` 0 to 3. Correctable: a lower `level_count` makes the
     /// levels above it unplayable, their stars kept. Emits `CampaignSet`.
-    fn set_campaign(ref self: TContractState, campaign_id: u8, level_count: u8, unlock_average: u8);
+    fn set_campaign(ref self: TContractState, campaign_id: u8, level_count: u8, unlock_stars: u8);
     /// Sets a level of a campaign that exists, owner only: `level_id` 1 to its `level_count`;
     /// `plans` 1 to 72 plan codes, the deck after the starter in draw order; `placed` at most 16
     /// tiles, on distinct positions, none on the starter's; `target` non-zero. Correctable: a
@@ -101,10 +102,11 @@ pub trait IStory<TContractState> {
     /// The caller's whole run of level `level_index` (its `level_id`, from 1) of a campaign, one
     /// move per drawn tile: replayed on the level's deck (`'Tile: cannot place'`, `'Tile: no
     /// neighbors'`, `'Tile: already exists'` on an illegal move), scored, and its stars kept if
-    /// better; the stars newly gained are paid in cobbles by `Missions`. A level is locked until
+    /// better; the spoils of the stars newly gained (their XP, the level's chest on its first 3
+    /// stars) are granted by `Account`, in one call. A level is locked until
     /// the one before it is finished (1 star); the first level of a campaign, until the caller has
-    /// finished it, until the caller holds `unlock_average` stars per level over the levels the
-    /// campaigns before it have now. Emits `RunSubmitted`; returns the run's stars.
+    /// finished it, until the caller holds `unlock_stars` stars on every level the first campaign
+    /// has now. Emits `RunSubmitted`; returns the run's stars.
     fn submit_run(
         ref self: TContractState, campaign_id: u8, level_index: u8, moves: Span<StoryMove>,
     ) -> u8;
@@ -116,16 +118,17 @@ pub trait IStory<TContractState> {
     fn best_score(self: @TContractState, player_id: felt252, campaign_id: u8, level_id: u8) -> u32;
 }
 
-/// The `Missions` that pays the stars, set by the owner (as `IChallengeWiring`).
+/// The `Account` that grants the stars' spoils, set by the owner (#1192); `Story` is one of its
+/// reporters.
 #[starknet::interface]
-pub trait IStoryMissions<TContractState> {
-    /// Sets the `Missions` paid from from now on: the owner only, never zero. Emits `MissionsSet`.
-    fn set_missions(ref self: TContractState, missions: starknet::ContractAddress);
-    fn missions(self: @TContractState) -> starknet::ContractAddress;
+pub trait IStoryAccount<TContractState> {
+    /// Sets the `Account` that grants from now on: the owner only, never zero. Emits `AccountSet`.
+    fn set_account(ref self: TContractState, account: starknet::ContractAddress);
+    fn account(self: @TContractState) -> starknet::ContractAddress;
 }
 
-// The pure rules of a run (the stars), in the component since #1211 (A7)
-pub use paved::components::campaigns::{star_unit, stars_at, stars_of, stars_over};
+// The pure rules of a run (the stars, their spoils), in the component since #1211 (A7)
+pub use paved::components::campaigns::{every_level_at, run_spoils, star_unit, stars_at, stars_of};
 
 #[starknet::contract]
 pub mod Story {
@@ -139,12 +142,13 @@ pub mod Story {
     use paved::events::Event as PavedEvent;
     use paved::ports::access::AccessPort;
     use paved::ports::replay::ReplayPort;
-    use paved::ports::stars::StarsPort;
-    use paved::systems::missions::{IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait};
+    use paved::ports::spoils::{
+        ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsPort, SpoilsTrait,
+    };
     use starknet::storage::{StorageMapReadAccess, StoragePointerReadAccess};
     use starknet::{ClassHash, ContractAddress};
     use super::{
-        IStory, IStoryMissions, StoryCampaign, StoryLevel, StoryMove, StoryProgress, StoryTile,
+        IStory, IStoryAccount, StoryCampaign, StoryLevel, StoryMove, StoryProgress, StoryTile,
     };
 
     component!(path: OwnableComponent, storage: ownable, event: OwnableEvent);
@@ -196,8 +200,8 @@ pub mod Story {
     // and keys as before #1211)
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
-    pub struct MissionsSet {
-        pub missions: ContractAddress,
+    pub struct AccountSet {
+        pub account: ContractAddress,
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
@@ -205,7 +209,7 @@ pub mod Story {
         #[key]
         pub campaign_id: u8,
         pub level_count: u8,
-        pub unlock_average: u8,
+        pub unlock_stars: u8,
     }
 
     /// A level set or corrected: its number of drawn tiles and of placed tiles, and its target.
@@ -221,8 +225,9 @@ pub mod Story {
     }
 
     /// A run replayed: its game (in this contract), score and stars; the player's best stars on
-    /// the level after it, the stars it gained (paid now) and the cobbles `Missions` credited for
-    /// them (its `CobblesClaimed`, one per star, carry the balance).
+    /// the level after it, the stars it gained, and their spoils granted by `Account`: the XP
+    /// (`XpGained` there carries what was kept under the cap) and the chest's rank (0 none, 1
+    /// basic, 2 rare, 3 epic; `ChestGranted` there).
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct RunSubmitted {
         #[key]
@@ -236,7 +241,8 @@ pub mod Story {
         pub stars: u8,
         pub best_stars: u8,
         pub gained: u8,
-        pub cobbles: u32,
+        pub xp: u32,
+        pub chest: u8,
     }
 
     /// `engine_class`: the class of `Engine` the runs are replayed by (`set_engine_class`).
@@ -244,10 +250,10 @@ pub mod Story {
     fn constructor(
         ref self: ContractState,
         owner: ContractAddress,
-        missions_address: ContractAddress,
+        account_address: ContractAddress,
         engine_class: ClassHash,
     ) {
-        self.story.initialize(missions_address);
+        self.story.initialize(account_address);
         self.ownable.initialize(owner);
         self.engine_host.set_class(engine_class);
     }
@@ -255,9 +261,9 @@ pub mod Story {
     #[abi(embed_v0)]
     impl StoryImpl of IStory<ContractState> {
         fn set_campaign(
-            ref self: ContractState, campaign_id: u8, level_count: u8, unlock_average: u8,
+            ref self: ContractState, campaign_id: u8, level_count: u8, unlock_stars: u8,
         ) {
-            self.story.set_campaign(campaign_id, level_count, unlock_average);
+            self.story.set_campaign(campaign_id, level_count, unlock_stars);
         }
 
         fn set_level(
@@ -302,13 +308,13 @@ pub mod Story {
     }
 
     #[abi(embed_v0)]
-    impl StoryMissionsImpl of IStoryMissions<ContractState> {
-        fn set_missions(ref self: ContractState, missions: ContractAddress) {
-            self.story.set_missions(missions);
+    impl StoryAccountImpl of IStoryAccount<ContractState> {
+        fn set_account(ref self: ContractState, account: ContractAddress) {
+            self.story.set_account(account);
         }
 
-        fn missions(self: @ContractState) -> ContractAddress {
-            self.story.missions.read()
+        fn account(self: @ContractState) -> ContractAddress {
+            self.story.account.read()
         }
     }
 
@@ -363,20 +369,12 @@ pub mod Story {
         }
     }
 
-    /// The `Missions` of the wiring (`set_missions`).
-    impl StarsRemote of StarsPort<ContractState> {
+    /// The `Account` of the wiring (`set_account`), read once: one grant per run that gains a star.
+    impl SpoilsRemote of SpoilsPort<ContractState> {
         #[inline(always)]
-        fn credit_story(
-            ref self: ContractState,
-            missions: ContractAddress,
-            player_id: felt252,
-            campaign_id: u8,
-            level_id: u8,
-            paid: u8,
-            stars: u8,
-        ) -> u32 {
-            IMissionsStoryDispatcher { contract_address: missions }
-                .credit_story(player_id, campaign_id, level_id, paid, stars)
+        fn grant(ref self: ContractState, player_id: felt252, spoils: Spoils) -> u64 {
+            ISpoilsDispatcher { contract_address: self.story.account_address() }
+                .grant(player_id, spoils.pack())
         }
     }
 }
