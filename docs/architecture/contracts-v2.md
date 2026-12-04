@@ -666,22 +666,27 @@ no organiser set, and shows each call with a mock organiser.
   cap); before the boost it was 19,167, and 14,176 without the Puzzle (`PuzzleComponent` and its port branches out; measured,
   not merged), so the Puzzle costs about 5,000; `Engine` 63,814 -> 65,973 (80.5 %: the seeded start and the config's high
   half 1,118, the boost's scoring 1,041); `Challenge` 16,234 -> 16,562 (the `Seeding` it passes). `Challenge` was 69,494 before the `Engine` class: `Trial` is well under it, as the issue asks.
-- **Gas** (`contracts/tests/gas.cairo`, t1 to t5, test profile, measured by CI's "Test game" job of #1275; each ceiling the
-  figure + 5 %):
+- **Gas** (`contracts/tests/gas.cairo`, t1 to t6, test profile, measured by CI's "Test game" job of #1275, run 47425929565,
+  `Trial` at a fixed address so that its draws do not move with a class hash; each ceiling the figure + 5 %):
 
   | Test | Entry point | L2 gas |
   |---|---|---:|
-  | t1 | `start`, the day's first (the deck seed written, the player's id given) | 8,210,470 |
-  | t2 | `start`, a known player's next game | 7,830,644 |
-  | t3 | `build`, a0's open move (a road east of the starter, the queue drawn) | 6,070,124 |
-  | t3 | the same move on `Challenge`, same run | 5,780,737 |
-  | t4 | `surrender` of a game of 900 in its day (the order, the best, the lead) | 2,035,829 |
+  | t1 | `start`, the day's first (the deck seed written, the player's id given) | 8,268,848 |
+  | t2 | `start`, a known player's next game | 7,472,369 |
+  | t3 | `build`, a0's open move (a road east of the starter, the queue drawn) | 5,981,326 |
+  | t3 | the same move on `Challenge`, same run | 5,792,000 |
+  | t6 | `discard`, the queue drawn | 2,774,522 |
+  | t4 | `surrender` of a game of 900 in its day (the order, the best, the lead) | 2,046,655 |
   | t5 | `claim` of one day (one call to `Account`) | 976,720 |
 
-  A move of `Trial` makes no read or call that `Challenge`'s does not: both are one library call to `Engine`. The +289,387
-  (+5.0 %) of t3 most likely comes from the queue's draw, whose walk of the deck bitmap (`slot_card`) depends on the game's
-  deck and random, which differ between the two games; it is not proved here. The release figures were not measured: a
-  Cairo test run of this crate does not fit the build machine's memory rule.
+  A move of `Trial` makes no read or call that `Challenge`'s does not: both are one library call to `Engine`. The +189,326
+  (+3.3 %) of t3 most likely comes from the queue's draw, whose walk of the deck bitmap (`slot_card`) depends on the game's
+  deck and random, which differ between the two games; it is not proved here. The boost and the config's high half cost
+  every game about 10,000 a move (a0 5,780,737 -> 5,792,000 between the first and the last run of #1275). The release figures
+  were not measured: a Cairo test run of this crate does not fit the build machine's memory rule.
+- **The engine host of the gas tests** (e1 to e6) is deployed at a fixed address too: at a deployed address, which hashes the
+  class of `Engine`, a change of the engine moved its VRF draws and their cost (e3 2,458,542 -> 2,728,102 with no change to a
+  discard); at the fixed address e3 measures 2,469,705, under its ceiling.
 
 ## How it was measured
 

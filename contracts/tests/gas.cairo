@@ -3070,19 +3070,18 @@ fn test_gas_z88_village_facts() {
 
 // C1 (#1193, `Trial`): t1 the day's first start (the deck seed written, the player's id given), t2
 // a later start of a known player, t3 a move (a0's open move, measured on `Trial` and on
-// `Challenge`
-// in the same test), t4 a game's end in its day (a surrender: the order, the best, the lead), t5 a
-// claim of one day (one call, `Account`). Measured by CI's "Test game" job (test profile, snforge
-// 0.64.0, PR #1275, 2026-12-04): t1 8,210,470, t2 7,830,644, t3 6,070,124 (`Challenge`'s same move
-// in that run 5,780,737), t4 2,035,829, t5 976,720; + 5 %, rounded up.
-pub const CEILING_TRIAL_START_FIRST: u128 = 8620994;
-pub const CEILING_TRIAL_START: u128 = 8222177;
-pub const CEILING_TRIAL_MOVE: u128 = 6373631;
-pub const CEILING_TRIAL_END: u128 = 2137621;
+// `Challenge` in the same test), t4 a game's end in its day (a surrender: the order, the best, the
+// lead), t5 a claim of one day (one call, `Account`), t6 a discard (the queue drawn). Measured by
+// CI's "Test game" job (test profile, snforge 0.64.0, PR #1275, run 47425929565, 2026-12-04),
+// `Trial` at its fixed address (`TRIAL_ADDRESS`): t1 8,268,848, t2 7,472,369, t3 5,981,326
+// (`Challenge`'s same move in that run 5,792,000), t4 2,046,655, t5 976,720, t6 2,774,522; + 5 %,
+// rounded up.
+pub const CEILING_TRIAL_START_FIRST: u128 = 8682291;
+pub const CEILING_TRIAL_START: u128 = 7845988;
+pub const CEILING_TRIAL_MOVE: u128 = 6280393;
+pub const CEILING_TRIAL_END: u128 = 2148988;
 pub const CEILING_TRIAL_CLAIM: u128 = 1025556;
-// t6, `discard` of the tile in hand (the queue drawn), the one entry point t1 to t5 left out (#1275
-// review). Measured by CI's "Test game" job + 5 %, rounded up.
-pub const CEILING_TRIAL_DISCARD: u128 = 100000000;
+pub const CEILING_TRIAL_DISCARD: u128 = 2913249;
 
 /// The fixed addresses of the engine's host and of `Trial` in the gas tests: their draws, salted
 /// with the caller, stay those of the figures whatever the class hashes.
