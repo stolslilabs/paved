@@ -54,7 +54,7 @@ fn store_of(file: &TempFile, graph: &Value) -> Store {
                 tx.execute("INSERT INTO players (account, since) VALUES (?1, 0)", [n])?;
             }
             for (a, b) in follows {
-                tx.execute("INSERT INTO follows VALUES (?1, ?2, 1, '0x1', '0x2')", [a, b])?;
+                tx.execute("INSERT INTO follows VALUES (?1, ?2, 1, '0x1', '0x2', 1)", [a, b])?;
             }
             for (a, b) in blocks {
                 tx.execute("INSERT INTO blocks VALUES (?1, ?2, 1)", [a, b])?;

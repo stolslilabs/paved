@@ -36,17 +36,19 @@ pub struct Row {
 const FRIENDS: &str = "SELECT f.followed AS a, max(f.at, b.at) AS since, 0 AS new FROM follows f JOIN follows b \
     ON b.follower = f.followed AND b.followed = ?1 WHERE f.follower = ?1";
 const FOLLOWING: &str = "SELECT followed AS a, at AS since, 0 AS new FROM follows WHERE follower = ?1";
-const FOLLOWERS: &str = "SELECT follower AS a, at AS since, at > coalesce((SELECT followers_seen_at FROM players \
+/// A follower is new when stored after the player last saw them, both by the service's clock (never the signed `at`).
+const FOLLOWERS: &str = "SELECT follower AS a, at AS since, stored_at > coalesce((SELECT followers_seen_at FROM players \
     WHERE account = ?1), 0) AS new FROM follows WHERE followed = ?1";
 const BLOCKED: &str = "SELECT blocked AS a, at AS since, 0 AS new FROM blocks WHERE blocker = ?1";
 const MUTED: &str = "SELECT muted AS a, at AS since, 0 AS new FROM mutes WHERE muter = ?1";
-/// `follow.ts`'s `suggestFollows`: the followers not followed back (oldest first), then the friends' follows (the most
-/// followed by the friends first); never the player, whom they follow, or a player a block stands between. `since` is
-/// the rank. The guild's members and the recent opponents join once the indexer serves them (#1230).
-const SUGGESTED: &str = "SELECT a, row_number() OVER (ORDER BY min(rank), min(k), count(*) DESC, a) AS since, 0 AS new \
-    FROM (SELECT follower AS a, 0 AS rank, at AS k FROM follows WHERE followed = ?1 UNION ALL \
-    SELECT g.followed, 1, NULL FROM follows f JOIN follows b ON b.follower = f.followed AND b.followed = ?1 \
-    JOIN follows g ON g.follower = f.followed WHERE f.follower = ?1) WHERE a <> ?1 \
+/// #1232's rule (open point 1): the friends' follows first, friends of friends (the most followed by the friends first),
+/// then, to fill the 10, the followers not followed back (oldest first, `follow.ts`'s `suggestFollows` source); never
+/// the player, whom they follow, or a player a block stands between. `since` is the rank. The guild's members and the
+/// recent opponents come after the friends of friends once the indexer serves them (#1230).
+const SUGGESTED: &str = "SELECT a, row_number() OVER (ORDER BY min(rank), sum(rank = 0) DESC, min(k), a) AS since, \
+    0 AS new FROM (SELECT g.followed AS a, 0 AS rank, NULL AS k FROM follows f JOIN follows b \
+    ON b.follower = f.followed AND b.followed = ?1 JOIN follows g ON g.follower = f.followed WHERE f.follower = ?1 \
+    UNION ALL SELECT follower, 1, at FROM follows WHERE followed = ?1) WHERE a <> ?1 \
     AND a NOT IN (SELECT followed FROM follows WHERE follower = ?1) AND NOT EXISTS (SELECT 1 FROM blocks \
     WHERE (blocker = ?1 AND blocked = a) OR (blocker = a AND blocked = ?1)) GROUP BY a ORDER BY since LIMIT 10";
 

@@ -34,7 +34,13 @@ fn refused(code: ErrorCode) -> Refusal {
 }
 
 /// `follow.ts`'s `checkFollow`, then the write; one query reads whether `b` is a player and any block between the two.
-fn follow_in(tx: &Transaction, a: &str, b: &str, at: u64, signature: Signature) -> rusqlite::Result<Written> {
+fn follow_in(
+    tx: &Transaction,
+    a: &str,
+    b: &str,
+    (at, now): (u64, u64),
+    signature: Signature,
+) -> rusqlite::Result<Written> {
     if a == b {
         return Ok(Err(refused(ErrorCode::SelfTarget)));
     }
@@ -63,8 +69,8 @@ fn follow_in(tx: &Transaction, a: &str, b: &str, at: u64, signature: Signature) 
         return Ok(Err(refused(ErrorCode::Limit)));
     }
     tx.execute(
-        "INSERT INTO follows (follower, followed, at, signature_r, signature_s) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![a, b, sql(at), hex(signature.r), hex(signature.s)],
+        "INSERT INTO follows (follower, followed, at, signature_r, signature_s, stored_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![a, b, sql(at), hex(signature.r), hex(signature.s), sql(now)],
     )?;
     Ok(Ok(true))
 }
@@ -97,7 +103,7 @@ impl Store {
             } else {
                 let request = "INSERT INTO follow_requests (follower, at) VALUES (?1, ?2)";
                 tx.execute(request, params![a, sql(now)])?;
-                follow_in(&tx, &a, &b, at, signature)?
+                follow_in(&tx, &a, &b, (at, now), signature)?
             };
             tx.commit()?;
             Ok(written)
@@ -158,7 +164,7 @@ impl Store {
         self.undo("DELETE FROM mutes WHERE muter = ?1 AND muted = ?2", muter, muted)
     }
 
-    /// `player` saw their followers at `at`: those who came before are no longer new.
+    /// `player` saw their followers at `at` (the service's clock): those stored by then are no longer new.
     pub fn see_followers(&self, player: Felt, at: u64) -> store::Result<()> {
         let update = "UPDATE players SET followers_seen_at = max(followers_seen_at, ?2) WHERE account = ?1";
         self.write(|db| Ok(db.execute(update, params![hex(player), sql(at)]).map(drop)?))

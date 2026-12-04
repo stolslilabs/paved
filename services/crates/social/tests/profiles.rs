@@ -9,10 +9,10 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use common::{START, Server, TempFile, refused};
-use paved_protocol::Felt;
-use paved_protocol::wire::players::{FollowLists, FollowRow, FollowStatus, PublicProfile};
+use common::{START, Server, TempFile, Writer, chain_id, refused};
+use paved_protocol::wire::players::{FollowLists, FollowRequest, FollowRow, FollowStatus, PublicProfile};
 use paved_protocol::wire::social::{ErrorCode, Page};
+use paved_protocol::{Felt, Follow, TypedMessage};
 use paved_social::levels::FACTS_KEPT_S;
 use paved_social::store::{Store, hex};
 
@@ -39,7 +39,7 @@ fn graph(server: &Server) {
         (B, G, 1),
     ] {
         sql.push(format!(
-            "INSERT INTO follows VALUES ('{}', '{}', {at}, '0x1', '0x2')",
+            "INSERT INTO follows VALUES ('{}', '{}', {at}, '0x1', '0x2', {at})",
             h(a),
             h(b)
         ));
@@ -68,6 +68,46 @@ fn get(server: &Server, path: &str, token: Option<&str>) -> String {
     let (status, body) = server.request("GET", path, token);
     assert_eq!(status, 200, "{body}");
     body
+}
+
+/// `follower` follows `followed`, signed at `at`.
+fn follow(server: &Server, follower: &Writer, followed: Felt, at: u64) -> u16 {
+    let follow = Follow {
+        follower: follower.account,
+        followed,
+        at,
+    };
+    let signature = follower.sign(follow.message_hash(chain_id(), follower.account));
+    let body = serde_json::to_string(&FollowRequest { follow, signature }).unwrap();
+    server.send("POST", "/v1/me/follow", Some(&follower.token), &body).0
+}
+
+#[test]
+fn a_follower_is_new_until_seen_by_the_services_clock_not_the_signers() {
+    let file = TempFile::new("profiles-seen");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (alice, bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
+    let new = || {
+        let lists: FollowLists = serde_json::from_str(&get(&server, "/v1/me/follows", Some(&alice.token))).unwrap();
+        (
+            lists.new_followers,
+            lists.followers.iter().map(|r| r.is_new).collect::<Vec<_>>(),
+        )
+    };
+    // Signed a minute ahead of the service (within the skew it takes): seen once seen, whatever its time.
+    assert_eq!(follow(&server, &bob, alice.account, START + 60), 204);
+    assert_eq!(new(), (1, vec![true]));
+    assert_eq!(
+        server.request("POST", "/v1/me/followers/seen", Some(&alice.token)).0,
+        204
+    );
+    assert_eq!(new(), (0, vec![false]));
+    // Stored after the last look, though signed before it: new.
+    let target = serde_json::json!({ "target": hex(alice.account) }).to_string();
+    assert_eq!(server.send("POST", "/v1/me/unfollow", Some(&bob.token), &target).0, 204);
+    server.at(START + 1);
+    assert_eq!(follow(&server, &bob, alice.account, START - 100), 204);
+    assert_eq!(new(), (1, vec![true]));
 }
 
 fn addresses(profiles: impl IntoIterator<Item = PublicProfile>) -> Vec<String> {
@@ -108,10 +148,28 @@ fn the_lists_mutes_and_suggestions_are_the_players_own() {
 
     let mutes: Page<PublicProfile> = serde_json::from_str(&get(&server, "/v1/me/mutes", Some(&alice))).unwrap();
     assert_eq!(addresses(mutes.items), [h(F)]);
-    // The follower not followed back first, then the friends' follows; never one followed (C) or blocked (E).
-    let suggested: Page<PublicProfile> =
-        serde_json::from_str(&get(&server, "/v1/me/suggestions", Some(&alice))).unwrap();
-    assert_eq!(addresses(suggested.items), [h(D), h(G)]);
+    // The friends' follows first, then the follower not followed back; never one followed (C) or blocked (E).
+    let suggested = || {
+        let page: Page<PublicProfile> =
+            serde_json::from_str(&get(&server, "/v1/me/suggestions", Some(&alice))).unwrap();
+        addresses(page.items)
+    };
+    assert_eq!(suggested(), [h(G), h(D)]);
+    // Ten more followers fill only what the friend of a friend leaves of the 10, oldest first.
+    let more: Vec<String> = (0..10)
+        .map(|n| {
+            format!(
+                "INSERT INTO follows VALUES ('{}', '{}', {n}, '0x1', '0x2', 0)",
+                h(0x100 + n),
+                h(A)
+            )
+        })
+        .collect();
+    let run = move |store: &Store| store.write(|db| Ok(db.execute_batch(&more.join(";"))?));
+    server.runtime.block_on(server.social.db(run)).unwrap();
+    let mut expected = vec![h(G)];
+    expected.extend((0..9).map(|n| h(0x100 + n)));
+    assert_eq!(suggested(), expected);
 
     assert_eq!(server.request("POST", "/v1/me/followers/seen", Some(&alice)).0, 204);
     let lists: FollowLists = serde_json::from_str(&get(&server, "/v1/me/follows", Some(&alice))).unwrap();
