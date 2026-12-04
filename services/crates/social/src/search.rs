@@ -11,6 +11,7 @@ use paved_protocol::wire::players::{PlayerPlace, PlayerRanking, PublicProfile};
 use paved_protocol::wire::social::{ErrorCode, Page};
 use rusqlite::{OptionalExtension, params};
 
+use crate::levels::FACTS_KEPT_S;
 use crate::profiles::Row;
 use crate::refusal::Refusal;
 use crate::store::{self, Store, felt, hex, sql};
@@ -114,12 +115,32 @@ pub fn search_players(players: &[(Felt, Option<String>)], query: &str, limit: us
 const LEVEL: &str = "coalesce((SELECT level FROM player_facts WHERE account = ?1), 0)";
 
 impl Store {
-    /// Keeps `account`'s facts as the indexer served them `now`.
-    pub fn keep_facts(&self, account: Felt, name: Option<&str>, level: u64, now: u64) -> store::Result<()> {
-        let keep = "INSERT INTO player_facts VALUES (?1, ?2, ?3, ?4) ON CONFLICT (account) DO UPDATE \
+    /// Keeps `account`'s facts as the indexer served them `now`: a player it does not know only when the service does
+    /// (so that a stranger's address leaves no row).
+    pub fn keep_facts(
+        &self,
+        account: Felt,
+        known: bool,
+        name: Option<&str>,
+        level: u64,
+        now: u64,
+    ) -> store::Result<()> {
+        let keep = "INSERT INTO player_facts SELECT ?1, ?2, ?3, ?4 WHERE ?5 OR EXISTS (SELECT 1 FROM players \
+            WHERE account = ?1) ON CONFLICT (account) DO UPDATE \
             SET name = excluded.name, level = excluded.level, read_at = excluded.read_at";
-        let row = params![hex(account), name, sql(level), sql(now)];
+        let row = params![hex(account), name, sql(level), sql(now), known];
         self.write(|db| Ok(db.execute(keep, row).map(drop)?))
+    }
+
+    /// The players the service knows whose facts were not read since `before`.
+    pub fn stale(&self, before: u64) -> store::Result<Vec<Felt>> {
+        let query = "SELECT p.account FROM players p LEFT JOIN player_facts f ON f.account = p.account \
+            WHERE f.read_at IS NULL OR f.read_at <= ?1";
+        self.read(|db| {
+            let mut statement = db.prepare(query)?;
+            let rows = statement.query_map([sql(before)], |r| felt(r.get(0)?))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
     }
 
     /// The players the service knows with a kept name, by ID, but those `viewer` blocks: the search's candidates.
@@ -159,7 +180,26 @@ impl Store {
     }
 }
 
+/// The indexer reads a refresh runs at once.
+const REFRESH_AT_ONCE: usize = 32;
+
 impl Social {
+    /// Reads again the facts of every player the service knows kept past `FACTS_KEPT_S`, so that the search and the
+    /// ranking choose among the names and levels the indexer serves now; one that cannot be read keeps its last.
+    async fn refresh(&self) -> Result<(), Refusal> {
+        let before = self.now().saturating_sub(FACTS_KEPT_S);
+        let stale = self.db(move |store| store.stale(before)).await?;
+        for chunk in stale.chunks(REFRESH_AT_ONCE) {
+            let mut reads = tokio::task::JoinSet::new();
+            for &account in chunk {
+                let social = self.clone();
+                reads.spawn(async move { social.facts(account).await.ok() });
+            }
+            reads.join_all().await;
+        }
+        Ok(())
+    }
+
     /// `accounts`' profiles as `viewer` sees them: the indexer's facts (read again past `FACTS_KEPT_S`) and presence.
     async fn seen_profiles(&self, viewer: Option<Felt>, accounts: Vec<Felt>) -> Result<Vec<PublicProfile>, Refusal> {
         let rows = self
@@ -182,7 +222,7 @@ impl Social {
 }
 
 /// `GET /v1/players?q=`, to anyone: one page (`SEARCH_LIMIT` at most). By ID, any player the indexer knows; by name,
-/// the players the service knows by their kept names. A player the viewer blocks is not found; one who blocks the
+/// the players the service knows by their names, those kept past `FACTS_KEPT_S` read again first. A player the viewer blocks is not found; one who blocks the
 /// viewer is, as their profile is (a blocked player is never told of the block).
 pub async fn search(
     State(social): State<Social>,
@@ -209,6 +249,7 @@ pub async fn search(
             _ => vec![],
         },
         None => {
+            social.refresh().await?;
             let named = social.db(move |store| store.named(viewer)).await?;
             search_players(&named, &q, SEARCH_LIMIT)
         }
@@ -220,13 +261,13 @@ pub async fn search(
 }
 
 /// `GET /v1/ranking/players`, to anyone: the players the service knows, ranked as game-core's `rankPlayers` ranks them
-/// with crowns 0 (#1228 serves them); the first `RANKING_LIMIT` and the session's player's place. Their levels are read
-/// again first, so that the order is that of the levels served.
+/// with crowns 0 (#1228 serves them); the first `RANKING_LIMIT` and the session's player's place. The levels kept past
+/// `FACTS_KEPT_S` are read again first, every player's, so that the order is that of the levels the indexer serves.
 pub async fn ranking(State(social): State<Social>, me: Option<Player>) -> Result<Response, Refusal> {
     let viewer = me.map(|p| p.account);
     let ranked = || social.db(move |store| store.ranking(viewer));
     let profiles = |top: Vec<Felt>| social.seen_profiles(viewer, top.into_iter().chain(viewer).collect());
-    profiles(ranked().await?.0).await?;
+    social.refresh().await?;
     let (top, place) = ranked().await?;
     let mut players = profiles(top).await?;
     let own = viewer.and_then(|_| players.pop());

@@ -139,12 +139,10 @@ impl Social {
             Refusal::new(ErrorCode::ChainUnavailable, "the chain cannot be read: try again later")
         })?;
         *self.inner.head.lock().unwrap_or_else(|p| p.into_inner()) = facts.head.clone();
-        if facts.known {
-            let (name, level) = (facts.name.clone(), facts.level);
-            let keep = move |store: &Store| store.keep_facts(account, name.as_deref(), level, now);
-            if let Err(e) = self.db(keep).await {
-                tracing::warn!(error = %e.0.detail, "a player's facts could not be kept");
-            }
+        let (known, name, level) = (facts.known, facts.name.clone(), facts.level);
+        let keep = move |store: &Store| store.keep_facts(account, known, name.as_deref(), level, now);
+        if let Err(e) = self.db(keep).await {
+            tracing::warn!(error = %e.0.detail, "a player's facts could not be kept");
         }
         let mut kept = lock();
         if kept.len() > FACTS_KEPT_MAX {
