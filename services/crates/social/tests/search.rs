@@ -58,7 +58,7 @@ fn players(server: &Server) {
     for (n, name, level) in NAMES {
         serve(server, (n, name, level));
         let seen = START - 10;
-        sql.extend((n < 7).then(|| format!("INSERT INTO players VALUES ('{}', 1, {seen}, {}, 0)", hex(n), n / 6)));
+        sql.extend((n < 7).then(|| format!("INSERT INTO players (account, since, last_seen, presence_hidden, followers_seen_at) VALUES ('{}', 1, {seen}, {}, 0)", hex(n), n / 6)));
     }
     let run = move |store: &Store| store.write(|db| Ok(db.execute_batch(&sql.join(";"))?));
     server.runtime.block_on(server.social.db(run)).unwrap();

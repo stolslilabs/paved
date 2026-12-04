@@ -13,15 +13,12 @@ use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use paved_protocol::text::{chat_length, filter_words, normal_message};
-use paved_protocol::wire::chat::{
-    ChatAuthor, ChatBody, ChatKind, ChatRow, ConversationPage, ConversationSummary, WorldPost,
-};
+use paved_protocol::wire::chat::{ChatAuthor, ChatBody, ChatRow, ConversationPage, WorldPost};
 use paved_protocol::wire::social::{ErrorCode, WordList};
 use paved_protocol::{Felt, TypedMessage, string_hash, verify};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
-use crate::events;
 use crate::levels::{LEVEL_KEPT_S, Levels};
 use crate::limits::{Limit, Rule, Subject};
 use crate::refusal::{Refusal, json};
@@ -30,6 +27,7 @@ use crate::rules::{
 };
 use crate::store::{hex, sql, time};
 use crate::{Player, Social};
+use crate::{events, reads};
 
 pub const WORLD: &str = "world";
 /// A signed message's time is within this of the service's clock (seconds).
@@ -134,11 +132,22 @@ pub(crate) fn sent(db: &Connection, author: &str) -> rusqlite::Result<Vec<Sent>>
     .collect()
 }
 
+/// The authors whose messages `?1` sees: none they block or mute (`?1` is a player's address, `""` a guest's).
+macro_rules! shown {
+    () => {
+        "author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?1 UNION ALL SELECT muted FROM mutes WHERE muter = ?1)"
+    };
+}
+pub(crate) use shown;
+
 /// The rows of the World as `me` (`""` a guest) is served them: `?1` is `me`. The authors `me` blocks or mutes are left
 /// out (`follow.ts`'s `hidesMessages`, `chat.ts`'s `hiddenFrom`).
-pub(crate) const ROWS: &str = "SELECT id, author, author_level, at, text, reply_to, deleted_at IS NOT NULL, \
+pub(crate) const ROWS: &str = concat!(
+    "SELECT id, author, author_level, at, text, reply_to, deleted_at IS NOT NULL, \
     EXISTS (SELECT 1 FROM reports r WHERE r.message = m.id AND r.reporter = ?1) FROM messages m WHERE conversation = 'world' \
-    AND author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?1 UNION ALL SELECT muted FROM mutes WHERE muter = ?1)";
+    AND ",
+    shown!()
+);
 
 pub(crate) fn row(me: &str, r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRow> {
     let (author, deleted, reported): (String, bool, bool) = (r.get(1)?, r.get(6)?, r.get(7)?);
@@ -219,7 +228,7 @@ impl Social {
             None => None,
         };
         let me = me.map(|p| hex(p.account)).unwrap_or_default();
-        let (mut messages, last, sent) = self
+        let (mut messages, (last, unread), sent) = self
             .db(move |store| {
                 store.read(|db| {
                     let mut page = db.prepare_cached(&format!("{ROWS} AND id < ?2 ORDER BY id DESC LIMIT ?3"))?;
@@ -227,8 +236,7 @@ impl Social {
                         row(&me, r)
                     })?;
                     let messages = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-                    let mut last = db.prepare_cached(&format!("{ROWS} ORDER BY id DESC LIMIT 1"))?;
-                    let last = last.query_row([&me], |r| row(&me, r)).optional()?;
+                    let last = (last_row(db, &me)?, reads::unread(db, &me)?);
                     Ok((messages, last, if me.is_empty() { Vec::new() } else { sent(db, &me)? }))
                 })
             })
@@ -242,17 +250,9 @@ impl Social {
             Some(Ok(level)) if level < u64::from(CHAT_WORLD_MIN_LEVEL) => Some(ErrorCode::LevelLow),
             _ => None,
         };
-        let conversation = ConversationSummary {
-            id: WORLD.into(),
-            kind: ChatKind::World,
-            guild: None,
-            other: None,
-            last,
-            unread: 0,
-        };
         Ok(ConversationPage {
             before: messages.first().filter(|_| older).map(|m| m.id.clone()),
-            conversation,
+            conversation: reads::world_summary(last, unread),
             messages,
             standing: None,
             awaits_reply: false,
