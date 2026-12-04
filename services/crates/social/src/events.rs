@@ -45,19 +45,25 @@ pub fn head(db: &Connection, conversation: &str) -> rusqlite::Result<u64> {
 
 /// The World's events after `after`, oldest first, as they read now (a message since deleted has no body: its
 /// deletion follows); `None` when some are no longer kept, or `after` is past the last (the client must `resync`).
+/// Its reads share one transaction, one snapshot of the file, so a write that prunes meanwhile cannot open a gap
+/// between the check and the rows; the rows are checked to run on from `after` all the same.
 pub fn world_since(db: &Connection, after: u64) -> rusqlite::Result<Option<Vec<Stored>>> {
-    let sql = "SELECT min(seq) FROM events WHERE conversation = ?1";
-    let oldest: Option<i64> = db.query_row(sql, [WORLD], |r| r.get(0))?;
-    if after > head(db, WORLD)? || oldest.is_some_and(|oldest| after + 1 < oldest as u64) {
+    let snapshot = db.unchecked_transaction()?;
+    let sql = "SELECT seq, message, deleted FROM events WHERE conversation = ?1 AND seq > ?2 ORDER BY seq";
+    let mut events = snapshot.prepare_cached(sql)?;
+    let rows = events.query_map(params![WORLD, after as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let rows = rows.collect::<rusqlite::Result<Vec<(i64, i64, bool)>>>()?;
+    // A gap (pruned events) or an `after` past the last event: the client reads the page again.
+    let runs_on = rows
+        .iter()
+        .zip(after + 1..)
+        .all(|((seq, _, _), expected)| *seq as u64 == expected);
+    if !runs_on || after > head(&snapshot, WORLD)? {
         return Ok(None);
     }
-    let sql = "SELECT seq, message, deleted FROM events WHERE conversation = ?1 AND seq > ?2 ORDER BY seq";
-    let mut events = db.prepare_cached(sql)?;
-    let mut message = db.prepare_cached(&format!("{} AND id = ?2", world::ROWS))?;
-    let rows = events.query_map(params![WORLD, after as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let mut message = snapshot.prepare_cached(&format!("{} AND id = ?2", world::ROWS))?;
     let mut out = Vec::new();
-    for found in rows {
-        let (seq, id, deleted): (i64, i64, bool) = found?;
+    for (seq, id, deleted) in rows {
         let kind = match deleted {
             true => Some(Kind::Deleted(id.to_string())),
             false => message

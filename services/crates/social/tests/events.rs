@@ -75,3 +75,43 @@ fn a_resume_gets_what_came_after_it_as_it_reads_now() {
     assert_eq!(since(&server, 3), None, "from before the events kept");
     assert_eq!(since(&server, 4).map(|events| events.len() as u64), Some(EVENTS_KEPT));
 }
+
+#[test]
+fn a_resume_at_the_edge_of_the_events_kept_is_whole_or_none_while_a_writer_prunes() {
+    let file = TempFile::new("events-race");
+    let store = Arc::new(paved_social::store::Store::open(&file.0).unwrap());
+    let writer = {
+        let store = store.clone();
+        std::thread::spawn(move || {
+            for _ in 0..3 * EVENTS_KEPT {
+                store
+                    .write(|db| {
+                        let tx = db.transaction()?;
+                        record(&tx, "world", 1, true)?;
+                        Ok(tx.commit()?)
+                    })
+                    .unwrap();
+            }
+        })
+    };
+    let (mut whole, mut none) = (0, 0);
+    while !writer.is_finished() {
+        let last = store.read(|db| Ok(head(db, "world")?)).unwrap();
+        // The oldest event a client may still resume from: the next write prunes the one after it.
+        let after = last.saturating_sub(EVENTS_KEPT);
+        match store.read(|db| Ok(world_since(db, after)?)).unwrap() {
+            Some(events) => {
+                let seqs: Vec<u64> = events.iter().map(|e| e.seq).collect();
+                assert_eq!(
+                    seqs,
+                    (after + 1..after + 1 + seqs.len() as u64).collect::<Vec<_>>(),
+                    "from {after}"
+                );
+                whole += 1;
+            }
+            None => none += 1,
+        }
+    }
+    writer.join().unwrap();
+    assert!(whole > 0, "{whole} whole, {none} none");
+}
