@@ -927,6 +927,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "paved-protocol-wasm"
+version = "0.1.0"
+dependencies = [
+ "paved-protocol",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "paved-services"
 version = "0.1.0"
 dependencies = [

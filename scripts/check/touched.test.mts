@@ -9,6 +9,7 @@ const PKGS: Pkg[] = [
   { name: "@paved/renderer", dir: "packages/renderer", deps: ["@paved/game-core"] },
   { name: "@paved/app", dir: "packages/app", deps: ["@paved/chain", "@paved/game-core", "@paved/renderer"] },
   { name: "@paved/indexer", dir: "packages/indexer", deps: [] },
+  { name: "@paved/protocol", dir: "packages/protocol", deps: [] },
 ];
 const INPUTS = { client: vercelInputs("client"), storybook: vercelInputs("storybook") };
 const at = (files: string[]) => plan(files, PKGS, INPUTS);
@@ -51,10 +52,19 @@ test("the read API's golden answers touch the TypeScript indexer and run the Rus
   assert.equal(p.services, true);
 });
 
-test("the services' typed-data vectors run the Rust checks and touch chain and game-core", () => {
+test("the services' typed-data vectors run the Rust checks and touch chain, game-core and protocol", () => {
   const p = at(["services/fixtures/typed-data.json"]);
   assert.equal(p.services, true);
-  assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core"]);
+  assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core", "@paved/protocol"]);
+});
+
+test("the committed WASM and its build script run the Rust checks and touch protocol (#1221)", () => {
+  for (const file of ["packages/protocol/wasm/protocol_bg.wasm", "packages/protocol/scripts/build-wasm.sh"]) {
+    const p = at([file]);
+    assert.equal(p.services, true, file);
+    assert.deepEqual(p.touched, ["@paved/protocol"], file);
+  }
+  assert.equal(at(["packages/protocol/__tests__/wasm.test.mjs"]).services, false);
 });
 
 test("the generated wire types run the Rust checks and touch chain and the TypeScript indexer (#1219)", () => {
