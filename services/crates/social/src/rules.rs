@@ -41,6 +41,8 @@ pub const GUILD_RIGHTS: GuildRights = GuildRights {
 
 // Presence (`presence.ts`).
 pub const ONLINE_WINDOW_S: u32 = 300;
+/// A player's `last_seen` is written at most this often (`services.md` 8.1).
+pub const PRESENCE_WRITE_EVERY_S: u64 = 60;
 
 // Retention (`social.md` 5.2, game-core's `CHAT_RETENTION_S`): the World 7 days, a guild 90 days, a private conversation
 // a year.

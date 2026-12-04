@@ -30,7 +30,12 @@ import {
   GUILD_RIGHTS,
   ONLINE_WINDOW_S,
   acceptInvitationRefusal,
+  blockPlayer,
   checkFollow,
+  followPlayer,
+  removeFollower,
+  unblockPlayer,
+  unfollowPlayer,
   filterWords,
   normalMessage,
   declineRequestRefusal,
@@ -47,6 +52,8 @@ import {
   rateRefusal,
   requestRefusal,
   sendRefusal,
+  type FollowGraph,
+  type GraphWrite,
   type GuildRank,
   type SentMessage,
   type GuildSettings,
@@ -171,6 +178,56 @@ function world() {
   };
 }
 
+/** A graph as the fixture holds it: its follows and blocks as pairs, and `filler` follows of `0xa` to `0x1000` on. */
+interface Graph {
+  follows: [string, string][];
+  blocks: [string, string][];
+  filler: number;
+}
+
+const graphOf = ({ follows, blocks, filler }: Graph): FollowGraph => ({
+  follows: [...Array.from({ length: filler }, (_, i) => ["0xa", `0x${(0x1000 + i).toString(16)}`]), ...follows].map(([follower, followed]) => ({ follower, followed, at: 1 })),
+  blocks: blocks.map(([blocker, blocked]) => ({ blocker, blocked, at: 1 })),
+});
+
+/**
+ * `follow.ts`'s writes as game-core answers them (#1232): each write of `0xa` on each graph and target (`0x0A` is `0xa` in
+ * another form), with its refusal (null: allowed) and whether it changed the graph, and the follows and blocks after it but
+ * the filler. The service's store replays each on the same graph.
+ */
+function follow() {
+  const empty: Graph = { follows: [], blocks: [], filler: 0 };
+  const graphs: Record<string, Graph> = {
+    empty,
+    following: { ...empty, follows: [["0xa", "0xb"]] },
+    followed: { ...empty, follows: [["0xb", "0xa"]] },
+    friends: { ...empty, follows: [["0xa", "0xb"], ["0xb", "0xa"], ["0xc", "0xa"]] },
+    blocking: { ...empty, blocks: [["0xa", "0xb"]] },
+    blocked: { ...empty, blocks: [["0xb", "0xa"]] },
+    full: { ...empty, filler: FOLLOW_LIMIT },
+    "full-following": { ...empty, follows: [["0xa", "0xb"]], filler: FOLLOW_LIMIT - 1 },
+  };
+  const writes: Record<string, (g: FollowGraph, target: string) => GraphWrite<string>> = {
+    follow: (g, t) => followPlayer(g, "0xa", t, 2),
+    unfollow: (g, t) => unfollowPlayer(g, "0xa", t),
+    "remove-follower": (g, t) => removeFollower(g, "0xa", t),
+    block: (g, t) => blockPlayer(g, "0xa", t, 2),
+    unblock: (g, t) => unblockPlayer(g, "0xa", t),
+  };
+  const cases = Object.keys(graphs).flatMap((graph) =>
+    Object.entries(writes).flatMap(([write, run]) =>
+      ["0xb", "0xc", "0xa", "0x0A"].map((target) => {
+        const answer = run(graphOf(graphs[graph]!), target);
+        const after = answer.ok ? answer.graph : graphOf(graphs[graph]!);
+        const kept = after.follows.filter((f) => !(f.follower === "0xa" && BigInt(f.followed) >= 0x1000n)).map((f) => [f.follower, f.followed]);
+        const blocks = after.blocks.map((b) => [b.blocker, b.blocked]);
+        return { graph, write, target, refusal: answer.ok ? null : answer.reason, changed: answer.ok && answer.changed, follows: kept, blocks };
+      }),
+    ),
+  );
+  return { graphs, cases };
+}
+
 /** The code point ranges where `test` holds. */
 function ranges(test: (c: string) => boolean): [number, number][] {
   const out: [number, number][] = [];
@@ -259,6 +316,7 @@ export function socialRules() {
     },
     cases: cases(),
     world: world(),
+    follow: follow(),
   };
 }
 
