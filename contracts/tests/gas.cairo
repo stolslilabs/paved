@@ -59,6 +59,7 @@ use paved::ports::facts::{IFactsDispatcher, IFactsDispatcherTrait};
 use paved::ports::herald::{
     IHeraldDispatcher, IHeraldDispatcherTrait, MODE_CHALLENGE, Outcome, OutcomeTrait,
 };
+use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait};
 use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsTrait};
 use paved::schedule::clock::{
     KIND_EXPEDITION, Schedule, default_of, starts_at as schedule_starts_at,
@@ -91,8 +92,11 @@ use paved::systems::missions::{
     CLAIM_SEASON, DAILY, DAY, IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait,
     IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsLeagueDispatcher,
     IMissionsLeagueDispatcherTrait, IMissionsMilestonesDispatcher,
-    IMissionsMilestonesDispatcherTrait, IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait,
-    WEEKLY,
+    IMissionsMilestonesDispatcherTrait, WEEKLY,
+};
+use paved::systems::story::{
+    IStoryAccountDispatcher, IStoryAccountDispatcherTrait, IStoryDispatcher, IStoryDispatcherTrait,
+    StoryMove, StoryTile,
 };
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
 use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
@@ -482,6 +486,14 @@ pub const CEILING_VILLAGE_FACTS: u128 = 143966;
 // Measured 2,100,576.
 pub const CEILING_TUTORIAL_THREE_CALLS: u128 = 2205604;
 pub const CEILING_WEEKLY_BONUS: u128 = 1543402;
+// #1192 (B8), test profile: z90 to z92, `Story.submit_run` of Tutorial level 1 (2 tiles, 321) on
+// `Engine` and `Account`: its first 3 stars (one grant: 15 XP and a basic chest queued), a run that
+// gains no star (no call), and the star gained without a chest (one grant, XP only); z93
+// `set_account`. Measured 13,340,192, 12,117,563, 12,969,595 and 280,150; + 5 %, rounded up.
+pub const CEILING_STORY_RUN_CHEST: u128 = 14007202;
+pub const CEILING_STORY_RUN_NO_STAR: u128 = 12723442;
+pub const CEILING_STORY_RUN_XP: u128 = 13618075;
+pub const CEILING_STORY_SET_ACCOUNT: u128 = 294158;
 
 fn report(name: ByteArray, gas: u128, ceiling: u128) {
     println!("GAS {}: {}", name, gas);
@@ -1157,6 +1169,13 @@ fn test_gas_z15_vrf_draw() {
 
 // The matchmaker (#639)
 
+/// Credits `PLAYER` `cobbles` on `account`, as its reporter `missions`.
+fn give_cobbles(missions: ContractAddress, account: ContractAddress, cobbles: u32) {
+    start_cheat_caller_address(account, missions);
+    IPurseDispatcher { contract_address: account }.credit(PLAYER().into(), cobbles);
+    stop_cheat_caller_address(account);
+}
+
 /// `Missions` and its `Account` (`ledger`), wired as deployed: `Missions` credits the purse.
 fn ledger() -> (ContractAddress, ContractAddress) {
     let (account, _) = declare("Account")
@@ -1197,8 +1216,8 @@ fn matchmaker() -> IMatchmakerDispatcher {
     start_cheat_caller_address(setup, OWNER());
     IMissionsDispatcher { contract_address: setup }.set_reporter(OWNER(), true);
     IMissionsDispatcher { contract_address: setup }.set_reporter(matchmaker, true);
-    IMissionsStoryDispatcher { contract_address: setup }.credit_story(PLAYER().into(), 1, 1, 0, 3);
     stop_cheat_caller_address(setup);
+    give_cobbles(setup, account, 30);
     start_cheat_caller_address(account, OWNER());
     IAccountDispatcher { contract_address: account }.set_spender(matchmaker, true);
     IAccountDispatcher { contract_address: account }.set_reporter(matchmaker, true);
@@ -1717,10 +1736,10 @@ fn test_gas_z38_matchmaker_league() {
 /// holds 30 cobbles.
 fn setup_for_leagues() -> ContractAddress {
     start_cheat_block_timestamp_global(START_MM);
-    let (setup, _) = ledger();
+    let (setup, account) = ledger();
+    give_cobbles(setup, account, 30);
     start_cheat_caller_address(setup, OWNER());
     IMissionsDispatcher { contract_address: setup }.set_reporter(OWNER(), true);
-    IMissionsStoryDispatcher { contract_address: setup }.credit_story(PLAYER().into(), 1, 1, 0, 3);
     setup
 }
 
@@ -2171,7 +2190,7 @@ fn test_gas_z50_challenge_set_engine_class() {
 fn test_gas_z51_story_set_engine_class() {
     let engine = setup::engine_class();
     let class = declare("Story").unwrap().contract_class();
-    let (story, _) = class.deploy(@array![OWNER().into(), 'MISSIONS', engine]).unwrap();
+    let (story, _) = class.deploy(@array![OWNER().into(), 'ACCOUNT', engine]).unwrap();
     let host = IEngineHostDispatcher { contract_address: story };
     start_cheat_caller_address(story, OWNER());
     let before = get_available_gas();
@@ -2179,6 +2198,89 @@ fn test_gas_z51_story_set_engine_class() {
     let after = get_available_gas();
     assert(host.engine_class() == engine.try_into().unwrap(), 'Gas: class not set');
     report("z51_story_set_engine_class", before - after, CEILING_STORY_SET_ENGINE_CLASS);
+}
+
+// Story's run end (#1192, B8): `Story` on `Engine`, wired to `Account`, one of its reporters
+
+/// `Story` wired to a fresh `Account`, its Tutorial level 1 set (`RFRFRFRFR` twice, target 321).
+/// The caller `PLAYER`.
+fn story_world(target: u32) -> (IStoryDispatcher, ContractAddress) {
+    let (_, account) = ledger();
+    let (story, _) = declare("Story")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![OWNER().into(), account.into(), setup::engine_class()])
+        .unwrap();
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(story, true);
+    stop_cheat_caller_address(account);
+    let story = IStoryDispatcher { contract_address: story };
+    start_cheat_caller_address(story.contract_address, OWNER());
+    story.set_campaign(1, 12, 2);
+    let starter = StoryTile { plan: 9, orientation: 3, x: CENTER, y: CENTER };
+    story.set_level(1, 1, array![17, 17].span(), starter, array![].span(), target);
+    start_cheat_caller_address(story.contract_address, PLAYER());
+    (story, account)
+}
+
+/// The best line of Tutorial level 1: a crossroads either side of the starter's road, 321.
+fn first_stone() -> Span<StoryMove> {
+    array![
+        StoryMove { discard: false, orientation: 1, x: CENTER + 1, y: CENTER },
+        StoryMove { discard: false, orientation: 1, x: CENTER - 1, y: CENTER },
+    ]
+        .span()
+}
+
+/// z90. A run's first 3 stars: the replay, the progress, and one grant to `Account` (15 XP in the
+/// purse's slot, `XpGained`, a basic chest queued, `ChestGranted`).
+#[test]
+fn test_gas_z90_story_run_chest() {
+    let (story, account) = story_world(321);
+    let before = get_available_gas();
+    let stars = story.submit_run(1, 1, first_stone());
+    let after = get_available_gas();
+    assert(stars == 3, 'Gas: 3 stars');
+    let chests = IAccountChestsDispatcher { contract_address: account }.chests(PLAYER().into());
+    assert(chests.count == 1, 'Gas: one chest');
+    report("z90_story_run_chest", before - after, CEILING_STORY_RUN_CHEST);
+}
+
+/// z91. The same run again: no star gained, no call.
+#[test]
+fn test_gas_z91_story_run_no_star() {
+    let (story, _) = story_world(321);
+    story.submit_run(1, 1, first_stone());
+    let before = get_available_gas();
+    story.submit_run(1, 1, first_stone());
+    let after = get_available_gas();
+    report("z91_story_run_no_star", before - after, CEILING_STORY_RUN_NO_STAR);
+}
+
+/// z92. A first star (target 459: 321 is under 70 %): one grant, 5 XP, no chest.
+#[test]
+fn test_gas_z92_story_run_xp() {
+    let (story, account) = story_world(459);
+    let before = get_available_gas();
+    let stars = story.submit_run(1, 1, first_stone());
+    let after = get_available_gas();
+    assert(stars == 1, 'Gas: 1 star');
+    let chests = IAccountChestsDispatcher { contract_address: account }.chests(PLAYER().into());
+    assert(chests.count == 0, 'Gas: no chest');
+    report("z92_story_run_xp", before - after, CEILING_STORY_RUN_XP);
+}
+
+/// z93. `Story.set_account`, by the owner: the slot written, `AccountSet`.
+#[test]
+fn test_gas_z93_story_set_account() {
+    let (story, account) = story_world(321);
+    let wiring = IStoryAccountDispatcher { contract_address: story.contract_address };
+    start_cheat_caller_address(story.contract_address, OWNER());
+    let before = get_available_gas();
+    wiring.set_account(account);
+    let after = get_available_gas();
+    assert(wiring.account() == account, 'Gas: account not set');
+    report("z93_story_set_account", before - after, CEILING_STORY_SET_ACCOUNT);
 }
 
 // The chests (#1187, B3, `docs/architecture/village-rewards.md`): `Account` alone with the VRF
@@ -2579,7 +2681,7 @@ fn attack_world() -> (IArenaDispatcher, ContractAddress) {
     let (story, _) = declare("Story")
         .unwrap()
         .contract_class()
-        .deploy(@array![OWNER().into(), missions.into(), engine])
+        .deploy(@array![OWNER().into(), account.into(), engine])
         .unwrap();
     let (arena, _) = declare("Arena")
         .unwrap()

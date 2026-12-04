@@ -4,8 +4,9 @@
 //! (part 3): its signature is checked with the session's key, its counter must rise and its time be within 5 minutes of
 //! the service's; then game-core's rules, in their order (the text, level 2, the rates and the repeat), then the reply's
 //! target. The text is filtered with the served word list and both texts are kept. The author deletes; another player
-//! reports, once (part 4). The socket and the overview are later parts; `services/fixtures/social-rules.json`'s `world`
-//! section is replayed against these functions by the tests.
+//! reports, once (part 4). Each message and deletion is numbered as an event of the World (part 5, `events`); the
+//! socket and the overview are later parts; `services/fixtures/social-rules.json`'s `world` section is replayed against
+//! these functions by the tests.
 use std::sync::Arc;
 
 use axum::extract::{Path, RawQuery, State};
@@ -20,6 +21,7 @@ use paved_protocol::{Felt, TypedMessage, string_hash, verify};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
+use crate::events;
 use crate::levels::{LEVEL_KEPT_S, Levels};
 use crate::limits::{Limit, Rule, Subject};
 use crate::refusal::{Refusal, json};
@@ -134,11 +136,11 @@ fn sent(db: &Connection, author: &str) -> rusqlite::Result<Vec<Sent>> {
 
 /// The rows of the World as `me` (`""` a guest) is served them: `?1` is `me`. The authors `me` blocks are left out
 /// (`follow.ts`'s `hidesMessages`).
-const ROWS: &str = "SELECT id, author, author_level, at, text, reply_to, deleted_at IS NOT NULL, \
+pub(crate) const ROWS: &str = "SELECT id, author, author_level, at, text, reply_to, deleted_at IS NOT NULL, \
     EXISTS (SELECT 1 FROM reports r WHERE r.message = m.id AND r.reporter = ?1) FROM messages m WHERE conversation = 'world' \
     AND author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?1)";
 
-fn row(me: &str, r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRow> {
+pub(crate) fn row(me: &str, r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRow> {
     let (author, deleted, reported): (String, bool, bool) = (r.get(1)?, r.get(6)?, r.get(7)?);
     let text: Option<String> = r.get(4)?;
     let mine = author == me;
@@ -332,6 +334,7 @@ impl Social {
                          ON CONFLICT (account) DO UPDATE SET counter = excluded.counter",
                         params![author, message.counter.to_string()],
                     )?;
+                    events::record(&tx, WORLD, id, false)?;
                     tx.commit()?;
                     Ok(Ok(id))
                 })
@@ -366,7 +369,8 @@ impl Social {
         let (me, now) = (hex(player.account), self.now());
         self.db(move |store| {
             store.write(|db| {
-                let found = target(db, id)?;
+                let db = db.transaction()?;
+                let found = target(&db, id)?;
                 let refused = match found {
                     None => Some(not_found()),
                     Some((_, true)) => Some(Refusal::new(ErrorCode::Deleted, "the message is deleted already")),
@@ -384,6 +388,8 @@ impl Social {
                      FROM (SELECT EXISTS (SELECT 1 FROM reports WHERE message = ?1) AS reported) WHERE id = ?1",
                     params![id, sql(now)],
                 )?;
+                events::record(&db, WORLD, id, true)?;
+                db.commit()?;
                 Ok(Ok(()))
             })
         })

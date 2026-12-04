@@ -1,7 +1,8 @@
 //! The player's XP and level (#641, v2 #1185, `docs/architecture/xp-level.md`): the curve and the
 //! amounts against game-core's (`contracts/fixtures/xp.json`, read by both sides), the cap, the
-//! grants of `ISpoils` (on `Account`, the XP in the purse's slot with the cobbles) and of Story
-//! stars (`Missions`, one grant), who may grant, the slot and the view. `Missions` and `Account`
+//! grants of `ISpoils` (on `Account`, the XP in the purse's slot with the cobbles; Story's stars
+//! are granted there by `Story` since #1192, `tests::story`), who may grant, the slot and the view.
+//! `Missions` and `Account`
 //! alone, with a test reporter in place of `Story` and the attack.
 
 use paved::components::level::LevelComponent::{Event as LevelEvent, XpGained};
@@ -14,9 +15,7 @@ use paved::systems::account::{
     PlayerLevel, Purse, PursePacking, STAR_XP, XP_ATTACK, XP_CAP, XP_STORY, attack_xp, level_floor,
     level_of,
 };
-use paved::systems::missions::{
-    IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait, Record, RecordPacking,
-};
+use paved::systems::missions::{Record, RecordPacking};
 use paved::tests::e2e::cobbles_ledger::{REPORTER, paid_report, report_at, setup_alone};
 use paved::tests::ledger::{Account, account_of, purse_of};
 use paved::tests::setup::setup::{ANYONE, PLAYER};
@@ -197,13 +196,10 @@ fn test_xp_challenge_gives_none() {
 #[test]
 fn test_xp_story_credits_each_new_star() {
     let setup = setup_alone();
-    let story = IMissionsStoryDispatcher { contract_address: setup };
     let mut spy = spy_events();
-    start_cheat_caller_address(setup, REPORTER());
-    // Two stars, then the third: one event per credit, 5 XP per star
-    story.credit_story(PLAYER().into(), 1, 1, 0, 2);
-    story.credit_story(PLAYER().into(), 1, 1, 2, 3);
-    stop_cheat_caller_address(setup);
+    // Two stars, then the third, as `Story` grants them: one event per grant, 5 XP per star
+    grant(setup, PLAYER(), XP_STORY, 2 * STAR_XP);
+    grant(setup, PLAYER(), XP_STORY, STAR_XP);
     spy
         .assert_emitted(
             @array![
@@ -213,7 +209,7 @@ fn test_xp_story_credits_each_new_star() {
         );
     let account = account_of(setup, PLAYER().into());
     assert_eq!(account.xp, 15);
-    assert_eq!(account.cobbles, 30);
+    assert_eq!(account.cobbles, 0);
 }
 
 #[test]
