@@ -11,11 +11,12 @@ use crate::world::{self, WORLD};
 /// The events kept per conversation: a resume from further back is told to `resync`.
 pub const EVENTS_KEPT: u64 = 1_000;
 
-/// What an event is about: a new message (as a guest is served it), or the id of one deleted.
+/// What an event is about: a new message (as a guest is served it), or the id of one deleted and its author (so that a
+/// reader who blocks them is not sent it).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
     Message(ChatRow),
-    Deleted(String),
+    Deleted { id: String, author: String },
 }
 
 /// An event as the store keeps it.
@@ -66,10 +67,17 @@ pub fn world_since(db: &Connection, after: u64) -> rusqlite::Result<Option<Vec<S
         return Ok(None);
     }
     let mut message = snapshot.prepare_cached(&format!("{} AND id = ?2", world::ROWS))?;
+    let mut author = snapshot.prepare_cached("SELECT author FROM messages WHERE id = ?1")?;
     let mut out = Vec::new();
     for (seq, id, deleted) in rows {
         let kind = match deleted {
-            true => Some(Kind::Deleted(id.to_string())),
+            true => author
+                .query_row([id], |r| r.get(0))
+                .optional()?
+                .map(|author| Kind::Deleted {
+                    id: id.to_string(),
+                    author,
+                }),
             false => message
                 .query_row(params!["", id], |r| world::row("", r))
                 .optional()?
