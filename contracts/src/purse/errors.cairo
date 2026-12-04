@@ -46,4 +46,12 @@ pub const NOT_REPORTER: felt252 = 'Quest: not reporter';
 pub const PURSE_SET: felt252 = 'Missions: purse already set';
 pub const ZERO_PURSE: felt252 = 'Missions: purse is zero';
 pub const NO_PURSE: felt252 = 'Missions: purse not set';
+/// `Missions`' milestones (#1191).
+pub const NO_MILESTONE: felt252 = 'Missions: no milestone';
+pub const MILESTONE_CLAIMED: felt252 = 'Missions: milestone claimed';
+pub const NOT_REACHED: felt252 = 'Missions: not reached';
+/// `Missions`' wiring: the `Village` the tutorial reads, set once.
+pub const VILLAGE_SET: felt252 = 'Missions: village already set';
+pub const ZERO_VILLAGE: felt252 = 'Missions: village is zero';
+pub const NO_VILLAGE: felt252 = 'Missions: village not set';
 /// `Account`'s wiring: the `Missions` that holds the XP, set once.

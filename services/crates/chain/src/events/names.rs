@@ -88,4 +88,11 @@ pub const IGNORED: &[&str] = &[
     "ChestOpened",
     "ChestClaimed",
     "TileBought",
+    // Missions without the Challenge (#1191): known by name, read by no table yet.
+    "QuestListed",
+    "MilestoneClaimed",
+    "TutorialStepClaimed",
+    "BonusClaimed",
+    "ChallengeOffSet",
+    "VillageSet",
 ];

@@ -144,25 +144,23 @@ pub mod Challenge {
     use paved::ports::access::AccessPort;
     use paved::ports::draw::DrawPort;
     use paved::ports::engine::EnginePort;
+    use paved::ports::herald::{
+        IHeraldDispatcher, IHeraldDispatcherTrait, MODE_CHALLENGE, Outcome, OutcomeTrait,
+    };
     use paved::ports::mint::MintPort;
     use paved::ports::missions::MissionsPort;
     use paved::ports::purchase::PurchasePort;
     use paved::store::StoreImpl;
     use paved::systems::collection::{ICollectionDispatcher, ICollectionDispatcherTrait};
     use paved::systems::economy::{IEconomyDispatcher, IEconomyDispatcherTrait};
-    use paved::systems::missions::{
-        IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait, IMissionsDispatcher,
-        IMissionsDispatcherTrait,
-    };
+    use paved::systems::missions::{IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait};
     use paved::types::mode::Mode;
     use paved::types::orientation::Orientation;
     use paved::views::{
         BuilderView, DrawView, GameView, IChallengeView, IGameView, PriceView, TileView, ViewsImpl,
     };
     use quiver_achievement::component::AchievementComponent;
-    use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
     use quiver_quest::component::QuestComponent;
-    use quiver_quest::types::batch::TaskProgress as QuestProgress;
     use starknet::storage::StoragePointerReadAccess;
     use starknet::{ClassHash, ContractAddress, get_block_timestamp, get_contract_address};
 
@@ -488,14 +486,11 @@ pub mod Challenge {
     impl MissionsRemote of MissionsPort<ContractState> {
         #[inline(always)]
         fn report(
-            ref self: ContractState,
-            missions: ContractAddress,
-            player_id: felt252,
-            quests: Span<QuestProgress>,
-            achievements: Span<AchievementProgress>,
+            ref self: ContractState, missions: ContractAddress, player_id: felt252, over: u128,
         ) {
-            IMissionsDispatcher { contract_address: missions }
-                .report(player_id, quests, achievements);
+            let outcome = Outcome { mode: MODE_CHALLENGE, tally: over, ..Default::default() };
+            IHeraldDispatcher { contract_address: missions }
+                .report_outcome(player_id, outcome.pack(), 0);
         }
 
         #[inline(always)]
