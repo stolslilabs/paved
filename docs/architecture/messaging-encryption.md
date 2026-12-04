@@ -115,6 +115,12 @@ vectors. **The note takes HPKE.**
 - **Alternative** (if #997 prefers one AEAD everywhere): the hand-built box with XChaCha20-Poly1305, with HKDF's info
   holding both public keys as HPKE's context does. It has no published vectors of its own.
 
+> **Built 2026-12-03 (#1220, part 2).** HPKE's base mode is written on the primitives, in the `protocol` crate
+> (`services/crates/protocol/src/hpke.rs`) and in game-core's `e2e.ts` alike; both pass RFC 9180's A.2.1 vector
+> (sequence 0, `services/fixtures/e2e.json`). No HPKE crate is taken: the maintained `hpke` crate pulls `x25519-dalek` 2,
+> whose `curve25519-dalek` 4 cargo-deny refuses (RUSTSEC-2026-0620, section 2.4). The ephemeral key is `DeriveKeyPair` of
+> 32 bytes of the caller's randomness (RFC 9180, 7.1.3). The epochs' wraps and commitment on it follow (#1220, parts 3 and 4).
+
 ### 2.4 The libraries (checked)
 
 > **Amended 2026-12-03 (#1217, the owner's decision of #1216: what a client must do itself lives in one shared Rust crate).**

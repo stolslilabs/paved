@@ -1,12 +1,12 @@
 // The encryption vectors shared with the services' `protocol` crate (#1220, part 1): `services/fixtures/e2e.json`. The Rust
 // tests seal every vector to the same bytes and open it; here, the file is current with its generator, and game-core's own
 // code derives each conversation's key from both sides, opens each envelope, refuses a small-order key, and checks each
-// report's signature (starknet.js) and franking proof.
+// report's signature (starknet.js) and franking proof; and HPKE's base mode against RFC 9180's vector of the suite.
 
 import { readFileSync } from "node:fs";
 import { ec, typedData } from "starknet";
 import { describe, expect, it } from "vitest";
-import { checkCommitment, conversationKey, hexToBytes, keyPairOf, open, privateVersions, publicOf, type Envelope, type PrivateHeader } from "../src/social/e2e";
+import { bytesToHex, checkCommitment, conversationKey, hexToBytes, hpkeOpenBase, hpkeSealBase, keyPairOf, open, privateVersions, publicOf, type Envelope, type PrivateHeader } from "../src/social/e2e";
 import { E2E_TARGET, vectors } from "../scripts/e2e-vectors";
 import { data, keys as signers, starknetVerifies } from "../scripts/typed-data-vectors";
 
@@ -57,5 +57,17 @@ describe("the e2e vectors", () => {
       expect(checkCommitment(revealed, commitment)).toBe(true);
       expect(checkCommitment({ ...revealed, text: `${revealed.text} ` }, commitment)).toBe(false);
     }
+  });
+
+  it("seal HPKE's base mode as RFC 9180 does for the suite (A.2.1), and open it", () => {
+    const v = fixture.hpke;
+    const [pk, info, aad, pt] = [v.pkRm, v.info, v.aad, v.pt].map(hexToBytes) as [Uint8Array, Uint8Array, Uint8Array, Uint8Array];
+    const sealed = hpkeSealBase(pk, info, aad, pt, () => hexToBytes(v.ikmE));
+    expect(bytesToHex(sealed.enc)).toBe(v.enc);
+    expect(bytesToHex(sealed.ciphertext)).toBe(v.ct);
+    expect(bytesToHex(hpkeOpenBase(sealed.enc, hexToBytes(v.skRm), info, aad, sealed.ciphertext))).toBe(v.pt);
+    expect(() => hpkeOpenBase(sealed.enc, hexToBytes(v.skRm), info, new Uint8Array(0), sealed.ciphertext)).toThrow();
+    expect(() => hpkeOpenBase(sealed.enc, hexToBytes(v.skRm), new Uint8Array(0), aad, sealed.ciphertext)).toThrow();
+    expect(() => hpkeSealBase(new Uint8Array(32), info, aad, pt, () => new Uint8Array(32).fill(1))).toThrow();
   });
 });
