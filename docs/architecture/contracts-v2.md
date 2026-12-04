@@ -620,6 +620,38 @@ the client's wiring is part 2 (B8b).
   + 5 %. The grant costs about 850,000 over a run with no call, the chest about 370,000 more. The 38-tile run of
   `tests::story` measures 163,769,421, under its ceiling.
 
+## 17. `Trial`: the seeded games and the Puzzle (C1, #1193)
+
+The Puzzle, the Joust's games and the Tournament's play one game: the 38 cards of the simple deck, the same for every player
+of a context, each game drawing them in its own order. `Trial` runs the three on one engine: `SeededComponent`
+(`components/seeded.cairo`) is the game, `PuzzleComponent` (`components/puzzle.cairo`) the Puzzle's rules, the pure rules and
+slots in `contracts/src/trial/`. The Puzzle's "as built" is `puzzle-mode.md`, section 8.
+
+- **The context** (`trial/context.cairo`): `(kind, period, sub)` in 48 bits of a `u64`, kind 1 the Puzzle (period: the UTC
+  day, sub 0), 2 the Joust (its day), 3 the Tournament (its round). A start takes it (`start(context)`), and the game keeps it
+  in its `GameConfig` with its end, the high half of the config's felt (`Game.context`, `Game.ends_at`): a move reads nothing
+  more, and the Joust's boost (#1196, C4) is a parameter of the kind read from the same felt.
+- **The secret**: the context's deck seed is Poseidon(kind, period, sub, secret), the secret the VRF word of the context's first
+  start, and the seed is written once (`seeds[context]`). No deck is known before its context's first game; from then on it is
+  public (`deck_seed(context)`), as the owner wants the Puzzle's. The first start draws once, as every start: the same word is
+  its game's random, and Poseidon keeps the two apart.
+- **The engine**: `IEngine::start` takes a `Seeding` (the deck seed, the context, the end; the default for `Challenge`).
+  `GameImpl::start_on(time, seed, deck_seed)` withdraws the deck's extra cards with the deck seed and keeps `seed` for the
+  draws: game-core's `EngineConfig.deckSeed`. `expires_at` is the game's end when it has one, else its 24 h: a move at or after
+  a context's end is refused (`'Game: expired'`), a surrender never.
+- **The port** (`ports/organiser.cairo`): `Organiser`, `enter(player, context, game_id) -> ends_at` and `record(player,
+  context, game_id, score, time)`. `Trial` implements it by the context's kind: the Puzzle locally (`PuzzleComponent`, no
+  call), any other kind by one call to the organiser of the kind's wiring (`set_organiser(kind, address)`; `IOrganiser`, its
+  arguments in one felt each). A game that ends after its context's end is recorded nowhere: `record` is not called. The
+  organiser answers the end, so `Trial` needs no calendar of its own: the Tournament and the Joust read theirs (`Schedulable`)
+  where they run. The A1 table's `enter(player, entry) -> felt252` (the game's seed) changed: the seed is `Trial`'s.
+- **No payment, no token, no mint, no report**: the Puzzle reports nothing to `Missions`, so its end makes no call.
+
+**Calls** (the row "start a Puzzle game; end one" of section 5 is as built: 0; 0): a Puzzle start, any move and a Puzzle end
+call no contract (the VRF apart); a claim makes one call for its batch (`Account.credit`, `Trial` a reporter of `Account`); a
+start and an end of another kind make one call each (`IOrganiser`). `tests::trial` plays a Puzzle game with no `Account` and
+no organiser set, and shows each call with a mock organiser.
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its

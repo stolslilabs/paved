@@ -255,7 +255,13 @@ pub mod ChallengeHostMock {
     }
 
     impl EngineLocal of EnginePort<ContractState> {
-        fn start(ref self: ContractState, mode: Mode, random: felt252, free: bool) -> (u32, u256) {
+        fn start(
+            ref self: ContractState,
+            mode: Mode,
+            random: felt252,
+            free: bool,
+            seeding: paved::engine::Seeding,
+        ) -> (u32, u256) {
             let game_id = self.games.read() + 1;
             self.games.write(game_id);
             self.emit(Started { game_id, mode: mode.into(), random, free });

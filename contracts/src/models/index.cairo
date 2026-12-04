@@ -29,6 +29,12 @@ pub struct Game {
     /// `held_tile + 2` (bits 5..10), 0 for none, and the mark (bit 10). See `GameImpl::advance`
     /// and `docs/architecture/challenge-vrf.md`.
     pub queue: u16,
+    /// The context of a seeded game (`paved::trial::context`, 48 bits: its kind, period and
+    /// round), from `GameConfig`; 0 for every other game.
+    pub context: u64,
+    /// The first second a seeded game takes no move (its context's end), from `GameConfig`; 0: the
+    /// usual 24 h from its start (`GameImpl::expires_at`).
+    pub ends_at: u64,
 }
 
 #[derive(Copy, Drop, Serde, Debug, PartialEq)]

@@ -94,6 +94,17 @@ pub struct Replayed {
     pub last_tile: u32,
 }
 
+/// What makes a played game a seeded one (#1193, `Trial`): the seed its deck's extra cards are
+/// withdrawn with (`GameImpl::start_on`; 0: the game's own seed, every game of `Challenge`), its
+/// context (`paved::trial::context`, kept in `GameConfig`) and the first second it takes no move
+/// (`GameImpl::expires_at`; 0: 24 h from its start). `Default`: none of it, a Challenge game.
+#[derive(Copy, Drop, Serde, Debug, PartialEq, Default)]
+pub struct Seeding {
+    pub deck_seed: felt252,
+    pub context: u64,
+    pub ends_at: u64,
+}
+
 /// Where the random of a move comes from (#645, D-30): `Given` by the host, which drew it before
 /// the move (none when the move does not draw), or `Drawn` by the engine from the host's VRF
 /// provider under the host's draw kind (`paved::vrf::draw_salt`), once the game is read: one read
@@ -113,8 +124,11 @@ pub trait IEngine<TContractState> {
     fn version(self: @TContractState) -> felt252;
     /// A played game of `mode` for the caller (`HostableComponent::spawn_with`), its seed from the
     /// host's VRF word `random` (the host draws a spawn: its salt is the host's); a `free` game
-    /// carries the free mark. Returns the game and the price of one stake unit.
-    fn start(ref self: TContractState, mode: Mode, random: felt252, free: bool) -> (u32, u256);
+    /// carries the free mark; `seeding`, a seeded game's deck seed, context and end (#1193; the
+    /// default for any other). Returns the game and the price of one stake unit.
+    fn start(
+        ref self: TContractState, mode: Mode, random: felt252, free: bool, seeding: Seeding,
+    ) -> (u32, u256);
     /// A move of a played game (`PlayableComponent::build`); `random`: where the move's VRF word
     /// comes from when the game draws (`GameImpl::move_draw`). Returns the tally of the game over
     /// (`quests::encode`), 0 while the game goes on.

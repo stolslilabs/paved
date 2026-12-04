@@ -186,6 +186,9 @@ pub impl StoreImpl of StoreTrait {
             counts: ((s.high / TWO_POW_88) & MASK_24).try_into().unwrap(),
             // [Info] Above them, the queue (#645): free in every slot written before, so 0 there
             queue: ((s.high / TWO_POW_112) & MASK_11).try_into().unwrap(),
+            // [Info] A seeded game's (#1193): the high half of `GameConfig`, 0 in every other
+            ends_at: (c.high & MASK_64).try_into().unwrap(),
+            context: (c.high / TWO_POW_64).try_into().unwrap(),
         }
     }
 
@@ -304,12 +307,31 @@ pub impl StoreImpl of StoreTrait {
         }
     }
 
-    /// `GameConfig`: the player, the mode, the start time and the tile limit. Written at spawn.
+    /// `GameConfig`: the player, the mode, the start time and the tile limit (the low half), and a
+    /// seeded game's end and context (#1193, the high half: `ends_at` in bits 128 to 192, the
+    /// context's 48 bits from 192). Written at spawn.
     fn set_game_config(self: Store, game: Game) {
-        let b: u128 = game.mode.into()
+        let low: u128 = game.mode.into()
             + game.start_time.into() * TWO_POW_8
             + game.tile_limit.into() * TWO_POW_72;
-        storage().game_configs.entry(game.id).write(Slots2 { a: game.player_id, b: b.into() });
+        let high: u128 = game.ends_at.into() + game.context.into() * TWO_POW_64;
+        let b: felt252 = low.into() + high.into() * TWO_POW_128;
+        storage().game_configs.entry(game.id).write(Slots2 { a: game.player_id, b });
+    }
+
+    /// The player, the context and the end of a seeded game (#1193): its `GameConfig` alone, one
+    /// read, for the end of a game whose state the engine kept.
+    fn seeded_of(self: Store, game_id: u32) -> (felt252, u64, u64) {
+        let config = storage().game_configs.entry(game_id).read();
+        let c: u256 = config.b.into();
+        let ends_at: u64 = (c.high & MASK_64).try_into().unwrap();
+        let context: u64 = (c.high / TWO_POW_64).try_into().unwrap();
+        (config.a, context, ends_at)
+    }
+
+    /// The id the next game will take (`uuid` gives it): one read, no write.
+    fn next_id(self: Store) -> u32 {
+        storage().game_count.read() + 1
     }
 
     /// `GameState`: the seed and the hot fields, rewritten by every action. Bits 72 to 88 of the

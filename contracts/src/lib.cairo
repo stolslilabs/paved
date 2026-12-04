@@ -129,6 +129,11 @@ pub mod shop {
     pub mod rules;
 }
 
+pub mod trial {
+    pub mod context;
+    pub mod puzzle;
+}
+
 pub mod missions {
     pub mod milestones;
     pub mod packing;
@@ -157,6 +162,7 @@ pub mod ports {
     pub mod milestones;
     pub mod mint;
     pub mod missions;
+    pub mod organiser;
     pub mod purchase;
     pub mod purse;
     pub mod replay;
@@ -188,8 +194,10 @@ pub mod components {
     pub mod payable;
     pub mod playable;
     pub mod purse;
+    pub mod puzzle;
     pub mod schedulable;
     pub mod seasonable;
+    pub mod seeded;
     pub mod shieldable;
     pub mod shop;
     pub mod skin;
@@ -210,6 +218,7 @@ pub mod systems {
     pub mod missions;
     pub mod story;
     pub mod token;
+    pub mod trial;
     pub mod vault;
     pub mod village;
 }
@@ -234,6 +243,7 @@ pub mod mocks {
     pub mod engine_host;
     pub mod facts;
     pub mod layout_host;
+    pub mod organiser;
     pub mod reentrant_token;
     pub mod router;
     pub mod schedule_host;
@@ -282,6 +292,7 @@ pub mod tests {
     pub mod setup;
     pub mod shop;
     pub mod story;
+    pub mod trial;
     pub mod village;
     pub mod vrf;
     pub mod walk_cost;

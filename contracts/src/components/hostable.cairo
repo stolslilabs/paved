@@ -10,6 +10,7 @@ pub mod HostableComponent {
     // Internal imports
 
     use paved::day::day_id;
+    use paved::engine::Seeding;
     use paved::events::{Event as PavedEvent, GameSpawned, emit_queued};
     use paved::models::builder::{Builder, BuilderAssert, BuilderImpl};
     use paved::models::game::{FREE_GAME, Game, GameAssert, GameImpl};
@@ -61,14 +62,26 @@ pub mod HostableComponent {
         TContractState, +HasComponent<TContractState>,
     > of InternalTrait<TContractState> {
         fn spawn(self: @ComponentState<TContractState>, mode: Mode) -> (u32, u256) {
-            self.spawn_with(mode, @TokenSeed { contract: get_contract_address() }, false)
+            self
+                .spawn_with(
+                    mode,
+                    @TokenSeed { contract: get_contract_address() },
+                    false,
+                    Default::default(),
+                )
         }
 
         /// A game of `mode` for the caller, its seed from `source`. A `free` game (cobbles v1, 4.1)
         /// carries the free mark (`GameImpl::is_free`) and is spawned with `GameSpawned.price` 0,
-        /// the indexer's mark of a free game.
+        /// the indexer's mark of a free game. A seeded game (#1193, `seeding` not the default)
+        /// withdraws its deck's extra cards with `seeding.deck_seed` and keeps its context and end
+        /// in `GameConfig`.
         fn spawn_with<S, +SeedSource<S>>(
-            self: @ComponentState<TContractState>, mode: Mode, source: @S, free: bool,
+            self: @ComponentState<TContractState>,
+            mode: Mode,
+            source: @S,
+            free: bool,
+            seeding: Seeding,
         ) -> (u32, u256) {
             // [Setup] Datastore
             let store: Store = StoreImpl::new();
@@ -84,9 +97,16 @@ pub mod HostableComponent {
                 game.counts = FREE_GAME;
             }
 
-            // [Effect] Start game
+            // [Effect] Start game: a seeded game's deck from its deck seed, its draws from `seed`
             let seed = source.seed(mode, time, game.id, game.seed);
-            let tile = game.start(time, seed);
+            let deck_seed = if seeding.deck_seed != 0 {
+                seeding.deck_seed
+            } else {
+                seed
+            };
+            game.context = seeding.context;
+            game.ends_at = seeding.ends_at;
+            let tile = game.start_on(time, seed, deck_seed);
 
             // [Effect] Store the starter tile, its refs and its page, from constants (G7a, C2)
             placement::place_starter(store, tile);

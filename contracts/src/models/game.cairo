@@ -108,6 +108,8 @@ pub impl GameImpl of GameTrait {
             tile_limit,
             counts: 0,
             queue: 0,
+            context: 0,
+            ends_at: 0,
         }
     }
 
@@ -164,6 +166,14 @@ pub impl GameImpl of GameTrait {
 
     #[inline]
     fn start(ref self: Game, time: u64, seed: felt252) -> Tile {
+        self.start_on(time, seed, seed)
+    }
+
+    /// `start`, the deck's extra cards withdrawn with `deck_seed` in place of `seed` (#1193, a
+    /// seeded game: every game of a context deals the same cards, each in its own order).
+    /// game-core's `EngineConfig.deckSeed`; `start` is `start_on` with the game's own seed.
+    #[inline]
+    fn start_on(ref self: Game, time: u64, seed: felt252, deck_seed: felt252) -> Tile {
         // [Effect] Create the starter tile
         let tile_id = self.add_tile();
         let mut tile = TileTrait::new(self.id, tile_id, Plan::RFFFRFCFR);
@@ -179,7 +189,7 @@ pub impl GameImpl of GameTrait {
 
         // [Effect] Update game start time and seed (the seed comes from a `SeedSource`)
         self.seed = seed;
-        self.tiles = deck.tiles(self.tiles, self.seed);
+        self.tiles = deck.tiles(self.tiles, deck_seed);
         self.start_time = time;
 
         tile
@@ -192,9 +202,13 @@ pub impl GameImpl of GameTrait {
 
     /// The first second at which the game no longer takes a move: its start plus
     /// `constants::GAME_VALIDITY` (24 h). Read from `GameConfig.start_time`, so a game spawned
-    /// before this rule gets the same 24 h from its own start.
+    /// before this rule gets the same 24 h from its own start. A seeded game (#1193) ends with its
+    /// context: `ends_at`, from `GameConfig` too.
     #[inline]
     fn expires_at(self: Game) -> u64 {
+        if self.ends_at != 0 {
+            return self.ends_at;
+        }
         self.start_time + constants::GAME_VALIDITY
     }
 
@@ -570,6 +584,8 @@ pub impl ZeroableGame of ZeroableGameTrait {
             tile_limit: 0,
             counts: 0,
             queue: 0,
+            context: 0,
+            ends_at: 0,
         }
     }
 
