@@ -5,9 +5,8 @@
 //   * `Replay`: a fake engine. It numbers the games from 1 and scores each run with the score set
 //   by
 //     `set_score`, and emits the board and the moves it was given (their counts, the first move).
-//   * `Stars`: emits what it was given and credits `stars x 10` cobbles per star gained, as a
-//   stand-in
-//     for `Missions.credit_story`.
+//   * `Spoils`: emits the spoils it was given (one `SpoilsGranted` per grant), as a stand-in for
+//     `Account.grant`, and counts the grants.
 
 use paved::systems::story::{StoryCampaign, StoryLevel, StoryMove, StoryProgress, StoryTile};
 use starknet::ContractAddress;
@@ -28,7 +27,7 @@ pub trait ICampaignsHostMock<TContractState> {
     fn submit_run(
         ref self: TContractState, campaign_id: u8, level_id: u8, moves: Span<StoryMove>,
     ) -> u8;
-    fn set_missions(ref self: TContractState, missions: ContractAddress);
+    fn set_account(ref self: TContractState, account: ContractAddress);
     fn campaign(self: @TContractState, campaign_id: u8) -> StoryCampaign;
     fn level(self: @TContractState, campaign_id: u8, level_id: u8) -> StoryLevel;
     fn progress(self: @TContractState, player_id: felt252, campaign_id: u8) -> StoryProgress;
@@ -36,6 +35,7 @@ pub trait ICampaignsHostMock<TContractState> {
     fn best_score(self: @TContractState, player_id: felt252, campaign_id: u8, level_id: u8) -> u32;
     // The local ports' knob
     fn set_score(ref self: TContractState, score: u32);
+    fn grants(self: @TContractState) -> u32;
 }
 
 #[starknet::contract]
@@ -44,7 +44,7 @@ pub mod CampaignsHostMock {
     use paved::engine::{Board, ReplayMove, Replayed};
     use paved::ports::access::AccessPort;
     use paved::ports::replay::ReplayPort;
-    use paved::ports::stars::StarsPort;
+    use paved::ports::spoils::{Spoils, SpoilsPort};
     use paved::systems::story::{StoryCampaign, StoryLevel, StoryMove, StoryProgress, StoryTile};
     use starknet::storage::{
         StorageMapReadAccess, StoragePointerReadAccess, StoragePointerWriteAccess,
@@ -65,6 +65,7 @@ pub mod CampaignsHostMock {
         owner: ContractAddress,
         games: u32,
         score: u32,
+        grants: u32,
     }
 
     #[event]
@@ -73,7 +74,7 @@ pub mod CampaignsHostMock {
         #[flat]
         CampaignsEvent: CampaignsComponent::Event,
         ReplayCalled: ReplayCalled,
-        StarsCredited: StarsCredited,
+        SpoilsGranted: SpoilsGranted,
     }
 
     /// `Replay::replay`: the board's placed tiles, the moves, and the first move's plan.
@@ -86,20 +87,20 @@ pub mod CampaignsHostMock {
         pub first_plan: u8,
     }
 
-    /// `Stars::credit_story`.
+    /// `Spoils::grant`: the account of the wiring it would call, and what it was given.
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
-    pub struct StarsCredited {
-        pub missions: ContractAddress,
+    pub struct SpoilsGranted {
+        pub account: ContractAddress,
         pub player_id: felt252,
-        pub campaign_id: u8,
-        pub level_id: u8,
-        pub paid: u8,
-        pub stars: u8,
+        pub xp: u32,
+        pub chest: u8,
+        pub source: u8,
+        pub cobbles: u32,
     }
 
     #[constructor]
-    fn constructor(ref self: ContractState, owner: ContractAddress, missions: ContractAddress) {
-        self.story.initialize(missions);
+    fn constructor(ref self: ContractState, owner: ContractAddress, account: ContractAddress) {
+        self.story.initialize(account);
         self.owner.write(owner);
     }
 
@@ -129,8 +130,12 @@ pub mod CampaignsHostMock {
             self.story.submit_run(campaign_id, level_id, moves)
         }
 
-        fn set_missions(ref self: ContractState, missions: ContractAddress) {
-            self.story.set_missions(missions);
+        fn set_account(ref self: ContractState, account: ContractAddress) {
+            self.story.set_account(account);
+        }
+
+        fn grants(self: @ContractState) -> u32 {
+            self.grants.read()
         }
 
         fn campaign(self: @ContractState, campaign_id: u8) -> StoryCampaign {
@@ -198,24 +203,22 @@ pub mod CampaignsHostMock {
         }
     }
 
-    impl StarsLocal of StarsPort<ContractState> {
-        fn credit_story(
-            ref self: ContractState,
-            missions: ContractAddress,
-            player_id: felt252,
-            campaign_id: u8,
-            level_id: u8,
-            paid: u8,
-            stars: u8,
-        ) -> u32 {
-            self.emit(StarsCredited { missions, player_id, campaign_id, level_id, paid, stars });
-            let mut cobbles: u32 = 0;
-            let mut star = paid + 1;
-            while star <= stars {
-                cobbles += star.into() * 10;
-                star += 1;
-            }
-            cobbles
+    impl SpoilsLocal of SpoilsPort<ContractState> {
+        fn grant(ref self: ContractState, player_id: felt252, spoils: Spoils) -> u64 {
+            self.grants.write(self.grants.read() + 1);
+            let account = self.story.account_address();
+            self
+                .emit(
+                    SpoilsGranted {
+                        account,
+                        player_id,
+                        xp: spoils.xp,
+                        chest: spoils.chest,
+                        source: spoils.source,
+                        cobbles: spoils.cobbles,
+                    },
+                );
+            0
         }
     }
 }

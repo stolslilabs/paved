@@ -1,5 +1,6 @@
 //! Story mode on chain (`systems/story.cairo`, `docs/architecture/story-mode.md`): the owner's
-//! campaigns and levels, the runs a player submits, the stars and their cobbles paid by `Setup`.
+//! campaigns and levels, the runs a player submits, the stars and their spoils granted by `Account`
+//! (#1192, B8: 5 XP per new star, the level's chest on its first 3 stars, one call, no Cobbles).
 //!
 //! The levels of campaign 1 are three of the Tutorial plan (`docs/client/story-mode.md`): level 1
 //! "First stone" (best 321), level 4 "The price of a discard" (788, with a discard) and level 10
@@ -13,21 +14,23 @@
 use core::testing::get_available_gas;
 // `Story`'s events are `CampaignsComponent`'s since #1211, emitted flat: same names, keys and data
 use paved::components::campaigns::CampaignsComponent::Event as StoryEvent;
-use paved::components::missions::MissionsComponent::{CobblesClaimed, Event as MissionsEvent};
+use paved::components::chest::ChestComponent::{ChestGranted, Event as ChestEvent};
+use paved::components::level::LevelComponent::{Event as LevelEvent, XpGained};
 use paved::constants::CENTER;
 use paved::engine::{IEngineHostDispatcher, IEngineHostDispatcherTrait};
-use paved::systems::missions::{
-    IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsStoryDispatcher,
-    IMissionsStoryDispatcherTrait,
+use paved::systems::account::{
+    IAccountChestsDispatcher, IAccountChestsDispatcherTrait, IAccountDispatcher,
+    IAccountDispatcherTrait,
 };
+use paved::systems::missions::IMissionsDispatcher;
 use paved::systems::story::Story::RunSubmitted;
 use paved::systems::story::{
-    IStoryDispatcher, IStoryDispatcherTrait, IStoryMissionsDispatcher,
-    IStoryMissionsDispatcherTrait, StoryCampaign, StoryMove, StoryTile, star_unit, stars_at,
-    stars_of, stars_over,
+    IStoryAccountDispatcher, IStoryAccountDispatcherTrait, IStoryDispatcher, IStoryDispatcherTrait,
+    StoryCampaign, StoryMove, StoryTile, run_spoils, star_unit, stars_at, stars_of, stars_over,
 };
 use paved::tests::ledger::{account_of, deploy_ledger};
 use paved::tests::setup::setup::engine_class;
+use snforge_std::fs::{FileParser, FileTrait};
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, spy_events,
     start_cheat_caller_address, stop_cheat_caller_address,
@@ -54,6 +57,7 @@ fn ANYONE() -> ContractAddress {
 struct World {
     story: IStoryDispatcher,
     setup: IMissionsDispatcher,
+    account: ContractAddress,
 }
 
 fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
@@ -62,19 +66,26 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
     address
 }
 
-/// `Missions` and its `Account` (`Setup` until #1182) and `Story`, `Story` allowlisted as a
-/// reporter of `Missions`; no campaign yet.
+/// `Missions` and its `Account`, and `Story` wired to the `Account`, one of its reporters
+/// (#1192); no campaign yet.
 fn world() -> World {
-    let (setup, _) = deploy_ledger();
-    let story = deploy("Story", array![OWNER().into(), setup.into(), engine_class()]);
+    let (setup, account) = deploy_ledger();
+    let story = deploy("Story", array![OWNER().into(), account.into(), engine_class()]);
     let world = World {
         story: IStoryDispatcher { contract_address: story },
         setup: IMissionsDispatcher { contract_address: setup },
+        account,
     };
-    start_cheat_caller_address(setup, OWNER());
-    world.setup.set_reporter(story, true);
-    stop_cheat_caller_address(setup);
+    reporter(world, true);
     world
+}
+
+/// Allows or revokes `Story` as a reporter of `Account`, as its owner.
+fn reporter(world: World, allowed: bool) {
+    start_cheat_caller_address(world.account, OWNER());
+    IAccountDispatcher { contract_address: world.account }
+        .set_reporter(world.story.contract_address, allowed);
+    stop_cheat_caller_address(world.account);
 }
 
 /// A coordinate relative to the starter, as the client plan writes them, in the game's.
@@ -178,8 +189,9 @@ pub fn deck_72_moves() -> Array<(u8, i32, i32)> {
     ]
 }
 
-/// Campaign 1: three Tutorial levels; campaign 2: the 38-tile level (opens at 2 stars per level of
-/// campaign 1); campaign 3: the whole deck (open to all: unlock average 0).
+/// Campaign 1: three Tutorial levels (their chests basic, rare, epic); campaign 2: the 38-tile
+/// level (opens at 2 stars per level of campaign 1); campaign 3: the whole deck (open to all:
+/// unlock average 0).
 fn campaigns(world: World) {
     let story = world.story;
     start_cheat_caller_address(story.contract_address, OWNER());
@@ -210,8 +222,17 @@ fn submit(
     stars
 }
 
+fn xp(world: World, player: ContractAddress) -> u32 {
+    account_of(world.setup.contract_address, player.into()).xp
+}
+
 fn cobbles(world: World, player: ContractAddress) -> u64 {
     account_of(world.setup.contract_address, player.into()).cobbles
+}
+
+/// The chests `player` holds pending in `Account`.
+fn chests(world: World, player: ContractAddress) -> u8 {
+    IAccountChestsDispatcher { contract_address: world.account }.chests(player.into()).count
 }
 
 fn set_target(world: World, target: u32) {
@@ -221,11 +242,9 @@ fn set_target(world: World, target: u32) {
     stop_cheat_caller_address(world.story.contract_address);
 }
 
-/// The claim of star `star` of level 1 of campaign 1 (`id` 0x101).
-fn claim(player_id: felt252, star: u8, cobbles: u8, balance: u64) -> MissionsEvent {
-    MissionsEvent::CobblesClaimed(
-        CobblesClaimed { player_id, kind: 3, id: 0x101, period: star.into(), cobbles, balance },
-    )
+/// A Story chest of `rank` queued at `index` (`origin` 1, no league).
+fn chest(player_id: felt252, rank: u8, index: u8) -> ChestEvent {
+    ChestEvent::ChestGranted(ChestGranted { player_id, rank, league: 0, origin: 1, index })
 }
 
 // Stars
@@ -260,6 +279,70 @@ fn test_story_star_bits() {
     assert(stars_over(word, 64) == 6, 'Story: over 64 levels');
 }
 
+// Parity with game-core (#1192): `contracts/fixtures/story.json`, written from game-core's plan
+// (`story/plan.ts`) and rules (`story/progress.ts`'s stars, `rules/xp.ts`'s `storyXp`,
+// `rules/chests.ts`'s `storyChestRank`) and read by both sides (`story-parity.test.ts`)
+
+/// The fixture, its keys in alphabetical order (`read_json`), each array of arrays flattened.
+#[derive(Drop, Serde)]
+struct StoryFixture {
+    /// `[campaign, level, levels, target, two_stars]` per level of the three campaigns.
+    levels: Array<u32>,
+    /// `[campaign, level, best, stars, xp, chest]` per level, best 0 to 3 and stars 1 to 3.
+    runs: Array<u32>,
+    version: u8,
+}
+
+fn fixture() -> StoryFixture {
+    FileParser::<StoryFixture>::parse_json(@FileTrait::new("fixtures/story.json")).unwrap()
+}
+
+fn narrow(value: u32) -> u8 {
+    value.try_into().unwrap()
+}
+
+#[test]
+fn test_story_stars_match_game_core_on_every_level() {
+    let fixture = fixture();
+    assert_eq!(fixture.version, 1);
+    let levels = fixture.levels.span();
+    assert_eq!(levels.len(), 36 * 5);
+    let mut at = 0;
+    while at != levels.len() {
+        let (target, two) = (*levels.at(at + 3), *levels.at(at + 4));
+        assert_eq!(stars_of(0, target), 1, "{:?}", levels.slice(at, 5));
+        assert_eq!(stars_of(two - 1, target), 1, "{:?}", levels.slice(at, 5));
+        assert_eq!(stars_of(two, target), 2, "{:?}", levels.slice(at, 5));
+        assert_eq!(stars_of(target - 1, target), 2, "{:?}", levels.slice(at, 5));
+        assert_eq!(stars_of(target, target), 3, "{:?}", levels.slice(at, 5));
+        at += 5;
+    }
+}
+
+#[test]
+fn test_story_spoils_match_game_core_on_every_level() {
+    let fixture = fixture();
+    let levels = fixture.levels.span();
+    let runs = fixture.runs.span();
+    assert_eq!(runs.len(), 36 * 12 * 6);
+    let mut at = 0;
+    while at != runs.len() {
+        let case = runs.slice(at, 6);
+        // The campaign's level count, from its level row (12 rows of runs per level)
+        let levels_count = narrow(*levels.at((at / (12 * 6)) * 5 + 2));
+        let spoils = run_spoils(
+            narrow(*case.at(1)), levels_count, narrow(*case.at(2)), narrow(*case.at(3)),
+        );
+        assert_eq!(spoils.xp, *case.at(4), "{:?}", case);
+        assert_eq!(spoils.chest.into(), *case.at(5), "{:?}", case);
+        assert_eq!(spoils.cobbles, 0, "{:?}", case);
+        if spoils.xp != 0 {
+            assert_eq!(spoils.source, 2, "{:?}", case);
+        }
+        at += 6;
+    }
+}
+
 // Set-up
 
 #[test]
@@ -279,8 +362,8 @@ fn test_story_set_up() {
     // Several pages of plans read back in order
     assert(story.level(3, 1).plans == deck_72_plans(), 'Story: 72 plans');
     assert(story.level(2, 1).plans == deck_38_plans(), 'Story: 38 plans');
-    let setup = IStoryMissionsDispatcher { contract_address: story.contract_address }.missions();
-    assert(setup == world.setup.contract_address, 'Story: setup');
+    let account = IStoryAccountDispatcher { contract_address: story.contract_address }.account();
+    assert(account == world.account, 'Story: account');
 }
 
 #[test]
@@ -372,16 +455,15 @@ fn test_story_submit_a_full_run() {
     assert(world.story.stars(player, 1, 1) == 3, 'Story: stars kept');
     let progress = world.story.progress(player, 1);
     assert(progress.stars == 3 && progress.total == 3, 'Story: progress');
-    assert(cobbles(world, PLAYER()) == 30, 'Story: 5 + 10 + 15 cobbles');
-    // One claim per star on the ledger, then the run
-    let setup = world.setup.contract_address;
-    spy
-        .assert_emitted(
-            @array![
-                (setup, claim(player, 1, 5, 5)), (setup, claim(player, 2, 10, 15)),
-                (setup, claim(player, 3, 15, 30)),
-            ],
-        );
+    assert(xp(world, PLAYER()) == 15, 'Story: 5 XP a star');
+    assert(cobbles(world, PLAYER()) == 0, 'Story: no cobbles');
+    assert(chests(world, PLAYER()) == 1, 'Story: one chest');
+    // One grant on `Account`: the XP, then the level's chest (level 1 of 3: basic)
+    let xp_gained = LevelEvent::XpGained(
+        XpGained { player_id: player, source: 2, xp: 15, total: 15, level: 1 },
+    );
+    spy.assert_emitted(@array![(world.account, xp_gained)]);
+    spy.assert_emitted(@array![(world.account, chest(player, 1, 0))]);
     let run = StoryEvent::RunSubmitted(
         RunSubmitted {
             player_id: player,
@@ -392,7 +474,8 @@ fn test_story_submit_a_full_run() {
             stars: 3,
             best_stars: 3,
             gained: 3,
-            cobbles: 30,
+            xp: 15,
+            chest: 1,
         },
     );
     spy.assert_emitted(@array![(world.story.contract_address, run)]);
@@ -407,7 +490,8 @@ fn test_story_submit_with_a_discard() {
     let (_, line) = price_of_a_discard();
     assert(submit(world, PLAYER(), 1, 2, line) == 3, 'Story: 3 stars');
     assert(world.story.best_score(PLAYER().into(), 1, 2) == 788, 'Story: 788');
-    assert(cobbles(world, PLAYER()) == 60, 'Story: 30 per level');
+    assert(xp(world, PLAYER()) == 30, 'Story: 15 XP per level');
+    assert(chests(world, PLAYER()) == 2, 'Story: a chest per level');
 }
 
 #[test]
@@ -577,7 +661,8 @@ fn test_story_campaign_unlocked_on_stars() {
     submit(world, PLAYER(), 1, 2, line);
     assert(submit(world, PLAYER(), 2, 1, deck_38_moves()) == 3, 'Story: 3 stars');
     assert(world.story.best_score(PLAYER().into(), 2, 1) == 5629, 'Story: the client score');
-    assert(cobbles(world, PLAYER()) == 90, 'Story: 3 levels of 30');
+    assert(xp(world, PLAYER()) == 45, 'Story: 3 levels of 15');
+    assert(chests(world, PLAYER()) == 3, 'Story: 3 chests');
 }
 
 /// Campaign 1: level 1 at 1 star (its target raised to 459), level 2 at 3 stars: 4 stars held.
@@ -620,7 +705,8 @@ fn test_story_open_campaign_stays_open_after_added_levels() {
     world.story.set_campaign(1, 4, 2);
     stop_cheat_caller_address(world.story.contract_address);
     assert(submit(world, PLAYER(), 2, 1, deck_38_moves()) == 3, 'Story: replayed');
-    assert(cobbles(world, PLAYER()) == 90, 'Story: nothing paid twice');
+    assert(xp(world, PLAYER()) == 45, 'Story: nothing granted twice');
+    assert(chests(world, PLAYER()) == 3, 'Story: no chest twice');
 }
 
 #[test]
@@ -645,22 +731,25 @@ fn test_story_improvements_pay_the_new_stars_only() {
     let world = world();
     campaigns(world);
     let player: felt252 = PLAYER().into();
-    // 321 against 459: under 70 % rounded up (322), 1 star, 5 cobbles
+    // 321 against 459: under 70 % rounded up (322), 1 star, 5 XP, no chest
     set_target(world, 459);
     let (_, line) = first_stone();
     assert(submit(world, PLAYER(), 1, 1, line) == 1, 'Story: 1 star');
-    assert(cobbles(world, PLAYER()) == 5, 'Story: 5');
+    assert(xp(world, PLAYER()) == 5, 'Story: 5');
+    assert(chests(world, PLAYER()) == 0, 'Story: no chest under 3');
     // The owner corrects the target to 458: 70 % rounded up is 321, 2 stars, the second paid
     set_target(world, 458);
     let (_, line) = first_stone();
     assert(submit(world, PLAYER(), 1, 1, line) == 2, 'Story: 2 stars');
-    assert(cobbles(world, PLAYER()) == 15, 'Story: + 10');
+    assert(xp(world, PLAYER()) == 10, 'Story: + 5');
+    assert(chests(world, PLAYER()) == 0, 'Story: still no chest');
     // To 321: 3 stars, the third paid
     set_target(world, 321);
     let mut spy = spy_events();
     let (_, line) = first_stone();
     assert(submit(world, PLAYER(), 1, 1, line) == 3, 'Story: 3 stars');
-    assert(cobbles(world, PLAYER()) == 30, 'Story: + 15');
+    assert(xp(world, PLAYER()) == 15, 'Story: + 5 again');
+    assert(chests(world, PLAYER()) == 1, 'Story: the chest of 3 stars');
     let run = StoryEvent::RunSubmitted(
         RunSubmitted {
             player_id: player,
@@ -671,7 +760,8 @@ fn test_story_improvements_pay_the_new_stars_only() {
             stars: 3,
             best_stars: 3,
             gained: 1,
-            cobbles: 15,
+            xp: 5,
+            chest: 1,
         },
     );
     spy.assert_emitted(@array![(world.story.contract_address, run)]);
@@ -686,18 +776,20 @@ fn test_story_no_double_payment() {
     submit(world, PLAYER(), 1, 1, line);
     let (_, line) = first_stone();
     assert(submit(world, PLAYER(), 1, 1, line) == 3, 'Story: 3 stars again');
-    assert(cobbles(world, PLAYER()) == 30, 'Story: paid once');
+    assert(xp(world, PLAYER()) == 15, 'Story: granted once');
+    assert(chests(world, PLAYER()) == 1, 'Story: one chest');
     // A worse run keeps the best stars and score, and pays nothing
     set_target(world, 1000);
     let (_, line) = first_stone();
     assert(submit(world, PLAYER(), 1, 1, line) == 1, 'Story: 1 star now');
     assert(world.story.stars(PLAYER().into(), 1, 1) == 3, 'Story: best stars kept');
     assert(world.story.best_score(PLAYER().into(), 1, 1) == 321, 'Story: best score kept');
-    assert(cobbles(world, PLAYER()) == 30, 'Story: nothing more');
-    // Another player is paid on its own
+    assert(xp(world, PLAYER()) == 15, 'Story: nothing more');
+    assert(chests(world, PLAYER()) == 1, 'Story: no more chest');
+    // Another player is granted on its own
     let (_, line) = first_stone();
     submit(world, ANYONE(), 1, 1, line);
-    assert(cobbles(world, ANYONE()) == 5, 'Story: its own first star');
+    assert(xp(world, ANYONE()) == 5, 'Story: its own first star');
 }
 
 #[test]
@@ -730,42 +822,44 @@ fn test_story_level_corrected_old_run_refused() {
 
 #[test]
 #[should_panic(expected: ('Quest: not reporter',))]
-fn test_story_credit_reporter_only() {
-    let world = world();
-    start_cheat_caller_address(world.setup.contract_address, ANYONE());
-    IMissionsStoryDispatcher { contract_address: world.setup.contract_address }
-        .credit_story(ANYONE().into(), 1, 1, 0, 3);
-}
-
-#[test]
-#[should_panic(expected: ('Setup: invalid stars',))]
-fn test_story_credit_no_star() {
-    let world = world();
-    start_cheat_caller_address(world.setup.contract_address, world.story.contract_address);
-    IMissionsStoryDispatcher { contract_address: world.setup.contract_address }
-        .credit_story(ANYONE().into(), 1, 1, 2, 2);
-}
-
-#[test]
-#[should_panic(expected: ('Quest: not reporter',))]
-fn test_story_run_unpaid_without_the_reporter() {
-    // `Setup`'s owner revokes `Story`: a run that gains a star reverts (the emergency stop)
+fn test_story_run_ungranted_without_the_reporter() {
+    // `Account`'s owner revokes `Story`: a run that gains a star reverts (the emergency stop)
     let world = world();
     campaigns(world);
-    start_cheat_caller_address(world.setup.contract_address, OWNER());
-    world.setup.set_reporter(world.story.contract_address, false);
-    stop_cheat_caller_address(world.setup.contract_address);
+    reporter(world, false);
     let (_, line) = first_stone();
     submit(world, PLAYER(), 1, 1, line);
 }
 
 #[test]
+fn test_story_run_without_a_new_star_makes_no_call() {
+    // `Story` revoked after a 3-star run: a run that gains no star still lands, as it calls nothing
+    let world = world();
+    campaigns(world);
+    let (_, line) = first_stone();
+    submit(world, PLAYER(), 1, 1, line);
+    reporter(world, false);
+    let (_, line) = first_stone();
+    assert(submit(world, PLAYER(), 1, 1, line) == 3, 'Story: replayed, no grant');
+    assert(xp(world, PLAYER()) == 15, 'Story: nothing more');
+}
+
+#[test]
 #[should_panic(expected: ('Ownable: caller is not owner',))]
-fn test_story_set_setup_owner_only() {
+fn test_story_set_account_owner_only() {
     let world = world();
     start_cheat_caller_address(world.story.contract_address, ANYONE());
-    IStoryMissionsDispatcher { contract_address: world.story.contract_address }
-        .set_missions(ANYONE());
+    IStoryAccountDispatcher { contract_address: world.story.contract_address }
+        .set_account(ANYONE());
+}
+
+#[test]
+#[should_panic(expected: ('Story: account is zero',))]
+fn test_story_set_account_never_zero() {
+    let world = world();
+    start_cheat_caller_address(world.story.contract_address, OWNER());
+    IStoryAccountDispatcher { contract_address: world.story.contract_address }
+        .set_account(0.try_into().unwrap());
 }
 
 // Gas

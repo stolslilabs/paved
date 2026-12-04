@@ -269,7 +269,7 @@ measure.
 `Challenge` and 58,000 in `Story`, what may share their classes being the map's question (open point 2 of #1211). `Challenge`'s rules are
 `ChallengeComponent`'s, behind five new ports (`ports/engine.cairo`, `draw.cairo`, `missions.cairo`, `purchase.cairo`,
 `mint.cairo`) and `Access`; `Story`'s are `CampaignsComponent`'s, behind two (`ports/replay.cairo`, `stars.cairo`)
-and `Access`.
+and `Access`. #1192 (B8) replaced `Stars` by `Spoils` (section 16).
 
 ### Calls
 
@@ -290,7 +290,7 @@ today's code paths:
 | a move of the Expedition or the Masterpiece; a claim | none yet | 0; 1 | `Purse.credit` |
 | start an attack | 2 (`Matchmaker.current_match`, `start_attack`) and the snapshot's reads (`Village.village`, `tiles`, or `Story.level`) | 2 | one `Matchmaker.start_attack` returns the opponent or cancels; one read of the defender's layout |
 | end of an attack | 3 + 2n: `Matchmaker.settle`, which calls `Setup.report_league` and `Setup.credit_league` per group, and `Setup.report_pvp`, which calls `Rewards.grant` | 3 | `Matchmaker.settle` (returns the league); `Spoils` to `Account` (XP, chest, league); `Herald` to `Missions` |
-| `Story.submit_run` | 2 (`Setup.credit_story`, which calls `Rewards.grant`) | 1 | `Spoils`: the stars' Cobbles, XP and chest in one felt |
+| `Story.submit_run` | 2 (`Setup.credit_story`, which calls `Rewards.grant`) | 1 | `Spoils`: the stars' XP and chest in one felt (no Cobbles since #1192); 0 without a new star |
 | claim a quest, a milestone, an event's Cobbles | 0 (quests in `Setup`) | 1 | `Purse.credit` |
 
 The plan's "end of an attack: `Matchmaker.settle`, then one call to `Account` and one to `Missions`" holds; the caller of
@@ -599,6 +599,24 @@ measures are in `docs/architecture/quests.md`, "As built: milestones and the tut
 
 - **Sizes** (release CASM, main `76aa8ada6` against this change): `Missions` 37,222 -> 49,410 (60.3 % of the cap); `Account`
   25,233 -> 25,735; `Village` 10,827 -> 11,168; `Challenge` 16,519 -> 16,234.
+
+## 16. Story wired, with its XP and its chest (B8, #1192)
+
+`Story`'s end of run makes one call: `CampaignsComponent` grants the stars gained through the `Spoils` port (remote in
+`Story`, at the `Account` of its wiring), their XP and the level's chest on its first 3 stars, from the pure `run_spoils`; a
+run with no new star calls nothing. Open point 1 kept its default: no Cobbles per star, so `Missions.credit_story`, its
+interface and the `Stars` port are gone, and `Missions` loses its `Spoils` port (its only user). `Story` is a reporter of
+`Account`, not of `Missions`. The rules, the parity fixture (`contracts/fixtures/story.json`), the deployment of the three
+campaigns and the client's wiring are in `docs/architecture/story-mode.md`, section 10.
+
+- **Sizes** (release CASM, `scripts/class-sizes.sh`, main `c6a59e459` against this change): `Story` 15,592 -> 16,067 (19.6 %
+  of the cap; the remote grant and `run_spoils` in, the `Missions` dispatcher out); `Missions` 49,611 -> 48,130 (58.8 %,
+  `credit_story` and its port gone); `Account` 25,735, unchanged (its `ISpoils::grant` already took a Story chest).
+- **Gas** (`contracts/tests/gas.cairo`, test profile, L2 gas, Tutorial level 1's best line on `Engine` and `Account`): z90,
+  a run's first 3 stars, one grant with XP and a basic chest, 13,340,192; z91, the same run again, no star, no call,
+  12,117,563; z92, a first star, one grant with XP only, 12,969,595; z93 `set_account` 280,150. Each ceiling is the figure
+  + 5 %. The grant costs about 850,000 over a run with no call, the chest about 370,000 more. The 38-tile run of
+  `tests::story` measures 163,769,421, under its ceiling.
 
 ## How it was measured
 

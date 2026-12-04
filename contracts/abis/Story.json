@@ -330,19 +330,19 @@
   },
   {
     "type": "impl",
-    "name": "StoryMissionsImpl",
-    "interface_name": "paved::systems::story::IStoryMissions"
+    "name": "StoryAccountImpl",
+    "interface_name": "paved::systems::story::IStoryAccount"
   },
   {
     "type": "interface",
-    "name": "paved::systems::story::IStoryMissions",
+    "name": "paved::systems::story::IStoryAccount",
     "items": [
       {
         "type": "function",
-        "name": "set_missions",
+        "name": "set_account",
         "inputs": [
           {
-            "name": "missions",
+            "name": "account",
             "type": "core::starknet::contract_address::ContractAddress"
           }
         ],
@@ -351,7 +351,7 @@
       },
       {
         "type": "function",
-        "name": "missions",
+        "name": "account",
         "inputs": [],
         "outputs": [
           {
@@ -480,7 +480,7 @@
         "type": "core::starknet::contract_address::ContractAddress"
       },
       {
-        "name": "missions_address",
+        "name": "account_address",
         "type": "core::starknet::contract_address::ContractAddress"
       },
       {
@@ -810,11 +810,11 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::story::Story::MissionsSet",
+    "name": "paved::systems::story::Story::AccountSet",
     "kind": "struct",
     "members": [
       {
-        "name": "missions",
+        "name": "account",
         "type": "core::starknet::contract_address::ContractAddress",
         "kind": "data"
       }
@@ -920,8 +920,13 @@
         "kind": "data"
       },
       {
-        "name": "cobbles",
+        "name": "xp",
         "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "chest",
+        "type": "core::integer::u8",
         "kind": "data"
       }
     ]
@@ -932,8 +937,8 @@
     "kind": "enum",
     "variants": [
       {
-        "name": "MissionsSet",
-        "type": "paved::systems::story::Story::MissionsSet",
+        "name": "AccountSet",
+        "type": "paved::systems::story::Story::AccountSet",
         "kind": "nested"
       },
       {

@@ -5,6 +5,10 @@ counts) and the owner's decisions on #548 (2026-10-19, Cobbles per star, levels 
 Nothing is deployed and nothing is wired to the client: the client plays Story mode on the device first (#546, PVD-38
 STORY-CAMPAIGNS); the wiring task adds the end screen's call and the indexer's tables later (section 9).
 
+**Since #1192 (Contracts v2 B8) a star pays no Cobbles**: its XP and the level's chest are granted by `Story` to `Account` in one
+call, the client sends its runs and reads its stars from `Story`, and the deployment holds the three campaigns. Sections 6, 8
+and 9 below are the design as it was; section 10 is what replaced them.
+
 Code: `contracts/src/systems/story.cairo` (the `Story` system), `ISetupStory::credit_story` in
 `contracts/src/systems/setup.cairo` (the payment), tests `contracts/src/tests/story.cairo`.
 
@@ -227,3 +231,38 @@ deployment for now; the wiring task runs it with the client's campaigns in the t
 ## 10. Decision row (proposed, number to be given by the PM)
 
 | P-next | Story mode on chain (#546, #548; `docs/architecture/story-mode.md`): a new system `Story` holds the campaigns and levels in storage, keyed (campaign, level), set and corrected by the owner (`set_campaign`, `set_level`), no fixed level count (1 to 64 per campaign); `submit_run(campaign_id, level_index, moves)`, each move `{ discard, orientation, x, y }` as the client records it, replays a whole run in one transaction, free and unpermissioned, on the engine `Challenge` plays; stars 1 / 70 % rounded up / target, best kept at 2 bits per level and player; levels unlock in order and a campaign at `unlock_average` (2) stars per level of the campaigns before it, both enforced on chain; the stars gained are paid 5 / 10 / 15 Cobbles once per star, level and account through `Setup.credit_story` (a reporter-only entry point, `CobblesClaimed` kind 3) | Owner (#546, #548), CORE | 2026-10-19 | The owner changes the scale, the rules or the host |
+
+## 10. As built: the stars' spoils, the wiring (#1192, Contracts v2 B8)
+
+- **The spoils, one call.** At the end of `submit_run`, when the run gains a star, `CampaignsComponent` makes one grant
+  through the `Spoils` port (`ports/spoils.cairo`; remote in `Story`, `ISpoils::grant` on the `Account` of its wiring):
+  `run_spoils(level_id, level_count, held, stars)`, a pure function of the component, gives 5 XP per new star (`STAR_XP`,
+  game-core's `storyXp`) and the level's chest when the run is its first 3 stars (`chests::rules::story_rank`: basic in the
+  first half of the campaign, rare after it, epic for the last level; game-core's `storyChestRank`), source `XP_STORY`
+  (the chest outside the PvP day's cap), no Cobbles. A run that gains no star makes no call. `RunSubmitted` carries `xp`
+  and `chest` in place of `cobbles`.
+- **Open point 1, the default kept: the client's rules win.** The 5, 10 and 15 Cobbles per star are gone with
+  `Missions.credit_story` (`IMissionsStory`), the `Stars` port and `STAR_COBBLES`; `CLAIM_STORY` (3) stays retired, never
+  given to another claim. `Story` is wired to `Account` (`set_account`, `account`, `AccountSet`; the constructor takes the
+  `Account`), one of its reporters; `Missions` no longer knows `Story`. The emergency stop is `Account`'s owner revoking
+  `Story` (`set_reporter(Story, false)`): a run that would gain a star reverts.
+- **Parity.** `contracts/fixtures/story.json`, written from game-core, holds every level of the three campaigns (its target
+  and its 2-star score) and the XP and chest of a run for each best held (0 to 3) and stars scored (1 to 3). Both sides
+  read it: `paved::tests::story` checks `stars_of` and `run_spoils`, game-core's `story-parity.test.ts` checks the file
+  against the plan and the rules files.
+- **The deployment.** `scripts/deploy.sh` deploys `Story(owner, Account, Engine)`, adds `Account.set_reporter(Story)` to the
+  wiring, and sets the three campaigns of the plan (Tutorial, Open Country, Dark Forest, 12 levels each) from
+  `FRESH_STORY_CAMPAIGNS` and `FRESH_STORY_LEVELS`, kept equal to `packages/game-core/src/story/plan.ts` by game-core's
+  `story-solver.test.ts`. **A difference of rules, reported and not settled in the contract**: the client opens Open
+  Country and Dark Forest once every Tutorial level is finished (`campaignUnlocked`, the owner's rule of 2026-11-07); the
+  contract asks an average of stars over every campaign before (`unlock_average`). The table sets Open Country's to 1 (12
+  stars over the Tutorial, which a finished Tutorial holds) and Dark Forest's to 0 (1 would ask stars of Open Country the
+  client does not ask), so the chain never refuses a level the client opens; the chain alone lets a player skip the
+  Tutorial for Dark Forest. Making the contract's rule the client's is the owner's call.
+- **The client.** `@paved/chain` reads `Story` (`StoryViews`: `progress`, `best_score`) and sends a run
+  (`PavedWriter.submitStoryRun`, `story.ts`); `Story` is an optional contract of the deployment. On the `chain` source with a
+  connected player, the app's Story progress takes the chain's stars (the device keeps the best runs; a level the chain has
+  not seen finished is left out, as the chain would refuse what follows it), and a finished run is sent with its moves; its
+  `RunSubmitted` gives the end its XP and chest. The chests themselves are read by #1187's client wiring.
+- **Arena.** The levels reused as NPC villages keep their view: `level` is unchanged.
+

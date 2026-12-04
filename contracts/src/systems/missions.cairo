@@ -10,9 +10,9 @@
 //! free-game credits, the cobbles the reporters credit, and the league groups.
 //!
 //! Ports: `Access` (the owner, quiver's reporters) local; `Purse` (the cobbles and the XP of a
-//! claim or a report, one call to `Account`), `Spoils` (a Story run's, one call to `Account`) and
-//! `Facts` (the tutorial's, `Village` and `Account`, #1191) remote. The v1 village rewards left
-//! with `Rewards` (#1187): the chests are `Account`'s.
+//! claim or a report, one call to `Account`) and `Facts` (the tutorial's, `Village` and
+//! `Account`, #1191) remote. A Story run's spoils are granted by `Story` to `Account` (#1192). The
+//! v1 village rewards left with `Rewards` (#1187): the chests are `Account`'s.
 //!
 //! The mode contracts report to it: an allowlisted reporter sends one `IHerald::report_outcome`
 //! per game over, one packed outcome (`Challenge` its tally, #1191; `Matchmaker` an attack's,
@@ -31,8 +31,8 @@ pub use paved::missions::packing::{
 pub use paved::missions::rules::{
     ACHIEVEMENT_COBBLES_MAX, ACHIEVEMENT_COBBLES_MIN, CLAIM_ACHIEVEMENT, CLAIM_LEAGUE, CLAIM_QUEST,
     CLAIM_REWARD, CLAIM_SEASON, CLAIM_STORY, DAILY, DAY, MAX_ACHIEVEMENT_TOTAL, MAX_COBBLE_ID,
-    MAX_LISTED, MAX_QUEST_TOTAL, QUEST_COBBLES_MAX, QUEST_COBBLES_MIN, STAR_COBBLES, WEEK, WEEKLY,
-    WEEK_START, bit, is_pvp_task, schedule_kind, week_of,
+    MAX_LISTED, MAX_QUEST_TOTAL, QUEST_COBBLES_MAX, QUEST_COBBLES_MIN, WEEK, WEEKLY, WEEK_START,
+    bit, is_pvp_task, schedule_kind, week_of,
 };
 pub use paved::missions::tutorial::{Tutorial, TutorialPacking};
 use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
@@ -236,25 +236,6 @@ pub trait IMissionsMilestones<TContractState> {
     fn village(self: @TContractState) -> ContractAddress;
 }
 
-/// Story mode (#548, `docs/architecture/story-mode.md`): the cobbles of the stars of a level, paid
-/// to the purse for the `Story` system, an allowlisted reporter.
-#[starknet::interface]
-pub trait IMissionsStory<TContractState> {
-    /// Credits `player_id` the cobbles of the stars `paid + 1` to `stars` of a Story level
-    /// (`paid` < `stars` <= 3): star `k` is worth `k x STAR_COBBLES` (5, 10, 15). An allowlisted
-    /// reporter only (`'Quest: not reporter'`); it trusts the reporter for whom and for which
-    /// stars (`Story` pays a star once: the best stars it keeps). Emits one `CobblesClaimed` per
-    /// star (`kind` 3, `id` `(campaign_id << 8) | level_id`, `period` the star); returns the sum.
-    fn credit_story(
-        ref self: TContractState,
-        player_id: felt252,
-        campaign_id: u8,
-        level_id: u8,
-        paid: u8,
-        stars: u8,
-    ) -> u32;
-}
-
 /// Leagues and seasons (#644, `docs/architecture/leagues.md`): the cobbles of a season's end, paid
 /// to the purse for `Matchmaker`, an allowlisted reporter, and the groups a player has reached
 /// in a lifetime, the lifetime league missions (#917).
@@ -302,9 +283,6 @@ pub mod Missions {
     use paved::ports::herald::{IHerald, OutcomeTrait};
     use paved::ports::milestones::MilestonesPort;
     use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait, PursePort};
-    use paved::ports::spoils::{
-        ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsPort, SpoilsTrait,
-    };
     use paved::ports::tutorial::{GamesPort, TutorialPort};
     pub use paved::purse::errors;
     use quiver_achievement::component::AchievementComponent;
@@ -316,9 +294,9 @@ pub mod Missions {
 
     use super::{
         AchievementCobbles, AchievementProgress, AchievementTask, AchievementWindow, DAILY,
-        IMissions, IMissionsCobbles, IMissionsLeague, IMissionsMilestones, IMissionsStory,
-        MilestonePeriod, Progress, PvpProgress, QuestCobbles, QuestProgress, QuestSchedule,
-        QuestTask, Record, Tutorial, WEEKLY,
+        IMissions, IMissionsCobbles, IMissionsLeague, IMissionsMilestones, MilestonePeriod,
+        Progress, PvpProgress, QuestCobbles, QuestProgress, QuestSchedule, QuestTask, Record,
+        Tutorial, WEEKLY,
     };
 
     // Components
@@ -591,20 +569,6 @@ pub mod Missions {
         }
     }
 
-    #[abi(embed_v0)]
-    impl MissionsStoryImpl of IMissionsStory<ContractState> {
-        fn credit_story(
-            ref self: ContractState,
-            player_id: felt252,
-            campaign_id: u8,
-            level_id: u8,
-            paid: u8,
-            stars: u8,
-        ) -> u32 {
-            self.missions.credit_story(player_id, campaign_id, level_id, paid, stars)
-        }
-    }
-
     /// The `Herald` port's remote side (#1190): a game over's report, one packed felt. An attack's
     /// (`MODE_ATTACK`, from `Matchmaker`) counts the PvP missions: the PvP day and week sums
     /// (`PvpProgress`) and quiver's `QuestProgressed` for tasks 19 to 22.
@@ -733,16 +697,6 @@ pub mod Missions {
             let facts = IFactsDispatcher { contract_address: account }.facts(player_id);
             let balance = IPurseDispatcher { contract_address: account }.credit(player_id, cobbles);
             (balance, facts)
-        }
-    }
-
-    /// A Story run's spoils (#1185): its stars' cobbles and XP, one call to the purse's `Account`
-    /// (`ISpoils::grant`, `Missions` a reporter there).
-    impl SpoilsRemote of SpoilsPort<ContractState> {
-        fn grant(ref self: ContractState, player_id: felt252, spoils: Spoils) -> u64 {
-            let purse = self.purse.read();
-            assert(purse.is_non_zero(), errors::NO_PURSE);
-            ISpoilsDispatcher { contract_address: purse }.grant(player_id, spoils.pack())
         }
     }
 }

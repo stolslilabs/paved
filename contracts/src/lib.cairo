@@ -162,7 +162,6 @@ pub mod ports {
     pub mod replay;
     pub mod snapshot;
     pub mod spoils;
-    pub mod stars;
     pub mod stock;
     pub mod tutorial;
 }
