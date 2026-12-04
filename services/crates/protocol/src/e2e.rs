@@ -42,8 +42,11 @@ pub enum E2eError {
     TooLong,
     /// The message does not open under this key and header.
     Unreadable,
-    /// A revealed text and franking key that do not give the signed commitment.
+    /// A revealed text and franking key that do not give the signed commitment, or an epoch's key that does not give
+    /// its signed key commitment.
     Commitment,
+    /// An epoch's wraps out of order, or not those its signed record hashes.
+    Epoch,
 }
 
 /// The caller's random source: the platform's CSPRNG in a client, a fixed stream in a test.
