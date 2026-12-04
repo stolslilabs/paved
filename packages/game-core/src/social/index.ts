@@ -148,5 +148,3 @@ export {
   unreadMessages,
 } from "./chat";
 export type { ChatDeleter, ChatKind, ChatMessageRef, ChatRefusal, ChatReportReason, ChatSender, Conversation, ConversationId, ListedConversation, Mute, PrivatePair, PrivateSide, PrivateStanding, SentMessage } from "./chat";
-// The envelopes' and epochs' rules that need no key (#1221).
-export { E2E_REPORT_BEFORE, epochDue, replayedEnvelopes, reportReveal } from "./envelopes";

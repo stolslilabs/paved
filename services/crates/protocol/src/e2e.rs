@@ -338,23 +338,3 @@ pub fn open(key: &SymmetricKey, header: &Header, sealed: &Sealed) -> Result<Open
     .map_err(|_| E2eError::Unreadable)?;
     Ok(opened)
 }
-
-/// The safety code of two public keys, the same for both players (game-core's `safetyCode`, `messaging-encryption.md`
-/// 9): `SHA-256('paved/safety/v1' || the smaller key || the other)`, its first 20 bytes read as 4 numbers of 5 bytes
-/// (big-endian), each written as its last 5 decimal digits; the groups joined by a space.
-pub fn safety_code(a: &[u8; KEY_BYTES], b: &[u8; KEY_BYTES]) -> String {
-    let (x, y) = if a <= b { (a, b) } else { (b, a) };
-    let hash = Sha256::new()
-        .chain_update(b"paved/safety/v1")
-        .chain_update(x)
-        .chain_update(y)
-        .finalize();
-    hash[..20]
-        .chunks(5)
-        .map(|group| {
-            let n = group.iter().fold(0u64, |n, &byte| (n << 8) | u64::from(byte));
-            format!("{:05}", n % 100_000)
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}

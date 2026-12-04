@@ -9,7 +9,7 @@ const PKGS: Pkg[] = [
   { name: "@paved/renderer", dir: "packages/renderer", deps: ["@paved/game-core"] },
   { name: "@paved/app", dir: "packages/app", deps: ["@paved/chain", "@paved/game-core", "@paved/renderer"] },
   { name: "@paved/indexer", dir: "packages/indexer", deps: [] },
-  { name: "@paved/protocol", dir: "packages/protocol", deps: ["@paved/game-core"] },
+  { name: "@paved/protocol", dir: "packages/protocol", deps: [] },
 ];
 const INPUTS = { client: vercelInputs("client"), storybook: vercelInputs("storybook") };
 const at = (files: string[]) => plan(files, PKGS, INPUTS);
@@ -64,7 +64,7 @@ test("the committed WASM and its build script run the Rust checks and touch prot
     assert.equal(p.services, true, file);
     assert.deepEqual(p.touched, ["@paved/protocol"], file);
   }
-  assert.equal(at(["packages/protocol/src/index.ts"]).services, false);
+  assert.equal(at(["packages/protocol/__tests__/wasm.test.mjs"]).services, false);
 });
 
 test("the generated wire types run the Rust checks and touch chain and the TypeScript indexer (#1219)", () => {
@@ -76,7 +76,7 @@ test("the generated wire types run the Rust checks and touch chain and the TypeS
 test("a CORE change of the ABIs touches the indexer, chain and game-core, and reaches the app", () => {
   const p = at(["contracts/abis/Account.json", "contracts/src/systems/account.cairo"]);
   assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core", "@paved/indexer"]);
-  assert.deepEqual(p.reach, ["@paved/app", "@paved/chain", "@paved/game-core", "@paved/indexer", "@paved/protocol", "@paved/renderer"]);
+  assert.deepEqual(p.reach, ["@paved/app", "@paved/chain", "@paved/game-core", "@paved/indexer", "@paved/renderer"]);
   assert.equal(p.contracts, true);
   assert.deepEqual(p.vercel, ["client", "storybook"]);
 });

@@ -137,25 +137,6 @@ export function guildMessageKey(epoch_key, conversation, epoch) {
 }
 
 /**
- * The secret key of a labelled pair (`KeyPair::labelled`): for a fixture or the mock's players only.
- * @param {string} label
- * @param {number} version
- * @returns {Uint8Array}
- */
-export function labelledSecret(label, version) {
-    const val2 = +version;
-    const ptr0 = passStringToWasm0(label, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.labelledSecret(ptr0, len0, val2);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v3;
-}
-
-/**
  * Whether `me` is the first player of a private conversation's id (its keys and versions come in that order).
  * @param {string} conversation
  * @param {string} me
@@ -185,24 +166,15 @@ export function mineFirst(conversation, me) {
  * @param {Uint8Array | number[]} key
  * @param {string} conversation
  * @param {string} sender
- * @param {boolean} guild
- * @param {number} first
- * @param {number} second
- * @param {number} at
- * @param {number} counter
+ * @param {Float64Array | number[]} numbers
  * @param {string | null | undefined} reply_to
  * @param {Uint8Array | number[]} nonce
  * @param {Uint8Array | number[]} ciphertext
  * @param {Uint8Array | number[]} commitment
  * @returns {Uint8Array}
  */
-export function open(key, conversation, sender, guild, first, second, at, counter, reply_to, nonce, ciphertext, commitment) {
-    const val8 = +guild;
-    const val9 = +first;
-    const val10 = +second;
-    const val11 = +at;
-    const val12 = +counter;
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6;
+export function open(key, conversation, sender, numbers, reply_to, nonce, ciphertext, commitment) {
+    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7;
     try {
         ptr0 = passArray8ToWasm0(key, wasm.__wbindgen_malloc);
         len0 = WASM_VECTOR_LEN;
@@ -210,31 +182,34 @@ export function open(key, conversation, sender, guild, first, second, at, counte
         len1 = WASM_VECTOR_LEN;
         ptr2 = passStringToWasm0(sender, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         len2 = WASM_VECTOR_LEN;
-        ptr3 = isLikeNone(reply_to) ? 0 : passStringToWasm0(reply_to, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        ptr3 = passArrayF64ToWasm0(numbers, wasm.__wbindgen_malloc);
         len3 = WASM_VECTOR_LEN;
-        ptr4 = passArray8ToWasm0(nonce, wasm.__wbindgen_malloc);
+        ptr4 = isLikeNone(reply_to) ? 0 : passStringToWasm0(reply_to, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         len4 = WASM_VECTOR_LEN;
-        ptr5 = passArray8ToWasm0(ciphertext, wasm.__wbindgen_malloc);
+        ptr5 = passArray8ToWasm0(nonce, wasm.__wbindgen_malloc);
         len5 = WASM_VECTOR_LEN;
-        ptr6 = passArray8ToWasm0(commitment, wasm.__wbindgen_malloc);
+        ptr6 = passArray8ToWasm0(ciphertext, wasm.__wbindgen_malloc);
         len6 = WASM_VECTOR_LEN;
+        ptr7 = passArray8ToWasm0(commitment, wasm.__wbindgen_malloc);
+        len7 = WASM_VECTOR_LEN;
     } catch (e) {
+        if (ptr7) { wasm.__wbindgen_free(ptr7, len7 * 1, 1); }
         if (ptr6) { wasm.__wbindgen_free(ptr6, len6 * 1, 1); }
         if (ptr5) { wasm.__wbindgen_free(ptr5, len5 * 1, 1); }
         if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 1, 1); }
-        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
+        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 8, 8); }
         if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
         if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
         if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
         throw e;
     }
-    const ret = wasm.open(ptr0, len0, ptr1, len1, ptr2, len2, val8, val9, val10, val11, val12, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6);
+    const ret = wasm.open(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
-    var v13 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    var v9 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v13;
+    return v9;
 }
 
 /**
@@ -303,64 +278,19 @@ export function publicKey(secret) {
 }
 
 /**
- * The safety code of two public keys (`e2e::safety_code`): 20 digits in 4 groups of 5.
- * @param {Uint8Array | number[]} a
- * @param {Uint8Array | number[]} b
- * @returns {string}
- */
-export function safetyCode(a, b) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passArray8ToWasm0(a, wasm.__wbindgen_malloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passArray8ToWasm0(b, wasm.__wbindgen_malloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.safetyCode(ptr0, len0, ptr1, len1);
-        var ptr3 = ret[0];
-        var len3 = ret[1];
-        if (ret[3]) {
-            ptr3 = 0; len3 = 0;
-            throw takeFromExternrefTable0(ret[2]);
-        }
-        deferred4_0 = ptr3;
-        deferred4_1 = len3;
-        return getStringFromWasm0(ptr3, len3);
-    } finally {
-        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
-    }
-}
-
-/**
- * Seals a text under a header with 56 random bytes (the franking key, then the nonce): the nonce (24 bytes), the
- * commitment (32), then the ciphertext.
+ * Seals a text with 56 random bytes (the franking key, then the nonce): the nonce (24 bytes), the commitment (32), then
+ * the ciphertext.
  * @param {Uint8Array | number[]} key
  * @param {string} conversation
  * @param {string} sender
- * @param {boolean} guild
- * @param {number} first
- * @param {number} second
- * @param {number} at
- * @param {number} counter
+ * @param {Float64Array | number[]} numbers
  * @param {string | null | undefined} reply_to
  * @param {string} text
  * @param {Uint8Array | number[]} random
  * @returns {Uint8Array}
  */
-export function seal(key, conversation, sender, guild, first, second, at, counter, reply_to, text, random) {
-    const val7 = +guild;
-    const val8 = +first;
-    const val9 = +second;
-    const val10 = +at;
-    const val11 = +counter;
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5;
+export function seal(key, conversation, sender, numbers, reply_to, text, random) {
+    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6;
     try {
         ptr0 = passArray8ToWasm0(key, wasm.__wbindgen_malloc);
         len0 = WASM_VECTOR_LEN;
@@ -368,28 +298,31 @@ export function seal(key, conversation, sender, guild, first, second, at, counte
         len1 = WASM_VECTOR_LEN;
         ptr2 = passStringToWasm0(sender, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         len2 = WASM_VECTOR_LEN;
-        ptr3 = isLikeNone(reply_to) ? 0 : passStringToWasm0(reply_to, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        ptr3 = passArrayF64ToWasm0(numbers, wasm.__wbindgen_malloc);
         len3 = WASM_VECTOR_LEN;
-        ptr4 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        ptr4 = isLikeNone(reply_to) ? 0 : passStringToWasm0(reply_to, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         len4 = WASM_VECTOR_LEN;
-        ptr5 = passArray8ToWasm0(random, wasm.__wbindgen_malloc);
+        ptr5 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         len5 = WASM_VECTOR_LEN;
+        ptr6 = passArray8ToWasm0(random, wasm.__wbindgen_malloc);
+        len6 = WASM_VECTOR_LEN;
     } catch (e) {
+        if (ptr6) { wasm.__wbindgen_free(ptr6, len6 * 1, 1); }
         if (ptr5) { wasm.__wbindgen_free(ptr5, len5 * 1, 1); }
         if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 1, 1); }
-        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
+        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 8, 8); }
         if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
         if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
         if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
         throw e;
     }
-    const ret = wasm.seal(ptr0, len0, ptr1, len1, ptr2, len2, val7, val8, val9, val10, val11, ptr3, len3, ptr4, len4, ptr5, len5);
+    const ret = wasm.seal(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
-    var v12 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    var v8 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v12;
+    return v8;
 }
 
 /**
@@ -464,6 +397,14 @@ function getArrayU8FromWasm0(ptr, len) {
     return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
 }
 
+let cachedFloat64ArrayMemory0 = null;
+function getFloat64ArrayMemory0() {
+    if (cachedFloat64ArrayMemory0 === null || cachedFloat64ArrayMemory0.byteLength === 0) {
+        cachedFloat64ArrayMemory0 = new Float64Array(wasm.memory.buffer);
+    }
+    return cachedFloat64ArrayMemory0;
+}
+
 function getStringFromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
@@ -484,6 +425,13 @@ function isLikeNone(x) {
 function passArray8ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 1, 1) >>> 0;
     getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArrayF64ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 8, 8) >>> 0;
+    getFloat64ArrayMemory0().set(arg, ptr / 8);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }
@@ -565,6 +513,7 @@ function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
     wasm = instance.exports;
     wasmModule = module;
+    cachedFloat64ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;
