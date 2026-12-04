@@ -956,6 +956,8 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sha2",
+ "starknet-curve",
+ "starknet-types-core",
  "tokio",
  "tracing",
 ]
