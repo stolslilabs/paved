@@ -23,6 +23,11 @@ export const CHAT_WORLD_PER_MINUTE = 10;
 export const CHAT_INTERVAL_S = 2;
 /** The messages kept (open point 6's default on the mock): the World's last 200, a guild's last 500, every private one. */
 export const CHAT_KEPT = { world: 200, guild: 500, private: Number.POSITIVE_INFINITY } as const;
+/**
+ * How long the service keeps a conversation's messages, in seconds (`social.md` 5.2, open point 6): the World 7 days, a guild 90
+ * days, a private conversation a year. Served in `GET /v1/config` (#1231); the mock keeps `CHAT_KEPT`'s counts.
+ */
+export const CHAT_RETENTION_S = { world: 7 * 86_400, guild: 90 * 86_400, private: 365 * 86_400 } as const;
 /** What the word filter puts in place of a listed word. */
 export const CHAT_FILTER_MASK = "•••";
 /** Why a message is reported. */
