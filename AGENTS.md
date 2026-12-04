@@ -54,15 +54,15 @@ Node test peaks (VPS, 2026-10-10, bun 1.4.2, Node v24.21.0, vitest; after `bun i
 | `@paved/ui` | 237,084 kB (231.5 MiB) | 384 |
 | `@paved/app` | 952,816 kB (930.5 MiB) | 1536 |
 | `@paved/indexer` | 240,220 kB (234.6 MiB) | 384 |
-| `@paved/protocol` | 104,012 kB (101.6 MiB) | 192 |
+| `@paved/protocol` | 277,560 kB (271.1 MiB) | 448 |
 
 `@paved/app` row (2026-10-16, bun 1.4.2, commit 31314d94): measured with
 `NODE_OPTIONS=--max-old-space-size=4096 /usr/bin/time -v bun run test --filter @paved/app --force`, run twice (943,948 and
 952,816 kB, the larger kept). 1.5x the peak, rounded up to 64 MB, is 1472; the PM's 1536 is kept (PM, 2026-10-16). Both runs
 were under heavy load, and one to two timeout-bound tests failed in each (not the same ones); the peak is that of those runs.
 
-`@paved/protocol` row (2026-12-04, bun 1.4.2, the same command, run twice: 103,300 and 104,012 kB, the larger kept; turbo's
-own process is about 95 MB of it): `node --test` of the committed WASM against the shared vectors.
+`@paved/protocol` row (2026-12-04, bun 1.4.2, the same command, run twice: 277,560 and 265,652 kB, the larger kept): `node --test`
+of the committed WASM against the shared vectors, then vitest of the typed wrapper (`src/index.ts`) against `e2e.ts`.
 
 The protocol crate's WASM (#1221, open point 2's alternative) is committed in `packages/protocol/wasm/` with its
 `SHA256SUMS`: a client or Vercel build compiles no Rust. After a change of `services/crates/protocol*`, `services/Cargo.*` or

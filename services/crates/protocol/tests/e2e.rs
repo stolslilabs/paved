@@ -1,7 +1,7 @@
 //! The crate against `services/fixtures/e2e.json`, game-core's `e2e.ts` with fixed randomness (#1220 part 1): each
 //! private conversation's key from both sides, each message sealed to the same bytes and opened, the refusals (a third
 //! player, a changed header, nonce or ciphertext, a small-order key, a long text, a replayed counter), and a report's proof
-//! checked by the service with no key of the conversation.
+//! checked by the service with no key of the conversation; and the safety codes (#1221).
 
 // A test crate: its helpers fail the test by panicking (clippy.toml allows it inside the `#[test]` functions only).
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -240,4 +240,18 @@ fn a_replayed_counter_is_refused() {
         .map(|(sender, counter)| counters.accept(sender, counter))
         .collect();
     assert_eq!(seen, [true, true, true, false, false, false, true, false, true]);
+}
+
+#[test]
+fn the_safety_codes_match_game_core() {
+    let f = fixture();
+    let public = |name: &Value| bytes::<32>(&f["keys"][name.as_str().unwrap()]["publicKey"]);
+    let cases = f["safety"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        assert_eq!(
+            safety_code(&public(&case["a"]), &public(&case["b"])),
+            case["code"].as_str().unwrap()
+        );
+    }
 }

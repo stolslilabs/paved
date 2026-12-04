@@ -22,6 +22,8 @@ import { parseConversation, type ConversationId } from "./chat";
 import { playerKey } from "./follow";
 
 export { bytesToHex, hexToBytes };
+// The rules of envelopes and epochs that need no key, in the barrel (#1221): the app imports them from there, and never this module.
+export { E2E_REPORT_BEFORE, epochDue, replayedEnvelopes, reportReveal } from "./envelopes";
 
 // --- Sizes -----------------------------------------------------------------------------------------------------------
 
@@ -33,8 +35,6 @@ export const E2E_NONCE_BYTES = 24;
 export const E2E_TAG_BYTES = 16;
 /** A sealed message's plain part, padded to this length whatever its text, so that its length tells nothing (#997, point 3). */
 export const E2E_PADDED_BYTES = 1024;
-/** A report reveals the reported message and this many before it (#997, open point 3's default). */
-export const E2E_REPORT_BEFORE = 5;
 
 /** Random bytes: the platform's `crypto.getRandomValues` by default; a test passes its own. */
 export type RandomBytes = (length: number) => Uint8Array;
@@ -310,24 +310,6 @@ export function sealLegacy(key: Uint8Array, header: EnvelopeHeader, message: str
   return { ...sealed, commitment: bytesToHex(committed) };
 }
 
-/**
- * Which envelopes of a conversation are replays, in the order the conversation keeps them (oldest first): true for one whose
- * sender's counter repeats a counter of theirs before it, or is not above it. The associated data stops a counter from being
- * changed; this stops a sealed message from being stored or relayed twice (#997, point 3). The first copy stays readable.
- * Pass only the headers of envelopes that opened (`open`): a header is authenticated by its envelope, so a forged counter
- * on one that does not open must not move its sender's count, or it would make their next messages look like replays.
- */
-export function replayedEnvelopes(headers: readonly Pick<EnvelopeHeader, "sender" | "counter">[]): boolean[] {
-  const last = new Map<string, number>();
-  return headers.map((h) => {
-    const sender = playerKey(h.sender);
-    const before = last.get(sender);
-    if (!Number.isSafeInteger(h.counter) || h.counter < 1 || (before !== undefined && h.counter <= before)) return true;
-    last.set(sender, h.counter);
-    return false;
-  });
-}
-
 // --- HPKE's base mode ----------------------------------------------------------------------------------------------------
 //
 // RFC 9180's base mode, single-shot (sections 4, 5.1 and 6.1), for the one suite of `messaging-encryption.md` 2.3: KEM 0x0020
@@ -505,22 +487,6 @@ export function epochDigests(record: EpochRecord): { members: string; wraps: str
   return { members: bytesToHex(sha256(concatBytes(...order.map(address)))), wraps: bytesToHex(sha256(concatBytes(...wraps))) };
 }
 
-/**
- * Whether a guild's conversation needs a new epoch for its members now: none yet, or its members are not the latest epoch's (a
- * joining, a kick or a leave), or one of them has another key since (a new version, or another key of the same version, as a
- * device that lost its keys makes). A kicked or departed member cannot open the next one.
- */
-export function epochDue(latest: EpochRecord | null, members: readonly EpochMember[]): boolean {
-  if (!latest) return members.length > 0;
-  const now = new Map(members.map((m) => [playerKey(m.player), m.key] as const));
-  if (now.size !== latest.members.length) return true;
-  return latest.members.some((p) => {
-    const key = now.get(p);
-    const wrap = latest.wraps[p];
-    return !key || !wrap || key.version !== wrap.version || bytesToHex(key.publicKey) !== wrap.publicKey;
-  });
-}
-
 // --- The guilds' wraps before HPKE (#1220 part 2), for the mock's stored chats only ------------------------------------
 //
 // Until #1220's part 2 an epoch's key was wrapped with a hand-built box and had no commitment. The mock's chats stored then
@@ -577,15 +543,6 @@ export function rewrapEpoch(record: LegacyEpochRecord, key: Uint8Array, random: 
 }
 
 // --- Reports ------------------------------------------------------------------------------------------------------------
-
-/**
- * What a report reveals of a conversation (its messages oldest first): the reported message and the `E2E_REPORT_BEFORE`
- * before it, oldest first; empty when it is not there.
- */
-export function reportReveal<T extends { id: string }>(messages: readonly T[], reported: string, before = E2E_REPORT_BEFORE): T[] {
-  const at = messages.findIndex((m) => m.id === reported);
-  return at < 0 ? [] : messages.slice(Math.max(0, at - before), at + 1);
-}
 
 // --- The safety code ----------------------------------------------------------------------------------------------------
 
