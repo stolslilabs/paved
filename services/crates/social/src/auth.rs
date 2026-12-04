@@ -3,7 +3,7 @@
 //! takes a `Player` refuses a request with no open session (`unauthenticated`); a session used is renewed for a day, once
 //! the account's key is read again on the chain: a rotated key ends every session of the account (`social.md` 5.3).
 
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, OptionalFromRequestParts};
 use axum::http::header;
 use axum::http::request::Parts;
 use paved_protocol::Felt;
@@ -102,6 +102,18 @@ impl FromRequestParts<Social> for Player {
             .ok_or_else(|| Refusal::new(ErrorCode::Unauthenticated, "no bearer token: sign in"))?
             .to_owned();
         social.player(&token).await
+    }
+}
+
+/// A route open to guests (the World's pages): no bearer header is a guest, a header names an open session or is refused.
+impl OptionalFromRequestParts<Social> for Player {
+    type Rejection = Refusal;
+
+    async fn from_request_parts(parts: &mut Parts, social: &Social) -> Result<Option<Player>, Refusal> {
+        match bearer(parts).map(str::to_owned) {
+            None => Ok(None),
+            Some(token) => social.player(&token).await.map(Some),
+        }
     }
 }
 

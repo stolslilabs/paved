@@ -1,4 +1,4 @@
--- 3 (S2, #1232): the players the service knows (an account that signed in once: those of S1's sessions too), the
+-- 5 (S2, #1232): the players the service knows (an account that signed in once: those of S1's sessions too), the
 -- signed follows, the follows asked in the last minute (the rate), and the blocks (private, not signed).
 CREATE TABLE players (account TEXT PRIMARY KEY, since INTEGER NOT NULL) WITHOUT ROWID;
 INSERT INTO players (account, since) SELECT account, min(created_at) FROM sessions GROUP BY account;

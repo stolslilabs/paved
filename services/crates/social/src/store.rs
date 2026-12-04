@@ -15,7 +15,9 @@ use sha2::{Digest, Sha256};
 pub const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_sessions.sql"),
     include_str!("migrations/0002_challenges.sql"),
-    include_str!("migrations/0003_follows.sql"),
+    include_str!("migrations/0003_world.sql"),
+    include_str!("migrations/0004_reports.sql"),
+    include_str!("migrations/0005_follows.sql"),
 ];
 
 /// The version a file has once every migration is applied.
@@ -107,12 +109,12 @@ fn felt(text: String) -> rusqlite::Result<Felt> {
 }
 
 /// A time (seconds) as SQLite's integer.
-pub(crate) fn sql(time: u64) -> i64 {
+pub fn sql(time: u64) -> i64 {
     i64::try_from(time).unwrap_or(i64::MAX)
 }
 
 /// A stored time.
-pub(crate) fn time(value: i64) -> u64 {
+pub fn time(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
@@ -317,8 +319,8 @@ mod tests {
             let file = TempFile::new("migrate");
             let mut db = Connection::open(&file.0).unwrap();
             migrate(&mut db, from).unwrap();
-            // A session of S1 (versions 1 and 2): its account is a player once migrated.
-            let s1 = (1..3).contains(&from);
+            // A session from before the follows (versions 1 to 4): its account is a player once migrated.
+            let s1 = (1..5).contains(&from);
             if s1 {
                 db.execute("INSERT INTO sessions VALUES (x'00', '0xa', '0x1', 5, 50)", [])
                     .unwrap();
