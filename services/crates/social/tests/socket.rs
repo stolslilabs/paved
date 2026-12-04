@@ -1,6 +1,7 @@
-//! The socket (#1233 parts 6 and 7): the first frame signs in and no frame writes; each player's events carry their own
-//! head; a block stops its author's messages to the blocker at once; the session is checked again: the level, presence
-//! and its end.
+//! The socket (#1233 parts 6 to 8): a guest reads the World only and no frame writes; each reader's events carry their
+//! own head; a deletion reaches every reader; a block stops its author's messages to the blocker at once, live and on a
+//! resume; a client cut off resumes with nothing missed and nothing twice, or is told to resync when the gap is too
+//! large; the session is checked again: the level, presence and its end.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -14,6 +15,7 @@ use std::time::Duration;
 use common::{START, Server, TempFile, Writer};
 use futures_util::{SinkExt, StreamExt};
 use paved_protocol::Felt;
+use paved_social::events::{EVENTS_KEPT, record};
 use paved_social::store::hex;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
@@ -45,11 +47,16 @@ impl<'a> Client<'a> {
 
     /// The next frame; `None` once the socket is closed, or when nothing came for 5 seconds.
     fn within(&mut self) -> Option<Value> {
+        self.within_for(Duration::from_secs(5))
+    }
+
+    /// The next frame; `None` once the socket is closed, or when nothing came for `wait`.
+    fn within_for(&mut self, wait: Duration) -> Option<Value> {
         let next = self.1.next();
         let next = self
             .0
             .runtime
-            .block_on(async { tokio::time::timeout(Duration::from_secs(5), next).await });
+            .block_on(async { tokio::time::timeout(wait, next).await });
         match next.ok()?? {
             Ok(Message::Text(text)) => serde_json::from_str(&text).ok(),
             _ => None,
@@ -61,8 +68,17 @@ impl<'a> Client<'a> {
     }
 }
 
+fn kind_seq(frame: &Value) -> (&str, u64) {
+    (frame["type"].as_str().unwrap(), frame["seq"].as_u64().unwrap_or(0))
+}
+
+fn delete(server: &Server, writer: &Writer, id: &str) {
+    let path = format!("/v1/conversations/world/messages/{id}/delete");
+    assert_eq!(server.request("POST", &path, Some(&writer.token)).0, 204);
+}
+
 #[test]
-fn each_player_gets_their_own_head_and_no_frame_writes() {
+fn a_guest_reads_the_world_only_and_each_player_gets_their_own_head() {
     let file = TempFile::new("socket-heads");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     let (mut alice, bob) = (Writer::new(&server, 0, 2), Writer::new(&server, 1, 5));
@@ -71,6 +87,8 @@ fn each_player_gets_their_own_head_and_no_frame_writes() {
     let subscribed = json!({ "type": "subscribed", "conversation": "world", "seq": 0 });
     let mut sockets = [&alice.token, &bob.token, &carol].map(|token| Client::player(&server, token, None));
     assert!(sockets.iter().all(|(_, first)| *first == subscribed));
+    let mut guest = Client::open(&server, &[json!({ "type": "subscribe", "conversation": null })]);
+    assert_eq!(guest.next(), subscribed);
     let id = alice.write(&server, "first", 0).id;
     let heads = sockets.each_mut().map(|(socket, _)| {
         let event = socket.next();
@@ -92,30 +110,93 @@ fn each_player_gets_their_own_head_and_no_frame_writes() {
         json!([false, true, "level-low", START]),
     ];
     assert_eq!(heads, [mine, others[0].clone(), others[1].clone()]);
+    let g = guest.next();
+    assert_eq!(
+        (kind_seq(&g), &g["message"]["id"], &g["message"]["may_report"]),
+        (("message", 1), &json!(id), &json!(false))
+    );
+    assert_eq!(g["head"]["write_refusal"], "unauthenticated");
 
-    // No other conversation, no second sign-in, no resume yet, and a frame that is none (a write) closes the socket.
+    // The author's deletion reaches every reader, the head's last message shown deleted.
+    delete(&server, &alice, &id);
+    for socket in sockets.iter_mut().map(|(socket, _)| socket).chain([&mut guest]) {
+        let event = socket.next();
+        assert_eq!((kind_seq(&event), &event["id"]), (("deleted", 2), &json!(id)));
+        assert_eq!(event["head"]["conversation"]["last"]["body"], Value::Null);
+    }
+
+    // No other conversation, no second sign-in, and a frame that is none (a write) closes the socket.
     let socket = &mut sockets[1].0;
     socket.send(&json!({ "type": "subscribe", "conversation": "guild:1" }));
     assert_eq!(socket.next()["error"]["code"], "not-found");
     socket.send(&json!({ "type": "auth", "token": alice.token }));
     assert_eq!(socket.next()["error"]["code"], "invalid");
-    let resync = json!({ "type": "resync", "conversation": "world" });
-    assert_eq!(Client::player(&server, &bob.token, Some(1)).1, resync);
     socket.send(&json!({ "type": "post", "conversation": "world", "text": "hi" }));
     assert_eq!(socket.within(), None);
-    // A guest (a first frame that is not `auth`), or a token that names no session, is refused and closed.
-    let guest = Client::open(&server, &[json!({ "type": "subscribe", "conversation": "world" })]);
-    let stranger = Client::open(&server, &[json!({ "type": "auth", "token": "ab".repeat(32) })]);
-    for mut socket in [guest, stranger] {
-        assert_eq!(
-            (socket.next()["error"]["code"].clone(), socket.within()),
-            (json!("unauthenticated"), None)
-        );
-    }
+    // A guest may not sign in late, nor write.
+    guest.send(&json!({ "type": "auth", "token": alice.token }));
+    assert_eq!(guest.next()["error"]["code"], "invalid");
+    guest.send(&json!({ "type": "post", "conversation": "world", "text": "hi" }));
+    assert_eq!(guest.within(), None);
+    // A token that names no session is refused, and the socket closed.
+    let mut stranger = Client::open(&server, &[json!({ "type": "auth", "token": "ab".repeat(32) })]);
+    assert_eq!(
+        (stranger.next()["error"]["code"].clone(), stranger.within()),
+        (json!("unauthenticated"), None)
+    );
 }
 
 #[test]
-fn a_block_stops_its_author_s_messages_to_an_open_socket() {
+fn a_client_cut_off_resumes_with_nothing_missed_and_nothing_twice() {
+    let file = TempFile::new("socket-resume");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (mut alice, bob) = (Writer::new(&server, 0, 2), Writer::new(&server, 1, 5));
+    let (mut socket, _) = Client::player(&server, &bob.token, None);
+    alice.write(&server, "one", 0);
+    assert_eq!(kind_seq(&socket.next()), ("message", 1));
+
+    // The cut: what comes meanwhile is sent on the resume, as it reads now (the deleted message without its text).
+    drop(socket);
+    server.at(START + 10);
+    let two = alice.write(&server, "two", 0);
+    server.at(START + 20);
+    alice.write(&server, "three", 0);
+    delete(&server, &alice, &two.id);
+    let (mut socket, subscribed) = Client::player(&server, &bob.token, Some(1));
+    assert_eq!(
+        subscribed,
+        json!({ "type": "subscribed", "conversation": "world", "seq": 1 })
+    );
+    let missed = [socket.next(), socket.next(), socket.next()];
+    assert_eq!(
+        missed.each_ref().map(kind_seq),
+        [("message", 2), ("message", 3), ("deleted", 4)]
+    );
+    assert_eq!(missed[0]["message"]["body"], Value::Null);
+    assert_eq!(missed[1]["message"]["body"]["text"], "three");
+
+    // Then live, each event once.
+    server.at(START + 30);
+    alice.write(&server, "four", 0);
+    assert_eq!(kind_seq(&socket.next()), ("message", 5));
+    assert_eq!(socket.within_for(Duration::from_millis(300)), None);
+
+    // A resume past the last event, or from before the events kept, is told to read the page again.
+    let resync = json!({ "type": "resync", "conversation": "world" });
+    assert_eq!(Client::player(&server, &bob.token, Some(9)).1, resync);
+    let events =
+        |db: &mut rusqlite::Connection| (0..EVENTS_KEPT).try_for_each(|_| record(db, "world", 1, true).map(drop));
+    server
+        .runtime
+        .block_on(server.social.db(move |s| s.write(|db| Ok(events(db)?))))
+        .unwrap();
+    // Events 6 to 1,005 are kept: a client holding 5 resumes, one holding 4 cannot.
+    assert_eq!(Client::player(&server, &bob.token, Some(5)).1["type"], "subscribed");
+    assert_eq!(Client::player(&server, &bob.token, Some(4)).1, resync);
+}
+
+#[test]
+fn a_block_hides_its_author_from_the_blocker_live_on_resume_and_in_the_head() {
     let file = TempFile::new("socket-blocks");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     let (mut alice, mut bob) = (Writer::new(&server, 0, 2), Writer::new(&server, 1, 5));
@@ -139,15 +220,26 @@ fn a_block_stops_its_author_s_messages_to_an_open_socket() {
             (&json!(2), &json!("seen"))
         );
     }
-    // Unblocked, her messages come again.
-    block(false);
+    // Nor on a resume, where the head's last is his own message, not hers written after it.
     server.at(START + 10);
+    alice.write(&server, "hidden too", 0);
+    let (mut resumed, _) = Client::player(&server, &bob.token, Some(0));
+    let event = resumed.next();
+    assert_eq!(kind_seq(&event), ("message", 2));
+    assert_eq!(event["head"]["conversation"]["last"]["body"]["text"], "seen");
+    assert_eq!(resumed.within_for(Duration::from_millis(300)), None);
+    // Unblocked, her messages come again, and her message is the head's last.
+    block(false);
+    server.at(START + 20);
     alice.write(&server, "shown", 0);
-    let shown = socket.next();
-    assert_eq!(
-        (&shown["seq"], &shown["message"]["body"]["text"]),
-        (&json!(3), &json!("shown"))
-    );
+    for socket in [&mut socket, &mut resumed] {
+        let shown = socket.next();
+        assert_eq!(
+            (kind_seq(&shown), &shown["message"]["body"]["text"]),
+            (("message", 4), &json!("shown"))
+        );
+        assert_eq!(shown["head"]["conversation"]["last"]["body"]["text"], "shown");
+    }
 }
 
 #[test]
