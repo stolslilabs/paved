@@ -1,19 +1,22 @@
 //! Campaigns component: the storage and rules of Story mode (`systems/story.cairo`,
 //! `docs/architecture/story-mode.md`), moved out of the system file with the engine (#1211, A7):
 //! the campaigns and levels the owner sets (their checks and packing), a run (the unlock, one
-//! `replay` of the engine, the best score, the stars and their payment), the wiring of `Missions`.
-//! It names no other contract: the engine is the `Replay` port, `Missions`' payment the `Stars`
-//! port, the owner the `Access` port (`paved::ports`). Storage, flat, at the names `Story` held
-//! them under (no address moves): `missions`, `campaigns`, `levels`, `level_plans`, `level_placed`,
-//! `progress`, `best_scores`. Events: `Story`'s, flat, under the same names and keys.
+//! `replay` of the engine, the best score, the stars and their spoils), the wiring of `Account`.
+//! It names no other contract: the engine is the `Replay` port, the spoils of the stars gained
+//! (their XP and a level's chest, #1192, B8) the `Spoils` port, one grant per run that gains a
+//! star, the owner the `Access` port (`paved::ports`). Storage, flat: `account`, `campaigns`,
+//! `levels`, `level_plans`, `level_placed`, `progress`, `best_scores`. Events: `Story`'s, flat.
 
 use core::num::traits::Bounded;
+use paved::chests::rules::story_rank;
 use paved::engine::{Board, BoardTile, ReplayMove};
+use paved::level::curve::{STAR_XP, XP_STORY};
+use paved::ports::spoils::Spoils;
 use paved::systems::story::{PAGE_PLANS, StoryLevel, StoryMove, StoryTile, TWO_STARS_PERCENT};
 use paved::types::plan::Plan;
 
 pub mod errors {
-    pub const ZERO_MISSIONS_ADDRESS: felt252 = 'Story: missions is zero';
+    pub const ZERO_ACCOUNT_ADDRESS: felt252 = 'Story: account is zero';
     pub const INVALID_CAMPAIGN: felt252 = 'Story: invalid campaign';
     pub const INVALID_LEVEL_COUNT: felt252 = 'Story: invalid level count';
     pub const INVALID_UNLOCK: felt252 = 'Story: invalid unlock';
@@ -54,6 +57,40 @@ pub fn stars_of(score: u32, target: u32) -> u8 {
     }
 }
 
+/// The spoils of a run of level `level_id` (from 1) of a campaign of `levels` levels that scored
+/// `stars` on a level whose best was `held` (#1192, B8; game-core's `storyXp` and
+/// `storyChestRank`): 5 XP per star gained (`STAR_XP`), and the level's chest when the run is its
+/// first 3 stars (`story_rank`: basic in the first half of the campaign, then rare, epic for the
+/// last level). No Cobbles. Nothing (`xp` 0, `chest` 0) when no star is gained: no grant is made.
+pub fn run_spoils(level_id: u8, levels: u8, held: u8, stars: u8) -> Spoils {
+    if stars <= held {
+        return Default::default();
+    }
+    Spoils {
+        xp: (stars - held).into() * STAR_XP,
+        chest: story_rank(level_id, levels, held, stars),
+        source: XP_STORY,
+        league: 0,
+        cobbles: 0,
+    }
+}
+
+/// Whether every level 1 to `level_count` of a progress word holds `min` stars or more (`min` 0:
+/// always). The unlock of a campaign after the first (#1192): game-core's `campaignRequirement`,
+/// every level of the first campaign finished, is `min` 1.
+pub fn every_level_at(stars: u128, level_count: u8, min: u8) -> bool {
+    let mut word = stars;
+    let mut level: u8 = 0;
+    while level < level_count {
+        if (word % 4) < min.into() {
+            return false;
+        }
+        word /= 4;
+        level += 1;
+    }
+    true
+}
+
 /// The unit of level `level_id`'s two bits in a progress word: `4^(level_id - 1)`.
 pub fn star_unit(level_id: u8) -> u128 {
     let mut unit: u128 = 1;
@@ -68,20 +105,6 @@ pub fn star_unit(level_id: u8) -> u128 {
 /// The stars of `level_id` in a progress word.
 pub fn stars_at(stars: u128, level_id: u8) -> u8 {
     ((stars / star_unit(level_id)) % 4).try_into().unwrap()
-}
-
-/// The stars held over levels 1 to `level_count` of a progress word (the levels a campaign has
-/// now).
-pub fn stars_over(stars: u128, level_count: u8) -> u32 {
-    let mut word = stars;
-    let mut sum: u32 = 0;
-    let mut level: u8 = 0;
-    while level < level_count && word != 0 {
-        sum += (word % 4).try_into().unwrap();
-        word /= 4;
-        level += 1;
-    }
-    sum
 }
 
 /// A plan code a deck can hold: 1 to 19.
@@ -180,8 +203,8 @@ pub mod CampaignsComponent {
     use core::num::traits::Zero;
     use paved::ports::access::AccessPort;
     use paved::ports::replay::ReplayPort;
-    use paved::ports::stars::StarsPort;
-    use paved::systems::story::Story::{CampaignSet, LevelSet, MissionsSet, RunSubmitted};
+    use paved::ports::spoils::SpoilsPort;
+    use paved::systems::story::Story::{AccountSet, CampaignSet, LevelSet, RunSubmitted};
     use paved::systems::story::{
         MAX_LEVELS, MAX_PLACED, MAX_STARS, MAX_TILES, StoryCampaign, StoryLevel, StoryMove,
         StoryProgress, StoryTile,
@@ -193,14 +216,16 @@ pub mod CampaignsComponent {
     use starknet::{ContractAddress, get_caller_address};
     use super::{
         MASK_16, MASK_32, MASK_8, PAGE_PLANS, TWO_POW_128, TWO_POW_16, TWO_POW_8, assert_plan,
-        assert_tile, board, errors, star_unit, stars_at, stars_of, stars_over, tile_word,
+        assert_tile, board, errors, every_level_at, run_spoils, star_unit, stars_at, stars_of,
+        tile_word,
     };
 
     #[storage]
     pub struct Storage {
-        /// The `Missions` that pays the stars; written by the constructor and `set_missions`.
-        pub missions: ContractAddress,
-        /// A campaign (key `campaign_id`): `level_count` [0, 8) · `unlock_average` [8, 16).
+        /// The `Account` the spoils of the stars are granted by; written by the constructor and
+        /// `set_account`.
+        pub account: ContractAddress,
+        /// A campaign (key `campaign_id`): `level_count` [0, 8) · `unlock_stars` [8, 16).
         pub campaigns: Map<u8, felt252>,
         /// A level's header (key `(campaign_id, level_id)`): the number of plans [0, 8), of placed
         /// tiles [8, 16), the target [16, 48); the starter in the high half (`tile_word`). 0: no
@@ -221,7 +246,7 @@ pub mod CampaignsComponent {
     #[event]
     #[derive(Drop, starknet::Event)]
     pub enum Event {
-        MissionsSet: MissionsSet,
+        AccountSet: AccountSet,
         CampaignSet: CampaignSet,
         LevelSet: LevelSet,
         RunSubmitted: RunSubmitted,
@@ -233,21 +258,21 @@ pub mod CampaignsComponent {
         +HasComponent<TContractState>,
         impl Access: AccessPort<TContractState>,
         impl Replay: ReplayPort<TContractState>,
-        impl Stars: StarsPort<TContractState>,
+        impl Spoils: SpoilsPort<TContractState>,
         +Drop<TContractState>,
     > of InternalTrait<TContractState> {
-        /// The constructor's: the `Missions` that pays the stars, never zero.
-        fn initialize(ref self: ComponentState<TContractState>, missions: ContractAddress) {
-            assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
-            self.missions.write(missions);
+        /// The constructor's: the `Account` that grants the stars' spoils, never zero.
+        fn initialize(ref self: ComponentState<TContractState>, account: ContractAddress) {
+            assert(account.is_non_zero(), errors::ZERO_ACCOUNT_ADDRESS);
+            self.account.write(account);
         }
 
-        /// Sets the `Missions` that pays the stars: the owner only, never zero.
-        fn set_missions(ref self: ComponentState<TContractState>, missions: ContractAddress) {
+        /// Sets the `Account` that grants the stars' spoils: the owner only, never zero.
+        fn set_account(ref self: ComponentState<TContractState>, account: ContractAddress) {
             Access::assert_owner(self.get_contract());
-            assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
-            self.missions.write(missions);
-            self.emit(MissionsSet { missions });
+            assert(account.is_non_zero(), errors::ZERO_ACCOUNT_ADDRESS);
+            self.account.write(account);
+            self.emit(AccountSet { account });
         }
 
         /// Sets a campaign: the owner only; the campaigns are numbered from 1 with no gap.
@@ -255,7 +280,7 @@ pub mod CampaignsComponent {
             ref self: ComponentState<TContractState>,
             campaign_id: u8,
             level_count: u8,
-            unlock_average: u8,
+            unlock_stars: u8,
         ) {
             // [Check] The owner; the campaigns are numbered from 1 with no gap
             Access::assert_owner(self.get_contract());
@@ -266,11 +291,11 @@ pub mod CampaignsComponent {
                 );
             }
             assert(level_count != 0 && level_count <= MAX_LEVELS, errors::INVALID_LEVEL_COUNT);
-            assert(unlock_average <= MAX_STARS, errors::INVALID_UNLOCK);
+            assert(unlock_stars <= MAX_STARS, errors::INVALID_UNLOCK);
             // [Effect] Set
-            let word: u128 = level_count.into() + unlock_average.into() * TWO_POW_8;
+            let word: u128 = level_count.into() + unlock_stars.into() * TWO_POW_8;
             self.campaigns.write(campaign_id, word.into());
-            self.emit(CampaignSet { campaign_id, level_count, unlock_average });
+            self.emit(CampaignSet { campaign_id, level_count, unlock_stars });
         }
 
         /// Sets or corrects a level of a campaign that exists: the owner only.
@@ -339,8 +364,10 @@ pub mod CampaignsComponent {
         }
 
         /// A run of level `level_id` of `campaign_id` by the caller: one move per drawn tile,
-        /// replayed by the engine (`Replay` port); the best score and the best stars kept, the
-        /// stars gained paid through `Missions` (`Stars` port). Returns the run's stars.
+        /// replayed by the engine (`Replay` port); the best score and the best stars kept; the
+        /// spoils of the stars gained (`run_spoils`: their XP, the level's chest on its first 3
+        /// stars) granted in one call (`Spoils` port), none when no star is gained. Returns the
+        /// run's stars.
         fn submit_run(
             ref self: ComponentState<TContractState>,
             campaign_id: u8,
@@ -354,24 +381,18 @@ pub mod CampaignsComponent {
             assert(level_id != 0 && level_id <= campaign.level_count, errors::INVALID_LEVEL);
             let level = self.level_of(campaign_id, level_id);
             assert(level.target != 0, errors::NO_LEVEL);
-            // [Check] The level is unlocked: the one before it finished; for the first one, the
-            // campaign's average over the levels the campaigns before it have now (the stars of a
-            // level the owner removed do not count). A first level the player has finished stays
-            // open: the campaign was open then, and its later levels stay open too
+            // [Check] The level is unlocked: the one before it finished; for the first one of a
+            // campaign after the first, `unlock_stars` on every level the first campaign has now
+            // (#1192, game-core's `campaignRequirement` at 1: every Tutorial level finished; the
+            // stars of a level the owner removed do not count). A first level the player has
+            // finished stays open: the campaign was open then, and its later levels stay open too
             let progress = self.progress_of(player_id, campaign_id);
             if level_id > 1 {
                 assert(stars_at(progress.stars, level_id - 1) != 0, errors::LEVEL_LOCKED);
             } else if campaign_id > 1 && stars_at(progress.stars, 1) == 0 {
-                let mut levels: u32 = 0;
-                let mut stars: u32 = 0;
-                let mut id: u8 = 1;
-                while id < campaign_id {
-                    let count = self.campaign_of(id).level_count;
-                    levels += count.into();
-                    stars += stars_over(self.progress_of(player_id, id).stars, count);
-                    id += 1;
-                }
-                assert(stars >= levels * campaign.unlock_average.into(), errors::CAMPAIGN_LOCKED);
+                let first = self.campaign_of(1).level_count;
+                let held = self.progress_of(player_id, 1).stars;
+                assert(every_level_at(held, first, campaign.unlock_stars), errors::CAMPAIGN_LOCKED);
             }
             // [Check] One move per drawn tile; [Effect] the run, replayed
             assert(moves.len() == level.plans.len(), errors::INVALID_MOVES);
@@ -379,7 +400,7 @@ pub mod CampaignsComponent {
             let mut contract = self.get_contract_mut();
             let replayed = Replay::replay(ref contract, board, moves);
             let (game_id, score) = (replayed.game_id, replayed.score);
-            // [Effect] The best score and the best stars; the stars gained are paid
+            // [Effect] The best score and the best stars
             let stars = stars_of(score, level.target);
             let key = (player_id, campaign_id, level_id);
             if score > self.best_scores.read(key) {
@@ -397,15 +418,11 @@ pub mod CampaignsComponent {
             } else {
                 (held, 0)
             };
-            // [Interaction] The cobbles of the stars gained, through `Missions` (the purse's)
-            let cobbles = if gained != 0 {
-                let missions = self.missions_address();
-                Stars::credit_story(
-                    ref contract, missions, player_id, campaign_id, level_id, held, stars,
-                )
-            } else {
-                0
-            };
+            // [Interaction] The spoils of the stars gained: one grant, none without a new star
+            let spoils = run_spoils(level_id, campaign.level_count, held, stars);
+            if gained != 0 {
+                Spoils::grant(ref contract, player_id, spoils);
+            }
             self
                 .emit(
                     RunSubmitted {
@@ -417,7 +434,8 @@ pub mod CampaignsComponent {
                         stars,
                         best_stars,
                         gained,
-                        cobbles,
+                        xp: spoils.xp,
+                        chest: spoils.chest,
                     },
                 );
             stars
@@ -436,17 +454,18 @@ pub mod CampaignsComponent {
             stars_at(self.progress_of(player_id, campaign_id).stars, level_id)
         }
 
-        fn missions_address(self: @ComponentState<TContractState>) -> ContractAddress {
-            let missions = self.missions.read();
-            assert(missions.is_non_zero(), errors::ZERO_MISSIONS_ADDRESS);
-            missions
+        /// The `Account` the spoils are granted by (the host's `Spoils` port reads it once).
+        fn account_address(self: @ComponentState<TContractState>) -> ContractAddress {
+            let account = self.account.read();
+            assert(account.is_non_zero(), errors::ZERO_ACCOUNT_ADDRESS);
+            account
         }
 
         fn campaign_of(self: @ComponentState<TContractState>, campaign_id: u8) -> StoryCampaign {
             let word: u256 = self.campaigns.read(campaign_id).into();
             StoryCampaign {
                 level_count: (word.low & MASK_8).try_into().unwrap(),
-                unlock_average: ((word.low / TWO_POW_8) & MASK_8).try_into().unwrap(),
+                unlock_stars: ((word.low / TWO_POW_8) & MASK_8).try_into().unwrap(),
             }
         }
 

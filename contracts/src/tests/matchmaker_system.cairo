@@ -42,6 +42,7 @@ use paved::matchmaker::leagues::{
     LEGEND, MISSIONS_COUNT_NPC, POOL_CROWNS_CAP, RESET_CROWNS, league_of,
 };
 use paved::mocks::vrf::MockVrfProvider::MOCK_TAG;
+use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait};
 use paved::systems::account::{
     IAccountChestsDispatcher, IAccountChestsDispatcherTrait, IAccountDispatcher,
     IAccountDispatcherTrait, IAccountSafeDispatcher, IAccountSafeDispatcherTrait,
@@ -59,8 +60,7 @@ use paved::systems::matchmaker::{
 use paved::systems::missions::{
     CLAIM_SEASON, DAILY, DAY, IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait,
     IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsLeagueDispatcher,
-    IMissionsLeagueDispatcherTrait, IMissionsStoryDispatcher, IMissionsStoryDispatcherTrait,
-    PvpProgress,
+    IMissionsLeagueDispatcherTrait, PvpProgress,
 };
 use paved::tests::ledger::deploy_ledger;
 use paved::vrf::draw_salt;
@@ -197,12 +197,11 @@ fn set_npc(world: World, npc_id: u8, crowns: u32) {
     stop_cheat_caller_address(world.matchmaker.contract_address);
 }
 
-/// Credits `player` 30 cobbles (the three stars of a Story level, through the reporter).
+/// Credits `player` 30 cobbles, as `Missions` (a reporter of `Account`) credits a claim.
 fn credit(world: World, player: ContractAddress) {
-    let setup = world.setup.contract_address;
-    start_cheat_caller_address(setup, REPORTER());
-    IMissionsStoryDispatcher { contract_address: setup }.credit_story(player.into(), 1, 1, 0, 3);
-    stop_cheat_caller_address(setup);
+    start_cheat_caller_address(world.account, world.setup.contract_address);
+    IPurseDispatcher { contract_address: world.account }.credit(player.into(), 30);
+    stop_cheat_caller_address(world.account);
 }
 
 fn cobbles(world: World, player: ContractAddress) -> u64 {

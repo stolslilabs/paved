@@ -10,10 +10,9 @@
 //!   `pvp_weeks`), and every game over to the lifetime counts of the player's record (`records`).
 //! - **The claims**: the cobbles of a quest or an achievement, the free-game credit of a day's or
 //!   a week's quests, spent by a reporter for a free game, and the cobbles the reporters credit
-//!   (a Story star, a season's reward, a village reward taken as Cobbles). The cobbles are the
-//!   purse's: one call through the `Purse` port per claim (remote in `Missions`, local where the
-//!   purse is a sibling component). A Story star's cobbles and XP go to `Account` in one grant
-//!   (`Spoils` port, #1185): the XP is `Account`'s, with the purse.
+//!   (a season's reward). The cobbles are the purse's: one call through the `Purse` port per claim
+//!   (remote in `Missions`, local where the purse is a sibling component). A Story star pays no
+//!   Cobbles since #1192 (B8): its XP and chest are granted by `Story` to `Account` directly.
 //! - **The quests done of a period** (#1191, B7): a report that completes a listed quest
 //!   (`list_quest`) counts it for its day or week through the `Milestones` port
 //!   (`MilestoneComponent`), from the period's live quests (`live`, computed once a period); an
@@ -24,7 +23,6 @@
 #[starknet::component]
 pub mod MissionsComponent {
     use paved::constants;
-    use paved::level::curve::{STAR_XP, XP_STORY};
     use paved::matchmaker::leagues::{LEAGUE_GROUPS, groups_of};
     use paved::missions::milestones::BONUS_COBBLES;
     use paved::missions::packing::{
@@ -34,9 +32,9 @@ pub mod MissionsComponent {
     };
     use paved::missions::rules::{
         ACHIEVEMENT_COBBLES_MAX, ACHIEVEMENT_COBBLES_MIN, CLAIM_ACHIEVEMENT, CLAIM_QUEST,
-        CLAIM_SEASON, CLAIM_STORY, DAILY, DAY, MAX_ACHIEVEMENT_TOTAL, MAX_COBBLE_ID,
-        MAX_QUEST_TOTAL, QUEST_COBBLES_MAX, QUEST_COBBLES_MIN, STAR_COBBLES, WEEKLY, assert_tasks,
-        bit, is_pvp_task, schedule_kind, week_of,
+        CLAIM_SEASON, DAILY, DAY, MAX_ACHIEVEMENT_TOTAL, MAX_COBBLE_ID, MAX_QUEST_TOTAL,
+        QUEST_COBBLES_MAX, QUEST_COBBLES_MIN, WEEKLY, assert_tasks, bit, is_pvp_task, schedule_kind,
+        week_of,
     };
     use paved::missions::tutorial::{STEP_ATTACK, STEP_WIN};
     use paved::ports::access::AccessPort;
@@ -45,7 +43,6 @@ pub mod MissionsComponent {
     };
     use paved::ports::milestones::MilestonesPort;
     use paved::ports::purse::PursePort;
-    use paved::ports::spoils::{Spoils as RunSpoils, SpoilsPort};
     use paved::ports::tutorial::TutorialPort;
     use paved::purse::errors;
     use paved::quests::{achievement_entries, decode, is_free, quest_entries};
@@ -221,7 +218,6 @@ pub mod MissionsComponent {
         +AchievementTracking<TContractState>,
         impl Access: AccessPort<TContractState>,
         impl Purse: PursePort<TContractState>,
-        impl Spoils: SpoilsPort<TContractState>,
         impl Milestones: MilestonesPort<TContractState>,
         impl Tutorials: TutorialPort<TContractState>,
         +Drop<TContractState>,
@@ -795,58 +791,6 @@ pub mod MissionsComponent {
             self: @ComponentState<TContractState>, achievement_id: u32,
         ) -> AchievementCobbles {
             self.achievement_cobbles.read(achievement_id)
-        }
-
-        // Story (`IMissionsStory`)
-
-        /// Credits `player_id` the cobbles of the stars `paid + 1` to `stars` of a Story level,
-        /// and their XP, in one call to `Account` (`ISpoils::grant`, #1185): an allowlisted
-        /// reporter only. Returns the
-        /// cobbles.
-        #[inline(always)]
-        fn credit_story(
-            ref self: ComponentState<TContractState>,
-            player_id: felt252,
-            campaign_id: u8,
-            level_id: u8,
-            paid: u8,
-            stars: u8,
-        ) -> u32 {
-            // [Check] Caller is a reporter (`Story`), stars to pay
-            let mut contract = self.get_contract_mut();
-            Access::assert_reporter(@contract, get_caller_address());
-            assert(paid < stars && stars <= 3, errors::INVALID_STARS);
-            // [Interaction] The cobbles and the XP of the stars, to `Account` in one call
-            let id: u32 = campaign_id.into() * 0x100 + level_id.into();
-            let mut total: u32 = 0;
-            let mut star = paid + 1;
-            while star <= stars {
-                total += (star * STAR_COBBLES).into();
-                star += 1;
-            }
-            let xp = (stars - paid).into() * STAR_XP;
-            let spoils = RunSpoils { xp, cobbles: total, source: XP_STORY, ..Default::default() };
-            let balance = Spoils::grant(ref contract, player_id, spoils);
-            // [Effect] One claim per star, each with the balance after it
-            let mut before = balance - total.into();
-            let mut star = paid + 1;
-            while star <= stars {
-                let cobbles = star * STAR_COBBLES;
-                before += cobbles.into();
-                self
-                    .emit(
-                        CobblesClaimed {
-                            player_id,
-                            kind: CLAIM_STORY,
-                            id,
-                            period: star.into(),
-                            cobbles,
-                            balance: before,
-                        },
-                    );
-                star += 1;
-            }
-            total
         }
 
         // Leagues and seasons (`IMissionsLeague`)

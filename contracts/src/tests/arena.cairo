@@ -127,7 +127,7 @@ fn world() -> World {
     let matchmaker = deploy(
         "Matchmaker", array![OWNER().into(), missions.into(), account.into(), provider.into()],
     );
-    let story = deploy("Story", array![OWNER().into(), missions.into(), engine_class()]);
+    let story = deploy("Story", array![OWNER().into(), account.into(), engine_class()]);
     let arena = deploy(
         "Arena",
         array![
