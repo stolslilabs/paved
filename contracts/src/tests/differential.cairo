@@ -146,8 +146,10 @@ fn test_differential_gas_scenario_f() {
 /// child and the refs of the first area are put back on the final root. The board was found by a
 /// search over legal boards (a model of the placement in Python, not kept) and then confirmed
 /// here: the coverage run of the test reaches those lines. Every move is checked against the walks.
+// #1193 (C1): measured 705,671,424 by CI (`Game` gains a seeded game's context, end and boost,
+// copied with it); the budget is that figure with 1 % for the next change.
 #[test]
-#[available_gas(l2_gas: 705360563)]
+#[available_gas(l2_gas: 712728139)]
 fn test_differential_two_areas_of_one_tile_join_one_structure() {
     let board = BoardTrait::new();
     board.step(Plan::FFCFFFCFF, Orientation::South, CENTER, CENTER + 1);

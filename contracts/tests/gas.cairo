@@ -1951,7 +1951,12 @@ const ENGINE_KIND: felt252 = 'ENGINE_GAS';
 fn engine_host() -> (IEngineHostMockDispatcher, TestStore) {
     let engine = *declare("Engine").unwrap().contract_class().class_hash;
     let class = declare("EngineHostMock").unwrap().contract_class();
-    let (address, _) = class.deploy(@array![OWNER().into(), engine.into()]).unwrap();
+    // [Info] At a fixed address, as `Challenge` (`setup::deploy_challenge`): the VRF mock's words
+    // are salted with the caller, so a deployed address (a hash of the class of `Engine` among its
+    // calldata) would move the draws, and the cost of each, with every change of the engine (#1193)
+    let (address, _) = class
+        .deploy_at(@array![OWNER().into(), engine.into()], ENGINE_HOST_ADDRESS.try_into().unwrap())
+        .unwrap();
     let host = IEngineHostMockDispatcher { contract_address: address };
     let provider = declare("MockVrfProvider").unwrap().contract_class();
     let (provider, _) = provider.deploy(@array![]).unwrap();
@@ -3079,6 +3084,11 @@ pub const CEILING_TRIAL_CLAIM: u128 = 1025556;
 // review). Measured by CI's "Test game" job + 5 %, rounded up.
 pub const CEILING_TRIAL_DISCARD: u128 = 100000000;
 
+/// The fixed addresses of the engine's host and of `Trial` in the gas tests: their draws, salted
+/// with the caller, stay those of the figures whatever the class hashes.
+const ENGINE_HOST_ADDRESS: felt252 = 'ENGINE_HOST_MOCK';
+const TRIAL_ADDRESS: felt252 = 'TRIAL';
+
 /// A Puzzle day of the gas tests and its context.
 const TRIAL_DAY: u32 = 20_400;
 
@@ -3095,7 +3105,9 @@ fn trial_context() -> u64 {
 fn trial_world() -> (ContractAddress, ContractAddress) {
     start_cheat_block_timestamp_global(TRIAL_DAY.into() * 86_400 + 100);
     let account = setup::deploy("Account", array![OWNER().into()]);
-    let trial = setup::deploy("Trial", array![OWNER().into(), setup::engine_class()]);
+    let class = declare("Trial").unwrap().contract_class();
+    let calldata = array![OWNER().into(), setup::engine_class()];
+    let (trial, _) = class.deploy_at(@calldata, TRIAL_ADDRESS.try_into().unwrap()).unwrap();
     setup::set_mock_vrf(trial);
     start_cheat_caller_address(trial, OWNER());
     paved::systems::trial::ITrialWiringDispatcher { contract_address: trial }.set_account(account);
