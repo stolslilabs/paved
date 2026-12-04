@@ -105,7 +105,7 @@ pub fn hex(felt: Felt) -> String {
     felt.to_fixed_hex_string()
 }
 
-fn felt(text: String) -> rusqlite::Result<Felt> {
+pub fn felt(text: String) -> rusqlite::Result<Felt> {
     Felt::from_hex(&text)
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.to_string().into()))
 }
