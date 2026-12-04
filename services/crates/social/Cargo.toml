@@ -13,8 +13,7 @@ workspace = true
 paved-protocol.workspace = true
 # The node's RPC, for the login's `is_valid_signature` and the key's check at renewal (`services.md` 4).
 paved-chain.workspace = true
-# `ws`: the socket (#1233 part 5), through tungstenite.
-axum = { workspace = true, features = ["ws"] }
+axum.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 rusqlite.workspace = true
@@ -30,6 +29,3 @@ getrandom = { version = "0.2.17", default-features = false, features = ["std"] }
 # The tests sign their World messages with the fixtures' test keys, on the curve `protocol` verifies with.
 starknet-types-core = { version = "0.2.4", default-features = false, features = ["alloc", "curve"] }
 starknet-curve = { version = "0.6.0", default-features = false }
-# The tests' socket clients (already in the tree through axum's `ws`).
-tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect", "handshake"] }
-futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
