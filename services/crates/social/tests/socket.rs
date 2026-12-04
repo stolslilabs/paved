@@ -1,4 +1,4 @@
-//! The socket (#1233 parts 6 to 10): a guest reads the World only and no frame writes; each reader's events carry
+//! The socket (#1233 parts 6 to 11): a guest reads the World only and no frame writes; each reader's events carry
 //! their own head; a deletion reaches every reader; every socket reads the World's one broadcast, and one that leaves
 //! it and comes back gets each event once; a block or a mute stops its author's messages to the reader at once, live
 //! and on a resume, and the head counts what the reader has not read; a client cut off resumes with nothing missed and
