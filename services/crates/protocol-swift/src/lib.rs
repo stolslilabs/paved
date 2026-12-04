@@ -1,17 +1,16 @@
 //! The protocol crate for Swift (#1222): what a native client must do itself, as the web client's WASM (`protocol-wasm`,
 //! #1221) exposes it, through UniFFI. The typed data's hashes and the signature's check; a private conversation's key,
-//! seal and open; a report's commitment; a guild's epoch keys, wrapped and opened. Nothing here draws a random byte: the
-//! caller passes the platform's random bytes, exactly as many as the operation draws.
+//! seal and open; a report's commitment; the safety code. Nothing here draws a random byte: the caller passes the
+//! platform's random bytes, exactly as many as the operation draws.
 //!
-//! A refusal is a `ProtocolError`: the crate's `E2eError` (`Unreadable`, `Size`, ...), or `Player`, `Guild`, `Felt` and
+//! A refusal is a `ProtocolError`: the crate's `E2eError` (`Unreadable`, `Size`, ...), or `Player`, `Felt` and
 //! `MessageType` for an argument this layer cannot read. The vectors are `services/fixtures/typed-data.json` and
-//! `services/fixtures/e2e.json`, run by the Swift package's test (services/swift).
+//! `services/fixtures/e2e.json` (tests/vectors.rs).
 
 // The bindings take `e2e.ts`'s arguments one for one, as the WASM's do.
 #![allow(clippy::too_many_arguments)]
 
 use paved_protocol::e2e::{self, E2eError, KEY_BYTES, KeyPair, NONCE_BYTES, Opened, PublicKey, Sealed, SymmetricKey};
-use paved_protocol::epoch::{self, Wrap};
 use paved_protocol::franking::{self, FrankingKey};
 use paved_protocol::{
     Domain, Epoch, Felt, Follow, Invitation, JoinRequest, Login, Message, MessagingKey, Signature, TypedMessage,
@@ -34,8 +33,6 @@ pub enum ProtocolError {
     Epoch,
     /// A player's address that is not a felt in hexadecimal.
     Player,
-    /// A conversation that is not a guild's (`guild:<id>`).
-    Guild,
     /// A hash, a key or a signature's part that is not a felt, or a chain id that is not a short string.
     Felt,
     /// A primary type the protocol does not sign, or a message that is not its JSON.
@@ -101,13 +98,6 @@ pub struct OpenedMessage {
     pub text: String,
 }
 
-/// An epoch's key wrapped for a member: HPKE's `enc` (32 bytes) and the ciphertext.
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct WrappedKey {
-    pub enc: Vec<u8>,
-    pub ciphertext: Vec<u8>,
-}
-
 /// A typed message's hashes, each a felt in hexadecimal: its domain's, its struct's and the one the signer's key signs.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TypedHashes {
@@ -122,12 +112,6 @@ fn felt(hex: &str) -> Answer<Felt> {
 
 fn player(address: &str) -> Answer<Felt> {
     Felt::from_hex(address).map_err(|_| ProtocolError::Player)
-}
-
-fn guild(conversation: &str) -> Answer<u128> {
-    let id = conversation.strip_prefix("guild:").and_then(|id| id.parse().ok());
-    id.filter(|id| epoch::guild_conversation(*id) == conversation)
-        .ok_or(ProtocolError::Guild)
 }
 
 fn array<const N: usize>(bytes: &[u8]) -> Answer<[u8; N]> {
@@ -293,66 +277,6 @@ pub fn check_commitment(
     };
     let expected = array(expected)?;
     Ok(franking::check_commitment(&opened, conversation, player(sender)?, at, &expected).is_ok())
-}
-
-/// The key a guild's messages are sealed with in an epoch, from the epoch's key.
-#[uniffi::export]
-pub fn guild_message_key(epoch_key: &[u8], conversation: &str, epoch: u64) -> Answer<Vec<u8>> {
-    let key = epoch::message_key(&symmetric(epoch_key)?, guild(conversation)?, epoch)?;
-    Ok(key.as_bytes().to_vec())
-}
-
-/// An epoch's key commitment (32 bytes).
-#[uniffi::export]
-pub fn epoch_key_commitment(epoch_key: &[u8], conversation: &str, epoch: u64) -> Answer<Vec<u8>> {
-    Ok(epoch::key_commitment(&symmetric(epoch_key)?, guild(conversation)?, epoch)?.to_vec())
-}
-
-/// An epoch's key wrapped for a member's public key of `version`, with 32 random bytes.
-#[uniffi::export]
-pub fn wrap_key(
-    epoch_key: &[u8],
-    conversation: &str,
-    epoch: u64,
-    member: &str,
-    recipient: &[u8],
-    version: u64,
-    random: &[u8],
-) -> Answer<WrappedKey> {
-    array::<KEY_BYTES>(random)?;
-    let recipient = PublicKey {
-        version,
-        bytes: array(recipient)?,
-    };
-    let (key, guild, member) = (symmetric(epoch_key)?, guild(conversation)?, player(member)?);
-    let wrap = epoch::wrap(&key, guild, epoch, member, &recipient, &mut stream(random))?;
-    Ok(WrappedKey {
-        enc: wrap.enc.to_vec(),
-        ciphertext: wrap.ciphertext,
-    })
-}
-
-/// An epoch's key as a member opens it with their key pair of the wrap's version, checked against the epoch's key
-/// commitment; `Unreadable` or `Commitment` when it does not open.
-#[uniffi::export]
-pub fn open_epoch_key(
-    wrapped: WrappedKey,
-    conversation: &str,
-    epoch: u64,
-    member: &str,
-    secret: &[u8],
-    version: u64,
-    commitment: &[u8],
-) -> Answer<Vec<u8>> {
-    let wrap = Wrap {
-        member: player(member)?,
-        version,
-        enc: array(&wrapped.enc)?,
-        ciphertext: wrapped.ciphertext,
-    };
-    let (mine, expected) = (pair(secret, version)?, array(commitment)?);
-    let key = epoch::open(&wrap, guild(conversation)?, epoch, &mine, &expected)?;
-    Ok(key.as_bytes().to_vec())
 }
 
 /// The safety code of two public keys (`e2e::safety_code`): 20 digits in 4 groups of 5.

@@ -253,16 +253,6 @@ int8_t uniffi_paved_protocol_swift_fn_func_check_commitment(RustBuffer text, For
 RustBuffer uniffi_paved_protocol_swift_fn_func_conversation_key(RustBuffer conversation, RustBuffer me, ForeignBytes secret, uint64_t version, ForeignBytes theirs, uint64_t their_version, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_EPOCH_KEY_COMMITMENT
-#define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_EPOCH_KEY_COMMITMENT
-RustBuffer uniffi_paved_protocol_swift_fn_func_epoch_key_commitment(ForeignBytes epoch_key, RustBuffer conversation, uint64_t epoch, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_GUILD_MESSAGE_KEY
-#define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_GUILD_MESSAGE_KEY
-RustBuffer uniffi_paved_protocol_swift_fn_func_guild_message_key(ForeignBytes epoch_key, RustBuffer conversation, uint64_t epoch, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_LABELLED_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_LABELLED_SECRET
 RustBuffer uniffi_paved_protocol_swift_fn_func_labelled_secret(RustBuffer label, uint64_t version, RustCallStatus *_Nonnull out_status
@@ -276,11 +266,6 @@ int8_t uniffi_paved_protocol_swift_fn_func_mine_first(RustBuffer conversation, R
 #ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_OPEN
 #define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_OPEN
 RustBuffer uniffi_paved_protocol_swift_fn_func_open(ForeignBytes key, RustBuffer header, RustBuffer sealed, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_OPEN_EPOCH_KEY
-#define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_OPEN_EPOCH_KEY
-RustBuffer uniffi_paved_protocol_swift_fn_func_open_epoch_key(RustBuffer wrapped, RustBuffer conversation, uint64_t epoch, RustBuffer member, ForeignBytes secret, uint64_t version, ForeignBytes commitment, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_PUBLIC_KEY
@@ -306,11 +291,6 @@ RustBuffer uniffi_paved_protocol_swift_fn_func_typed_hashes(RustBuffer primary_t
 #ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_VERIFY
 #define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_VERIFY
 int8_t uniffi_paved_protocol_swift_fn_func_verify(RustBuffer public_key, RustBuffer hash, RustBuffer r, RustBuffer s, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_WRAP_KEY
-#define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_FN_FUNC_WRAP_KEY
-RustBuffer uniffi_paved_protocol_swift_fn_func_wrap_key(ForeignBytes epoch_key, RustBuffer conversation, uint64_t epoch, RustBuffer member, ForeignBytes recipient, uint64_t version, ForeignBytes random, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_PAVED_PROTOCOL_SWIFT_RUSTBUFFER_ALLOC
@@ -585,18 +565,6 @@ uint16_t uniffi_paved_protocol_swift_checksum_func_conversation_key(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_EPOCH_KEY_COMMITMENT
-#define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_EPOCH_KEY_COMMITMENT
-uint16_t uniffi_paved_protocol_swift_checksum_func_epoch_key_commitment(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_GUILD_MESSAGE_KEY
-#define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_GUILD_MESSAGE_KEY
-uint16_t uniffi_paved_protocol_swift_checksum_func_guild_message_key(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_LABELLED_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_LABELLED_SECRET
 uint16_t uniffi_paved_protocol_swift_checksum_func_labelled_secret(void
@@ -612,12 +580,6 @@ uint16_t uniffi_paved_protocol_swift_checksum_func_mine_first(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_OPEN
 #define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_OPEN
 uint16_t uniffi_paved_protocol_swift_checksum_func_open(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_OPEN_EPOCH_KEY
-#define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_OPEN_EPOCH_KEY
-uint16_t uniffi_paved_protocol_swift_checksum_func_open_epoch_key(void
     
 );
 #endif
@@ -648,12 +610,6 @@ uint16_t uniffi_paved_protocol_swift_checksum_func_typed_hashes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_VERIFY
 #define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_VERIFY
 uint16_t uniffi_paved_protocol_swift_checksum_func_verify(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_WRAP_KEY
-#define UNIFFI_FFIDEF_UNIFFI_PAVED_PROTOCOL_SWIFT_CHECKSUM_FUNC_WRAP_KEY
-uint16_t uniffi_paved_protocol_swift_checksum_func_wrap_key(void
     
 );
 #endif

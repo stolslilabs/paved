@@ -319,7 +319,7 @@ jobs:
       - name: Protocol WASM matches its source
         run: sh ../packages/protocol/scripts/build-wasm.sh --check
       # The Swift package's generated bindings (services/swift/Sources, #1222), generated again from the crate and refused on
-      # any byte that differs; the package itself is built and tested on macOS by swift.yaml.
+      # any byte that differs. No Swift toolchain here: the package is built and tested on macOS.
       - name: Protocol Swift bindings match their source
         run: sh ../scripts/services/swift-bindings.sh --check
       - name: Third-party notices are current
