@@ -11,10 +11,10 @@
 //
 // Keys travel as bytes; what is stored (an envelope, a wrap) holds hexadecimal strings.
 
-import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
+import { chacha20poly1305, xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { bytesToUtf8, equalBytes, randomBytes as secureRandom } from "@noble/ciphers/utils.js";
 import { x25519 } from "@noble/curves/ed25519";
-import { hkdf } from "@noble/hashes/hkdf";
+import { expand, extract, hkdf } from "@noble/hashes/hkdf";
 import { hmac } from "@noble/hashes/hmac";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from "@noble/hashes/utils";
@@ -326,6 +326,53 @@ export function replayedEnvelopes(headers: readonly Pick<EnvelopeHeader, "sender
     last.set(sender, h.counter);
     return false;
   });
+}
+
+// --- HPKE's base mode ----------------------------------------------------------------------------------------------------
+//
+// RFC 9180's base mode, single-shot (sections 4, 5.1 and 6.1), for the one suite of `messaging-encryption.md` 2.3: KEM 0x0020
+// DHKEM(X25519, HKDF-SHA256), KDF 0x0001 HKDF-SHA256, AEAD 0x0003 ChaCha20Poly1305. Built on the same `@noble` primitives and
+// checked against the RFC's vectors for this suite (A.2.1), as the services' `protocol` crate is. The ephemeral key comes from
+// 32 random bytes through `DeriveKeyPair` (7.1.3), so that a test's fixed randomness gives the RFC's `enc`.
+
+const EMPTY = new Uint8Array(0);
+const HPKE_V1 = text("HPKE-v1");
+const KEM_SUITE = concatBytes(text("KEM"), Uint8Array.of(0x00, 0x20));
+const HPKE_SUITE = concatBytes(text("HPKE"), Uint8Array.of(0x00, 0x20, 0x00, 0x01, 0x00, 0x03));
+/** HPKE's `enc` (the ephemeral public key), ChaCha20Poly1305's nonce in HPKE. */
+export const HPKE_ENC_BYTES = 32;
+const HPKE_NONCE_BYTES = 12;
+
+const labeledExtract = (suite: Uint8Array, salt: Uint8Array, label: string, ikm: Uint8Array) => extract(sha256, concatBytes(HPKE_V1, suite, text(label), ikm), salt);
+const labeledExpand = (suite: Uint8Array, prk: Uint8Array, label: string, info: Uint8Array, length: number) =>
+  expand(sha256, prk, concatBytes(Uint8Array.of(length >> 8, length & 0xff), HPKE_V1, suite, text(label), info), length);
+
+/** DHKEM's shared secret: `ExtractAndExpand(DH(sk, pk), enc || pkR)`; a public key of small order throws. */
+function kemShared(secretKey: Uint8Array, theirs: Uint8Array, enc: Uint8Array, recipient: Uint8Array): Uint8Array {
+  const prk = labeledExtract(KEM_SUITE, EMPTY, "eae_prk", sharedSecret(secretKey, theirs));
+  return labeledExpand(KEM_SUITE, prk, "shared_secret", concatBytes(enc, recipient), E2E_KEY_BYTES);
+}
+
+/** The base mode's key schedule: the AEAD of the sequence number 0, the only one sealed. */
+function hpkeAead(shared: Uint8Array, info: Uint8Array, aad: Uint8Array) {
+  const context = concatBytes(Uint8Array.of(0), labeledExtract(HPKE_SUITE, EMPTY, "psk_id_hash", EMPTY), labeledExtract(HPKE_SUITE, EMPTY, "info_hash", info));
+  const secret = labeledExtract(HPKE_SUITE, shared, "secret", EMPTY);
+  const key = labeledExpand(HPKE_SUITE, secret, "key", context, E2E_KEY_BYTES);
+  return chacha20poly1305(key, labeledExpand(HPKE_SUITE, secret, "base_nonce", context, HPKE_NONCE_BYTES), aad);
+}
+
+/** `SealBase(pkR, info, aad, pt)`: `enc` and the ciphertext (the plaintext and a 16-byte tag). */
+export function hpkeSealBase(recipient: Uint8Array, info: Uint8Array, aad: Uint8Array, plaintext: Uint8Array, random: RandomBytes = defaultRandom): { enc: Uint8Array; ciphertext: Uint8Array } {
+  const ikm = random(E2E_KEY_BYTES);
+  const secretKey = labeledExpand(KEM_SUITE, labeledExtract(KEM_SUITE, EMPTY, "dkp_prk", ikm), "sk", EMPTY, E2E_KEY_BYTES);
+  const enc = x25519.getPublicKey(secretKey);
+  return { enc, ciphertext: hpkeAead(kemShared(secretKey, recipient, enc, recipient), info, aad).encrypt(plaintext) };
+}
+
+/** `OpenBase(enc, skR, info, aad, ct)`: the plaintext; throws on a wrong key, a changed `enc`, ciphertext or `aad`. */
+export function hpkeOpenBase(enc: Uint8Array, secretKey: Uint8Array, info: Uint8Array, aad: Uint8Array, ciphertext: Uint8Array): Uint8Array {
+  if (enc.length !== HPKE_ENC_BYTES) throw new Error("e2e: an enc is 32 bytes");
+  return hpkeAead(kemShared(secretKey, enc, enc, x25519.getPublicKey(secretKey)), info, aad).decrypt(ciphertext);
 }
 
 // --- The guild's epochs ------------------------------------------------------------------------------------------------

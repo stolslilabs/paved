@@ -1,7 +1,8 @@
 // The encryption vectors shared with the services' `protocol` crate (#1220, part 1): `services/fixtures/e2e.json`, read by
 // the crate's `tests/e2e.rs` and by `__tests__/e2e-vectors.test.ts` here. Each private conversation's key from both sides,
 // each sealed message from its fixed randomness (the franking key, then the nonce) with its associated data, ciphertext,
-// commitment and `sealed` hash, and a report's proof: the signed `Message` of an envelope with its revealed text. Run
+// commitment and `sealed` hash, and a report's proof: the signed `Message` of an envelope with its revealed text. Part 2:
+// RFC 9180's vector of the key wraps' HPKE suite (A.2.1), copied from the RFC. Run
 // `bun run generate:e2e` in `packages/game-core`; the game-core test fails while the file is out of date. The keys are
 // labelled test keys (`labelledKeyPair`), printed on purpose: never a player's.
 
@@ -123,6 +124,18 @@ function report(env: ReturnType<typeof envelopes>[number]) {
   };
 }
 
+/** RFC 9180's vector of the suite (A.2.1, base mode, sequence number 0), as the RFC prints it. */
+const HPKE_RFC = {
+  info: "4f6465206f6e2061204772656369616e2055726e",
+  ikmE: "909a9b35d3dc4713a5e72a4da274b55d3d3821a37e5d099e74a647db583a904b",
+  skRm: "8057991eef8f1f1af18f4a9491d16a1ce333f695d4db8e38da75975c4478e0fb",
+  pkRm: "4310ee97d88cc1f088a5576c77ab0cf5c3ac797f3d95139c6c84b5429c59662a",
+  enc: "1afa08d3dec047a643885163f1180476fa7ddb54c6a8029ea33f95796bf2ac4a",
+  aad: "436f756e742d30",
+  pt: "4265617574792069732074727574682c20747275746820626561757479",
+  ct: "1c5250d8034ec2b784ba2cfd69dbdb8af406cfe3ff938e131f0def8c8b60b4db21993c62ce81883d2dd1b51a28",
+};
+
 export function vectors() {
   const all = envelopes();
   return {
@@ -137,6 +150,7 @@ export function vectors() {
     conversations: conversations(),
     envelopes: all,
     reports: [report(all[1]!), report(all[3]!)],
+    hpke: HPKE_RFC,
   };
 }
 
