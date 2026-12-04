@@ -3,8 +3,6 @@
 //! in one transaction. A block ends both follows; it is private, not signed, and never shown to the blocked player. The
 //! other writes (unfollow, remove a follower, unblock) are never refused; a no-op is answered as a change.
 
-use std::sync::atomic::Ordering;
-
 use axum::extract::State;
 use axum::http::StatusCode;
 use paved_protocol::wire::players::{FollowRequest, TargetRequest};
@@ -122,7 +120,6 @@ impl Store {
                 params![a, b, sql(at)],
             )?;
             tx.commit()?;
-            self.blocks_changed.fetch_add(1, Ordering::SeqCst);
             Ok(Ok(ended + added > 0))
         })
     }
@@ -142,9 +139,7 @@ impl Store {
     /// `blocker` unblocks `blocked`; the follows the block ended stay ended.
     pub fn unblock(&self, blocker: Felt, blocked: Felt) -> store::Result<Written> {
         let delete = "DELETE FROM blocks WHERE blocker = ?1 AND blocked = ?2";
-        let undone = self.undo(delete, blocker, blocked);
-        self.blocks_changed.fetch_add(1, Ordering::SeqCst);
-        undone
+        self.undo(delete, blocker, blocked)
     }
 }
 

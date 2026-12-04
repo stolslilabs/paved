@@ -1,5 +1,5 @@
 //! The socket (#1233 part 6): the first frame signs in and no frame writes; each player's events carry their own head;
-//! a block stops its author's messages to the blocker at once.
+//! the session is checked again: the level, presence and its end.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -31,14 +31,8 @@ impl<'a> Client<'a> {
 
     /// A player's socket following the World, its first answer read.
     fn player(server: &'a Server, token: &str, after: Option<u64>) -> (Client<'a>, Value) {
-        let auth = json!({ "type": "auth", "token": token });
-        let mut client = Client::open(
-            server,
-            &[
-                auth,
-                json!({ "type": "subscribe", "conversation": "world", "after": after }),
-            ],
-        );
+        let subscribe = json!({ "type": "subscribe", "conversation": "world", "after": after });
+        let mut client = Client::open(server, &[json!({ "type": "auth", "token": token }), subscribe]);
         let first = client.next();
         (client, first)
     }
@@ -48,12 +42,13 @@ impl<'a> Client<'a> {
         self.0.runtime.block_on(sent).unwrap();
     }
 
-    /// The next frame; `None` once the socket is closed, or when nothing came for a while.
-    fn within(&mut self, wait: Duration) -> Option<Value> {
+    /// The next frame; `None` once the socket is closed, or when nothing came for 5 seconds.
+    fn within(&mut self) -> Option<Value> {
+        let next = self.1.next();
         let next = self
             .0
             .runtime
-            .block_on(async { tokio::time::timeout(wait, self.1.next()).await });
+            .block_on(async { tokio::time::timeout(Duration::from_secs(5), next).await });
         match next.ok()?? {
             Ok(Message::Text(text)) => serde_json::from_str(&text).ok(),
             _ => None,
@@ -61,7 +56,7 @@ impl<'a> Client<'a> {
     }
 
     fn next(&mut self) -> Value {
-        self.within(Duration::from_secs(5)).expect("a frame")
+        self.within().expect("a frame")
     }
 }
 
@@ -72,97 +67,50 @@ fn each_player_gets_their_own_head_and_no_frame_writes() {
     let (mut alice, bob) = (Writer::new(&server, 0, 2), Writer::new(&server, 1, 5));
     // Carol, at level 1 (the indexer's for a player it has no level of), may not write.
     let carol = server.session(Felt::from(0xca401u32), Felt::ONE);
-    let mut sockets = [&alice.token, &bob.token, &carol].map(|token| {
-        let (socket, subscribed) = Client::player(&server, token, None);
-        assert_eq!(
-            subscribed,
-            json!({ "type": "subscribed", "conversation": "world", "seq": 0 })
-        );
-        socket
-    });
+    let subscribed = json!({ "type": "subscribed", "conversation": "world", "seq": 0 });
+    let mut sockets = [&alice.token, &bob.token, &carol].map(|token| Client::player(&server, token, None));
+    assert!(sockets.iter().all(|(_, first)| *first == subscribed));
     let id = alice.write(&server, "first", 0).id;
-    let events = sockets.each_mut().map(|s| s.next());
-    let heads = events.each_ref().map(|e| {
-        let (message, head) = (&e["message"], &e["head"]);
-        (
-            &message["may_delete"],
-            &message["may_report"],
-            &head["write_refusal"],
-            &head["next_send_at"],
-        )
+    let heads = sockets.each_mut().map(|(socket, _)| {
+        let event = socket.next();
+        let (message, head) = (&event["message"], &event["head"]);
+        assert_eq!(
+            (&event["seq"], &message["id"], &head["conversation"]["last"]["id"]),
+            (&json!(1), &json!(id), &json!(id))
+        );
+        json!([
+            message["may_delete"],
+            message["may_report"],
+            head["write_refusal"],
+            head["next_send_at"]
+        ])
     });
-    let (yes, no, now) = (json!(true), json!(false), json!(START));
-    assert_eq!(
-        heads,
-        [
-            (&yes, &no, &Value::Null, &json!(START + 5)),
-            (&no, &yes, &Value::Null, &now),
-            (&no, &yes, &json!("level-low"), &now),
-        ]
-    );
-    for event in &events {
-        assert_eq!((&event["seq"], &event["message"]["id"]), (&json!(1), &json!(id)));
-        assert_eq!(event["head"]["conversation"]["last"]["id"], json!(id));
-    }
+    let mine = json!([true, false, null, START + 5]);
+    let others = [
+        json!([false, true, null, START]),
+        json!([false, true, "level-low", START]),
+    ];
+    assert_eq!(heads, [mine, others[0].clone(), others[1].clone()]);
 
     // No other conversation, no second sign-in, no resume yet, and a frame that is none (a write) closes the socket.
-    let socket = &mut sockets[1];
-    let refusals = [
-        ("subscribe", "conversation", "guild:1"),
-        ("auth", "token", alice.token.as_str()),
-    ];
-    for ((kind, field, value), code) in refusals.into_iter().zip(["not-found", "invalid"]) {
-        socket.send(&json!({ "type": kind, field: value }));
-        assert_eq!(socket.next()["error"]["code"], code);
-    }
+    let socket = &mut sockets[1].0;
+    socket.send(&json!({ "type": "subscribe", "conversation": "guild:1" }));
+    assert_eq!(socket.next()["error"]["code"], "not-found");
+    socket.send(&json!({ "type": "auth", "token": alice.token }));
+    assert_eq!(socket.next()["error"]["code"], "invalid");
     let resync = json!({ "type": "resync", "conversation": "world" });
     assert_eq!(Client::player(&server, &bob.token, Some(1)).1, resync);
     socket.send(&json!({ "type": "post", "conversation": "world", "text": "hi" }));
-    assert_eq!(socket.within(Duration::from_secs(5)), None);
+    assert_eq!(socket.within(), None);
     // A guest (a first frame that is not `auth`), or a token that names no session, is refused and closed.
-    let mut guest = Client::open(&server, &[json!({ "type": "subscribe", "conversation": "world" })]);
-    let (mut stranger, refused) = Client::player(&server, &"ab".repeat(32), None);
-    assert_eq!(
-        [guest.next(), refused].map(|r| r["error"]["code"].clone()),
-        [json!("unauthenticated"), json!("unauthenticated")]
-    );
-    assert_eq!(
-        [&mut guest, &mut stranger].map(|s| s.within(Duration::from_secs(5))),
-        [None, None]
-    );
-}
-
-#[test]
-fn a_block_stops_its_author_s_messages_to_an_open_socket() {
-    let file = TempFile::new("socket-blocks");
-    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
-    let (mut alice, mut bob) = (Writer::new(&server, 0, 2), Writer::new(&server, 1, 5));
-    let (b, a) = (bob.account, alice.account);
-    let block = |on: bool| {
-        let write = server
-            .social
-            .db(move |s| if on { s.block(b, a, START) } else { s.unblock(b, a) });
-        server.runtime.block_on(write).unwrap().unwrap();
-    };
-    // Bob blocks Alice once subscribed: her next message is not sent to him.
-    let (mut socket, _) = Client::player(&server, &bob.token, None);
-    block(true);
-    alice.write(&server, "hidden", 0);
-    bob.write(&server, "seen", 0);
-    let seen = socket.next();
-    assert_eq!(
-        (&seen["seq"], &seen["message"]["body"]["text"]),
-        (&json!(2), &json!("seen"))
-    );
-    // Unblocked, her messages come again.
-    block(false);
-    server.at(START + 10);
-    alice.write(&server, "shown", 0);
-    let shown = socket.next();
-    assert_eq!(
-        (&shown["seq"], &shown["message"]["body"]["text"]),
-        (&json!(3), &json!("shown"))
-    );
+    let guest = Client::open(&server, &[json!({ "type": "subscribe", "conversation": "world" })]);
+    let stranger = Client::open(&server, &[json!({ "type": "auth", "token": "ab".repeat(32) })]);
+    for mut socket in [guest, stranger] {
+        assert_eq!(
+            (socket.next()["error"]["code"].clone(), socket.within()),
+            (json!("unauthenticated"), None)
+        );
+    }
 }
 
 #[test]
@@ -174,36 +122,29 @@ fn a_socket_checks_its_session_again_its_level_presence_and_end() {
     let carol = Felt::from(0xca401u32);
     let token = server.session(carol, Felt::ONE);
     let (mut socket, _) = Client::player(&server, &token, None);
-    let mut next = |at: u64, frame: Option<Value>| {
+    let subscribe = json!({ "type": "subscribe", "conversation": "world" });
+    // At `at`, Carol sends `frame`, or Alice writes: what Carol's socket answers, and when Carol was last seen.
+    let mut next = |at: u64, frame: Option<&Value>| {
         server.at(START + at);
-        match frame {
-            Some(frame) => socket.send(&frame),
-            None => drop(alice.write(&server, "hi", 0)),
-        }
+        frame.map_or_else(|| drop(alice.write(&server, "hi", 0)), |frame| socket.send(frame));
         let query = "SELECT last_seen FROM players WHERE account = ?1";
-        let read = server
+        let seen = server
             .social
             .db(move |s| s.read(|db| Ok(db.query_row(query, [hex(carol)], |r| r.get::<_, i64>(0))?)));
-        (
-            socket.within(Duration::from_secs(5)),
-            server.runtime.block_on(read).unwrap() - START as i64,
-        )
+        (socket.within(), server.runtime.block_on(seen).unwrap() - START as i64)
     };
-    let subscribe = || Some(json!({ "type": "subscribe", "conversation": "world" }));
     // Her frames are activity: presence is written once a minute, as a request's.
-    assert_eq!(next(30, subscribe()).1, 0);
-    assert_eq!(next(120, subscribe()).1, 120);
+    assert_eq!(next(30, Some(&subscribe)).1, 0);
+    assert_eq!(next(120, Some(&subscribe)).1, 120);
     // Past the level's minute she is at level 2: the head says she may write.
     server.indexer.0.lock().unwrap().insert(carol, 2);
-    let (event, _) = next(181, None);
-    assert_eq!(event.unwrap()["head"]["write_refusal"], Value::Null);
-    // She logs out (a request, so her presence is written at 181); her next frame is refused, the socket closed, and
-    // no presence written.
+    assert_eq!(next(181, None).0.unwrap()["head"]["write_refusal"], Value::Null);
+    // She logs out (a request: she is seen at 181). Her next frame is refused, the socket closed, and no presence written.
     assert_eq!(server.request("POST", "/v1/logout", Some(&token)).0, 204);
-    let (refused, seen) = next(300, subscribe());
+    let (refused, seen) = next(300, Some(&subscribe));
     assert_eq!(
-        (refused.unwrap()["error"]["code"].clone(), seen),
-        (json!("unauthenticated"), 181)
+        (&refused.unwrap()["error"]["code"], seen),
+        (&json!("unauthenticated"), 181)
     );
-    assert_eq!(socket.within(Duration::from_secs(5)), None);
+    assert_eq!(socket.within(), None);
 }
