@@ -54,6 +54,15 @@ export default defineConfig(({ command, mode }) => {
                 priority: 20,
                 includeDependenciesRecursively: false,
               },
+              // The scheme of before #1220 (game-core's `social/e2e.js` and what only it reads of `@noble`), for a chat stored then
+              // alone (`src/data/mock/chat-legacy.ts`): a chunk of its own, never with the engine. What it shares with the engine
+              // (SHA-256, HMAC) stays there.
+              {
+                name: "e2e-legacy",
+                test: /[\\/](game-core[\\/]dist[\\/]social[\\/]e2e\.js|@noble[\\/]ciphers[\\/]|@noble[\\/]curves[\\/](esm[\\/])?(ed25519|abstract[\\/](edwards|montgomery|hash-to-curve))\.js|@noble[\\/]hashes[\\/](esm[\\/])?(hkdf|sha512)\.js)/,
+                priority: 20,
+                includeDependenciesRecursively: false,
+              },
               {
                 name: "engine",
                 test: /[\\/](game-core[\\/]dist[\\/](?!format\.js|index\.js|constants\.js|sessions[\\/](storage|index)\.js)|@scure|@noble)/,

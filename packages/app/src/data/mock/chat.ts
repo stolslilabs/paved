@@ -51,6 +51,7 @@ import {
 } from "@paved/game-core";
 import { bytesToHex, encryption, hexToBytes, type Envelope, type EpochMember, type EpochRecord, type MessagingKeyPair, type PublicMessagingKey } from "../encryption";
 import { ChatRefusedError, type ChatAuthor, type ChatEncryption, type ChatMessage, type ChatReplyTarget, type ChatOverview, type ChatPage, type ChatPageHead, type ChatWriteRefusal, type ConversationSummary, type GuildAnnouncement, type GuildLogEntry, type PublicProfile } from "../social-source";
+import { legacyChat, type LegacyEpochRecord } from "./chat-legacy";
 import { CHAT_FILTER_WORDS, GUILD_LINES, REPLY_LINES, REQUEST_LINES, WORLD_LINES } from "./chat-lines";
 import { community, communityMember } from "./community";
 import type { GuildPeople, GuildWorld, StoredGuild, StoredLogEntry } from "./guilds";
@@ -199,17 +200,16 @@ export interface StoredChatV1 extends Omit<StoredChat, "version" | "messages" | 
   reports: { reporter: string; conversation: ConversationId; message: string; author: string; text: string; reason: ChatReportReason; at: number }[];
 }
 
-/** An epoch as versions 2 and 3 stored it: wrapped before HPKE (a wrap with an `ephemeral` key, no key commitment), or as today. */
-export type StoredEpochV3 = EpochRecord | (Omit<EpochRecord, "wraps" | "keyCommitment"> & { wraps: Record<string, { ephemeral: string; version: number; ciphertext: string }> });
+/**
+ * The chat as version 2 stored it: sealed with the scheme of before #1220 (`legacyConversationKey`, `openLegacy`). Opened and
+ * sealed again in place on load (`settleChat`), with the scheme's code loaded for it alone (`chat-legacy.ts`).
+ */
+export type StoredChatV2 = Omit<StoredChat, "version" | "epochs"> & { version: 2; epochs: Record<ConversationId, (EpochRecord | LegacyEpochRecord)[]> };
 
 /**
- * The chat as version 2 stored it: sealed with the scheme of before #1220. Its envelopes and its epochs wrapped before HPKE no
- * longer open (#1221: the app seals and opens with the services' crate only, which never carried the scheme of before): on load
- * they read as unreadable, and each guild starts a new epoch (`settleChat`).
+ * The chat as version 3 stored it: its guilds' epochs wrapped before HPKE (`LegacyEpochRecord`, #1220 part 2). Wrapped again in
+ * place on load (`settleChat`).
  */
-export type StoredChatV2 = Omit<StoredChat, "version" | "epochs"> & { version: 2; epochs: Record<ConversationId, StoredEpochV3[]> };
-
-/** The chat as version 3 stored it: its guilds' epochs wrapped before HPKE (#1220 part 2). As version 2's, they no longer open. */
 export type StoredChatV3 = Omit<StoredChatV2, "version"> & { version: 3 };
 
 /** A stored chat of any version. */
@@ -481,15 +481,59 @@ function upgradeChat(old: StoredChatV1, w: ChatWorld): StoredChat {
 }
 
 /**
- * Version 2's or 3's chat as version 4 (#1221): each epoch wrapped before HPKE keeps its number with no wrap, so that its
- * messages read as unreadable and the guild's next epoch starts at once; the rest is kept, a version 2 envelope included (it no
- * longer opens). The reports keep what they revealed and the check made then.
+ * Version 3's chat, its guilds' epochs wrapped again in place (#1220 part 2): each one wrapped before HPKE opened with the ring
+ * of a member it covers and wrapped again with HPKE for the same members and keys, with its key's commitment, so that its
+ * messages open as before. One that no ring here opens keeps its number with no wrap: it read as unreadable before too.
  */
-function dropLegacy(old: StoredChatV2 | StoredChatV3): StoredChat {
+function rewrapEpochs(old: StoredChatV3, w: ChatWorld): StoredChat {
   const next = structuredClone(old);
-  const legacy = (r: StoredEpochV3) => Object.values(r.wraps).some((w) => "ephemeral" in w);
-  const epochs = Object.fromEntries(Object.entries(next.epochs).map(([id, list]) => [id, list.map((r): EpochRecord => (legacy(r) ? { ...r, wraps: {}, keyCommitment: "" } : (r as EpochRecord)))]));
+  const epochs: StoredChat["epochs"] = {};
+  for (const [id, list] of Object.entries(next.epochs)) {
+    epochs[id] = list.map((record) => {
+      if (!legacyChat().isLegacyEpoch(record)) return record;
+      const key = record.members.map((p) => legacyChat().openLegacyEpoch(record, p, ringOf(next, w, p))).find((k) => k !== null);
+      return key ? legacyChat().rewrapEpoch(record, key) : { ...record, wraps: {}, keyCommitment: "" };
+    });
+  }
   return { ...next, version: 4, epochs };
+}
+
+/**
+ * Version 2's chat, sealed again in place (#1220): each private or guild envelope opened with the scheme of before #1220 and
+ * sealed with the current one, under the same header (its counter and reply kept). One that does not open (a key no longer
+ * held here) is kept as it was: it read as unreadable before too. The reports keep what they revealed and the check made then.
+ */
+function resealChat(old: StoredChatV2, w: ChatWorld): StoredChat {
+  const next = rewrapEpochs({ ...old, version: 3 }, w);
+  const keysOf = (id: ConversationId, c: Conversation, h: Envelope["header"]): [Uint8Array, Uint8Array] | null => {
+    if (c.kind === "private" && "versions" in h) {
+      const [first, second] = c.players;
+      const mine = pairAt(next, w, first, h.versions[0]);
+      const theirs = pairAt(next, w, second, h.versions[1]);
+      const now = privateKeyFor(next, w, id, first, h.versions);
+      return mine && theirs && now ? [legacyChat().legacyConversationKey(id, first, mine, encryption().publicOf(theirs)), now] : null;
+    }
+    const record = c.kind === "guild" && "epoch" in h ? next.epochs[id]?.find((e) => e.epoch === h.epoch) : undefined;
+    const epochKey = record && epochKeyOfAny(next, w, record);
+    if (!epochKey || !("epoch" in h)) return null;
+    const k = encryption().guildMessageKey(epochKey, id, h.epoch);
+    return [k, k];
+  };
+  for (const [id, list] of Object.entries(next.messages)) {
+    const c = parseConversation(id);
+    if (!c || c.kind === "world") continue;
+    next.messages[id] = list.map((m) => {
+      if (!m.sealed) return m;
+      try {
+        const keys = keysOf(id, c, m.sealed.header);
+        const opened = keys && legacyChat().openLegacy(keys[0], m.sealed);
+        return keys && opened ? { ...m, sealed: encryption().seal(keys[1], m.sealed.header, opened.text) } : m;
+      } catch {
+        return m;
+      }
+    });
+  }
+  return next;
 }
 
 // --- Draws -----------------------------------------------------------------------------------------------------------
@@ -749,7 +793,7 @@ function sealedBy(chat: StoredChat, w: ChatWorld, id: ConversationId, m: StoredC
 export function settleChat(chat: AnyStoredChat, w: ChatWorld, player: string | null = null): { chat: StoredChat; changed: boolean } {
   let changed = chat.version !== 4;
   const next: StoredChat =
-    chat.version === 1 ? upgradeChat(chat, w) : chat.version === 4 ? structuredClone(chat) : dropLegacy(chat);
+    chat.version === 1 ? upgradeChat(chat, w) : chat.version === 2 ? resealChat(chat, w) : chat.version === 3 ? rewrapEpochs(chat, w) : structuredClone(chat);
   if (player !== null && ensureKey(next, w, player)) changed = true;
   if (settleEpochs(next, w)) changed = true;
   for (const id of Object.keys(next.messages)) {
