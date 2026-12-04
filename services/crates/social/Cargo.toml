@@ -19,5 +19,7 @@ tracing.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+# The indexer's API, read for a player's level (`services.md` 4).
+reqwest.workspace = true
 # The session tokens' randomness, from the system (already in the tree through ring).
 getrandom = { version = "0.2.17", default-features = false, features = ["std"] }

@@ -2,11 +2,12 @@
 //! socket. This crate ships the routes the binary mounts under `/v1`. S1's frame (#1231): the database and its
 //! migrations, the sessions and the bearer authentication, the rate limits' mechanism, `GET /v1/config` and the
 //! refusals; then the login by a signed challenge (part 2); the follows and the blocks (S2, #1232), and the World's rules
-//! (S3, #1233).
+//! (S3, #1233), its levels and word list first.
 
 pub mod accounts;
 pub mod auth;
 pub mod follows;
+pub mod levels;
 pub mod limits;
 pub mod login;
 pub mod refusal;
@@ -14,14 +15,16 @@ pub mod rules;
 pub mod store;
 pub mod world;
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Router, extract::State};
+use paved_protocol::Felt;
 use paved_protocol::wire::social::ErrorCode;
 
 pub use auth::Player;
@@ -29,6 +32,7 @@ use limits::Limits;
 pub use login::LoginSetup;
 use refusal::{Refusal, json};
 use store::Store;
+pub use world::WorldSetup;
 
 /// The seconds since the Unix epoch.
 type Clock = dyn Fn() -> u64 + Send + Sync;
@@ -43,6 +47,9 @@ struct Inner {
     store: Store,
     limits: Limits,
     login: LoginSetup,
+    world: WorldSetup,
+    /// The levels read from the indexer, with when (`levels::LEVEL_KEPT_S`).
+    levels: Mutex<HashMap<Felt, (u64, u64)>>,
     clock: Box<Clock>,
 }
 
@@ -54,18 +61,26 @@ fn system_now() -> u64 {
 }
 
 impl Social {
-    /// The service on the database file at `path`, migrated to this build's version, its logins checked against `login`.
-    pub fn open(path: impl AsRef<Path>, login: LoginSetup) -> store::Result<Social> {
-        Ok(Social::new(Store::open(path)?, login, system_now))
+    /// The service on the database file at `path`, migrated to this build's version, its logins checked against `login`, the World's
+    /// levels and words from `world`.
+    pub fn open(path: impl AsRef<Path>, login: LoginSetup, world: WorldSetup) -> store::Result<Social> {
+        Ok(Social::new(Store::open(path)?, login, world, system_now))
     }
 
     /// The service on `store`, its time read from `clock` (the tests').
-    pub fn new(store: Store, login: LoginSetup, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Social {
+    pub fn new(
+        store: Store,
+        login: LoginSetup,
+        world: WorldSetup,
+        clock: impl Fn() -> u64 + Send + Sync + 'static,
+    ) -> Social {
         Social {
             inner: Arc::new(Inner {
                 store,
                 limits: Limits::default(),
                 login,
+                world,
+                levels: Mutex::default(),
                 clock: Box::new(clock),
             }),
         }
@@ -104,6 +119,7 @@ pub fn routes(social: Social) -> Router {
         .route("/logout", post(logout))
         .route("/me/follow", post(follows::follow))
         .route("/me/block", post(follows::block))
+        .route("/words", get(world::words))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(social)
@@ -113,8 +129,9 @@ async fn health() -> Response {
     json(StatusCode::OK, r#"{"status":"ok","role":"social"}"#.into())
 }
 
-async fn config() -> Result<Response, Refusal> {
-    let body = serde_json::to_string(&rules::config()).map_err(|e| Refusal::internal(&e))?;
+async fn config(State(social): State<Social>) -> Result<Response, Refusal> {
+    let body =
+        serde_json::to_string(&rules::config(social.inner.world.version())).map_err(|e| Refusal::internal(&e))?;
     Ok(json(StatusCode::OK, body))
 }
 
