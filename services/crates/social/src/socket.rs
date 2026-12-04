@@ -12,6 +12,7 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
+use paved_protocol::Felt;
 use paved_protocol::wire::chat::{ChatHead, ChatKind, ChatRow, ConversationSummary};
 use paved_protocol::wire::social::{ClientFrame, ErrorCode, ServerFrame};
 use tokio::sync::broadcast::{self, Receiver, error::RecvError};
@@ -19,6 +20,7 @@ use tokio::time::timeout;
 
 use crate::Social;
 use crate::events;
+use crate::levels::LEVEL_KEPT_S;
 use crate::refusal::Refusal;
 use crate::rules::CHAT_WORLD_MIN_LEVEL;
 use crate::store::hex;
@@ -60,12 +62,15 @@ pub async fn socket(State(social): State<Social>, upgrade: WebSocketUpgrade) -> 
     })
 }
 
-/// One socket's reader: who, their head's own parts, the authors they block (read at the store's block count kept),
-/// and the broadcast with the last `seq` sent while they follow.
+/// One socket's reader: who, their head's own parts (the write refusal by their level, read at `level_at` and again
+/// once older than `LEVEL_KEPT_S`), the authors they block (read at the store's block count kept), and the broadcast
+/// with the last `seq` sent while they follow.
 struct Reader {
     social: Social,
+    account: Felt,
     me: String,
     write_refusal: Option<ErrorCode>,
+    level_at: u64,
     next_send_at: u64,
     blocked: (HashSet<String>, u64),
     followed: Option<(Receiver<Arc<Event>>, u64)>,
@@ -74,7 +79,7 @@ struct Reader {
 async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
     let first = timeout(WAIT, read(&mut ws)).await.map_err(|_| "no first frame")??;
     let player = match first {
-        ClientFrame::Auth { token } => social.player(&token).await,
+        Some(ClientFrame::Auth { token }) => social.player(&token).await,
         _ => Err(Refusal::new(ErrorCode::Unauthenticated, "the first frame is auth")),
     };
     let player = match player {
@@ -85,23 +90,23 @@ async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
                 .and(Err("refused"));
         }
     };
-    let write_refusal = match social.level(player.account).await {
-        Ok(level) => (level < u64::from(CHAT_WORLD_MIN_LEVEL)).then_some(ErrorCode::LevelLow),
-        Err(refusal) => Some(refusal.0.code),
-    };
-    let (me, now) = (hex(player.account), social.now());
+    let (account, me, now) = (player.account, hex(player.account), social.now());
     let owned = me.clone();
     let sent = social.db(move |s| s.read(|db| Ok(world::sent(db, &owned)?))).await;
     let next_send_at = sent.map_or(0, |sent| world::next_send_at(&sent, now));
     let (blocked, followed) = ((HashSet::new(), 0), None);
+    let (write_refusal, level_at) = (None, 0);
     let mut reader = Reader {
         social,
+        account,
         me,
         write_refusal,
+        level_at,
         next_send_at,
         blocked,
         followed,
     };
+    reader.level().await;
     loop {
         let event = async {
             match &mut reader.followed {
@@ -110,7 +115,16 @@ async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
             }
         };
         tokio::select! {
-            frame = read(&mut ws) => reader.handle(&mut ws, frame?).await?,
+            frame = read(&mut ws) => {
+                // Any frame of the player's, a ping included, is activity (`services.md` 8.1).
+                let frame = frame?;
+                if let Err(refusal) = reader.social.seen(account).await {
+                    tracing::warn!(error = ?refusal.0.code, "presence not written");
+                }
+                if let Some(frame) = frame {
+                    reader.handle(&mut ws, frame).await?;
+                }
+            }
             event = event => match event {
                 Ok(event) => reader.forward(&mut ws, &event).await?,
                 Err(RecvError::Lagged(_)) => return Err("a slow reader"),
@@ -120,14 +134,12 @@ async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
     }
 }
 
-/// The client's next frame (a ping or a pong is the socket's own, and skipped).
-async fn read(ws: &mut WebSocket) -> Result<ClientFrame, &'static str> {
-    loop {
-        match ws.recv().await {
-            Some(Ok(Message::Text(text))) => return serde_json::from_str(&text).map_err(|_| "not a frame"),
-            Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-            _ => return Err("gone"),
-        }
+/// The client's next frame; `None` for a ping or a pong (the socket's own).
+async fn read(ws: &mut WebSocket) -> Result<Option<ClientFrame>, &'static str> {
+    match ws.recv().await {
+        Some(Ok(Message::Text(text))) => serde_json::from_str(&text).map(Some).map_err(|_| "not a frame"),
+        Some(Ok(Message::Ping(_) | Message::Pong(_))) => Ok(None),
+        _ => Err("gone"),
     }
 }
 
@@ -138,6 +150,15 @@ async fn send(ws: &mut WebSocket, frame: &ServerFrame) -> Result<(), &'static st
 }
 
 impl Reader {
+    /// Reads the player's level again: their write refusal.
+    async fn level(&mut self) {
+        self.write_refusal = match self.social.level(self.account).await {
+            Ok(level) => (level < u64::from(CHAT_WORLD_MIN_LEVEL)).then_some(ErrorCode::LevelLow),
+            Err(refusal) => Some(refusal.0.code),
+        };
+        self.level_at = self.social.now();
+    }
+
     async fn handle(&mut self, ws: &mut WebSocket, frame: ClientFrame) -> Result<(), &'static str> {
         let refused = |code, detail: &str| ServerFrame::Error {
             error: Refusal::new(code, detail).0,
@@ -200,6 +221,9 @@ impl Reader {
         }
         if self.blocked.0.contains(&row.author.address) {
             return Ok(());
+        }
+        if self.social.now() >= self.level_at + LEVEL_KEPT_S {
+            self.level().await;
         }
         if row.author.address == self.me {
             self.next_send_at = *next;

@@ -13,6 +13,7 @@ use std::time::Duration;
 use common::{START, Server, TempFile, Writer};
 use futures_util::{SinkExt, StreamExt};
 use paved_protocol::Felt;
+use paved_social::store::hex;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
@@ -162,4 +163,27 @@ fn a_block_stops_its_author_s_messages_to_an_open_socket() {
         (&shown["seq"], &shown["message"]["body"]["text"]),
         (&json!(3), &json!("shown"))
     );
+}
+
+#[test]
+fn a_socket_reads_its_player_s_level_again_and_keeps_their_presence() {
+    let file = TempFile::new("socket-level");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let mut alice = Writer::new(&server, 0, 2);
+    // Carol, at level 1, signs in; past the level's minute she is at level 2 and may write.
+    let carol = Felt::from(0xca401u32);
+    let (mut socket, _) = Client::player(&server, &server.session(carol, Felt::ONE), None);
+    server.indexer.0.lock().unwrap().insert(carol, 2);
+    server.at(START + 61);
+    alice.write(&server, "up", 0);
+    assert_eq!(socket.next()["head"]["write_refusal"], Value::Null);
+    // Her frames are activity: her presence is written again past the minute.
+    server.at(START + 120);
+    socket.send(&json!({ "type": "subscribe", "conversation": "world" }));
+    assert_eq!(socket.next()["type"], "subscribed");
+    let query = "SELECT last_seen FROM players WHERE account = ?1";
+    let read = server
+        .social
+        .db(move |s| s.read(|db| Ok(db.query_row(query, [hex(carol)], |r| r.get::<_, i64>(0))?)));
+    assert_eq!(server.runtime.block_on(read).unwrap(), START as i64 + 120);
 }
