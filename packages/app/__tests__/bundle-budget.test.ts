@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -12,6 +12,7 @@ const sizes = (over: Partial<Sizes> = {}): Sizes => ({
   firstLoadJs: size(500, 200),
   css: size(50, 10),
   fontAwesome: size(90, 30),
+  encryption: size(120, 50),
   ...over,
 });
 
@@ -58,7 +59,9 @@ describe("reading a build", () => {
     mkdirSync(join(dist, "fontawesome/js"), { recursive: true });
     const put = (file: string, text: string) => writeFileSync(join(dist, file), text);
     put("index.html", '<script type="module" src="/assets/index-AAAAAAAA.js"></script><link rel="stylesheet" href="/assets/index-CCCCCCCC.css">');
-    put("assets/index-AAAAAAAA.js", 'import"./shared-SSSSSSSS.js";const p=import("./home-HHHHHHHH.js");const q=import("./board-BBBBBBBB.js");' + pageNames().map((n) => `import("./${n}-PPPPPPPP.js");`).join(""));
+    put("assets/index-AAAAAAAA.js", 'import"./shared-SSSSSSSS.js";const p=import("./home-HHHHHHHH.js");const q=import("./board-BBBBBBBB.js");const e=import("./protocol-EEEEEEEE.js");' + pageNames().map((n) => `import("./${n}-PPPPPPPP.js");`).join(""));
+    put("assets/protocol-EEEEEEEE.js", "e".repeat(40));
+    put("assets/protocol_bg-WWWWWWWW.wasm", "w".repeat(400));
     put("assets/shared-SSSSSSSS.js", "x".repeat(1000));
     put("assets/home-HHHHHHHH.js", 'import{a}from"./lib-LLLLLLLL.js";' + "h".repeat(500));
     put("assets/lib-LLLLLLLL.js", "l".repeat(200));
@@ -75,6 +78,7 @@ describe("reading a build", () => {
     expect(m.firstLoadJs.raw).toBe(m.entry.raw + 1000 + m.routes.home!.raw + 200);
     expect(m.css.raw).toBe(300);
     expect(m.fontAwesome.raw).toBe(700);
+    expect(m.encryption.raw).toBe(440);
     expect(forbidden(dist)).toEqual([]);
     mkdirSync(join(dist, "fontawesome/source"));
     expect(forbidden(dist)).toHaveLength(1);
@@ -86,7 +90,9 @@ describe("a page without exactly one chunk", () => {
     const dir = mkdtempSync(join(tmpdir(), "budget-"));
     mkdirSync(join(dir, "assets"));
     writeFileSync(join(dir, "index.html"), '<script type="module" src="/assets/index-AAAAAAAA.js"></script>');
-    writeFileSync(join(dir, "assets/index-AAAAAAAA.js"), pageNames().map((n) => `import("./${n}-PPPPPPPP.js");`).join(""));
+    writeFileSync(join(dir, "assets/index-AAAAAAAA.js"), pageNames().map((n) => `import("./${n}-PPPPPPPP.js");`).join("") + 'import("./protocol-EEEEEEEE.js");');
+    writeFileSync(join(dir, "assets/protocol-EEEEEEEE.js"), "e");
+    writeFileSync(join(dir, "assets/protocol_bg-WWWWWWWW.wasm"), "w");
     for (const page of pageNames().filter((p) => !omit.includes(p))) writeFileSync(join(dir, `assets/${page}-PPPPPPPP.js`), "p");
     for (const [file, text] of Object.entries(extra)) writeFileSync(join(dir, "assets", file), text);
     return dir;
@@ -102,12 +108,25 @@ describe("a page without exactly one chunk", () => {
 
   it("fails, naming the chunks, when two are loaded with import()", () => {
     const d = dist({ "board-QQQQQQQQ.js": "q" });
-    writeFileSync(join(d, "assets/index-AAAAAAAA.js"), pageNames().map((n) => `import("./${n}-PPPPPPPP.js");`).join("") + 'import("./board-QQQQQQQQ.js");');
+    writeFileSync(join(d, "assets/index-AAAAAAAA.js"), pageNames().map((n) => `import("./${n}-PPPPPPPP.js");`).join("") + 'import("./board-QQQQQQQQ.js");import("./protocol-EEEEEEEE.js");');
     expect(() => measureDist(d, "home")).toThrow(/page "board".*found 2 \(board-PPPPPPPP\.js, board-QQQQQQQQ\.js\)/);
   });
 
   it("measures when each page has one", () => {
     expect(measureDist(dist({}), "home").largestRoute.raw).toBe(1);
+  });
+
+  it("fails when the encryption's chunk is missing, has no WebAssembly, or is in the first load of / (#1221)", () => {
+    const d = dist({});
+    writeFileSync(join(d, "assets/index-AAAAAAAA.js"), pageNames().map((n) => `import("./${n}-PPPPPPPP.js");`).join(""));
+    expect(() => measureDist(d, "home")).toThrow(/encryption "protocol" must have exactly one chunk.*found 0/);
+    const e = dist({});
+    rmSync(join(e, "assets/protocol_bg-WWWWWWWW.wasm"));
+    expect(() => measureDist(e, "home")).toThrow(/exactly one protocol_bg-<hash>\.wasm, found 0/);
+    const f = dist({});
+    writeFileSync(join(f, "assets/home-PPPPPPPP.js"), 'import"./protocol-EEEEEEEE.js";');
+    writeFileSync(join(f, "assets/board-PPPPPPPP.js"), 'import("./protocol-EEEEEEEE.js");');
+    expect(() => measureDist(f, "home")).toThrow(/protocol-EEEEEEEE\.js is in the first load of \//);
   });
 });
 

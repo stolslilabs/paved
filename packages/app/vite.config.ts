@@ -45,12 +45,12 @@ export default defineConfig(({ command, mode }) => {
           // first route does not fetch it.
           codeSplitting: {
             groups: [
-              // The end-to-end encryption (#997): game-core's `social/e2e.js` and what only it reads of `@noble` (X25519 and its
-              // curve, HKDF, XChaCha20-Poly1305) in a chunk of its own, fetched with the chat (the mock imports it at the chat's
-              // first call), never with the home nor the pages that play. What it shares with the engine (SHA-256, HMAC) stays there.
+              // The end-to-end encryption (#997, #1221): `@paved/protocol`, the services' crate in WebAssembly, in a chunk of its
+              // own with its `.wasm` beside it, fetched the first time the chat or a guild write needs it (`src/data/encryption.ts`),
+              // never with the home nor the pages that play. Named, so that the budget finds it (`scripts/bundle-budget.ts`).
               {
-                name: "e2e",
-                test: /[\\/](game-core[\\/]dist[\\/]social[\\/]e2e\.js|@noble[\\/]ciphers[\\/]|@noble[\\/]curves[\\/](esm[\\/])?(ed25519|abstract[\\/](edwards|montgomery|hash-to-curve))\.js|@noble[\\/]hashes[\\/](esm[\\/])?(hkdf|sha512)\.js)/,
+                name: "protocol",
+                test: /[\\/]packages[\\/]protocol[\\/](dist|wasm)[\\/]/,
                 priority: 20,
                 includeDependenciesRecursively: false,
               },

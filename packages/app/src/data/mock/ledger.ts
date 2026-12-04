@@ -182,6 +182,7 @@ import { playerPlace, rankPlayers, type GuildDraft, type GuildSettings } from "@
 import { townHallLevelAt, townHallRefusal, townHallSlots } from "@paved/game-core";
 import type { TownHallWrites, UpgradeTownHallRequest } from "../free-village-base";
 import * as guilds from "./guilds";
+import { loadEncryption } from "../encryption";
 import * as chat from "./chat";
 import type { ChatEvent, ChatSource } from "../social-source";
 import type { ConversationId, TutorialCounts, TutorialTask } from "@paved/game-core";
@@ -1909,7 +1910,7 @@ export class MockLedger {
 
   /** One chat write under the lock: the chat settled, the change applied and stored, or, refused, left as it was. */
   private async chatWrite<T>(player: string, change: (write: chat.ChatWrite) => T): Promise<T> {
-    await sleep(this.latency);
+    await Promise.all([sleep(this.latency), loadEncryption()]);
     return this.lock(() => {
       this.sync();
       const w = this.chatWorld(this.second());
@@ -1977,16 +1978,22 @@ export class MockLedger {
 
   /**
    * The chat source of the ledger (#955): every read and write of `ChatSource`, on game-core's rules (`chat.ts`), sealed end
-   * to end (#997); and `rotateKeys`, the mock's own, for the tests and the stories (no page calls it).
+   * to end (#997); and `rotateKeys`, the mock's own, for the tests and the stories (no page calls it). Each read and write
+   * loads the encryption first (`loadEncryption`, once): the chat's first call fetches its chunk.
    */
   chatSource(): MockChatSource {
+    const read = async <T>(player: string, run: (stored: chat.StoredChat, w: chat.ChatWorld) => T): Promise<T> => {
+      await loadEncryption();
+      return this.chatRead(player, run);
+    };
     return {
-      overview: async (player) => this.chatRead(player, (stored, w) => chat.overviewOf(stored, w, player)),
-      conversation: async (player, id, before = null) => this.chatRead(player, (stored, w) => chat.pageOf(stored, w, player, id, before)),
+      overview: (player) => read(player, (stored, w) => chat.overviewOf(stored, w, player)),
+      conversation: (player, id, before = null) => read(player, (stored, w) => chat.pageOf(stored, w, player, id, before)),
       subscribe: (player, conversation, listener) => {
         const sub: ChatSubscriber = { player: addressKey(player), conversation, listener, since: this.second(), heard: new Set(), timer: null };
         this.chatSubscribers.add(sub);
-        this.wakeChat(sub);
+        // Its timer once the encryption is in: what it hears is read sealed. A load that fails leaves it unwoken until a write.
+        loadEncryption().then(() => this.wakeChat(sub), () => {});
         return () => {
           if (sub.timer) clearTimeout(sub.timer);
           this.chatSubscribers.delete(sub);
@@ -2004,7 +2011,7 @@ export class MockLedger {
       report: (player, id, message, reason) => this.chatWrite(player, (write) => chat.reportIn(write, id, message, reason)),
       mute: (player, target) => this.chatWrite(player, (write) => chat.muteIn(write, target)),
       unmute: (player, target) => this.chatWrite(player, (write) => chat.unmuteIn(write, target)),
-      mutes: async (player) => this.chatRead(player, (stored, w) => chat.mutesOf(stored, w, player)),
+      mutes: (player) => read(player, (stored, w) => chat.mutesOf(stored, w, player)),
       answerRequest: (player, id, accept) => this.chatWrite(player, (write) => chat.answerRequestIn(write, id, accept)),
       markRead: (player, id) => this.chatWrite(player, (write) => chat.markReadIn(write, id)),
       seeNotice: (player) => this.chatWrite(player, (write) => chat.seeNoticeIn(write)),
@@ -2062,7 +2069,8 @@ export class MockLedger {
 
   /** One guild write under the lock: the world (and the Joust's weeks) settled, the change applied and stored, or, refused, left as it was. */
   private async guildWrite<T>(player: string, change: (w: guilds.GuildWrite) => T): Promise<T> {
-    await sleep(this.latency);
+    // A guild write settles the chat's epochs (below): the encryption first.
+    await Promise.all([sleep(this.latency), loadEncryption()]);
     return this.lock(() => {
       this.sync();
       const now = this.second();
