@@ -434,7 +434,7 @@ impl Social {
     }
 }
 
-fn answer(body: Result<String, serde_json::Error>) -> Result<Response, Refusal> {
+pub(crate) fn answer(body: Result<String, serde_json::Error>) -> Result<Response, Refusal> {
     Ok(json(StatusCode::OK, body.map_err(|e| Refusal::internal(&e))?))
 }
 
