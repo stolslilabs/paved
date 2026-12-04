@@ -606,8 +606,10 @@ measures are in `docs/architecture/quests.md`, "As built: milestones and the tut
 `Story`, at the `Account` of its wiring), their XP and the level's chest on its first 3 stars, from the pure `run_spoils`; a
 run with no new star calls nothing. Open point 1 kept its default: no Cobbles per star, so `Missions.credit_story`, its
 interface and the `Stars` port are gone, and `Missions` loses its `Spoils` port (its only user). `Story` is a reporter of
-`Account`, not of `Missions`. The rules, the parity fixture (`contracts/fixtures/story.json`), the deployment of the three
-campaigns and the client's wiring are in `docs/architecture/story-mode.md`, section 10.
+`Account`, not of `Missions`. A campaign after the first opens once every level of the first holds `unlock_stars` stars (the
+client's `campaignRequirement` at 1), in place of an average over the campaigns before. The rules, the parity fixture
+(`contracts/fixtures/story.json`) and the deployment of the three campaigns are in `docs/architecture/story-mode.md`, section 10;
+the client's wiring is part 2 (B8b).
 
 - **Sizes** (release CASM, `scripts/class-sizes.sh`, main `c6a59e459` against this change): `Story` 15,592 -> 16,067 (19.6 %
   of the cap; the remote grant and `run_spoils` in, the `Missions` dispatcher out); `Missions` 49,611 -> 48,130 (58.8 %,

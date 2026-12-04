@@ -2295,16 +2295,15 @@ FRESH_ACHIEVEMENT_COBBLES=(10 10 20 40 20 20 30 30 0 40 50 40 50 80 60 80)
 FRESH_PACKS=("1 50 5000000" "2 100 9000000" "3 500 40000000" "4 1000 70000000")
 # Story mode (#546, #548, docs/architecture/story-mode.md): the campaigns and levels set on Story by its owner (set_campaign,
 # set_level) after the wiring, one multicall of what Story lacks, and read back through its views campaign and level.
-# Campaigns: `id level_count unlock_average`. Levels: `campaign level target plans placed`, the plans by Plan code in draw
+# Campaigns: `id level_count unlock_stars`. Levels: `campaign level target plans placed`, the plans by Plan code in draw
 # order (comma-separated), the placed tiles `plan:orientation:dx:dy` relative to the starter (comma-separated, `-` for
 # none); every level starts from the usual starter, RFFFRFCFR facing South at the centre, and since #721 from it alone (no
 # level of the plan has placed tiles). The Tutorial campaign of the plan (packages/game-core/src/story/plan.ts,
 # docs/client/story-mode.md; target = its exact optimum or best known score; a game-core test keeps both in step): the
-# three campaigns of the plan, Tutorial, Open Country and Dark Forest, 12 levels each (#1192, B8). The unlock: the client
-# opens Open Country and Dark Forest once every Tutorial level is finished (campaignUnlocked); the contract counts an
-# average over every campaign before. Open Country asks 1 star per Tutorial level (the client's rule implies it), Dark
-# Forest 0 (1 would ask stars of Open Country the client does not ask): the chain never refuses a level the client opens.
-FRESH_STORY_CAMPAIGNS=("1 12 2" "2 12 1" "3 12 0")
+# three campaigns of the plan, Tutorial, Open Country and Dark Forest, 12 levels each (#1192, B8). The unlock is the client's
+# (campaignRequirement): Open Country and Dark Forest open once every Tutorial level is finished, `unlock_stars` 1 (the stars
+# every level of the first campaign must hold); the Tutorial's own is never read (0).
+FRESH_STORY_CAMPAIGNS=("1 12 0" "2 12 1" "3 12 1")
 FRESH_STORY_LEVELS=(
   "1 1 321 17,17 -"
   "1 2 643 4,13,8 -"

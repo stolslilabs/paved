@@ -61,7 +61,7 @@ fn bare() -> (ICampaignsHostMockDispatcher, ContractAddress) {
 }
 
 /// Campaign 1: two levels of 2 tiles (targets 100 and 200; level 1 in the first half, a basic
-/// chest, level 2 the last, an epic one); campaign 2: one level, open at 2 stars per level of
+/// chest, level 2 the last, an epic one); campaign 2: one level, open at 2 stars on every level of
 /// campaign 1. The caller `PLAYER`.
 fn host() -> (ICampaignsHostMockDispatcher, ContractAddress) {
     let (host, address) = bare();
@@ -90,7 +90,7 @@ fn test_campaigns_component_set_campaign_and_level_round_trip() {
     // 40 plans: two pages of the deck
     host.set_level(1, 3, plans(40).span(), starter(), placed.span(), 900);
     let campaign = host.campaign(1);
-    assert(campaign.level_count == 3 && campaign.unlock_average == 2, 'campaign');
+    assert(campaign.level_count == 3 && campaign.unlock_stars == 2, 'campaign');
     let level = host.level(1, 3);
     assert(level.plans == plans(40), 'plans');
     assert(level.starter == starter(), 'starter');
@@ -102,7 +102,7 @@ fn test_campaigns_component_set_campaign_and_level_round_trip() {
                 (
                     address,
                     CampaignsEvent::CampaignSet(
-                        CampaignSet { campaign_id: 1, level_count: 3, unlock_average: 2 },
+                        CampaignSet { campaign_id: 1, level_count: 3, unlock_stars: 2 },
                     ),
                 ),
                 (
@@ -266,9 +266,9 @@ fn test_campaigns_component_level_locked_until_the_one_before() {
 }
 
 #[test]
-fn test_campaigns_component_campaign_opens_on_its_average() {
+fn test_campaigns_component_campaign_opens_at_its_stars_on_every_level() {
     let (host, _) = host();
-    // Two levels at 2 stars: average 2, campaign 2 opens
+    // Every level of campaign 1 at 2 stars: campaign 2 (`unlock_stars` 2) opens
     host.set_score(70);
     host.submit_run(1, 1, moves(2).span());
     host.set_score(140);
@@ -279,13 +279,13 @@ fn test_campaigns_component_campaign_opens_on_its_average() {
 
 #[test]
 #[should_panic(expected: ('Story: campaign locked',))]
-fn test_campaigns_component_campaign_locked_under_its_average() {
+fn test_campaigns_component_campaign_locked_by_one_level_under_its_stars() {
     let (host, _) = host();
-    host.set_score(70);
+    host.set_score(100);
     host.submit_run(1, 1, moves(2).span());
     host.set_score(10);
     host.submit_run(1, 2, moves(2).span());
-    // 2 + 1 stars over 2 levels: under 2 per level
+    // 3 + 1 stars: 2 a level on average, but level 2 under 2: shut
     host.submit_run(2, 1, moves(2).span());
 }
 

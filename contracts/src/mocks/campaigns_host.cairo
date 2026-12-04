@@ -14,7 +14,7 @@ use starknet::ContractAddress;
 #[starknet::interface]
 pub trait ICampaignsHostMock<TContractState> {
     // The component's operations, as `Story`'s entry points call them
-    fn set_campaign(ref self: TContractState, campaign_id: u8, level_count: u8, unlock_average: u8);
+    fn set_campaign(ref self: TContractState, campaign_id: u8, level_count: u8, unlock_stars: u8);
     fn set_level(
         ref self: TContractState,
         campaign_id: u8,
@@ -107,9 +107,9 @@ pub mod CampaignsHostMock {
     #[abi(embed_v0)]
     impl CampaignsHostMockImpl of ICampaignsHostMock<ContractState> {
         fn set_campaign(
-            ref self: ContractState, campaign_id: u8, level_count: u8, unlock_average: u8,
+            ref self: ContractState, campaign_id: u8, level_count: u8, unlock_stars: u8,
         ) {
-            self.story.set_campaign(campaign_id, level_count, unlock_average);
+            self.story.set_campaign(campaign_id, level_count, unlock_stars);
         }
 
         fn set_level(

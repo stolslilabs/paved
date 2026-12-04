@@ -75,6 +75,22 @@ pub fn run_spoils(level_id: u8, levels: u8, held: u8, stars: u8) -> Spoils {
     }
 }
 
+/// Whether every level 1 to `level_count` of a progress word holds `min` stars or more (`min` 0:
+/// always). The unlock of a campaign after the first (#1192): game-core's `campaignRequirement`,
+/// every level of the first campaign finished, is `min` 1.
+pub fn every_level_at(stars: u128, level_count: u8, min: u8) -> bool {
+    let mut word = stars;
+    let mut level: u8 = 0;
+    while level < level_count {
+        if (word % 4) < min.into() {
+            return false;
+        }
+        word /= 4;
+        level += 1;
+    }
+    true
+}
+
 /// The unit of level `level_id`'s two bits in a progress word: `4^(level_id - 1)`.
 pub fn star_unit(level_id: u8) -> u128 {
     let mut unit: u128 = 1;
@@ -89,20 +105,6 @@ pub fn star_unit(level_id: u8) -> u128 {
 /// The stars of `level_id` in a progress word.
 pub fn stars_at(stars: u128, level_id: u8) -> u8 {
     ((stars / star_unit(level_id)) % 4).try_into().unwrap()
-}
-
-/// The stars held over levels 1 to `level_count` of a progress word (the levels a campaign has
-/// now).
-pub fn stars_over(stars: u128, level_count: u8) -> u32 {
-    let mut word = stars;
-    let mut sum: u32 = 0;
-    let mut level: u8 = 0;
-    while level < level_count && word != 0 {
-        sum += (word % 4).try_into().unwrap();
-        word /= 4;
-        level += 1;
-    }
-    sum
 }
 
 /// A plan code a deck can hold: 1 to 19.
@@ -214,7 +216,7 @@ pub mod CampaignsComponent {
     use starknet::{ContractAddress, get_caller_address};
     use super::{
         MASK_16, MASK_32, MASK_8, PAGE_PLANS, TWO_POW_128, TWO_POW_16, TWO_POW_8, assert_plan,
-        assert_tile, board, errors, run_spoils, star_unit, stars_at, stars_of, stars_over,
+        assert_tile, board, errors, every_level_at, run_spoils, star_unit, stars_at, stars_of,
         tile_word,
     };
 
@@ -223,7 +225,7 @@ pub mod CampaignsComponent {
         /// The `Account` the spoils of the stars are granted by; written by the constructor and
         /// `set_account`.
         pub account: ContractAddress,
-        /// A campaign (key `campaign_id`): `level_count` [0, 8) · `unlock_average` [8, 16).
+        /// A campaign (key `campaign_id`): `level_count` [0, 8) · `unlock_stars` [8, 16).
         pub campaigns: Map<u8, felt252>,
         /// A level's header (key `(campaign_id, level_id)`): the number of plans [0, 8), of placed
         /// tiles [8, 16), the target [16, 48); the starter in the high half (`tile_word`). 0: no
@@ -278,7 +280,7 @@ pub mod CampaignsComponent {
             ref self: ComponentState<TContractState>,
             campaign_id: u8,
             level_count: u8,
-            unlock_average: u8,
+            unlock_stars: u8,
         ) {
             // [Check] The owner; the campaigns are numbered from 1 with no gap
             Access::assert_owner(self.get_contract());
@@ -289,11 +291,11 @@ pub mod CampaignsComponent {
                 );
             }
             assert(level_count != 0 && level_count <= MAX_LEVELS, errors::INVALID_LEVEL_COUNT);
-            assert(unlock_average <= MAX_STARS, errors::INVALID_UNLOCK);
+            assert(unlock_stars <= MAX_STARS, errors::INVALID_UNLOCK);
             // [Effect] Set
-            let word: u128 = level_count.into() + unlock_average.into() * TWO_POW_8;
+            let word: u128 = level_count.into() + unlock_stars.into() * TWO_POW_8;
             self.campaigns.write(campaign_id, word.into());
-            self.emit(CampaignSet { campaign_id, level_count, unlock_average });
+            self.emit(CampaignSet { campaign_id, level_count, unlock_stars });
         }
 
         /// Sets or corrects a level of a campaign that exists: the owner only.
@@ -379,24 +381,18 @@ pub mod CampaignsComponent {
             assert(level_id != 0 && level_id <= campaign.level_count, errors::INVALID_LEVEL);
             let level = self.level_of(campaign_id, level_id);
             assert(level.target != 0, errors::NO_LEVEL);
-            // [Check] The level is unlocked: the one before it finished; for the first one, the
-            // campaign's average over the levels the campaigns before it have now (the stars of a
-            // level the owner removed do not count). A first level the player has finished stays
-            // open: the campaign was open then, and its later levels stay open too
+            // [Check] The level is unlocked: the one before it finished; for the first one of a
+            // campaign after the first, `unlock_stars` on every level the first campaign has now
+            // (#1192, game-core's `campaignRequirement` at 1: every Tutorial level finished; the
+            // stars of a level the owner removed do not count). A first level the player has
+            // finished stays open: the campaign was open then, and its later levels stay open too
             let progress = self.progress_of(player_id, campaign_id);
             if level_id > 1 {
                 assert(stars_at(progress.stars, level_id - 1) != 0, errors::LEVEL_LOCKED);
             } else if campaign_id > 1 && stars_at(progress.stars, 1) == 0 {
-                let mut levels: u32 = 0;
-                let mut stars: u32 = 0;
-                let mut id: u8 = 1;
-                while id < campaign_id {
-                    let count = self.campaign_of(id).level_count;
-                    levels += count.into();
-                    stars += stars_over(self.progress_of(player_id, id).stars, count);
-                    id += 1;
-                }
-                assert(stars >= levels * campaign.unlock_average.into(), errors::CAMPAIGN_LOCKED);
+                let first = self.campaign_of(1).level_count;
+                let held = self.progress_of(player_id, 1).stars;
+                assert(every_level_at(held, first, campaign.unlock_stars), errors::CAMPAIGN_LOCKED);
             }
             // [Check] One move per drawn tile; [Effect] the run, replayed
             assert(moves.len() == level.plans.len(), errors::INVALID_MOVES);
@@ -469,7 +465,7 @@ pub mod CampaignsComponent {
             let word: u256 = self.campaigns.read(campaign_id).into();
             StoryCampaign {
                 level_count: (word.low & MASK_8).try_into().unwrap(),
-                unlock_average: ((word.low / TWO_POW_8) & MASK_8).try_into().unwrap(),
+                unlock_stars: ((word.low / TWO_POW_8) & MASK_8).try_into().unwrap(),
             }
         }
 

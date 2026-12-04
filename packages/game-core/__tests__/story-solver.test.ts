@@ -133,9 +133,9 @@ describe("story plan", () => {
       const body = new RegExp(`^FRESH_STORY_${name}=\\(([^)]*)\\)`, "m").exec(script)?.[1] ?? "";
       return [...body.matchAll(/"([^"]*)"/g)].map((m) => m[1] as string);
     };
-    // The unlock averages: the Tutorial's is never read (the first campaign is open); Open Country asks 1 star per Tutorial
-    // level, Dark Forest none, so the chain never refuses a campaign `campaignUnlocked` opens (deploy.sh says why).
-    expect(array("CAMPAIGNS")).toEqual(CAMPAIGNS.map((campaign, index) => `${campaign.id} ${campaign.levels.length} ${[2, 1, 0][index]}`));
+    // The unlock (`unlock_stars`): every other campaign opens once every level of the first is finished (1 star each), as
+    // `campaignRequirement` has it; the first's is never read (0).
+    expect(array("CAMPAIGNS")).toEqual(CAMPAIGNS.map((campaign, index) => `${campaign.id} ${campaign.levels.length} ${index === 0 ? 0 : 1}`));
     const codes = Object.values(PlanType);
     expect(array("LEVELS")).toEqual(
       CAMPAIGNS.flatMap((campaign) =>

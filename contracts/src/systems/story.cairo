@@ -29,13 +29,13 @@ pub const TWO_STARS_PERCENT: u64 = 70;
 /// The plans of a level's deck held by one storage page, a byte each.
 pub const PAGE_PLANS: u32 = 31;
 
-/// A campaign: its number of levels (1 to `MAX_LEVELS`) and its unlock rule: the average stars per
-/// level the player must hold over every level of the campaigns before it (the owner's rule is 2;
-/// the first campaign is always open). `level_count` 0: no such campaign.
+/// A campaign: its number of levels (1 to `MAX_LEVELS`) and its unlock rule (#1192): the stars the
+/// player must hold on every level of the first campaign (1: each finished, the client's rule; 0:
+/// open to all); the first campaign is always open. `level_count` 0: no such campaign.
 #[derive(Copy, Drop, Serde, Debug, PartialEq)]
 pub struct StoryCampaign {
     pub level_count: u8,
-    pub unlock_average: u8,
+    pub unlock_stars: u8,
 }
 
 /// A tile a level writes before the first draw (its starter, and the tiles it places): a plan
@@ -83,9 +83,9 @@ pub struct StoryProgress {
 #[starknet::interface]
 pub trait IStory<TContractState> {
     /// Sets a campaign, owner only: `campaign_id` 1, or the one after a campaign that exists;
-    /// `level_count` 1 to 64; `unlock_average` 0 to 3. Correctable: a lower `level_count` makes the
+    /// `level_count` 1 to 64; `unlock_stars` 0 to 3. Correctable: a lower `level_count` makes the
     /// levels above it unplayable, their stars kept. Emits `CampaignSet`.
-    fn set_campaign(ref self: TContractState, campaign_id: u8, level_count: u8, unlock_average: u8);
+    fn set_campaign(ref self: TContractState, campaign_id: u8, level_count: u8, unlock_stars: u8);
     /// Sets a level of a campaign that exists, owner only: `level_id` 1 to its `level_count`;
     /// `plans` 1 to 72 plan codes, the deck after the starter in draw order; `placed` at most 16
     /// tiles, on distinct positions, none on the starter's; `target` non-zero. Correctable: a
@@ -105,8 +105,8 @@ pub trait IStory<TContractState> {
     /// better; the spoils of the stars newly gained (their XP, the level's chest on its first 3
     /// stars) are granted by `Account`, in one call. A level is locked until
     /// the one before it is finished (1 star); the first level of a campaign, until the caller has
-    /// finished it, until the caller holds `unlock_average` stars per level over the levels the
-    /// campaigns before it have now. Emits `RunSubmitted`; returns the run's stars.
+    /// finished it, until the caller holds `unlock_stars` stars on every level the first campaign
+    /// has now. Emits `RunSubmitted`; returns the run's stars.
     fn submit_run(
         ref self: TContractState, campaign_id: u8, level_index: u8, moves: Span<StoryMove>,
     ) -> u8;
@@ -128,7 +128,7 @@ pub trait IStoryAccount<TContractState> {
 }
 
 // The pure rules of a run (the stars, their spoils), in the component since #1211 (A7)
-pub use paved::components::campaigns::{run_spoils, star_unit, stars_at, stars_of, stars_over};
+pub use paved::components::campaigns::{every_level_at, run_spoils, star_unit, stars_at, stars_of};
 
 #[starknet::contract]
 pub mod Story {
@@ -209,7 +209,7 @@ pub mod Story {
         #[key]
         pub campaign_id: u8,
         pub level_count: u8,
-        pub unlock_average: u8,
+        pub unlock_stars: u8,
     }
 
     /// A level set or corrected: its number of drawn tiles and of placed tiles, and its target.
@@ -261,9 +261,9 @@ pub mod Story {
     #[abi(embed_v0)]
     impl StoryImpl of IStory<ContractState> {
         fn set_campaign(
-            ref self: ContractState, campaign_id: u8, level_count: u8, unlock_average: u8,
+            ref self: ContractState, campaign_id: u8, level_count: u8, unlock_stars: u8,
         ) {
-            self.story.set_campaign(campaign_id, level_count, unlock_average);
+            self.story.set_campaign(campaign_id, level_count, unlock_stars);
         }
 
         fn set_level(

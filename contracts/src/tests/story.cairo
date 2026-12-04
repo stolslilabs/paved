@@ -26,7 +26,7 @@ use paved::systems::missions::IMissionsDispatcher;
 use paved::systems::story::Story::RunSubmitted;
 use paved::systems::story::{
     IStoryAccountDispatcher, IStoryAccountDispatcherTrait, IStoryDispatcher, IStoryDispatcherTrait,
-    StoryCampaign, StoryMove, StoryTile, run_spoils, star_unit, stars_at, stars_of, stars_over,
+    StoryCampaign, StoryMove, StoryTile, every_level_at, run_spoils, star_unit, stars_at, stars_of,
 };
 use paved::tests::ledger::{account_of, deploy_ledger};
 use paved::tests::setup::setup::engine_class;
@@ -190,8 +190,8 @@ pub fn deck_72_moves() -> Array<(u8, i32, i32)> {
 }
 
 /// Campaign 1: three Tutorial levels (their chests basic, rare, epic); campaign 2: the 38-tile
-/// level (opens at 2 stars per level of campaign 1); campaign 3: the whole deck (open to all:
-/// unlock average 0).
+/// level, open once every level of campaign 1 is finished (`unlock_stars` 1, the client's rule);
+/// campaign 3: the whole deck (open to all: `unlock_stars` 0).
 fn campaigns(world: World) {
     let story = world.story;
     start_cheat_caller_address(story.contract_address, OWNER());
@@ -202,7 +202,7 @@ fn campaigns(world: World) {
     story.set_level(1, 2, plans.span(), starter(), array![].span(), 788);
     let (plans, placed, _) = monastery();
     story.set_level(1, 3, plans.span(), starter(), placed.span(), 900);
-    story.set_campaign(2, 1, 2);
+    story.set_campaign(2, 1, 1);
     story.set_level(2, 1, deck_38_plans().span(), starter(), array![].span(), 5629);
     story.set_campaign(3, 1, 0);
     story.set_level(3, 1, deck_72_plans().span(), starter(), array![].span(), 16546);
@@ -272,11 +272,6 @@ fn test_story_star_bits() {
     assert(stars_at(word, 2) == 2, 'Story: level 2');
     assert(stars_at(word, 3) == 1, 'Story: level 3');
     assert(stars_at(word, 4) == 0, 'Story: level 4');
-    assert(stars_over(word, 3) == 6, 'Story: over 3 levels');
-    assert(stars_over(word, 2) == 5, 'Story: over 2 levels');
-    assert(stars_over(word, 1) == 3, 'Story: over 1 level');
-    assert(stars_over(word, 0) == 0, 'Story: over no level');
-    assert(stars_over(word, 64) == 6, 'Story: over 64 levels');
 }
 
 // Parity with game-core (#1192): `contracts/fixtures/story.json`, written from game-core's plan
@@ -350,9 +345,10 @@ fn test_story_set_up() {
     let world = world();
     campaigns(world);
     let story = world.story;
-    assert(story.campaign(1) == StoryCampaign { level_count: 3, unlock_average: 2 }, 'Story: c1');
-    assert(story.campaign(3) == StoryCampaign { level_count: 1, unlock_average: 0 }, 'Story: c3');
-    assert(story.campaign(4) == StoryCampaign { level_count: 0, unlock_average: 0 }, 'Story: c4');
+    assert(story.campaign(1) == StoryCampaign { level_count: 3, unlock_stars: 2 }, 'Story: c1');
+    assert(story.campaign(2) == StoryCampaign { level_count: 1, unlock_stars: 1 }, 'Story: c2');
+    assert(story.campaign(3) == StoryCampaign { level_count: 1, unlock_stars: 0 }, 'Story: c3');
+    assert(story.campaign(4) == StoryCampaign { level_count: 0, unlock_stars: 0 }, 'Story: c4');
     let (plans, placed, _) = monastery();
     let level = story.level(1, 3);
     assert(level.plans == plans, 'Story: plans');
@@ -639,74 +635,107 @@ fn test_story_level_locked_for_another_player() {
     submit(world, ANYONE(), 1, 2, line);
 }
 
-#[test]
-#[should_panic(expected: ('Story: campaign locked',))]
-fn test_story_campaign_locked() {
-    // 3 stars over the 3 levels of campaign 1: 6 are needed
-    let world = world();
-    campaigns(world);
+/// Campaign 1 finished: its three levels at 3 stars.
+fn finish_campaign_1(world: World, player: ContractAddress) {
     let (_, line) = first_stone();
-    submit(world, PLAYER(), 1, 1, line);
-    submit(world, PLAYER(), 2, 1, deck_38_moves());
+    submit(world, player, 1, 1, line);
+    let (_, line) = price_of_a_discard();
+    submit(world, player, 1, 2, line);
+    let (_, _, line) = monastery();
+    submit(world, player, 1, 3, line);
 }
 
 #[test]
-fn test_story_campaign_unlocked_on_stars() {
-    // 6 stars over the 3 levels of campaign 1, level 3 not played: campaign 2 opens
+#[should_panic(expected: ('Story: campaign locked',))]
+fn test_story_campaign_locked() {
+    // Two levels of campaign 1 at 3 stars, its level 3 not finished: campaign 2 stays shut, as
+    // the client's (every Tutorial level finished), however many stars are held
     let world = world();
     campaigns(world);
     let (_, line) = first_stone();
     submit(world, PLAYER(), 1, 1, line);
     let (_, line) = price_of_a_discard();
     submit(world, PLAYER(), 1, 2, line);
-    assert(submit(world, PLAYER(), 2, 1, deck_38_moves()) == 3, 'Story: 3 stars');
-    assert(world.story.best_score(PLAYER().into(), 2, 1) == 5629, 'Story: the client score');
-    assert(xp(world, PLAYER()) == 45, 'Story: 3 levels of 15');
-    assert(chests(world, PLAYER()) == 3, 'Story: 3 chests');
+    submit(world, PLAYER(), 2, 1, deck_38_moves());
 }
 
-/// Campaign 1: level 1 at 1 star (its target raised to 459), level 2 at 3 stars: 4 stars held.
-fn four_stars(world: World) {
+#[test]
+fn test_story_campaign_unlocked_when_the_first_is_finished() {
+    let world = world();
+    campaigns(world);
+    finish_campaign_1(world, PLAYER());
+    assert(submit(world, PLAYER(), 2, 1, deck_38_moves()) == 3, 'Story: 3 stars');
+    assert(world.story.best_score(PLAYER().into(), 2, 1) == 5629, 'Story: the client score');
+    assert(xp(world, PLAYER()) == 60, 'Story: 4 levels of 15');
+    assert(chests(world, PLAYER()) == 4, 'Story: 4 chests');
+}
+
+#[test]
+fn test_story_campaign_unlocked_at_one_star_per_level() {
+    // Level 1 at 1 star (its target raised to 459), the others at 3: every level finished
+    let world = world();
+    campaigns(world);
     set_target(world, 459);
     let (_, line) = first_stone();
     submit(world, PLAYER(), 1, 1, line);
     set_target(world, 321);
     let (_, line) = price_of_a_discard();
     submit(world, PLAYER(), 1, 2, line);
+    let (_, _, line) = monastery();
+    submit(world, PLAYER(), 1, 3, line);
+    assert(submit(world, PLAYER(), 2, 1, deck_38_moves()) == 3, 'Story: campaign 2 open');
 }
 
 #[test]
 #[should_panic(expected: ('Story: campaign locked',))]
-fn test_story_removed_level_stars_do_not_unlock() {
-    // The owner cuts campaign 1 to its first level: 2 stars are needed over it, it holds 1 (the
-    // 3 stars of the level removed do not count)
+fn test_story_unlock_stars_asked_on_every_level() {
+    // The owner asks 2 stars a level: level 1 at 1 star keeps campaign 2 shut
     let world = world();
     campaigns(world);
-    four_stars(world);
-    assert(world.story.progress(PLAYER().into(), 1).total == 4, 'Story: 4 stars held');
     start_cheat_caller_address(world.story.contract_address, OWNER());
-    world.story.set_campaign(1, 1, 2);
+    world.story.set_campaign(2, 1, 2);
     stop_cheat_caller_address(world.story.contract_address);
+    set_target(world, 459);
+    let (_, line) = first_stone();
+    submit(world, PLAYER(), 1, 1, line);
+    set_target(world, 321);
+    let (_, line) = price_of_a_discard();
+    submit(world, PLAYER(), 1, 2, line);
+    let (_, _, line) = monastery();
+    submit(world, PLAYER(), 1, 3, line);
     submit(world, PLAYER(), 2, 1, deck_38_moves());
 }
 
 #[test]
-fn test_story_open_campaign_stays_open_after_added_levels() {
-    // Campaign 2 opened at 6 stars over 3 levels and its level 1 finished; the owner adds a level
-    // to campaign 1 (8 stars needed now): the finished level 1 replays, a new player stays out
+fn test_story_removed_level_does_not_count() {
+    // The owner cuts campaign 1 to its first two levels: they are finished, the third (never
+    // played) no longer counts
     let world = world();
     campaigns(world);
     let (_, line) = first_stone();
     submit(world, PLAYER(), 1, 1, line);
     let (_, line) = price_of_a_discard();
     submit(world, PLAYER(), 1, 2, line);
+    start_cheat_caller_address(world.story.contract_address, OWNER());
+    world.story.set_campaign(1, 2, 0);
+    stop_cheat_caller_address(world.story.contract_address);
+    assert(submit(world, PLAYER(), 2, 1, deck_38_moves()) == 3, 'Story: campaign 2 open');
+}
+
+#[test]
+fn test_story_open_campaign_stays_open_after_added_levels() {
+    // Campaign 2 opened and its level 1 finished; the owner adds a level to campaign 1: the
+    // finished level 1 replays
+    let world = world();
+    campaigns(world);
+    finish_campaign_1(world, PLAYER());
     submit(world, PLAYER(), 2, 1, deck_38_moves());
     start_cheat_caller_address(world.story.contract_address, OWNER());
-    world.story.set_campaign(1, 4, 2);
+    world.story.set_campaign(1, 4, 0);
     stop_cheat_caller_address(world.story.contract_address);
     assert(submit(world, PLAYER(), 2, 1, deck_38_moves()) == 3, 'Story: replayed');
-    assert(xp(world, PLAYER()) == 45, 'Story: nothing granted twice');
-    assert(chests(world, PLAYER()) == 3, 'Story: no chest twice');
+    assert(xp(world, PLAYER()) == 60, 'Story: nothing granted twice');
+    assert(chests(world, PLAYER()) == 4, 'Story: no chest twice');
 }
 
 #[test]
@@ -714,14 +743,21 @@ fn test_story_open_campaign_stays_open_after_added_levels() {
 fn test_story_added_levels_raise_the_bar_for_a_new_player() {
     let world = world();
     campaigns(world);
-    let (_, line) = first_stone();
-    submit(world, PLAYER(), 1, 1, line);
-    let (_, line) = price_of_a_discard();
-    submit(world, PLAYER(), 1, 2, line);
+    finish_campaign_1(world, PLAYER());
     start_cheat_caller_address(world.story.contract_address, OWNER());
-    world.story.set_campaign(1, 4, 2);
+    world.story.set_campaign(1, 4, 0);
     stop_cheat_caller_address(world.story.contract_address);
     submit(world, PLAYER(), 2, 1, deck_38_moves());
+}
+
+#[test]
+fn test_story_every_level_at() {
+    let word: u128 = 3 + 1 * 4 + 2 * 16;
+    assert(every_level_at(word, 3, 1), 'Story: all finished');
+    assert(!every_level_at(word, 3, 2), 'Story: one under 2');
+    assert(!every_level_at(word, 4, 1), 'Story: level 4 unplayed');
+    assert(every_level_at(0, 12, 0), 'Story: 0 opens');
+    assert(every_level_at(word, 0, 3), 'Story: no level');
 }
 
 // Stars, corrections, payments
@@ -870,10 +906,7 @@ fn test_story_set_account_never_zero() {
 fn test_story_gas_submit_38() {
     let world = world();
     campaigns(world);
-    let (_, line) = first_stone();
-    submit(world, PLAYER(), 1, 1, line);
-    let (_, line) = price_of_a_discard();
-    submit(world, PLAYER(), 1, 2, line);
+    finish_campaign_1(world, PLAYER());
     let moves = moves(deck_38_moves());
     start_cheat_caller_address(world.story.contract_address, PLAYER());
     let before = get_available_gas();

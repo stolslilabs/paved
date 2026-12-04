@@ -6,7 +6,7 @@ Nothing is deployed and nothing is wired to the client: the client plays Story m
 STORY-CAMPAIGNS); the wiring task adds the end screen's call and the indexer's tables later (section 9).
 
 **Since #1192 (Contracts v2 B8) a star pays no Cobbles**: its XP and the level's chest are granted by `Story` to `Account` in one
-call, the client sends its runs and reads its stars from `Story`, and the deployment holds the three campaigns. Sections 6, 8
+call, a campaign opens on the client's rule, and the deployment holds the three campaigns; the client's wiring is part 2 (B8b). Sections 5 (the campaign unlock), 6, 8
 and 9 below are the design as it was; section 10 is what replaced them.
 
 Code: `contracts/src/systems/story.cairo` (the `Story` system), `ISetupStory::credit_story` in
@@ -253,16 +253,13 @@ deployment for now; the wiring task runs it with the client's campaigns in the t
 - **The deployment.** `scripts/deploy.sh` deploys `Story(owner, Account, Engine)`, adds `Account.set_reporter(Story)` to the
   wiring, and sets the three campaigns of the plan (Tutorial, Open Country, Dark Forest, 12 levels each) from
   `FRESH_STORY_CAMPAIGNS` and `FRESH_STORY_LEVELS`, kept equal to `packages/game-core/src/story/plan.ts` by game-core's
-  `story-solver.test.ts`. **A difference of rules, reported and not settled in the contract**: the client opens Open
-  Country and Dark Forest once every Tutorial level is finished (`campaignUnlocked`, the owner's rule of 2026-11-07); the
-  contract asks an average of stars over every campaign before (`unlock_average`). The table sets Open Country's to 1 (12
-  stars over the Tutorial, which a finished Tutorial holds) and Dark Forest's to 0 (1 would ask stars of Open Country the
-  client does not ask), so the chain never refuses a level the client opens; the chain alone lets a player skip the
-  Tutorial for Dark Forest. Making the contract's rule the client's is the owner's call.
-- **The client.** `@paved/chain` reads `Story` (`StoryViews`: `progress`, `best_score`) and sends a run
-  (`PavedWriter.submitStoryRun`, `story.ts`); `Story` is an optional contract of the deployment. On the `chain` source with a
-  connected player, the app's Story progress takes the chain's stars (the device keeps the best runs; a level the chain has
-  not seen finished is left out, as the chain would refuse what follows it), and a finished run is sent with its moves; its
-  `RunSubmitted` gives the end its XP and chest. The chests themselves are read by #1187's client wiring.
+  `story-solver.test.ts`.
+- **The unlock is the client's.** A campaign after the first opens once every level of the first holds `unlock_stars`
+  stars (`every_level_at`); at 1, every Tutorial level finished, it is game-core's `campaignRequirement` (the owner's rule
+  of 2026-11-07). The field replaces `unlock_average` (stars per level on average over every campaign before, section 5),
+  which no value could make the client's: an average lets a player in with some Tutorial levels unplayed, or keeps out one
+  the client lets in. The deployment sets 1 for Open Country and Dark Forest (the Tutorial's is never read). A campaign
+  already played stays open, as before.
+- **The client** reads `Story` and sends its runs in part 2 of #1192 (B8b).
 - **Arena.** The levels reused as NPC villages keep their view: `level` is unchanged.
 
