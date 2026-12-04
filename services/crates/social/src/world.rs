@@ -132,11 +132,11 @@ fn sent(db: &Connection, author: &str) -> rusqlite::Result<Vec<Sent>> {
     .collect()
 }
 
-/// The rows of the World as `me` (`""` a guest) is served them: `?1` is `me`. The authors `me` blocks or mutes are left
-/// out (`follow.ts`'s `hidesMessages`, `chat.ts`'s `hiddenFrom`).
+/// The rows of the World as `me` (`""` a guest) is served them: `?1` is `me`. The authors `me` blocks are left out
+/// (`follow.ts`'s `hidesMessages`).
 const ROWS: &str = "SELECT id, author, author_level, at, text, reply_to, deleted_at IS NOT NULL, \
     EXISTS (SELECT 1 FROM reports r WHERE r.message = m.id AND r.reporter = ?1) FROM messages m WHERE conversation = 'world' \
-    AND author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?1 UNION ALL SELECT muted FROM mutes WHERE muter = ?1)";
+    AND author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?1)";
 
 fn row(me: &str, r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRow> {
     let (author, deleted, reported): (String, bool, bool) = (r.get(1)?, r.get(6)?, r.get(7)?);

@@ -2,7 +2,7 @@
 //! socket. This crate ships the routes the binary mounts under `/v1`. S1's frame (#1231): the database and its
 //! migrations, the sessions and the bearer authentication, the rate limits' mechanism, `GET /v1/config` and the
 //! refusals; then the login by a signed challenge (part 2); the follows and the blocks (S2, #1232), then their other
-//! writes, the mutes and presence (part 2); and the World's rules (S3, #1233): its levels and word list, writing in it,
+//! writes and presence (part 2); and the World's rules (S3, #1233): its levels and word list, writing in it,
 //! then reading, deleting and reporting.
 
 pub mod accounts;
@@ -127,9 +127,6 @@ pub fn routes(social: Social) -> Router {
         .route("/me/unfollow", post(follows::unfollow))
         .route("/me/remove-follower", post(follows::remove_follower))
         .route("/me/unblock", post(follows::unblock))
-        .route("/me/mute", post(follows::mute))
-        .route("/me/unmute", post(follows::unmute))
-        .route("/me/followers/seen", post(follows::see_followers))
         .route("/me/presence", get(presence::setting).put(presence::set))
         .route("/words", get(world::words))
         .route("/conversations/world", get(world::page).post(world::post))

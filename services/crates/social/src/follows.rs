@@ -1,8 +1,7 @@
 //! The follows and the blocks (S2, #1232), game-core's `follow.ts` with the service as the authority. A follow is signed
 //! (SNIP-12 `Follow`) and kept with its signature; its rate, its refusals and the cap are checked and the follow written
 //! in one transaction. A block ends both follows; it is private, not signed, and never shown to the blocked player. The
-//! other writes (unfollow, remove a follower, unblock, mute, unmute, see the followers) are never refused but a mute of
-//! oneself; one that changes nothing is a no-op, answered as one that does.
+//! other writes (unfollow, remove a follower, unblock) are never refused; a no-op is answered as a change.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -133,41 +132,14 @@ impl Store {
 
     /// `follower` stops following `followed`.
     pub fn unfollow(&self, follower: Felt, followed: Felt) -> store::Result<Written> {
-        self.undo(
-            "DELETE FROM follows WHERE follower = ?1 AND followed = ?2",
-            follower,
-            followed,
-        )
+        let delete = "DELETE FROM follows WHERE follower = ?1 AND followed = ?2";
+        self.undo(delete, follower, followed)
     }
 
     /// `blocker` unblocks `blocked`; the follows the block ended stay ended.
     pub fn unblock(&self, blocker: Felt, blocked: Felt) -> store::Result<Written> {
-        self.undo(
-            "DELETE FROM blocks WHERE blocker = ?1 AND blocked = ?2",
-            blocker,
-            blocked,
-        )
-    }
-
-    /// `muter` mutes `muted` (any address) from `at` (`chat.ts`'s `muteRefusal`: not oneself); a mute already there
-    /// keeps its time.
-    pub fn mute(&self, muter: Felt, muted: Felt, at: u64) -> store::Result<Written> {
-        if muter == muted {
-            return Ok(Err(refused(ErrorCode::SelfTarget)));
-        }
-        let (a, b) = (hex(muter), hex(muted));
-        let insert = "INSERT OR IGNORE INTO mutes (muter, muted, at) VALUES (?1, ?2, ?3)";
-        self.write(|db| Ok(Ok(db.execute(insert, params![a, b, sql(at)])? > 0)))
-    }
-
-    pub fn unmute(&self, muter: Felt, muted: Felt) -> store::Result<Written> {
-        self.undo("DELETE FROM mutes WHERE muter = ?1 AND muted = ?2", muter, muted)
-    }
-
-    /// `player` saw their followers at `at`: those who came before are no longer new.
-    pub fn see_followers(&self, player: Felt, at: u64) -> store::Result<()> {
-        let update = "UPDATE players SET followers_seen_at = max(followers_seen_at, ?2) WHERE account = ?1";
-        self.write(|db| Ok(db.execute(update, params![hex(player), sql(at)]).map(drop)?))
+        let delete = "DELETE FROM blocks WHERE blocker = ?1 AND blocked = ?2";
+        self.undo(delete, blocker, blocked)
     }
 }
 
@@ -243,32 +215,11 @@ pub async fn unfollow(State(social): State<Social>, player: Player, body: String
 }
 
 /// `POST /v1/me/remove-follower`: the target's follow of the player ends; they are not told.
-pub async fn remove_follower(
-    State(social): State<Social>,
-    player: Player,
-    body: String,
-) -> Result<StatusCode, Refusal> {
-    write(social, player, body, |store, me, target, _| store.unfollow(target, me)).await
+pub async fn remove_follower(State(s): State<Social>, player: Player, body: String) -> Result<StatusCode, Refusal> {
+    write(s, player, body, |store, me, target, _| store.unfollow(target, me)).await
 }
 
 /// `POST /v1/me/unblock`.
 pub async fn unblock(State(social): State<Social>, player: Player, body: String) -> Result<StatusCode, Refusal> {
     write(social, player, body, |store, me, target, _| store.unblock(me, target)).await
-}
-
-/// `POST /v1/me/mute`: refused `self` only, as a block.
-pub async fn mute(State(social): State<Social>, player: Player, body: String) -> Result<StatusCode, Refusal> {
-    write(social, player, body, Store::mute).await
-}
-
-/// `POST /v1/me/unmute`.
-pub async fn unmute(State(social): State<Social>, player: Player, body: String) -> Result<StatusCode, Refusal> {
-    write(social, player, body, |store, me, target, _| store.unmute(me, target)).await
-}
-
-/// `POST /v1/me/followers/seen`: the followers so far are no longer new.
-pub async fn see_followers(State(social): State<Social>, player: Player) -> Result<StatusCode, Refusal> {
-    let now = social.now();
-    social.db(move |store| store.see_followers(player.account, now)).await?;
-    Ok(StatusCode::NO_CONTENT)
 }

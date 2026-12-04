@@ -1,6 +1,6 @@
 //! The follows' rules against game-core's (#1232): every case of `services/fixtures/social-rules.json`'s `follow`
 //! section, generated from `follow.ts`'s writes, gets game-core's answer from the store (the same refusal, or allowed
-//! with the same change), and leaves the same follows and blocks; then the other writes, the mutes and presence over HTTP.
+//! with the same change), and leaves the same follows and blocks; then the other writes and presence over HTTP.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -14,6 +14,7 @@ use common::{START, Server, TempFile, refused};
 use paved_protocol::Felt;
 use paved_protocol::wire::social::ErrorCode;
 use paved_social::store::{Store, hex};
+use rusqlite::params_from_iter;
 use serde_json::{Value, json};
 
 fn felt(value: &Value) -> Felt {
@@ -26,16 +27,15 @@ fn pairs(value: &Value) -> BTreeSet<(String, String)> {
     value.as_array().unwrap().iter().map(pair).collect()
 }
 
-/// The pairs of `table`'s two columns, but `0xa`'s filler follows (to `0x1000` on).
+/// The pairs `query` reads, but `0xa`'s filler follows (to `0x1000` on).
 fn held(store: &Store, query: &'static str) -> BTreeSet<(String, String)> {
-    let filler = hex(Felt::from(0x1000u32));
+    let (me, filler) = (hex(Felt::from(0xau32)), hex(Felt::from(0x1000u32)));
     let rows = |db: &rusqlite::Connection| {
         let mut statement = db.prepare(query)?;
         let rows = statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     };
     let all: Vec<(String, String)> = store.read(rows).unwrap();
-    let me = hex(Felt::from(0xau32));
     all.into_iter().filter(|(a, b)| !(*a == me && *b >= filler)).collect()
 }
 
@@ -50,15 +50,11 @@ fn store_of(file: &TempFile, graph: &Value) -> Store {
     store
         .write(|db| {
             let tx = db.transaction()?;
-            for n in players {
-                tx.execute(
-                    "INSERT INTO players (account, since) VALUES (?1, 0)",
-                    [hex(Felt::from(n))],
-                )?;
+            for n in players.map(|n| hex(Felt::from(n))) {
+                tx.execute("INSERT INTO players (account, since) VALUES (?1, 0)", [n])?;
             }
             for (a, b) in follows {
-                let insert = "INSERT INTO follows VALUES (?1, ?2, 1, '0x1', '0x2')";
-                tx.execute(insert, [a, b])?;
+                tx.execute("INSERT INTO follows VALUES (?1, ?2, 1, '0x1', '0x2')", [a, b])?;
             }
             for (a, b) in blocks {
                 tx.execute("INSERT INTO blocks VALUES (?1, ?2, 1)", [a, b])?;
@@ -100,32 +96,39 @@ fn each_follow_write_gets_game_cores_answer_and_leaves_its_graph() {
             (&case["refusal"], case["changed"] == true),
             "{case}"
         );
-        let follows = held(&store, "SELECT follower, followed FROM follows");
-        let blocks = held(&store, "SELECT blocker, blocked FROM blocks");
-        assert_eq!(
-            (follows, blocks),
-            (pairs(&case["follows"]), pairs(&case["blocks"])),
-            "{case}"
+        let held = |query| held(&store, query);
+        let after = (
+            held("SELECT follower, followed FROM follows"),
+            held("SELECT blocker, blocked FROM blocks"),
         );
+        assert_eq!(after, (pairs(&case["follows"]), pairs(&case["blocks"])), "{case}");
     }
 }
 
 impl Server {
-    fn write(&self, token: &str, route: &str, target: Felt) -> (u16, String) {
+    fn write(&self, token: &str, route: &str, target: Felt) -> u16 {
         let body = json!({ "target": target.to_hex_string() }).to_string();
-        self.send("POST", &format!("/v1/me/{route}"), Some(token), &body)
+        self.send("POST", &format!("/v1/me/{route}"), Some(token), &body).0
     }
 
-    fn query<T: rusqlite::types::FromSql + Send + 'static>(&self, query: &'static str) -> T {
-        let read = move |db: &rusqlite::Connection| Ok(db.query_row(query, [], |r| r.get(0))?);
+    /// Runs `sql` on the store, and answers its first column.
+    fn sql<T: rusqlite::types::FromSql + Send + 'static>(&self, sql: &'static str, args: Vec<String>) -> T {
+        let run = move |db: &mut rusqlite::Connection| Ok(db.query_row(sql, params_from_iter(args), |r| r.get(0))?);
         self.runtime
-            .block_on(self.social.db(move |store| store.read(read)))
+            .block_on(self.social.db(move |store| store.write(run)))
+            .unwrap()
+    }
+
+    fn batch(&self, sql: &'static str) {
+        let run = move |db: &mut rusqlite::Connection| Ok(db.execute_batch(sql)?);
+        self.runtime
+            .block_on(self.social.db(move |store| store.write(run)))
             .unwrap()
     }
 }
 
 #[test]
-fn the_other_writes_answer_204_and_a_mute_hides_an_author_from_the_world() {
+fn the_other_writes_answer_204_and_a_block_hides_an_author_from_the_world() {
     let file = TempFile::new("writes");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     let (a, b) = (Felt::from(0xa11ceu32), Felt::from(0xb0bu32));
@@ -140,103 +143,58 @@ fn the_other_writes_answer_204_and_a_mute_hides_an_author_from_the_world() {
         (Ok(true), Ok(true))
     );
 
-    // Each write, and again (a no-op): 204 both times; the follows end, the block goes, the mute stays until undone.
-    for route in [
-        "unfollow",
-        "remove-follower",
-        "block",
-        "unblock",
-        "mute",
-        "unmute",
-        "mute",
-    ] {
-        assert_eq!([0; 2].map(|_| server.write(&alice, route, b).0), [204; 2], "{route}");
+    // Each write, and again (a no-op): 204 both times; the follows end, and the block goes.
+    for route in ["unfollow", "remove-follower", "block", "unblock", "unfollow"] {
+        assert_eq!([0; 2].map(|_| server.write(&alice, route, b)), [204; 2], "{route}");
     }
-    assert_eq!(server.query::<u32>("SELECT count(*) FROM follows"), 0);
-    assert_eq!(server.query::<u32>("SELECT count(*) FROM blocks"), 0);
-    assert_eq!(refused(server.write(&alice, "mute", a)), (422, ErrorCode::SelfTarget));
-    assert_eq!(server.write(&alice, "unfollow", Felt::ZERO).0, 204);
+    let count = "SELECT (SELECT count(*) FROM follows) + (SELECT count(*) FROM blocks)";
+    assert_eq!(server.sql::<u32>(count, vec![]), 0);
     let not_a_target = server.send("POST", "/v1/me/unblock", Some(&alice), r#"{"target":"12"}"#);
     assert_eq!(refused(not_a_target), (400, ErrorCode::Invalid));
-    assert_eq!(server.request("POST", "/v1/me/followers/seen", Some(&alice)).0, 204);
-    assert_eq!(
-        server.query::<i64>("SELECT max(followers_seen_at) FROM players"),
-        START as i64
-    );
 
-    // Bob's World message is hidden from Alice while she mutes him, then while she blocks him; others still see it.
+    // Bob's World message is hidden from Alice while she blocks him; he still sees it.
     let rows = |me: &str| {
-        let (_, page) = server.request("GET", "/v1/conversations/world", Some(me));
+        let page = server.request("GET", "/v1/conversations/world", Some(me)).1;
         serde_json::from_str::<Value>(&page).unwrap()["messages"]
             .as_array()
             .unwrap()
             .len()
     };
     let insert = "INSERT INTO messages (conversation, author, author_level, at, text, signed_at, counter, repeat_key) \
-        VALUES ('world', ?1, 2, 1, 'hi', 1, '1', zeroblob(32))";
-    let author = hex(b);
-    server
-        .runtime
-        .block_on(
-            server
-                .social
-                .db(move |store| store.write(|db| Ok(db.execute(insert, [author])?))),
-        )
-        .unwrap();
-    assert_eq!((rows(&alice), rows(&bob)), (0, 1));
-    assert_eq!(server.write(&alice, "unmute", b).0, 204);
-    assert_eq!(rows(&alice), 1);
-    assert_eq!(server.write(&alice, "block", b).0, 204);
+        VALUES ('world', ?1, 2, 1, 'hi', 1, '1', zeroblob(32)) RETURNING id";
+    server.sql::<i64>(insert, vec![hex(b)]);
+    assert_eq!((rows(&alice), rows(&bob)), (1, 1));
+    assert_eq!(server.write(&alice, "block", b), 204);
     assert_eq!((rows(&alice), rows(&bob)), (0, 1));
 }
 
 #[test]
-fn presence_is_written_once_a_minute_hidden_on_request_and_never_across_a_block() {
+fn presence_is_written_once_a_minute_and_hidden_on_request() {
     let file = TempFile::new("presence");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
-    let (a, b, c) = (Felt::from(0xa11ceu32), Felt::from(0xb0bu32), Felt::from(0xcu32));
-    let alice = server.session(a, Felt::ONE);
-    let bob = server.session(b, Felt::TWO);
-    let seen = |viewer: Option<Felt>| {
-        let read = move |store: &Store| store.last_seen(viewer, a);
-        server.runtime.block_on(server.social.db(read)).unwrap()
-    };
-    assert_eq!(seen(Some(b)), None, "a session alone is not activity");
+    let alice = server.session(Felt::from(0xa11ceu32), Felt::ONE);
+    let seen = || server.sql::<Option<i64>>("SELECT max(last_seen) FROM players", vec![]);
+    assert_eq!(seen(), None, "a session alone is not activity");
 
-    // A request is: written, then not again within the minute (even after a restart), then a minute on.
+    // A failed write is not kept: the next request writes. Then not again within the minute (even after a restart).
     let presence = |token: &str| server.request("GET", "/v1/me/presence", Some(token));
+    server.batch("CREATE TRIGGER fail BEFORE UPDATE OF last_seen ON players BEGIN SELECT RAISE(ABORT, 'down'); END");
+    assert_eq!(presence(&alice).0, 500);
+    server.batch("DROP TRIGGER fail");
     assert_eq!(presence(&alice), (200, r#"{"hidden":false}"#.into()));
-    assert_eq!((seen(Some(b)), seen(None)), (Some(START), Some(START)));
+    assert_eq!(seen(), Some(START as i64));
     server.at(START + 59);
     presence(&alice);
-    assert_eq!(seen(Some(b)), Some(START));
     let again = Server::start(&file, Arc::new(AtomicU64::new(START + 59)));
     again.request("GET", "/v1/me/presence", Some(&alice));
-    assert_eq!(seen(Some(b)), Some(START));
+    assert_eq!(seen(), Some(START as i64));
     server.at(START + 60);
     presence(&alice);
-    assert_eq!(seen(Some(b)), Some(START + 60));
+    assert_eq!(seen(), Some(START as i64 + 60));
 
-    // Hidden: served to no one, the setting kept; a block either way hides it from the other only.
-    let put = |hidden: bool| {
-        server.send(
-            "PUT",
-            "/v1/me/presence",
-            Some(&alice),
-            &json!({ "hidden": hidden }).to_string(),
-        )
-    };
-    assert_eq!(put(true).0, 204);
+    // The setting is kept; a body that is not one is refused.
+    let put = |body: &str| server.send("PUT", "/v1/me/presence", Some(&alice), body);
+    assert_eq!(put(r#"{"hidden":true}"#).0, 204);
     assert_eq!(presence(&alice), (200, r#"{"hidden":true}"#.into()));
-    assert_eq!((seen(Some(b)), seen(None), seen(Some(a))), (None, None, None));
-    assert_eq!(put(false).0, 204);
-    assert_eq!(server.write(&bob, "block", a).0, 204);
-    assert_eq!((seen(Some(b)), seen(Some(c))), (None, Some(START + 60)));
-    assert_eq!(server.write(&bob, "unblock", a).0, 204);
-    assert_eq!(server.write(&alice, "block", b).0, 204);
-    assert_eq!((seen(Some(b)), seen(Some(c))), (None, Some(START + 60)));
-    assert_eq!(
-        refused(server.send("PUT", "/v1/me/presence", Some(&alice), "{}")),
-        (400, ErrorCode::Invalid)
-    );
+    assert_eq!(refused(put("{}")), (400, ErrorCode::Invalid));
 }

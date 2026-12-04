@@ -179,11 +179,7 @@ function world() {
 }
 
 /** A graph as the fixture holds it: its follows and blocks as pairs, and `filler` follows of `0xa` to `0x1000` on. */
-interface Graph {
-  follows: [string, string][];
-  blocks: [string, string][];
-  filler: number;
-}
+type Graph = { follows: [string, string][]; blocks: [string, string][]; filler: number };
 
 const graphOf = ({ follows, blocks, filler }: Graph): FollowGraph => ({
   follows: [...Array.from({ length: filler }, (_, i) => ["0xa", `0x${(0x1000 + i).toString(16)}`]), ...follows].map(([follower, followed]) => ({ follower, followed, at: 1 })),
