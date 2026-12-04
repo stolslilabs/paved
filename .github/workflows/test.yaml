@@ -78,6 +78,9 @@ jobs:
               - 'packages/indexer/src/store.ts'
               # The wire types' generated declaration (#1219), compared with the protocol crate's types by its tests.
               - 'packages/chain/src/wire.ts'
+              # The protocol crate's committed WASM (#1221), rebuilt from the crate and compared byte for byte.
+              - 'packages/protocol/wasm/**'
+              - 'packages/protocol/scripts/**'
               - '.github/workflows/test.yaml'
             indexer:
               - 'packages/indexer/**'
@@ -311,6 +314,10 @@ jobs:
       # The protocol crate is pure (no I/O, no clock, no global state) and builds for the web (#1219).
       - name: Protocol for wasm32-unknown-unknown
         run: cargo build -p paved-protocol --target wasm32-unknown-unknown --locked
+      # The committed WASM of the web client (packages/protocol/wasm, #1221, open point 2's alternative): rebuilt here from the
+      # crate with the pinned toolchain and wasm-bindgen, and refused on any byte that differs. The client builds compile nothing.
+      - name: Protocol WASM matches its source
+        run: sh ../packages/protocol/scripts/build-wasm.sh --check
       - name: Third-party notices are current
         run: sh ../scripts/services/notices.sh --check
       # The shadow run's comparison of the two indexers (#1227): Node's own test runner, no install.
