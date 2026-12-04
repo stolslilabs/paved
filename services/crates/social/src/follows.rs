@@ -20,11 +20,15 @@ use crate::{Player, Social};
 pub type Written = Result<bool, Refusal>;
 
 fn refused(code: ErrorCode) -> Refusal {
-    let detail = match code {
-        ErrorCode::UnknownPlayer | ErrorCode::Blocked => "no such player",
-        _ => "the rules refuse it",
-    };
-    Refusal::new(code, detail)
+    let hidden = matches!(code, ErrorCode::UnknownPlayer | ErrorCode::Blocked);
+    Refusal::new(
+        code,
+        if hidden {
+            "no such player"
+        } else {
+            "the rules refuse it"
+        },
+    )
 }
 
 /// `follow.ts`'s `checkFollow`, then the write; one query reads whether `b` is a player and any block between the two.
@@ -78,10 +82,8 @@ impl Store {
         self.write(|db| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let window = sql(now.saturating_sub(60));
-            tx.execute(
-                "DELETE FROM follow_requests WHERE follower = ?1 AND at <= ?2",
-                params![a, window],
-            )?;
+            let prune = "DELETE FROM follow_requests WHERE follower = ?1 AND at <= ?2";
+            tx.execute(prune, params![a, window])?;
             let (count, oldest): (u32, Option<i64>) = tx.query_row(
                 "SELECT count(*), min(at) FROM follow_requests WHERE follower = ?1",
                 [&a],
@@ -91,10 +93,8 @@ impl Store {
                 let retry_at = oldest.map_or(now, time) + 60;
                 Err(Refusal::limited(ErrorCode::RateLimited, Exceeded { retry_at }))
             } else {
-                tx.execute(
-                    "INSERT INTO follow_requests (follower, at) VALUES (?1, ?2)",
-                    params![a, sql(now)],
-                )?;
+                let request = "INSERT INTO follow_requests (follower, at) VALUES (?1, ?2)";
+                tx.execute(request, params![a, sql(now)])?;
                 follow_in(&tx, &a, &b, at, signature)?
             };
             tx.commit()?;
@@ -135,12 +135,7 @@ impl Social {
         } else {
             verify(player.public_key, hash, &signature)
         };
-        let bad = || {
-            Refusal::new(
-                ErrorCode::BadSignature,
-                "the follow is not signed by the session's account",
-            )
-        };
+        let bad = || Refusal::new(ErrorCode::BadSignature, "not the account's signature");
         valid.then_some(()).ok_or_else(bad)
     }
 }
@@ -170,17 +165,11 @@ pub async fn follow(State(social): State<Social>, player: Player, body: String) 
     let FollowRequest { follow, signature } =
         serde_json::from_str(&body).map_err(|_| Refusal::new(ErrorCode::Invalid, "not a follow request"))?;
     if follow.follower != player.account {
-        return Err(Refusal::new(
-            ErrorCode::BadSignature,
-            "a follow is signed by its follower",
-        ));
+        return Err(Refusal::new(ErrorCode::BadSignature, "a follow is its follower's"));
     }
     let now = social.now();
     if follow.at.abs_diff(now) > FOLLOW_SKEW_S {
-        return Err(Refusal::new(
-            ErrorCode::Invalid,
-            "the follow's time is not now: sign it again",
-        ));
+        return Err(Refusal::new(ErrorCode::Invalid, "signed too long ago: sign again"));
     }
     let hash = follow.message_hash(social.inner.login.chain_id, player.account);
     social.signed_by(&player, hash, signature).await?;
