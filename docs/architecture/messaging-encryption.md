@@ -120,6 +120,33 @@ vectors. **The note takes HPKE.**
 > (sequence 0, `services/fixtures/e2e.json`). No HPKE crate is taken: the maintained `hpke` crate pulls `x25519-dalek` 2,
 > whose `curve25519-dalek` 4 cargo-deny refuses (RUSTSEC-2026-0620, section 2.4). The ephemeral key is `DeriveKeyPair` of
 > 32 bytes of the caller's randomness (RFC 9180, 7.1.3). The epochs' wraps and commitment on it follow (#1220, parts 3 and 4).
+>
+> **Built 2026-12-04 (#1220, part 3): the guild epochs in game-core.** `wrapKey` and `unwrapKey` seal an epoch's key with
+> HPKE's base mode (`info` `paved/epoch/v1`), `makeEpoch` commits to it and `openEpoch` refuses a key that does not match the
+> commitment. The encodings this note left open:
+>
+> - a wrap's `aad` is the JSON array `["paved/epoch/v1", conversation, number, member, key version]` (the conversation
+>   `guild:<id>`, the member as its player key), as a message's header is;
+> - the key commitment (6.4) is the HMAC over `'paved/epoch/commit'`, the guild's conversation and the number (8 bytes
+>   big-endian), each field preceded by its length on 4 bytes big-endian, as the franking's are;
+> - the signed `Epoch`'s `members` is SHA-256 of the members' addresses (32 bytes big-endian each) and `wraps` SHA-256 of
+>   each wrap (its member's address, its key version on 8 bytes big-endian, its 32-byte `enc`, its 48-byte ciphertext),
+>   both in the addresses' ascending order (`epochDigests`);
+> - a guild message's key is `HKDF-SHA-256(ikm = epoch key, salt = conversation, info = 'paved/guild/v1|<number>')`, as the
+>   mock had it.
+>
+> `services/fixtures/e2e.json` holds two epochs of one guild made from fixed randomness (their wraps, commitment, digests,
+> signed `Epoch` and a message sealed in each). The mock's epochs stored before (hand-built wraps, no commitment, stored chat
+> version 3) are wrapped again with the same key on load. The same in the `protocol` crate, and the service's check of a
+> record, follow (#1220, part 4).
+>
+> **Built 2026-12-04 (#1220, part 4): the guild epochs in the `protocol` crate.** `services/crates/protocol/src/epoch.rs`
+> has the same encodings as part 3: `new_key`, `wrap` and `unwrap` (HPKE's base mode, `hpke.rs`), `key_commitment`, `open`
+> (a member's unwrap, then the commitment checked in constant time) and `message_key`. The service's check of a record,
+> with no key, is `check_record`: a number from 1, one wrap per member in the addresses' ascending order, each of a version
+> from 1 and 48 bytes of ciphertext, and the `members` and `wraps` hashes the creator signed. The key commitment stays each
+> member's check, since the service holds no key. `tests/epoch.rs` makes every wrap and guild message of
+> `services/fixtures/e2e.json` to game-core's bytes, so a wrap or a message made by either side opens in the other.
 
 ### 2.4 The libraries (checked)
 

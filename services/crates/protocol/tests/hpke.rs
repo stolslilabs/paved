@@ -6,25 +6,13 @@
 
 use paved_protocol::e2e::E2eError;
 use paved_protocol::hpke::{open_base, seal_base};
-use serde_json::Value;
 
-fn hex(value: &Value) -> Vec<u8> {
-    let text = value.as_str().unwrap();
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-        .collect()
-}
-
-/// Fixed randomness: `bytes`, drawn in order.
-fn draws(bytes: Vec<u8>) -> impl FnMut(&mut [u8]) {
-    let mut stream = bytes.into_iter();
-    move |out: &mut [u8]| out.iter_mut().for_each(|b| *b = stream.next().unwrap())
-}
+mod common;
+use common::{draws, fixture, hex};
 
 #[test]
 fn hpke_matches_rfc_9180_for_its_suite() {
-    let f: Value = serde_json::from_str(include_str!("../../../fixtures/e2e.json")).unwrap();
+    let f = fixture();
     let v = &f["hpke"];
     let pk: [u8; 32] = hex(&v["pkRm"]).try_into().unwrap();
     let sk: [u8; 32] = hex(&v["skRm"]).try_into().unwrap();
