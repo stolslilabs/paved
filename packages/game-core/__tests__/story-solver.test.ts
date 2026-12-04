@@ -126,16 +126,22 @@ describe("story plan", () => {
     }
   }, 30_000);
 
-  it("sets the Tutorial on chain as the plan has it (deploy.sh's FRESH_STORY_CAMPAIGNS and FRESH_STORY_LEVELS)", () => {
+  it("sets the three campaigns on chain as the plan has them (deploy.sh's FRESH_STORY_CAMPAIGNS and FRESH_STORY_LEVELS)", () => {
     const script = readFileSync(DEPLOY, "utf8");
     /** The quoted entries of the bash array `FRESH_STORY_<name>=( ... )`. */
     const array = (name: string): string[] => {
       const body = new RegExp(`^FRESH_STORY_${name}=\\(([^)]*)\\)`, "m").exec(script)?.[1] ?? "";
       return [...body.matchAll(/"([^"]*)"/g)].map((m) => m[1] as string);
     };
-    expect(array("CAMPAIGNS")).toEqual([`1 ${TUTORIAL.levels.length} 2`]);
+    // The unlock (`unlock_stars`): every other campaign opens once every level of the first is finished (1 star each), as
+    // `campaignRequirement` has it; the first's is never read (0).
+    expect(array("CAMPAIGNS")).toEqual(CAMPAIGNS.map((campaign, index) => `${campaign.id} ${campaign.levels.length} ${index === 0 ? 0 : 1}`));
     const codes = Object.values(PlanType);
-    expect(array("LEVELS")).toEqual(TUTORIAL.levels.map((level) => `1 ${level.id} ${level.target} ${level.deck.map((plan) => codes.indexOf(plan)).join(",")} -`));
+    expect(array("LEVELS")).toEqual(
+      CAMPAIGNS.flatMap((campaign) =>
+        campaign.levels.map((level) => `${campaign.id} ${level.id} ${level.target} ${level.deck.map((plan) => codes.indexOf(plan)).join(",")} -`),
+      ),
+    );
   });
 
   it("encodes and decodes a line", () => {
