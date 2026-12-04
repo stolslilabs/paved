@@ -337,6 +337,12 @@ export type JoinRequest = { guild: string, guild_id: string, player: string, non
 export type Invitation = { guild: string, guild_id: string, inviter: string, invitee: string, nonce: string, expiry: string, };
 
 /**
+ * A follow (`social.md` 2 and 5.3, #1232): signed by the follower, kept with its signature by the service, so that it
+ * can be checked and moved elsewhere later. `at` is the follow's time, within 5 minutes of the service's clock.
+ */
+export type Follow = { follower: string, followed: string, at: string, };
+
+/**
  * A player as anyone sees them: the service's names and presence beside the indexer's chain facts. `look` the
  * saved avatar (a felt, decimal), `league` 0 Wood to 22 Grand Master; `last_seen` (seconds) is null for a player
  * who hides their presence (`services.md` 8.1). `GET /v1/players/{address}`.
@@ -366,7 +372,12 @@ export type FollowLists = { friends: Array<FollowRow>, following: Array<FollowRo
 export type FollowStatus = { following: boolean, follows_you: boolean, friend: boolean, blocking: boolean, followers: number, followed: number, };
 
 /**
- * The player a write is about: `POST /v1/me/follow`, `/unfollow`, `/remove-follower`, `/block`, `/unblock`,
+ * `POST /v1/me/follow`: the follow, signed by the session's player (`follower`) with the session's key.
+ */
+export type FollowRequest = { follow: Follow, signature: Signature, };
+
+/**
+ * The player a write is about: `POST /v1/me/block`, `/unfollow`, `/remove-follower`, `/unblock`,
  * `/mute` and `/unmute`.
  */
 export type TargetRequest = { target: string, };

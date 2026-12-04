@@ -1,11 +1,12 @@
 //! The social service (docs/architecture/services.md, sections 2 and 5): its store, login, the rules, the API and the
 //! socket. This crate ships the routes the binary mounts under `/v1`. S1's frame (#1231): the database and its
 //! migrations, the sessions and the bearer authentication, the rate limits' mechanism, `GET /v1/config` and the
-//! refusals; then the login by a signed challenge (part 2); the features from S2 (#1232) on: the World's rules (S3,
-//! #1233), its levels and word list, writing in it, then reading, deleting and reporting.
+//! refusals; then the login by a signed challenge (part 2); the follows and the blocks (S2, #1232), and the World's rules
+//! (S3, #1233): its levels and word list, writing in it, then reading, deleting and reporting.
 
 pub mod accounts;
 pub mod auth;
+pub mod follows;
 pub mod levels;
 pub mod limits;
 pub mod login;
@@ -116,6 +117,8 @@ pub fn routes(social: Social) -> Router {
         .route("/session/challenge", post(login::challenge))
         .route("/session", post(login::session))
         .route("/logout", post(logout))
+        .route("/me/follow", post(follows::follow))
+        .route("/me/block", post(follows::block))
         .route("/words", get(world::words))
         .route("/conversations/world", get(world::page).post(world::post))
         .route("/conversations/world/messages/{id}/delete", post(world::delete))

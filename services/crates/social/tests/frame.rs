@@ -1,6 +1,7 @@
 //! The social service's frame over HTTP (#1231): `GET /v1/config` equals the fixture generated from game-core, the bearer
 //! authentication, a session's end at its expiry, its renewal, and a restart that keeps it; the login by a signed
-//! challenge (part 2), replayed from `services/fixtures/typed-data.json`'s signed `Login`, and a key's rotation.
+//! challenge (part 2), replayed from `services/fixtures/typed-data.json`'s signed `Login`, and a key's rotation; the
+//! follows and the blocks (S2, #1232), from the fixture's signed `Follow`s.
 
 // A test crate: its helpers fail the test by panicking (clippy.toml allows it inside the `#[test]` functions only).
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -12,8 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use common::{ORIGIN, START, Server, TempFile, chain_id, refused};
 use paved_protocol::Felt;
-use paved_protocol::wire::social::{ErrorCode, LoginChallenge, Session, SocialConfig};
-use paved_social::rules::{CHALLENGE_TTL_S, SESSION_RENEW_EVERY_S, SESSION_TTL_S};
+use paved_protocol::wire::social::{ErrorCode, LoginChallenge, Session, SocialConfig, SocialError};
+use paved_social::rules::{CHALLENGE_TTL_S, FOLLOW_LIMIT, SESSION_RENEW_EVERY_S, SESSION_TTL_S};
 use serde_json::{Value, json};
 
 #[test]
@@ -357,4 +358,126 @@ fn a_rotation_between_the_logins_two_calls_or_a_node_down_at_renewal_keeps_no_se
         refused(server.request("POST", "/v1/logout", Some(&token))),
         (401, ErrorCode::Unauthenticated)
     );
+}
+
+/// The fixture's signed `Follow`s (key 0 follows key 1 at its time, key 1 follows key 0 at 0) as `POST /v1/me/follow`
+/// bodies, with each key's account and public key.
+fn follows() -> Vec<(String, Felt, Felt)> {
+    let fixture: Value = serde_json::from_str(include_str!("../../../fixtures/typed-data.json")).unwrap();
+    let vectors = fixture["vectors"].as_array().unwrap().iter();
+    let with_key = |v: &Value| {
+        let key = &fixture["keys"][v["key"].as_u64().unwrap() as usize];
+        let body = json!({ "follow": v["typedData"]["message"], "signature": v["signature"] });
+        (body.to_string(), felt(&key["address"]), felt(&key["publicKey"]))
+    };
+    let follows = vectors.filter(|v| v["typedData"]["primaryType"] == "Follow");
+    follows.map(with_key).collect()
+}
+
+/// A follow by `me` of `of` at `at`, with any signature: for an account whose contract takes any (`lenient`).
+fn unsigned(me: Felt, of: Felt, at: u64) -> String {
+    let follow = json!({ "follower": me.to_hex_string(), "followed": of.to_hex_string(), "at": at.to_string() });
+    json!({ "follow": follow, "signature": { "r": "0x1", "s": "0x2" } }).to_string()
+}
+
+impl Server {
+    fn post(&self, token: &str, route: &str, body: &str) -> (u16, String) {
+        self.send("POST", &format!("/v1/me/{route}"), Some(token), body)
+    }
+
+    fn block(&self, token: &str, target: Felt) -> (u16, String) {
+        self.post(token, "block", &json!({ "target": target.to_hex_string() }).to_string())
+    }
+
+    /// How many follows are held, and their signatures' `r`.
+    fn held(&self) -> (u32, Option<String>) {
+        let query = "SELECT count(*), group_concat(signature_r) FROM follows";
+        let read = |db: &rusqlite::Connection| Ok(db.query_row(query, [], |r| Ok((r.get(0)?, r.get(1)?)))?);
+        self.runtime
+            .block_on(self.social.db(move |store| store.read(read)))
+            .unwrap()
+    }
+
+    /// A session of an account that tells no key, whose contract takes any signature.
+    fn lenient(&self, account: Felt) -> String {
+        self.chain.0.lock().unwrap().insert(account, Felt::ZERO);
+        self.session(account, Felt::ZERO)
+    }
+}
+
+#[test]
+fn a_signed_follow_is_kept_and_a_blocker_answers_as_an_absent_player() {
+    let file = TempFile::new("follows");
+    let [(follow_b, a, key_a), (follow_a, b, key_b)] = <[_; 2]>::try_from(follows()).unwrap();
+    let at = 1_796_112_000; // the time key 0 signed its follow at
+    let server = Server::start(&file, Arc::new(AtomicU64::new(at)));
+    let (alice, bob) = (server.session(a, key_a), server.session(b, key_b));
+
+    // Another's follow, a changed one, one signed too long ago: refused. Then hers, twice (a no-op), kept signed.
+    let follow = |token: &str, body: &str| refused(server.post(token, "follow", body));
+    assert_eq!(follow(&alice, &follow_a), (401, ErrorCode::BadSignature));
+    let changed = follow_b.replace(&at.to_string(), &(at + 1).to_string());
+    assert_eq!(follow(&alice, &changed), (401, ErrorCode::BadSignature));
+    assert_eq!(follow(&bob, &follow_a), (400, ErrorCode::Invalid));
+    assert_eq!([0; 2].map(|_| server.post(&alice, "follow", &follow_b).0), [204; 2]);
+    let r: Value = serde_json::from_str::<Value>(&follow_b).unwrap()["signature"]["r"].clone();
+    assert_eq!(server.held(), (1, Some(felt(&r).to_fixed_hex_string())));
+
+    // Bob blocks Alice: her follow ends, and her follow of him is answered as one of an address no player has, word
+    // for word. Blocking oneself is refused; blocking any address is not, so the answer tells nothing.
+    assert_eq!(server.block(&bob, a).0, 204);
+    assert_eq!(server.held().0, 0);
+    let (absent, m) = (Felt::from(0xab5e47u32), Felt::from(0x3a11u32));
+    let mallory = server.lenient(m);
+    assert_eq!(server.block(&bob, m).0, 204);
+    let blocker = server.post(&mallory, "follow", &unsigned(m, b, at));
+    assert_eq!(refused(blocker.clone()), (404, ErrorCode::UnknownPlayer));
+    assert_eq!(blocker, server.post(&mallory, "follow", &unsigned(m, absent, at)));
+    assert_eq!(refused(server.block(&bob, b)), (422, ErrorCode::SelfTarget));
+    assert_eq!(server.block(&mallory, b), server.block(&mallory, absent));
+}
+
+#[test]
+fn the_follow_cap_and_rate_hold_under_50_concurrent_follows_and_a_restart() {
+    let file = TempFile::new("cap");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let me = Felt::from(0xa11ceu32);
+    let token = server.lenient(me);
+    let filled = u64::from(FOLLOW_LIMIT) - 10;
+    let signature = serde_json::from_value(json!({ "r": "0x1", "s": "0x2" })).unwrap();
+    let written = server.runtime.block_on(server.social.db(move |store| {
+        let target = |n| Felt::from(5_000 + n);
+        (0..filled + 50).try_for_each(|n| store.create_session(&format!("t{n}"), target(n), Felt::ONE, 0, 1))?;
+        // A minute apart: the rate lets each through.
+        let at = |n| START - 100_000 + n * 61;
+        (0..filled)
+            .map(|n| store.follow(me, target(n), START, signature, at(n)))
+            .collect::<Result<Vec<_>, _>>()
+    }));
+    assert!(written.unwrap().iter().all(|w| *w == Ok(true)));
+    let follow = |server: &Server, n: u64, at| server.post(&token, "follow", &unsigned(me, Felt::from(5_000 + n), at));
+    let answers: Vec<u16> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (filled..filled + 50)
+            .map(|n| {
+                let (server, follow) = (&server, &follow);
+                scope.spawn(move || follow(server, n, START).0)
+            })
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    // 30 pass the rate (a minute's), and 10 of them fit under the cap.
+    let count = |code| answers.iter().filter(|&&c| c == code).count();
+    assert_eq!((count(204), count(422), count(429)), (10, 20, 20), "{answers:?}");
+    assert_eq!(server.held().0, FOLLOW_LIMIT);
+
+    // The rate is the database's: a restart keeps it, and it lets the next through a minute after the first.
+    let again = Server::start(&file, Arc::new(AtomicU64::new(START + 59)));
+    again.chain.0.lock().unwrap().insert(me, Felt::ZERO);
+    let (code, body) = follow(&again, 0, START + 59);
+    assert_eq!(
+        (code, serde_json::from_str::<SocialError>(&body).unwrap().retry_at),
+        (429, Some(START + 60))
+    );
+    again.at(START + 60);
+    assert_eq!(follow(&again, 0, START + 60).0, 204);
 }
