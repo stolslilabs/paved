@@ -17,7 +17,7 @@ mod snip12;
 pub mod wire;
 
 pub use account::{OZ_ACCOUNT_CLASS_HASH, Signature, account_address, contract_address, verify};
-pub use messages::{Epoch, Invitation, JoinRequest, Login, Message, MessagingKey, WorldMessage};
+pub use messages::{Epoch, Follow, Invitation, JoinRequest, Login, Message, MessagingKey, WorldMessage};
 pub use snip12::{
     Domain, NotShortString, PAVED_GUILD, PAVED_MESSAGING_KEY, PAVED_SOCIAL, TypedMessage, U256, short_string,
     starknet_keccak, string_hash,

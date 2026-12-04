@@ -178,5 +178,212 @@
       "bound": 4,
       "code": "rank"
     }
+  ],
+  "follows": [
+    {
+      "about": "a follow, again, then two unfollows",
+      "steps": [
+        {
+          "op": "follow",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "changed"
+        },
+        {
+          "op": "follow",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "no-op"
+        },
+        {
+          "op": "unfollow",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "changed"
+        },
+        {
+          "op": "unfollow",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "no-op"
+        }
+      ]
+    },
+    {
+      "about": "oneself",
+      "steps": [
+        {
+          "op": "follow",
+          "player": "0xa",
+          "target": "0xa",
+          "answer": "self"
+        },
+        {
+          "op": "block",
+          "player": "0xa",
+          "target": "0xa",
+          "answer": "self"
+        },
+        {
+          "op": "unfollow",
+          "player": "0xa",
+          "target": "0xa",
+          "answer": "no-op"
+        },
+        {
+          "op": "unblock",
+          "player": "0xa",
+          "target": "0xa",
+          "answer": "no-op"
+        }
+      ]
+    },
+    {
+      "about": "a block ends both follows and stops both, until it is undone",
+      "steps": [
+        {
+          "op": "follow",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "changed"
+        },
+        {
+          "op": "follow",
+          "player": "0xb",
+          "target": "0xa",
+          "answer": "changed"
+        },
+        {
+          "op": "follow",
+          "player": "0xc",
+          "target": "0xa",
+          "answer": "changed"
+        },
+        {
+          "op": "block",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "changed"
+        },
+        {
+          "op": "follow",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "blocking"
+        },
+        {
+          "op": "follow",
+          "player": "0xb",
+          "target": "0xa",
+          "answer": "blocked"
+        },
+        {
+          "op": "block",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "no-op"
+        },
+        {
+          "op": "unfollow",
+          "player": "0xc",
+          "target": "0xa",
+          "answer": "changed"
+        },
+        {
+          "op": "unblock",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "changed"
+        },
+        {
+          "op": "unblock",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "no-op"
+        },
+        {
+          "op": "unfollow",
+          "player": "0xb",
+          "target": "0xa",
+          "answer": "no-op"
+        },
+        {
+          "op": "follow",
+          "player": "0xb",
+          "target": "0xa",
+          "answer": "changed"
+        }
+      ]
+    },
+    {
+      "about": "a block with no follow, and both ways",
+      "steps": [
+        {
+          "op": "block",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "changed"
+        },
+        {
+          "op": "block",
+          "player": "0xb",
+          "target": "0xa",
+          "answer": "changed"
+        },
+        {
+          "op": "unblock",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "changed"
+        },
+        {
+          "op": "follow",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "blocked"
+        },
+        {
+          "op": "unblock",
+          "player": "0xb",
+          "target": "0xa",
+          "answer": "changed"
+        },
+        {
+          "op": "follow",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "changed"
+        }
+      ]
+    },
+    {
+      "about": "removing a follower",
+      "steps": [
+        {
+          "op": "follow",
+          "player": "0xb",
+          "target": "0xa",
+          "answer": "changed"
+        },
+        {
+          "op": "removeFollower",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "changed"
+        },
+        {
+          "op": "removeFollower",
+          "player": "0xa",
+          "target": "0xb",
+          "answer": "no-op"
+        },
+        {
+          "op": "follow",
+          "player": "0xb",
+          "target": "0xa",
+          "answer": "changed"
+        }
+      ]
+    }
   ]
 }

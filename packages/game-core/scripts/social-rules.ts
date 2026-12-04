@@ -30,7 +30,14 @@ import {
   GUILD_RIGHTS,
   ONLINE_WINDOW_S,
   acceptInvitationRefusal,
+  blockPlayer,
   checkFollow,
+  EMPTY_GRAPH,
+  followPlayer,
+  removeFollower,
+  unblockPlayer,
+  unfollowPlayer,
+  type FollowGraph,
   declineRequestRefusal,
   editSettingsRefusal,
   guildNameRefusal,
@@ -137,6 +144,42 @@ function cases(): Case[] {
   ];
 }
 
+type FollowOp = "follow" | "unfollow" | "removeFollower" | "block" | "unblock";
+
+/** The follows' scenarios (#1232): each a list of writes `[op, player, target]` on an empty graph, in order. */
+const FOLLOW_SCENARIOS: [string, [FollowOp, string, string][]][] = [
+  ["a follow, again, then two unfollows", [["follow", "0xa", "0xb"], ["follow", "0xa", "0xb"], ["unfollow", "0xa", "0xb"], ["unfollow", "0xa", "0xb"]]],
+  ["oneself", [["follow", "0xa", "0xa"], ["block", "0xa", "0xa"], ["unfollow", "0xa", "0xa"], ["unblock", "0xa", "0xa"]]],
+  [
+    "a block ends both follows and stops both, until it is undone",
+    [
+      ["follow", "0xa", "0xb"], ["follow", "0xb", "0xa"], ["follow", "0xc", "0xa"], ["block", "0xa", "0xb"], ["follow", "0xa", "0xb"],
+      ["follow", "0xb", "0xa"], ["block", "0xa", "0xb"], ["unfollow", "0xc", "0xa"], ["unblock", "0xa", "0xb"], ["unblock", "0xa", "0xb"],
+      ["unfollow", "0xb", "0xa"], ["follow", "0xb", "0xa"],
+    ],
+  ],
+  ["a block with no follow, and both ways", [["block", "0xa", "0xb"], ["block", "0xb", "0xa"], ["unblock", "0xa", "0xb"], ["follow", "0xa", "0xb"], ["unblock", "0xb", "0xa"], ["follow", "0xa", "0xb"]]],
+  ["removing a follower", [["follow", "0xb", "0xa"], ["removeFollower", "0xa", "0xb"], ["removeFollower", "0xa", "0xb"], ["follow", "0xb", "0xa"]]],
+];
+
+/** Each scenario with game-core's answer to each write: `changed`, `no-op`, or the refusal's code. */
+function followScenarios() {
+  return FOLLOW_SCENARIOS.map(([about, writes]) => {
+    let graph: FollowGraph = EMPTY_GRAPH;
+    const steps = writes.map(([op, player, target], at) => {
+      const write =
+        op === "follow" ? followPlayer(graph, player, target, at)
+        : op === "block" ? blockPlayer(graph, player, target, at)
+        : op === "unfollow" ? unfollowPlayer(graph, player, target)
+        : op === "unblock" ? unblockPlayer(graph, player, target)
+        : removeFollower(graph, player, target);
+      if (write.ok) graph = write.graph;
+      return { op, player, target, answer: write.ok ? (write.changed ? "changed" : "no-op") : write.reason };
+    });
+    return { about, steps };
+  });
+}
+
 /** The fixture: `config` is `/v1/config`'s answer but `word_list_version` (the service's own, not a rule's). */
 export function socialRules() {
   return {
@@ -166,6 +209,7 @@ export function socialRules() {
       chat_retention_private_s: CHAT_RETENTION_S.private,
     },
     cases: cases(),
+    follows: followScenarios(),
   };
 }
 
