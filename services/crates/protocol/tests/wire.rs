@@ -49,7 +49,7 @@ fn declaration() -> String {
         ErrorCode, SocialError, LoginChallenge, LoginRequest, Session, GuildRights, SocialConfig, WordList,
         Page<PublicProfile>, ClientFrame, ServerFrame,
         Signature, U256, Login, WorldMessage, Message, Epoch, MessagingKey, JoinRequest, Invitation, Follow,
-        PublicProfile, PlayerQuery, FollowRow, FollowLists, FollowStatus, FollowRequest, TargetRequest, PresenceSetting, ReportReason,
+        PublicProfile, PlayerQuery, PlayerPlace, PlayerRanking, FollowRow, FollowLists, FollowStatus, FollowRequest, TargetRequest, PresenceSetting, ReportReason,
         RevealedMessage, ReportRequest,
         ChatKind, PrivateStanding, ChatAuthor, SealedEnvelope, ChatBody, ChatRow, ConversationSummary, ChatOverview,
         ConversationPage, ChatHead, WorldPost, SealedPost, AnswerRequest, KeyBinding, KeyBindings, Wrap, EpochRecord,
