@@ -1,6 +1,7 @@
 //! The follows and the blocks (S2, #1232), game-core's `follow.ts` with the service as the authority. A follow is signed
 //! (SNIP-12 `Follow`) and kept with its signature; its rate, its refusals and the cap are checked and the follow written
-//! in one transaction. A block ends both follows; it is private, not signed, and never shown to the blocked player.
+//! in one transaction. A block ends both follows; it is private, not signed, and never shown to the blocked player. The
+//! other writes (unfollow, remove a follower, unblock) are never refused; a no-op is answered as a change.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -122,6 +123,24 @@ impl Store {
             Ok(Ok(ended + added > 0))
         })
     }
+
+    /// Runs `delete` on `a` and `b`: whether it removed a row.
+    fn undo(&self, delete: &str, a: Felt, b: Felt) -> store::Result<Written> {
+        let (a, b) = (hex(a), hex(b));
+        self.write(|db| Ok(Ok(db.execute(delete, params![a, b])? > 0)))
+    }
+
+    /// `follower` stops following `followed`.
+    pub fn unfollow(&self, follower: Felt, followed: Felt) -> store::Result<Written> {
+        let delete = "DELETE FROM follows WHERE follower = ?1 AND followed = ?2";
+        self.undo(delete, follower, followed)
+    }
+
+    /// `blocker` unblocks `blocked`; the follows the block ended stay ended.
+    pub fn unblock(&self, blocker: Felt, blocked: Felt) -> store::Result<Written> {
+        let delete = "DELETE FROM blocks WHERE blocker = ?1 AND blocked = ?2";
+        self.undo(delete, blocker, blocked)
+    }
 }
 
 impl Social {
@@ -177,8 +196,30 @@ pub async fn follow(State(social): State<Social>, player: Player, body: String) 
     answer(social.db(move |store| store.follow(a, b, at, signature, now)).await?)
 }
 
+/// A write about the request's target: the store's, with the session's player, the target and now.
+type Write = fn(&Store, Felt, Felt, u64) -> store::Result<Written>;
+
+async fn write(social: Social, player: Player, body: String, op: Write) -> Result<StatusCode, Refusal> {
+    let (target, now) = (target(&body)?, social.now());
+    answer(social.db(move |store| op(store, player.account, target, now)).await?)
+}
+
 /// `POST /v1/me/block`: refused `self` only; any address may be blocked, so the answer tells nothing of it.
 pub async fn block(State(social): State<Social>, player: Player, body: String) -> Result<StatusCode, Refusal> {
-    let (target, now) = (target(&body)?, social.now());
-    answer(social.db(move |store| store.block(player.account, target, now)).await?)
+    write(social, player, body, Store::block).await
+}
+
+/// `POST /v1/me/unfollow`.
+pub async fn unfollow(State(social): State<Social>, player: Player, body: String) -> Result<StatusCode, Refusal> {
+    write(social, player, body, |store, me, target, _| store.unfollow(me, target)).await
+}
+
+/// `POST /v1/me/remove-follower`: the target's follow of the player ends; they are not told.
+pub async fn remove_follower(State(s): State<Social>, player: Player, body: String) -> Result<StatusCode, Refusal> {
+    write(s, player, body, |store, me, target, _| store.unfollow(target, me)).await
+}
+
+/// `POST /v1/me/unblock`.
+pub async fn unblock(State(social): State<Social>, player: Player, body: String) -> Result<StatusCode, Refusal> {
+    write(social, player, body, |store, me, target, _| store.unblock(me, target)).await
 }
