@@ -2,8 +2,9 @@
 //! socket. This crate ships the routes the binary mounts under `/v1`. S1's frame (#1231): the database and its
 //! migrations, the sessions and the bearer authentication, the rate limits' mechanism, `GET /v1/config` and the
 //! refusals; then the login by a signed challenge (part 2); the follows and the blocks (S2, #1232), then their other
-//! writes and presence (part 2), then the profiles and the follow status (part 3); and the World's rules (S3, #1233):
-//! its levels and word list, writing in it, then reading, deleting and reporting, and the events a socket resumes from.
+//! writes and presence (part 2), then the profiles and the follow status (part 3), the lists, the mutes and the
+//! suggestions (part 4); and the World's rules (S3, #1233): its levels and word list, writing in it, then reading,
+//! deleting and reporting, the events a socket resumes from, and the socket.
 
 pub mod accounts;
 pub mod auth;
@@ -16,6 +17,7 @@ pub mod presence;
 pub mod profiles;
 pub mod refusal;
 pub mod rules;
+pub mod socket;
 pub mod store;
 pub mod world;
 
@@ -59,6 +61,8 @@ struct Inner {
     head: Mutex<(u64, String)>,
     /// When each active player's presence was last written (`presence`).
     seen: Mutex<HashMap<Felt, u64>>,
+    /// The World's events, as they are written, for the sockets.
+    hub: socket::Hub,
     clock: Box<Clock>,
 }
 
@@ -93,6 +97,7 @@ impl Social {
                 facts: Mutex::default(),
                 head: Mutex::default(),
                 seen: Mutex::default(),
+                hub: tokio::sync::broadcast::channel(socket::BACKLOG).0,
                 clock: Box::new(clock),
             }),
         }
@@ -136,11 +141,18 @@ pub fn routes(social: Social) -> Router {
         .route("/me/unblock", post(follows::unblock))
         .route("/players/{address}", get(profiles::profile))
         .route("/players/{address}/follow", get(profiles::status))
+        .route("/me/mute", post(follows::mute))
+        .route("/me/unmute", post(follows::unmute))
+        .route("/me/followers/seen", post(follows::see_followers))
+        .route("/me/follows", get(profiles::lists))
+        .route("/me/mutes", get(profiles::mutes))
+        .route("/me/suggestions", get(profiles::suggestions))
         .route("/me/presence", get(presence::setting).put(presence::set))
         .route("/words", get(world::words))
         .route("/conversations/world", get(world::page).post(world::post))
         .route("/conversations/world/messages/{id}/delete", post(world::delete))
         .route("/reports", post(world::report))
+        .route("/socket", get(socket::socket))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(social)

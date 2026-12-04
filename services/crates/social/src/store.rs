@@ -3,6 +3,7 @@
 //! writer connection; the reads take a connection of a small pool.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -20,6 +21,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0005_follows.sql"),
     include_str!("migrations/0006_presence.sql"),
     include_str!("migrations/0007_events.sql"),
+    include_str!("migrations/0008_mutes.sql"),
 ];
 
 /// The version a file has once every migration is applied.
@@ -105,7 +107,7 @@ pub fn hex(felt: Felt) -> String {
     felt.to_fixed_hex_string()
 }
 
-fn felt(text: String) -> rusqlite::Result<Felt> {
+pub fn felt(text: String) -> rusqlite::Result<Felt> {
     Felt::from_hex(&text)
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.to_string().into()))
 }
@@ -133,6 +135,8 @@ pub struct Store {
     path: PathBuf,
     writer: Mutex<Connection>,
     readers: Mutex<Vec<Connection>>,
+    /// Counts the blocks and unblocks written, so that an open socket knows to read its player's again.
+    pub(crate) blocks_changed: AtomicU64,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
@@ -154,6 +158,7 @@ impl Store {
             path,
             writer: Mutex::new(db),
             readers: Mutex::new(Vec::new()),
+            blocks_changed: AtomicU64::new(0),
         })
     }
 
@@ -339,6 +344,36 @@ mod tests {
             store.create_challenge(Felt::ONE, "o", 10, 20).unwrap();
             assert!(store.take_challenge(Felt::ONE, "o", 20, 10).unwrap());
         }
+    }
+
+    #[test]
+    fn a_follow_signed_ahead_before_migration_8_is_not_new_once_seen() {
+        let file = TempFile::new("stored-at");
+        let mut db = Connection::open(&file.0).unwrap();
+        migrate(&mut db, 7).unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let (a, b) = (Felt::from(0xau32), Felt::from(0xbu32));
+        let (ha, hb) = (hex(a), hex(b));
+        let follow = format!(
+            "INSERT INTO players (account, since) VALUES ('{ha}', 0), ('{hb}', 0); \
+             INSERT INTO follows VALUES ('{hb}', '{ha}', {}, '0x1', '0x2')",
+            now + 60
+        );
+        db.execute_batch(&follow).unwrap();
+        drop(db);
+        let store = Store::open(&file.0).unwrap();
+        let new = |store: &Store| {
+            store.lists(a, now).unwrap()[2]
+                .iter()
+                .map(|r| r.is_new)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(new(&store), [true]);
+        store.see_followers(a, now).unwrap();
+        assert_eq!(new(&store), [false]);
     }
 
     #[test]

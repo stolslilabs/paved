@@ -4,9 +4,9 @@
 //! (part 3): its signature is checked with the session's key, its counter must rise and its time be within 5 minutes of
 //! the service's; then game-core's rules, in their order (the text, level 2, the rates and the repeat), then the reply's
 //! target. The text is filtered with the served word list and both texts are kept. The author deletes; another player
-//! reports, once (part 4). Each message and deletion is numbered as an event of the World (part 5, `events`); the
-//! socket and the overview are later parts; `services/fixtures/social-rules.json`'s `world` section is replayed against
-//! these functions by the tests.
+//! reports, once (part 4). Each message and deletion is numbered as an event of the World (part 5, `events`); each
+//! message is sent to the sockets (part 6, `socket`); the overview is a later part;
+//! `services/fixtures/social-rules.json`'s `world` section is replayed against these functions by the tests.
 use std::sync::Arc;
 
 use axum::extract::{Path, RawQuery, State};
@@ -28,6 +28,7 @@ use crate::refusal::{Refusal, json};
 use crate::rules::{
     CHAT_MESSAGE_MAX, CHAT_PAGE_SIZE, CHAT_WORLD_INTERVAL_S, CHAT_WORLD_MIN_LEVEL, CHAT_WORLD_PER_MINUTE,
 };
+use crate::socket::Event;
 use crate::store::{hex, sql, time};
 use crate::{Player, Social};
 
@@ -121,7 +122,7 @@ pub fn next_send_at(sent: &[Sent], now: u64) -> u64 {
 }
 
 /// A player's last World messages: the rates need no more.
-fn sent(db: &Connection, author: &str) -> rusqlite::Result<Vec<Sent>> {
+pub(crate) fn sent(db: &Connection, author: &str) -> rusqlite::Result<Vec<Sent>> {
     db.prepare_cached(
         "SELECT at, repeat_key FROM messages WHERE author = ?1 AND conversation = 'world' ORDER BY id DESC LIMIT ?2",
     )?
@@ -134,11 +135,11 @@ fn sent(db: &Connection, author: &str) -> rusqlite::Result<Vec<Sent>> {
     .collect()
 }
 
-/// The rows of the World as `me` (`""` a guest) is served them: `?1` is `me`. The authors `me` blocks are left out
-/// (`follow.ts`'s `hidesMessages`).
+/// The rows of the World as `me` (`""` a guest) is served them: `?1` is `me`. The authors `me` blocks or mutes are left
+/// out (`follow.ts`'s `hidesMessages`, `chat.ts`'s `hiddenFrom`).
 pub(crate) const ROWS: &str = "SELECT id, author, author_level, at, text, reply_to, deleted_at IS NOT NULL, \
     EXISTS (SELECT 1 FROM reports r WHERE r.message = m.id AND r.reporter = ?1) FROM messages m WHERE conversation = 'world' \
-    AND author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?1)";
+    AND author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?1 UNION ALL SELECT muted FROM mutes WHERE muter = ?1)";
 
 pub(crate) fn row(me: &str, r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRow> {
     let (author, deleted, reported): (String, bool, bool) = (r.get(1)?, r.get(6)?, r.get(7)?);
@@ -300,7 +301,7 @@ impl Social {
             ),
         };
         let filtered = filter_words(&normal_message(&text), &self.inner.world.words);
-        let (author, kept) = (hex(player.account), filtered.clone());
+        let (author, kept, hub) = (hex(player.account), filtered.clone(), self.inner.hub.clone());
         let id = self
             .db(move |store| {
                 store.write(|db| {
@@ -334,8 +335,12 @@ impl Social {
                          ON CONFLICT (account) DO UPDATE SET counter = excluded.counter",
                         params![author, message.counter.to_string()],
                     )?;
-                    events::record(&tx, WORLD, id, false)?;
+                    let seq = events::record(&tx, WORLD, id, false)?;
+                    let next = next_send_at(&sent(&tx, &author)?, now);
+                    // The row as a guest is served it: each socket makes it its reader's.
+                    let row = tx.query_row(&format!("{ROWS} AND id = ?2"), params!["", id], |r| row("", r))?;
                     tx.commit()?;
+                    let _ = hub.send(Arc::new(Event(seq, row, next)));
                     Ok(Ok(id))
                 })
             })
