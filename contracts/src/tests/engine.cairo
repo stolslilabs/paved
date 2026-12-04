@@ -188,7 +188,7 @@ fn test_engine_class_not_set_plays_nothing() {
 
 #[test]
 fn test_engine_version() {
-    assert(ENGINE_VERSION == 'PAVED_ENGINE_1', 'Engine: version');
+    assert(ENGINE_VERSION == 'PAVED_ENGINE_2', 'Engine: version');
 }
 
 // `replay` against `Story`

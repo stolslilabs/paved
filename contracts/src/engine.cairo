@@ -31,8 +31,10 @@ use paved::types::orientation::Orientation;
 use paved::types::plan::Plan;
 
 /// What `Engine.version` answers. A host's owner sets the class only if it answers this
-/// (`EngineHostComponent::set_class`): a class hash of another class is refused.
-pub const ENGINE_VERSION: felt252 = 'PAVED_ENGINE_1';
+/// (`EngineHostComponent::set_class`): a class hash of another class is refused. 2 since #1193:
+/// `start` takes a `Seeding`, so a host built for version 1 cannot take this class, nor the
+/// reverse.
+pub const ENGINE_VERSION: felt252 = 'PAVED_ENGINE_2';
 
 /// The id of the first tile a board places before its moves (Story's and Arena's `PLACED_ID`).
 pub const PLACED_ID: u32 = 200;
@@ -94,6 +96,27 @@ pub struct Replayed {
     pub last_tile: u32,
 }
 
+/// What makes a played game a seeded one (#1193, `Trial`): the seed its deck's extra cards are
+/// withdrawn with (`GameImpl::start_on`; 0: the game's own seed, every game of `Challenge`), its
+/// context (`paved::trial::context`, kept in `GameConfig`) and the first second it takes no move
+/// (`GameImpl::expires_at`; 0: 24 h from its start), and its boost. `Default`: none of it, a
+/// Challenge game.
+#[derive(Copy, Drop, Serde, Debug, PartialEq, Default)]
+pub struct Seeding {
+    pub deck_seed: felt252,
+    pub context: u64,
+    pub ends_at: u64,
+    /// The structure the game doubles (`BOOST_*`, a Joust's): kept in `GameConfig`, read by the
+    /// scoring of every closed road and city (`structure::assessment::score_generic`).
+    pub boost: u8,
+}
+
+/// The boosts of a seeded game (game-core's `ScoreBoost`): none; `roads`, a closed road scores on
+/// the city's base points; `cities`, a closed city scores double.
+pub const BOOST_NONE: u8 = 0;
+pub const BOOST_ROADS: u8 = 1;
+pub const BOOST_CITIES: u8 = 2;
+
 /// Where the random of a move comes from (#645, D-30): `Given` by the host, which drew it before
 /// the move (none when the move does not draw), or `Drawn` by the engine from the host's VRF
 /// provider under the host's draw kind (`paved::vrf::draw_salt`), once the game is read: one read
@@ -113,8 +136,11 @@ pub trait IEngine<TContractState> {
     fn version(self: @TContractState) -> felt252;
     /// A played game of `mode` for the caller (`HostableComponent::spawn_with`), its seed from the
     /// host's VRF word `random` (the host draws a spawn: its salt is the host's); a `free` game
-    /// carries the free mark. Returns the game and the price of one stake unit.
-    fn start(ref self: TContractState, mode: Mode, random: felt252, free: bool) -> (u32, u256);
+    /// carries the free mark; `seeding`, a seeded game's deck seed, context and end (#1193; the
+    /// default for any other). Returns the game and the price of one stake unit.
+    fn start(
+        ref self: TContractState, mode: Mode, random: felt252, free: bool, seeding: Seeding,
+    ) -> (u32, u256);
     /// A move of a played game (`PlayableComponent::build`); `random`: where the move's VRF word
     /// comes from when the game draws (`GameImpl::move_draw`). Returns the tally of the game over
     /// (`quests::encode`), 0 while the game goes on.
