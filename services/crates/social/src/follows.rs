@@ -139,12 +139,15 @@ impl Store {
         self.undo(delete, follower, followed)
     }
 
-    /// `blocker` unblocks `blocked`; the follows the block ended stay ended.
+    /// `blocker` unblocks `blocked`; the follows the block ended stay ended. The count moves under the writer, as a
+    /// block's, so that no message the writer commits after it is filtered by the old block.
     pub fn unblock(&self, blocker: Felt, blocked: Felt) -> store::Result<Written> {
-        let delete = "DELETE FROM blocks WHERE blocker = ?1 AND blocked = ?2";
-        let undone = self.undo(delete, blocker, blocked);
-        self.blocks_changed.fetch_add(1, Ordering::SeqCst);
-        undone
+        let (a, b) = (hex(blocker), hex(blocked));
+        self.write(|db| {
+            let removed = db.execute("DELETE FROM blocks WHERE blocker = ?1 AND blocked = ?2", params![a, b])? > 0;
+            self.blocks_changed.fetch_add(1, Ordering::SeqCst);
+            Ok(Ok(removed))
+        })
     }
 }
 

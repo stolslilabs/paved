@@ -126,16 +126,19 @@ fn a_block_stops_its_author_s_messages_to_an_open_socket() {
             .db(move |s| if on { s.block(b, a, START) } else { s.unblock(b, a) });
         server.runtime.block_on(write).unwrap().unwrap();
     };
-    // Bob blocks Alice once subscribed: her next message is not sent to him.
+    // Bob blocks Alice once subscribed: her next message is not sent to him, on that socket or one opened after.
     let (mut socket, _) = Client::player(&server, &bob.token, None);
     block(true);
+    let (mut later, _) = Client::player(&server, &bob.token, None);
     alice.write(&server, "hidden", 0);
     bob.write(&server, "seen", 0);
-    let seen = socket.next();
-    assert_eq!(
-        (&seen["seq"], &seen["message"]["body"]["text"]),
-        (&json!(2), &json!("seen"))
-    );
+    for socket in [&mut socket, &mut later] {
+        let seen = socket.next();
+        assert_eq!(
+            (&seen["seq"], &seen["message"]["body"]["text"]),
+            (&json!(2), &json!("seen"))
+        );
+    }
     // Unblocked, her messages come again.
     block(false);
     server.at(START + 10);
@@ -146,7 +149,6 @@ fn a_block_stops_its_author_s_messages_to_an_open_socket() {
         (&json!(3), &json!("shown"))
     );
 }
-
 
 #[test]
 fn a_socket_checks_its_session_again_its_level_presence_and_end() {
