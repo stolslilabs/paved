@@ -9,6 +9,7 @@ const PKGS: Pkg[] = [
   { name: "@paved/renderer", dir: "packages/renderer", deps: ["@paved/game-core"] },
   { name: "@paved/app", dir: "packages/app", deps: ["@paved/chain", "@paved/game-core", "@paved/renderer"] },
   { name: "@paved/indexer", dir: "packages/indexer", deps: [] },
+  { name: "@paved/protocol", dir: "packages/protocol", deps: ["@paved/game-core"] },
 ];
 const INPUTS = { client: vercelInputs("client"), storybook: vercelInputs("storybook") };
 const at = (files: string[]) => plan(files, PKGS, INPUTS);
@@ -51,10 +52,19 @@ test("the read API's golden answers touch the TypeScript indexer and run the Rus
   assert.equal(p.services, true);
 });
 
-test("the services' typed-data vectors run the Rust checks and touch chain and game-core", () => {
+test("the services' typed-data vectors run the Rust checks and touch chain, game-core and protocol", () => {
   const p = at(["services/fixtures/typed-data.json"]);
   assert.equal(p.services, true);
-  assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core"]);
+  assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core", "@paved/protocol"]);
+});
+
+test("the committed WASM and its build script run the Rust checks and touch protocol (#1221)", () => {
+  for (const file of ["packages/protocol/wasm/protocol_bg.wasm", "packages/protocol/scripts/build-wasm.sh"]) {
+    const p = at([file]);
+    assert.equal(p.services, true, file);
+    assert.deepEqual(p.touched, ["@paved/protocol"], file);
+  }
+  assert.equal(at(["packages/protocol/src/index.ts"]).services, false);
 });
 
 test("the generated wire types run the Rust checks and touch chain and the TypeScript indexer (#1219)", () => {
@@ -66,7 +76,7 @@ test("the generated wire types run the Rust checks and touch chain and the TypeS
 test("a CORE change of the ABIs touches the indexer, chain and game-core, and reaches the app", () => {
   const p = at(["contracts/abis/Account.json", "contracts/src/systems/account.cairo"]);
   assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core", "@paved/indexer"]);
-  assert.deepEqual(p.reach, ["@paved/app", "@paved/chain", "@paved/game-core", "@paved/indexer", "@paved/renderer"]);
+  assert.deepEqual(p.reach, ["@paved/app", "@paved/chain", "@paved/game-core", "@paved/indexer", "@paved/protocol", "@paved/renderer"]);
   assert.equal(p.contracts, true);
   assert.deepEqual(p.vercel, ["client", "storybook"]);
 });

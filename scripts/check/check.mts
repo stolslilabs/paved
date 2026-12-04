@@ -8,7 +8,7 @@
  * 1. format: `scarb fmt --check` when contracts/ changed and scarb is on PATH (never a Cairo build). There is no
  *    TypeScript formatter in the repository; the CI has none either.
  *    services: when services/ changed and cargo is on PATH, `cargo fmt --check`, `cargo clippy -- -D warnings`,
- *    `cargo test`, the protocol crate's WASM build and the notices' check, in services/ (the CI's `services` job, its
+ *    `cargo test`, the protocol crate's WASM build, the committed WASM's byte check (#1221) and the notices' check, in services/ (the CI's `services` job, its
  *    cargo-deny step aside); "skip (cargo absent)" without cargo. The pre-push run takes `cargo fmt --check` alone.
  * 2. lint: `bun run lint` (turbo; no package has a lint script today, so it passes at once until one does).
  * 3. typecheck: the touched packages and every package that depends on one, after their workspace dependencies are
@@ -215,6 +215,8 @@ step("services", () => {
     outcomes.push(sh("cargo", ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"], { cwd: "services" }));
     outcomes.push(sh("cargo", ["test", "--workspace", "--locked"], { cwd: "services" }));
     outcomes.push(sh("cargo", ["build", "-p", "paved-protocol", "--target", "wasm32-unknown-unknown", "--locked"], { cwd: "services" }));
+    // The committed WASM of the web client, rebuilt and compared byte for byte (#1221).
+    outcomes.push(sh("sh", ["packages/protocol/scripts/build-wasm.sh", "--check"]));
     outcomes.push(sh("sh", ["scripts/services/notices.sh", "--check"]));
   }
   return all(outcomes);

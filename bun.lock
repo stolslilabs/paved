@@ -105,6 +105,17 @@
         "vitest": "^5.0.3",
       },
     },
+    "packages/protocol": {
+      "name": "@paved/protocol",
+      "version": "0.1.0",
+      "dependencies": {
+        "@paved/game-core": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "^7.0.2",
+        "vitest": "^5.0.3",
+      },
+    },
     "packages/renderer": {
       "name": "@paved/renderer",
       "version": "0.1.0",
@@ -513,6 +524,8 @@
     "@paved/game-core": ["@paved/game-core@workspace:packages/game-core"],
 
     "@paved/indexer": ["@paved/indexer@workspace:packages/indexer"],
+
+    "@paved/protocol": ["@paved/protocol@workspace:packages/protocol"],
 
     "@paved/renderer": ["@paved/renderer@workspace:packages/renderer"],
 

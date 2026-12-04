@@ -61,6 +61,7 @@ export const TEST_HEAP_MB: Record<string, number> = {
   "@paved/ui": 384,
   "@paved/app": 1536,
   "@paved/indexer": 384,
+  "@paved/protocol": 448,
 };
 
 /** Paths outside packages/, or outside the package that reads them, that touch packages, as prefixes. */
@@ -72,8 +73,8 @@ export const OUTSIDE: Array<{ prefix: string; packages: string[] }> = [
   { prefix: "contracts/src/tests/golden/", packages: ["@paved/game-core"] },
   { prefix: "contracts/src/tests/differential.cairo", packages: ["@paved/game-core"] },
   { prefix: "contracts/src/tests/schedulable.cairo", packages: ["@paved/game-core"] },
-  // The protocol crate's SNIP-12 vectors (#1219), replayed by game-core's and chain's tests.
-  { prefix: "services/fixtures/", packages: ["@paved/chain", "@paved/game-core"] },
+  // The protocol crate's SNIP-12 and encryption vectors (#1219, #1220), replayed by game-core's, chain's and protocol's tests.
+  { prefix: "services/fixtures/", packages: ["@paved/chain", "@paved/game-core", "@paved/protocol"] },
   // The differential scenarios of the two indexers (#1225): `differential.test.ts` replays them and checks their dumps.
   { prefix: "services/crates/indexer/tests/differential/", packages: ["@paved/indexer"] },
   // The generated wire types (#1219): the TypeScript indexer's typecheck holds them against its api.ts.
@@ -126,6 +127,9 @@ const SERVICES = [
   "packages/indexer/src/store.ts",
   // The wire types' generated declaration (#1219), which the protocol crate's tests compare with its types.
   "packages/chain/src/wire.ts",
+  // The protocol crate's committed WASM (#1221), rebuilt from the crate and compared byte for byte.
+  "packages/protocol/wasm",
+  "packages/protocol/scripts",
 ];
 
 const under = (file: string, path: string) => file === path || file.startsWith(path.endsWith("/") ? path : `${path}/`);
