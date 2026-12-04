@@ -139,6 +139,14 @@ vectors. **The note takes HPKE.**
 > signed `Epoch` and a message sealed in each). The mock's epochs stored before (hand-built wraps, no commitment, stored chat
 > version 3) are wrapped again with the same key on load. The same in the `protocol` crate, and the service's check of a
 > record, follow (#1220, part 4).
+>
+> **Built 2026-12-04 (#1220, part 4): the guild epochs in the `protocol` crate.** `services/crates/protocol/src/epoch.rs`
+> has the same encodings as part 3: `new_key`, `wrap` and `unwrap` (HPKE's base mode, `hpke.rs`), `key_commitment`, `open`
+> (a member's unwrap, then the commitment checked in constant time) and `message_key`. The service's check of a record,
+> with no key, is `check_record`: a number from 1, one wrap per member in the addresses' ascending order, each of a version
+> from 1 and 48 bytes of ciphertext, and the `members` and `wraps` hashes the creator signed. The key commitment stays each
+> member's check, since the service holds no key. `tests/epoch.rs` makes every wrap and guild message of
+> `services/fixtures/e2e.json` to game-core's bytes, so a wrap or a message made by either side opens in the other.
 
 ### 2.4 The libraries (checked)
 
