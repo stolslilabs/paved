@@ -20,6 +20,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0005_follows.sql"),
     include_str!("migrations/0006_presence.sql"),
     include_str!("migrations/0007_events.sql"),
+    include_str!("migrations/0008_mutes.sql"),
 ];
 
 /// The version a file has once every migration is applied.
