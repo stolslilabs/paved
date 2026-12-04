@@ -27,6 +27,30 @@ impl TypedMessage for Login {
     }
 }
 
+/// A follow (`social.md` 2 and 5.3, #1232): signed by the follower, kept with its signature by the service, so that it
+/// can be checked and moved elsewhere later. `at` is the follow's time, within 5 minutes of the service's clock.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Follow {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub follower: Felt,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub followed: Felt,
+    #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub at: u64,
+}
+
+impl TypedMessage for Follow {
+    const DOMAIN: &'static str = PAVED_SOCIAL;
+    const ENCODED_TYPE: &'static str =
+        r#""Follow"("follower":"ContractAddress","followed":"ContractAddress","at":"timestamp")"#;
+
+    fn encoded_fields(&self) -> Vec<Felt> {
+        vec![self.follower, self.followed, self.at.into()]
+    }
+}
+
 /// A World message (`social.md` 5.4): `text_hash` is `string_hash` of the text as written, before the word filter;
 /// `reply_to` the answered message's id, 0 for none; `counter` the sender's own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

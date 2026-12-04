@@ -11,11 +11,21 @@ workspace = true
 
 [dependencies]
 paved-protocol.workspace = true
+# The node's RPC, for the login's `is_valid_signature` and the key's check at renewal (`services.md` 4).
+paved-chain.workspace = true
 axum.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+# The indexer's API, read for a player's level (`services.md` 4), and the World's page parameters.
+reqwest.workspace = true
+form_urlencoded.workspace = true
 # The session tokens' randomness, from the system (already in the tree through ring).
 getrandom = { version = "0.2.17", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# The tests sign their World messages with the fixtures' test keys, on the curve `protocol` verifies with.
+starknet-types-core = { version = "0.2.4", default-features = false, features = ["alloc", "curve"] }
+starknet-curve = { version = "0.6.0", default-features = false }

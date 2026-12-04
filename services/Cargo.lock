@@ -934,6 +934,7 @@ dependencies = [
  "clap",
  "paved-chain",
  "paved-indexer",
+ "paved-protocol",
  "paved-social",
  "rusqlite",
  "serde_json",
@@ -948,11 +949,16 @@ name = "paved-social"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "form_urlencoded",
  "getrandom 0.2.17",
+ "paved-chain",
  "paved-protocol",
+ "reqwest",
  "rusqlite",
  "serde_json",
  "sha2",
+ "starknet-curve",
+ "starknet-types-core",
  "tokio",
  "tracing",
 ]

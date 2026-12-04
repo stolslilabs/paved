@@ -1,8 +1,9 @@
 //! The authentication of a request (`social.md` 5.3, `services.md` 8): the session's token as a bearer header
 //! (`Authorization: Bearer <token>`), not a cookie, so the web and the Swift clients send it the same way. A route that
-//! takes a `Player` refuses a request with no open session (`unauthenticated`); a session used is renewed for a day.
+//! takes a `Player` refuses a request with no open session (`unauthenticated`); a session used is renewed for a day, once
+//! the account's key is read again on the chain: a rotated key ends every session of the account (`social.md` 5.3).
 
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, OptionalFromRequestParts};
 use axum::http::header;
 use axum::http::request::Parts;
 use paved_protocol::Felt;
@@ -43,7 +44,7 @@ pub struct Player {
 }
 
 impl Social {
-    /// Opens a session for `account`, whose login checked `public_key` (S1's login, #1231 part 2, calls it).
+    /// Opens a session for `account`, whose login checked `public_key`.
     pub async fn start_session(&self, account: Felt, public_key: Felt) -> Result<Session, Refusal> {
         let token = new_token().map_err(|e| Refusal::internal(&e))?;
         let now = self.now();
@@ -54,7 +55,9 @@ impl Social {
         Ok(Session { token, expires_at })
     }
 
-    /// The player of `token`'s open session, renewing it when its last renewal is a minute old or more.
+    /// The player of `token`'s open session, renewing it when its last renewal is `SESSION_RENEW_EVERY_S` old or more,
+    /// once the account's key is read on the chain: a changed key ends the account's sessions, a key that cannot be read
+    /// leaves the session to its expiry.
     pub async fn player(&self, token: &str) -> Result<Player, Refusal> {
         let refused = || Refusal::new(ErrorCode::Unauthenticated, "no session, or it ended: sign in");
         if !well_formed(token) {
@@ -67,9 +70,21 @@ impl Social {
             .await?
             .ok_or_else(refused)?;
         if session.expires_at + SESSION_RENEW_EVERY_S <= now + SESSION_TTL_S {
-            let owned = token.to_owned();
-            self.db(move |store| store.renew_session(&owned, now, now + SESSION_TTL_S))
-                .await?;
+            let kept = self.key_kept(session.account, session.public_key).await;
+            if kept == Some(false) {
+                let account = session.account;
+                let ended = self.db(move |store| store.end_sessions_of(account)).await?;
+                tracing::info!(ended, "a rotated key ended its account's sessions");
+                return Err(Refusal::new(
+                    ErrorCode::Unauthenticated,
+                    "the account's key changed: sign in again",
+                ));
+            }
+            if kept == Some(true) {
+                let owned = token.to_owned();
+                self.db(move |store| store.renew_session(&owned, now, now + SESSION_TTL_S))
+                    .await?;
+            }
         }
         Ok(Player {
             account: session.account,
@@ -87,6 +102,18 @@ impl FromRequestParts<Social> for Player {
             .ok_or_else(|| Refusal::new(ErrorCode::Unauthenticated, "no bearer token: sign in"))?
             .to_owned();
         social.player(&token).await
+    }
+}
+
+/// A route open to guests (the World's pages): no bearer header is a guest, a header names an open session or is refused.
+impl OptionalFromRequestParts<Social> for Player {
+    type Rejection = Refusal;
+
+    async fn from_request_parts(parts: &mut Parts, social: &Social) -> Result<Option<Player>, Refusal> {
+        match bearer(parts).map(str::to_owned) {
+            None => Ok(None),
+            Some(token) => social.player(&token).await.map(Some),
+        }
     }
 }
 

@@ -12,6 +12,7 @@ paved-indexer.workspace = true
 paved-chain.workspace = true
 url.workspace = true
 paved-social.workspace = true
+paved-protocol.workspace = true
 axum.workspace = true
 tokio.workspace = true
 clap.workspace = true

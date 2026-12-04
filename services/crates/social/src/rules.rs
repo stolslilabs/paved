@@ -15,6 +15,10 @@ pub const CHAT_PAGE_SIZE: u32 = 50;
 
 // Follows (`follow.ts`).
 pub const FOLLOW_LIMIT: u32 = 500;
+/// The follows a player may ask a minute (`social.md` 5.3, #954).
+pub const FOLLOWS_PER_MINUTE: u32 = 30;
+/// A signed follow's time is within this of the service's clock (seconds).
+pub const FOLLOW_SKEW_S: u64 = 300;
 
 // Guilds (`guild.ts`); ranks 0 Recruit, 1 Member, 2 Veteran, 3 Officer, 4 Leader.
 pub const GUILD_MAX_MEMBERS: u32 = 50;
@@ -44,16 +48,16 @@ pub const CHAT_RETENTION_WORLD_S: u32 = 7 * 86_400;
 pub const CHAT_RETENTION_GUILD_S: u32 = 90 * 86_400;
 pub const CHAT_RETENTION_PRIVATE_S: u32 = 365 * 86_400;
 
-/// The word list's version: 0 while the service serves none (the World's filter comes with S3, #1233).
-pub const WORD_LIST_VERSION: u32 = 0;
-
 /// The session's length, renewed while it is used (`social.md` 5.3: a day).
 pub const SESSION_TTL_S: u64 = 86_400;
-/// A session used is renewed at most this often (one write a minute per active player, not one per request).
-pub const SESSION_RENEW_EVERY_S: u64 = 60;
+/// A session used is renewed at most this often (one write and one read of the account's key on the chain per active
+/// player each 10 minutes, not one per request): a rotated key ends the sessions within that time of their next use.
+pub const SESSION_RENEW_EVERY_S: u64 = 600;
+/// A login's challenge is signed within this time (`social.md` 5.3: 5 minutes).
+pub const CHALLENGE_TTL_S: u64 = 300;
 
-/// `GET /v1/config`'s answer.
-pub fn config() -> SocialConfig {
+/// `GET /v1/config`'s answer, with the served word list's version (`WorldSetup::version`).
+pub fn config(word_list_version: u32) -> SocialConfig {
     SocialConfig {
         chat_message_max: CHAT_MESSAGE_MAX,
         chat_world_min_level: CHAT_WORLD_MIN_LEVEL,
@@ -73,7 +77,7 @@ pub fn config() -> SocialConfig {
         guild_invite_ttl_s: GUILD_INVITE_TTL_S,
         guild_rights: GUILD_RIGHTS,
         online_window_s: ONLINE_WINDOW_S,
-        word_list_version: WORD_LIST_VERSION,
+        word_list_version,
         chat_retention_world_s: CHAT_RETENTION_WORLD_S,
         chat_retention_guild_s: CHAT_RETENTION_GUILD_S,
         chat_retention_private_s: CHAT_RETENTION_PRIVATE_S,

@@ -12,7 +12,13 @@ use sha2::{Digest, Sha256};
 
 /// The migrations, in order: migration `n` (from 1) takes the file from version `n - 1` to `n` (`PRAGMA user_version`).
 /// A migration is never edited once merged; a change is a new one.
-pub const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_sessions.sql")];
+pub const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_sessions.sql"),
+    include_str!("migrations/0002_challenges.sql"),
+    include_str!("migrations/0003_world.sql"),
+    include_str!("migrations/0004_reports.sql"),
+    include_str!("migrations/0005_follows.sql"),
+];
 
 /// The version a file has once every migration is applied.
 pub const VERSION: u32 = MIGRATIONS.len() as u32;
@@ -103,12 +109,12 @@ fn felt(text: String) -> rusqlite::Result<Felt> {
 }
 
 /// A time (seconds) as SQLite's integer.
-fn sql(time: u64) -> i64 {
+pub fn sql(time: u64) -> i64 {
     i64::try_from(time).unwrap_or(i64::MAX)
 }
 
 /// A stored time.
-fn time(value: i64) -> u64 {
+pub fn time(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
@@ -177,7 +183,8 @@ impl Store {
     }
 
     /// Stores a new session of `account` with the key its login checked, ending at `expires_at`, and drops the sessions
-    /// already expired at `now`. The token is the caller's (random); only its hash is kept.
+    /// already expired at `now`; the account joins the players the service knows. The token is the caller's (random);
+    /// only its hash is kept.
     pub fn create_session(
         &self,
         token: &str,
@@ -193,6 +200,8 @@ impl Store {
                 "INSERT INTO sessions (token_hash, account, public_key, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![token_hash(token), hex(account), hex(public_key), sql(now), sql(expires_at)],
             )?;
+            let player = "INSERT OR IGNORE INTO players (account, since) VALUES (?1, ?2)";
+            tx.execute(player, params![hex(account), sql(now)])?;
             tx.commit()?;
             Ok(())
         })
@@ -228,6 +237,37 @@ impl Store {
                 params![token_hash(token), sql(now), sql(expires_at)],
             )?;
             Ok(())
+        })
+    }
+
+    /// Ends every session of `account` (its key rotated); how many there were.
+    pub fn end_sessions_of(&self, account: Felt) -> Result<usize> {
+        self.write(|db| Ok(db.execute("DELETE FROM sessions WHERE account = ?1", [hex(account)])?))
+    }
+
+    /// Stores a challenge given at `now`, and drops the challenges expired by then.
+    pub fn create_challenge(&self, nonce: Felt, origin: &str, now: u64, expires_at: u64) -> Result<()> {
+        self.write(|db| {
+            let tx = db.transaction()?;
+            tx.execute("DELETE FROM challenges WHERE expires_at <= ?1", [sql(now)])?;
+            tx.execute(
+                "INSERT INTO challenges (nonce, origin, expires_at) VALUES (?1, ?2, ?3)",
+                params![hex(nonce), origin, sql(expires_at)],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    /// Takes the challenge given with exactly these `nonce`, `origin` and expiry, still open at `now`: whether there was
+    /// one. A challenge is taken once.
+    pub fn take_challenge(&self, nonce: Felt, origin: &str, expires_at: u64, now: u64) -> Result<bool> {
+        self.write(|db| {
+            let taken = db.execute(
+                "DELETE FROM challenges WHERE nonce = ?1 AND origin = ?2 AND expires_at = ?3 AND expires_at > ?4",
+                params![hex(nonce), origin, sql(expires_at), sql(now)],
+            )?;
+            Ok(taken > 0)
         })
     }
 
@@ -279,12 +319,23 @@ mod tests {
             let file = TempFile::new("migrate");
             let mut db = Connection::open(&file.0).unwrap();
             migrate(&mut db, from).unwrap();
+            // A session from before the follows (versions 1 to 4): its account is a player once migrated.
+            let s1 = (1..5).contains(&from);
+            if s1 {
+                db.execute("INSERT INTO sessions VALUES (x'00', '0xa', '0x1', 5, 50)", [])
+                    .unwrap();
+            }
             drop(db);
             assert_eq!(version(&file.0), from);
             let store = Store::open(&file.0).unwrap();
             assert_eq!(version(&file.0), VERSION, "from {from}");
+            let players = "SELECT count(*) FROM players WHERE account = '0xa'";
+            let known: u32 = store.read(|db| Ok(db.query_row(players, [], |r| r.get(0))?)).unwrap();
+            assert_eq!(known, u32::from(s1), "from {from}");
             store.create_session("t", Felt::ONE, Felt::TWO, 10, 20).unwrap();
             assert!(store.session("t", 10).unwrap().is_some());
+            store.create_challenge(Felt::ONE, "o", 10, 20).unwrap();
+            assert!(store.take_challenge(Felt::ONE, "o", 20, 10).unwrap());
         }
     }
 
@@ -348,6 +399,10 @@ mod tests {
             .unwrap();
         assert_eq!(count, 1);
         assert!(store.end_session("token-c").unwrap());
+        store.create_session("token-d", account, key, 400, 500).unwrap();
+        store.create_session("token-e", Felt::TWO, key, 400, 500).unwrap();
+        assert_eq!(store.end_sessions_of(account).unwrap(), 1);
+        assert!(store.session("token-e", 400).unwrap().is_some());
         assert!(!store.end_session("token-c").unwrap());
         assert!(store.session("token-c", 400).unwrap().is_none());
     }

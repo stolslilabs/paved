@@ -11,10 +11,10 @@
 //
 // Keys travel as bytes; what is stored (an envelope, a wrap) holds hexadecimal strings.
 
-import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
+import { chacha20poly1305, xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { bytesToUtf8, equalBytes, randomBytes as secureRandom } from "@noble/ciphers/utils.js";
 import { x25519 } from "@noble/curves/ed25519";
-import { hkdf } from "@noble/hashes/hkdf";
+import { expand, extract, hkdf } from "@noble/hashes/hkdf";
 import { hmac } from "@noble/hashes/hmac";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from "@noble/hashes/utils";
@@ -328,11 +328,59 @@ export function replayedEnvelopes(headers: readonly Pick<EnvelopeHeader, "sender
   });
 }
 
+// --- HPKE's base mode ----------------------------------------------------------------------------------------------------
+//
+// RFC 9180's base mode, single-shot (sections 4, 5.1 and 6.1), for the one suite of `messaging-encryption.md` 2.3: KEM 0x0020
+// DHKEM(X25519, HKDF-SHA256), KDF 0x0001 HKDF-SHA256, AEAD 0x0003 ChaCha20Poly1305. Built on the same `@noble` primitives and
+// checked against the RFC's vectors for this suite (A.2.1), as the services' `protocol` crate is. The ephemeral key comes from
+// 32 random bytes through `DeriveKeyPair` (7.1.3), so that a test's fixed randomness gives the RFC's `enc`.
+
+const EMPTY = new Uint8Array(0);
+const HPKE_V1 = text("HPKE-v1");
+const KEM_SUITE = concatBytes(text("KEM"), Uint8Array.of(0x00, 0x20));
+const HPKE_SUITE = concatBytes(text("HPKE"), Uint8Array.of(0x00, 0x20, 0x00, 0x01, 0x00, 0x03));
+/** HPKE's `enc` (the ephemeral public key), ChaCha20Poly1305's nonce in HPKE. */
+export const HPKE_ENC_BYTES = 32;
+const HPKE_NONCE_BYTES = 12;
+
+const labeledExtract = (suite: Uint8Array, salt: Uint8Array, label: string, ikm: Uint8Array) => extract(sha256, concatBytes(HPKE_V1, suite, text(label), ikm), salt);
+const labeledExpand = (suite: Uint8Array, prk: Uint8Array, label: string, info: Uint8Array, length: number) =>
+  expand(sha256, prk, concatBytes(Uint8Array.of(length >> 8, length & 0xff), HPKE_V1, suite, text(label), info), length);
+
+/** DHKEM's shared secret: `ExtractAndExpand(DH(sk, pk), enc || pkR)`; a public key of small order throws. */
+function kemShared(secretKey: Uint8Array, theirs: Uint8Array, enc: Uint8Array, recipient: Uint8Array): Uint8Array {
+  const prk = labeledExtract(KEM_SUITE, EMPTY, "eae_prk", sharedSecret(secretKey, theirs));
+  return labeledExpand(KEM_SUITE, prk, "shared_secret", concatBytes(enc, recipient), E2E_KEY_BYTES);
+}
+
+/** The base mode's key schedule: the AEAD of the sequence number 0, the only one sealed. */
+function hpkeAead(shared: Uint8Array, info: Uint8Array, aad: Uint8Array) {
+  const context = concatBytes(Uint8Array.of(0), labeledExtract(HPKE_SUITE, EMPTY, "psk_id_hash", EMPTY), labeledExtract(HPKE_SUITE, EMPTY, "info_hash", info));
+  const secret = labeledExtract(HPKE_SUITE, shared, "secret", EMPTY);
+  const key = labeledExpand(HPKE_SUITE, secret, "key", context, E2E_KEY_BYTES);
+  return chacha20poly1305(key, labeledExpand(HPKE_SUITE, secret, "base_nonce", context, HPKE_NONCE_BYTES), aad);
+}
+
+/** `SealBase(pkR, info, aad, pt)`: `enc` and the ciphertext (the plaintext and a 16-byte tag). */
+export function hpkeSealBase(recipient: Uint8Array, info: Uint8Array, aad: Uint8Array, plaintext: Uint8Array, random: RandomBytes = defaultRandom): { enc: Uint8Array; ciphertext: Uint8Array } {
+  const ikm = random(E2E_KEY_BYTES);
+  const secretKey = labeledExpand(KEM_SUITE, labeledExtract(KEM_SUITE, EMPTY, "dkp_prk", ikm), "sk", EMPTY, E2E_KEY_BYTES);
+  const enc = x25519.getPublicKey(secretKey);
+  return { enc, ciphertext: hpkeAead(kemShared(secretKey, recipient, enc, recipient), info, aad).encrypt(plaintext) };
+}
+
+/** `OpenBase(enc, skR, info, aad, ct)`: the plaintext; throws on a wrong key, a changed `enc`, ciphertext or `aad`. */
+export function hpkeOpenBase(enc: Uint8Array, secretKey: Uint8Array, info: Uint8Array, aad: Uint8Array, ciphertext: Uint8Array): Uint8Array {
+  if (enc.length !== HPKE_ENC_BYTES) throw new Error("e2e: an enc is 32 bytes");
+  return hpkeAead(kemShared(secretKey, enc, enc, x25519.getPublicKey(secretKey)), info, aad).decrypt(ciphertext);
+}
+
 // --- The guild's epochs ------------------------------------------------------------------------------------------------
 
 /**
  * A guild's epoch: 32 random bytes that seal its messages from its start to the next, wrapped for each member's messaging key.
- * One record: the guild's conversation, the epoch's number, its creator, its start, the members it covers and their wraps.
+ * One record: the guild's conversation, the epoch's number, its creator, its start, the members it covers, their wraps and the
+ * key's commitment.
  */
 export interface EpochRecord {
   conversation: ConversationId;
@@ -344,18 +392,28 @@ export interface EpochRecord {
   members: string[];
   /** By member: the epoch's key wrapped for their key. */
   wraps: Record<string, KeyWrap>;
+  /** `epochKeyCommitment` of the key (hexadecimal): each member checks the key they unwrap against it. */
+  keyCommitment: string;
 }
 
-/** A key wrapped for one public key: a sealed box (an ephemeral X25519 key, HKDF-SHA-256, XChaCha20-Poly1305). */
+/** An epoch's key wrapped for one public key with HPKE's base mode (`messaging-encryption.md` 2.3). */
 export interface KeyWrap {
   /** The recipient's key version. */
   version: number;
   /** The recipient's public key (hexadecimal): the wrap names the key it is for, so that a replaced key is seen as changed. */
   publicKey: string;
-  ephemeral: string;
-  nonce: string;
+  /** HPKE's `enc`, the ephemeral public key. */
+  enc: string;
+  /** The key and its tag: 48 bytes. */
   ciphertext: string;
 }
+
+/** HPKE's `info` of every wrap. */
+export const EPOCH_WRAP_INFO = "paved/epoch/v1";
+
+/** A wrap's associated data, the epoch's header: so that a wrap opens for no other guild, epoch, member or key version. */
+export const wrapHeader = (conversation: ConversationId, epoch: number, member: string, version: number): Uint8Array =>
+  text(JSON.stringify([EPOCH_WRAP_INFO, conversation, epoch, playerKey(member), version]));
 
 /** A guild message's key: HKDF-SHA-256 of the epoch's key, salted with the conversation, its info the epoch's number. */
 export function guildMessageKey(epochKey: Uint8Array, conversation: ConversationId, epoch: number): Uint8Array {
@@ -363,31 +421,28 @@ export function guildMessageKey(epochKey: Uint8Array, conversation: Conversation
   return hkdf(sha256, epochKey, text(conversation), text(`paved/guild/v1|${epoch}`), E2E_KEY_BYTES);
 }
 
-const wrapContext = (conversation: ConversationId, epoch: number, member: string, version: number) => `paved/epoch/v1|${conversation}|${epoch}|${playerKey(member)}|${version}`;
-
-function wrapKeyOf(ephemeral: Uint8Array, recipient: Uint8Array, shared: Uint8Array, context: string): Uint8Array {
-  return hkdf(sha256, shared, concatBytes(ephemeral, recipient), text(context), E2E_KEY_BYTES);
+/**
+ * An epoch's key commitment (`messaging-encryption.md` 6.4): HMAC-SHA-256 under the key over `paved/epoch/commit`, the guild's
+ * conversation and the epoch's number (8 bytes, big-endian), each field preceded by its length as the franking's are.
+ */
+export function epochKeyCommitment(epochKey: Uint8Array, conversation: ConversationId, epoch: number): Uint8Array {
+  assertKey(epochKey);
+  return hmac(sha256, epochKey, concatBytes(...[text("paved/epoch/commit"), text(conversation), u64(epoch)].map(field)));
 }
 
-/** Wraps a key for `member`'s public key, bound to the epoch (`conversation`, `epoch`) and to the member. */
+/** Wraps a key for `member`'s public key, bound to the epoch (`conversation`, `epoch`), the member and their key's version. */
 export function wrapKey(key: Uint8Array, conversation: ConversationId, epoch: number, member: string, recipient: PublicMessagingKey, random: RandomBytes = defaultRandom): KeyWrap {
   assertKey(key);
-  const eph = keyPairOf(random(E2E_KEY_BYTES), 1);
-  const context = wrapContext(conversation, epoch, member, recipient.version);
-  const k = wrapKeyOf(eph.publicKey, recipient.publicKey, sharedSecret(eph.secretKey, recipient.publicKey), context);
-  const nonce = random(E2E_NONCE_BYTES);
-  const ciphertext = xchacha20poly1305(k, nonce, text(context)).encrypt(key);
-  return { version: recipient.version, publicKey: bytesToHex(recipient.publicKey), ephemeral: bytesToHex(eph.publicKey), nonce: bytesToHex(nonce), ciphertext: bytesToHex(ciphertext) };
+  const { enc, ciphertext } = hpkeSealBase(recipient.publicKey, text(EPOCH_WRAP_INFO), wrapHeader(conversation, epoch, member, recipient.version), key, random);
+  return { version: recipient.version, publicKey: bytesToHex(recipient.publicKey), enc: bytesToHex(enc), ciphertext: bytesToHex(ciphertext) };
 }
 
 /** Unwraps a key wrapped for `member` with their key pair (of the wrap's version), or null. */
 export function unwrapKey(wrap: KeyWrap, conversation: ConversationId, epoch: number, member: string, mine: MessagingKeyPair): Uint8Array | null {
   try {
     if (mine.version !== wrap.version || bytesToHex(mine.publicKey) !== wrap.publicKey) return null;
-    const ephemeral = hexToBytes(wrap.ephemeral);
-    const context = wrapContext(conversation, epoch, member, wrap.version);
-    const k = wrapKeyOf(ephemeral, mine.publicKey, sharedSecret(mine.secretKey, ephemeral), context);
-    const key = xchacha20poly1305(k, hexToBytes(wrap.nonce), text(context)).decrypt(hexToBytes(wrap.ciphertext));
+    const aad = wrapHeader(conversation, epoch, member, wrap.version);
+    const key = hpkeOpenBase(hexToBytes(wrap.enc), mine.secretKey, text(EPOCH_WRAP_INFO), aad, hexToBytes(wrap.ciphertext));
     return key.length === E2E_KEY_BYTES ? key : null;
   } catch {
     return null;
@@ -400,24 +455,54 @@ export interface EpochMember {
   key: PublicMessagingKey;
 }
 
-/** A new epoch of a guild's conversation: a random key, wrapped for each member (#997, point 4). Answers its record and key. */
+/**
+ * A new epoch of a guild's conversation: a random key, wrapped for each member (#997, point 4), and its commitment. Answers its
+ * record and key.
+ */
 export function makeEpoch(
   params: { conversation: ConversationId; epoch: number; creator: string; at: number; members: readonly EpochMember[] },
   random: RandomBytes = defaultRandom,
 ): { record: EpochRecord; key: Uint8Array } {
-  if (parseConversation(params.conversation)?.kind !== "guild") throw new Error("e2e: an epoch is a guild conversation's");
+  const guild = parseConversation(params.conversation);
+  if (guild?.kind !== "guild" || `guild:${guild.guild}` !== params.conversation) throw new Error("e2e: an epoch is a guild conversation's");
+  if (!Number.isSafeInteger(params.epoch) || params.epoch < 1) throw new Error("e2e: an epoch's number is a whole number from 1");
   const key = random(E2E_KEY_BYTES);
   const wraps: Record<string, KeyWrap> = {};
   for (const m of params.members) wraps[playerKey(m.player)] = wrapKey(key, params.conversation, params.epoch, m.player, m.key, random);
-  const record: EpochRecord = { conversation: params.conversation, epoch: params.epoch, creator: playerKey(params.creator), at: params.at, members: Object.keys(wraps).sort(), wraps };
+  const keyCommitment = bytesToHex(epochKeyCommitment(key, params.conversation, params.epoch));
+  const record: EpochRecord = { conversation: params.conversation, epoch: params.epoch, creator: playerKey(params.creator), at: params.at, members: Object.keys(wraps).sort(), wraps, keyCommitment };
   return { record, key };
 }
 
-/** An epoch's key as `player` opens it with their keys (`ring`: every version they hold), or null: they are not covered. */
+/**
+ * An epoch's key as `player` opens it with their keys (`ring`: every version they hold), or null: they are not covered, or the
+ * key they unwrap does not match the epoch's commitment (its creator wrapped another key for them, section 6.4).
+ */
 export function openEpoch(record: EpochRecord, player: string, ring: readonly MessagingKeyPair[]): Uint8Array | null {
   const wrap = record.wraps[playerKey(player)];
   const mine = wrap && ring.find((k) => k.version === wrap.version);
-  return wrap && mine ? unwrapKey(wrap, record.conversation, record.epoch, player, mine) : null;
+  const key = wrap && mine ? unwrapKey(wrap, record.conversation, record.epoch, player, mine) : null;
+  if (!key) return null;
+  try {
+    return equalBytes(epochKeyCommitment(key, record.conversation, record.epoch), hexToBytes(record.keyCommitment)) ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The `members` and `wraps` hashes of an epoch's signed record (`Epoch`, section 3.2), as the service checks them: SHA-256 of
+ * the members' addresses (32 bytes each), and of each wrap (its member, its version on 8 bytes, its `enc` and ciphertext),
+ * both in the members' ascending order as numbers.
+ */
+export function epochDigests(record: EpochRecord): { members: string; wraps: string } {
+  const address = (p: string) => hexToBytes(BigInt(p).toString(16).padStart(64, "0"));
+  const order = [...record.members].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0));
+  const wraps = order.map((p) => {
+    const w = record.wraps[p]!;
+    return concatBytes(address(p), u64(w.version), hexToBytes(w.enc), hexToBytes(w.ciphertext));
+  });
+  return { members: bytesToHex(sha256(concatBytes(...order.map(address)))), wraps: bytesToHex(sha256(concatBytes(...wraps))) };
 }
 
 /**
@@ -434,6 +519,61 @@ export function epochDue(latest: EpochRecord | null, members: readonly EpochMemb
     const wrap = latest.wraps[p];
     return !key || !wrap || key.version !== wrap.version || bytesToHex(key.publicKey) !== wrap.publicKey;
   });
+}
+
+// --- The guilds' wraps before HPKE (#1220 part 2), for the mock's stored chats only ------------------------------------
+//
+// Until #1220's part 2 an epoch's key was wrapped with a hand-built box and had no commitment. The mock's chats stored then
+// (versions 2 and 3) have their epochs opened with these once and wrapped again (`settleChat`); no new epoch is made so.
+
+/** A key wrapped before HPKE: a hand-built box (an ephemeral X25519 key, HKDF-SHA-256, XChaCha20-Poly1305). */
+export interface LegacyKeyWrap {
+  version: number;
+  publicKey: string;
+  ephemeral: string;
+  nonce: string;
+  ciphertext: string;
+}
+
+/** An epoch as the mock stored it before HPKE: its wraps hand-built, no key commitment. */
+export type LegacyEpochRecord = Omit<EpochRecord, "wraps" | "keyCommitment"> & { wraps: Record<string, LegacyKeyWrap> };
+
+/** Whether a stored epoch's wraps are of before HPKE. */
+export const isLegacyEpoch = (record: EpochRecord | LegacyEpochRecord): record is LegacyEpochRecord => Object.values(record.wraps).some((w) => "ephemeral" in w);
+
+const legacyContext = (conversation: ConversationId, epoch: number, member: string, version: number) => text(`paved/epoch/v1|${conversation}|${epoch}|${playerKey(member)}|${version}`);
+const legacyWrapKey = (ephemeral: Uint8Array, recipient: Uint8Array, shared: Uint8Array, context: Uint8Array) => hkdf(sha256, shared, concatBytes(ephemeral, recipient), context, E2E_KEY_BYTES);
+
+/** Wraps a key as before HPKE: for the migration's tests only. */
+export function wrapLegacyKey(key: Uint8Array, conversation: ConversationId, epoch: number, member: string, recipient: PublicMessagingKey, random: RandomBytes = defaultRandom): LegacyKeyWrap {
+  const eph = keyPairOf(random(E2E_KEY_BYTES), 1);
+  const context = legacyContext(conversation, epoch, member, recipient.version);
+  const nonce = random(E2E_NONCE_BYTES);
+  const ciphertext = xchacha20poly1305(legacyWrapKey(eph.publicKey, recipient.publicKey, sharedSecret(eph.secretKey, recipient.publicKey), context), nonce, context).encrypt(key);
+  return { version: recipient.version, publicKey: bytesToHex(recipient.publicKey), ephemeral: bytesToHex(eph.publicKey), nonce: bytesToHex(nonce), ciphertext: bytesToHex(ciphertext) };
+}
+
+/** An epoch's key of before HPKE as `player` opens it with their keys, or null. */
+export function openLegacyEpoch(record: LegacyEpochRecord, player: string, ring: readonly MessagingKeyPair[]): Uint8Array | null {
+  try {
+    const wrap = record.wraps[playerKey(player)];
+    const mine = wrap && ring.find((k) => k.version === wrap.version && bytesToHex(k.publicKey) === wrap.publicKey);
+    if (!wrap || !mine) return null;
+    const ephemeral = hexToBytes(wrap.ephemeral);
+    const context = legacyContext(record.conversation, record.epoch, player, wrap.version);
+    const k = legacyWrapKey(ephemeral, mine.publicKey, sharedSecret(mine.secretKey, ephemeral), context);
+    const key = xchacha20poly1305(k, hexToBytes(wrap.nonce), context).decrypt(hexToBytes(wrap.ciphertext));
+    return key.length === E2E_KEY_BYTES ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An epoch of before HPKE with its key: wrapped again with HPKE for the same members and keys, and committed. */
+export function rewrapEpoch(record: LegacyEpochRecord, key: Uint8Array, random: RandomBytes = defaultRandom): EpochRecord {
+  const wraps: Record<string, KeyWrap> = {};
+  for (const [member, w] of Object.entries(record.wraps)) wraps[member] = wrapKey(key, record.conversation, record.epoch, member, { version: w.version, publicKey: hexToBytes(w.publicKey) }, random);
+  return { ...record, wraps, keyCommitment: bytesToHex(epochKeyCommitment(key, record.conversation, record.epoch)) };
 }
 
 // --- Reports ------------------------------------------------------------------------------------------------------------

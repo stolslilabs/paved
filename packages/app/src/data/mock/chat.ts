@@ -53,6 +53,7 @@ import {
   epochDue,
   guildMessageKey,
   hexToBytes,
+  isLegacyEpoch,
   labelledKeyPair,
   legacyConversationKey,
   makeEpoch,
@@ -60,15 +61,18 @@ import {
   open,
   openEpoch,
   openLegacy,
+  openLegacyEpoch,
   privateVersions,
   publicOf,
   replayedEnvelopes,
   reportReveal,
+  rewrapEpoch,
   safetyCode,
   seal,
   type EpochMember,
   type EpochRecord,
   type Envelope,
+  type LegacyEpochRecord,
   type MessagingKeyPair,
   type PublicMessagingKey,
 } from "@paved/game-core/e2e";
@@ -184,7 +188,7 @@ export interface StoredChatPlayer {
 }
 
 export interface StoredChat {
-  version: 3;
+  version: 4;
   nextId: number;
   /** By conversation, oldest first: the device's messages and the ones the mock made. */
   messages: Record<ConversationId, StoredChatMessage[]>;
@@ -225,10 +229,16 @@ export interface StoredChatV1 extends Omit<StoredChat, "version" | "messages" | 
  * The chat as version 2 stored it: sealed with the scheme of before #1220 (`legacyConversationKey`, `openLegacy`). Opened and
  * sealed again in place on load (`settleChat`).
  */
-export type StoredChatV2 = Omit<StoredChat, "version"> & { version: 2 };
+export type StoredChatV2 = Omit<StoredChat, "version" | "epochs"> & { version: 2; epochs: Record<ConversationId, (EpochRecord | LegacyEpochRecord)[]> };
+
+/**
+ * The chat as version 3 stored it: its guilds' epochs wrapped before HPKE (`LegacyEpochRecord`, #1220 part 2). Wrapped again in
+ * place on load (`settleChat`).
+ */
+export type StoredChatV3 = Omit<StoredChatV2, "version"> & { version: 3 };
 
 /** A stored chat of any version. */
-export type AnyStoredChat = StoredChat | StoredChatV2 | StoredChatV1;
+export type AnyStoredChat = StoredChat | StoredChatV3 | StoredChatV2 | StoredChatV1;
 
 /** A membership that ended: who, in which guild, from when to when (seconds). */
 export interface Departure {
@@ -239,7 +249,7 @@ export interface Departure {
 }
 
 export const freshChat = (): StoredChat => ({
-  version: 3,
+  version: 4,
   nextId: 1,
   messages: {},
   deleted: {},
@@ -255,10 +265,10 @@ export const freshChat = (): StoredChat => ({
   counters: {},
 });
 
-/** A stored chat of version 1, 2 or 3, or null when it is none (then a fresh one serves). */
+/** A stored chat of version 1 to 4, or null when it is none (then a fresh one serves). */
 export function parseChat(stored: unknown): AnyStoredChat | null {
   const c = stored as AnyStoredChat | null | undefined;
-  return c && (c.version === 1 || c.version === 2 || c.version === 3) && typeof c.messages === "object" && c.messages !== null && Array.isArray(c.mutes) ? c : null;
+  return c && [1, 2, 3, 4].includes(c.version) && typeof c.messages === "object" && c.messages !== null && Array.isArray(c.mutes) ? c : null;
 }
 
 /** What the chat reads of the rest of the mock at `now`: anyone's profile, the follows' graph, the guilds, the known players. */
@@ -303,7 +313,7 @@ const storedPair = (s: StoredKeyPair): MessagingKeyPair =>
   cached(storedPairs, s.secretKey, () => ({ version: s.version, secretKey: hexToBytes(s.secretKey), publicKey: hexToBytes(s.publicKey) }));
 
 /** Every key pair of `player` the mock holds, oldest first: a device player's ring, or a community player's versions. */
-function ringOf(chat: StoredChat, w: ChatWorld, player: string): MessagingKeyPair[] {
+function ringOf(chat: Pick<StoredChat, "keys" | "rotations">, w: ChatWorld, player: string): MessagingKeyPair[] {
   const k = key(player);
   if (isCommunity(k)) return Array.from({ length: chat.rotations[k] ?? 1 }, (_, i) => communityPair(k, i + 1));
   return (chat.keys[k] ?? []).map(storedPair);
@@ -349,8 +359,10 @@ function epochKeyFor(chat: StoredChat, w: ChatWorld, record: EpochRecord, viewer
   const wrap = record.wraps[key(viewer)];
   const mine = wrap && pairAt(chat, w, viewer, wrap.version);
   if (!wrap || !mine) return null;
-  // Cached by the reader's key pair as well as the wrap: a key the device no longer holds opens nothing, warm or cold.
-  return cached(epochKeys, `${record.conversation}|${record.epoch}|${key(viewer)}|${wrap.ephemeral}|${bytesToHex(mine.publicKey)}`, () => openEpoch(record, viewer, [mine]));
+  // Cached by the reader's key pair as well as the whole wrap and the key's commitment: a key the device no longer holds, a
+  // changed wrap or a changed commitment opens nothing, warm or cold.
+  const id = `${record.conversation}|${record.epoch}|${key(viewer)}|${wrap.enc}|${wrap.ciphertext}|${record.keyCommitment}|${bytesToHex(mine.publicKey)}`;
+  return cached(epochKeys, id, () => openEpoch(record, viewer, [mine]));
 }
 
 /** The members of a guild as its epoch covers them, each with their latest key (a device member's made if need be). */
@@ -472,7 +484,7 @@ function openFor(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Conversa
 /** Version 1's chat, sealed in place (#997, point 5): its keys made, its guilds' first epochs, its texts sealed, its reports kept. */
 function upgradeChat(old: StoredChatV1, w: ChatWorld): StoredChat {
   const { messages, reports, ...rest } = structuredClone(old);
-  const next: StoredChat = { ...rest, version: 3, messages: {}, reports: [], keys: {}, rotations: {}, keyChanges: [], epochs: {}, counters: {} };
+  const next: StoredChat = { ...rest, version: 4, messages: {}, reports: [], keys: {}, rotations: {}, keyChanges: [], epochs: {}, counters: {} };
   settleEpochs(next, w);
   for (const [id, list] of Object.entries(messages)) {
     const c = parseConversation(id);
@@ -494,12 +506,30 @@ function upgradeChat(old: StoredChatV1, w: ChatWorld): StoredChat {
 }
 
 /**
+ * Version 3's chat, its guilds' epochs wrapped again in place (#1220 part 2): each one wrapped before HPKE opened with the ring
+ * of a member it covers and wrapped again with HPKE for the same members and keys, with its key's commitment, so that its
+ * messages open as before. One that no ring here opens keeps its number with no wrap: it read as unreadable before too.
+ */
+function rewrapEpochs(old: StoredChatV3, w: ChatWorld): StoredChat {
+  const next = structuredClone(old);
+  const epochs: StoredChat["epochs"] = {};
+  for (const [id, list] of Object.entries(next.epochs)) {
+    epochs[id] = list.map((record) => {
+      if (!isLegacyEpoch(record)) return record;
+      const key = record.members.map((p) => openLegacyEpoch(record, p, ringOf(next, w, p))).find((k) => k !== null);
+      return key ? rewrapEpoch(record, key) : { ...record, wraps: {}, keyCommitment: "" };
+    });
+  }
+  return { ...next, version: 4, epochs };
+}
+
+/**
  * Version 2's chat, sealed again in place (#1220): each private or guild envelope opened with the scheme of before #1220 and
  * sealed with the current one, under the same header (its counter and reply kept). One that does not open (a key no longer
  * held here) is kept as it was: it read as unreadable before too. The reports keep what they revealed and the check made then.
  */
 function resealChat(old: StoredChatV2, w: ChatWorld): StoredChat {
-  const next: StoredChat = { ...structuredClone(old), version: 3 };
+  const next = rewrapEpochs({ ...old, version: 3 }, w);
   const keysOf = (id: ConversationId, c: Conversation, h: Envelope["header"]): [Uint8Array, Uint8Array] | null => {
     if (c.kind === "private" && "versions" in h) {
       const [first, second] = c.players;
@@ -786,8 +816,9 @@ function sealedBy(chat: StoredChat, w: ChatWorld, id: ConversationId, m: StoredC
  * value, and whether it differs from what is stored (then the reader stores it: keys and epochs must not be made twice).
  */
 export function settleChat(chat: AnyStoredChat, w: ChatWorld, player: string | null = null): { chat: StoredChat; changed: boolean } {
-  let changed = chat.version !== 3;
-  const next: StoredChat = chat.version === 1 ? upgradeChat(chat, w) : chat.version === 2 ? resealChat(chat, w) : structuredClone(chat);
+  let changed = chat.version !== 4;
+  const next: StoredChat =
+    chat.version === 1 ? upgradeChat(chat, w) : chat.version === 2 ? resealChat(chat, w) : chat.version === 3 ? rewrapEpochs(chat, w) : structuredClone(chat);
   if (player !== null && ensureKey(next, w, player)) changed = true;
   if (settleEpochs(next, w)) changed = true;
   for (const id of Object.keys(next.messages)) {

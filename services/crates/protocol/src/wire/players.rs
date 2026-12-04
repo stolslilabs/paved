@@ -1,6 +1,8 @@
 //! The players' routes (S2, #1232; `SocialSource` and `FollowSource` of `packages/app/src/data/social-source.ts`):
 //! profiles, search, follows, friends, blocks, mutes, presence, and reports (S6, #1236). `me` is the session's player.
 
+use crate::{Follow, Signature};
+
 wire! {
     /// A player as anyone sees them: the service's names and presence beside the indexer's chain facts. `look` the
     /// saved avatar (a felt, decimal), `league` 0 Wood to 22 Grand Master; `last_seen` (seconds) is null for a player
@@ -43,7 +45,10 @@ wire! {
         pub followed: u64,
     }
 
-    /// The player a write is about: `POST /v1/me/follow`, `/unfollow`, `/remove-follower`, `/block`, `/unblock`,
+    /// `POST /v1/me/follow`: the follow, signed by the session's player (`follower`) with the session's key.
+    pub struct FollowRequest { pub follow: Follow, pub signature: Signature }
+
+    /// The player a write is about: `POST /v1/me/block`, `/unfollow`, `/remove-follower`, `/unblock`,
     /// `/mute` and `/unmute`.
     pub struct TargetRequest { pub target: String }
 
