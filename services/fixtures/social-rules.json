@@ -178,5 +178,329 @@
       "bound": 4,
       "code": "rank"
     }
-  ]
+  ],
+  "world": {
+    "words": [
+      "ass",
+      "darn it",
+      "Éclair",
+      "spam"
+    ],
+    "normal": [
+      {
+        "text": "  hi \t there\n ",
+        "normal": "hi there"
+      },
+      {
+        "text": "a​b‮c\u0007d",
+        "normal": "abcd"
+      },
+      {
+        "text": "﻿x y",
+        "normal": "x y"
+      },
+      {
+        "text": "",
+        "normal": ""
+      },
+      {
+        "text": " \n ",
+        "normal": ""
+      },
+      {
+        "text": "class ASS ass. darn  it",
+        "normal": "class ASS ass. darn it"
+      },
+      {
+        "text": "éclairs ÉCLAIR spam1 _spam_ x-spam",
+        "normal": "éclairs ÉCLAIR spam1 _spam_ x-spam"
+      },
+      {
+        "text": "ass·ass assass 🙂ass",
+        "normal": "ass·ass assass 🙂ass"
+      }
+    ],
+    "filter": [
+      {
+        "text": "  hi \t there\n ",
+        "filtered": "  hi \t there\n "
+      },
+      {
+        "text": "a​b‮c\u0007d",
+        "filtered": "a​b‮c\u0007d"
+      },
+      {
+        "text": "﻿x y",
+        "filtered": "﻿x y"
+      },
+      {
+        "text": "",
+        "filtered": ""
+      },
+      {
+        "text": " \n ",
+        "filtered": " \n "
+      },
+      {
+        "text": "class ASS ass. darn  it",
+        "filtered": "class ••• •••. darn  it"
+      },
+      {
+        "text": "éclairs ÉCLAIR spam1 _spam_ x-spam",
+        "filtered": "éclairs ••• spam1 _•••_ x-•••"
+      },
+      {
+        "text": "ass·ass assass 🙂ass",
+        "filtered": "•••·••• assass 🙂•••"
+      }
+    ],
+    "send": [
+      {
+        "level": 2,
+        "sent": [],
+        "text": "hello",
+        "now": 100,
+        "refusal": null
+      },
+      {
+        "level": 1,
+        "sent": [],
+        "text": "hello",
+        "now": 100,
+        "refusal": "level-low"
+      },
+      {
+        "level": 0,
+        "sent": [],
+        "text": "   ",
+        "now": 100,
+        "refusal": "empty"
+      },
+      {
+        "level": 2,
+        "sent": [],
+        "text": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "now": 100,
+        "refusal": null
+      },
+      {
+        "level": 2,
+        "sent": [],
+        "text": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "now": 100,
+        "refusal": "too-long"
+      },
+      {
+        "level": 1,
+        "sent": [],
+        "text": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "now": 100,
+        "refusal": "too-long"
+      },
+      {
+        "level": 2,
+        "sent": [
+          {
+            "at": 96,
+            "text": "m0"
+          }
+        ],
+        "text": "b",
+        "now": 100,
+        "refusal": "too-fast"
+      },
+      {
+        "level": 2,
+        "sent": [
+          {
+            "at": 95,
+            "text": "m0"
+          }
+        ],
+        "text": "b",
+        "now": 100,
+        "refusal": null
+      },
+      {
+        "level": 2,
+        "sent": [
+          {
+            "at": 95,
+            "text": "m0"
+          }
+        ],
+        "text": " M0 ",
+        "now": 100,
+        "refusal": "repeat"
+      },
+      {
+        "level": 2,
+        "sent": [
+          {
+            "at": 0,
+            "text": "Same  Text"
+          }
+        ],
+        "text": "same text",
+        "now": 10000,
+        "refusal": "repeat"
+      },
+      {
+        "level": 2,
+        "sent": [
+          {
+            "at": 41,
+            "text": "m0"
+          },
+          {
+            "at": 45,
+            "text": "m1"
+          },
+          {
+            "at": 50,
+            "text": "m2"
+          },
+          {
+            "at": 55,
+            "text": "m3"
+          },
+          {
+            "at": 60,
+            "text": "m4"
+          },
+          {
+            "at": 65,
+            "text": "m5"
+          },
+          {
+            "at": 70,
+            "text": "m6"
+          },
+          {
+            "at": 75,
+            "text": "m7"
+          },
+          {
+            "at": 80,
+            "text": "m8"
+          },
+          {
+            "at": 85,
+            "text": "m9"
+          }
+        ],
+        "text": "b",
+        "now": 100,
+        "refusal": "per-minute"
+      },
+      {
+        "level": 2,
+        "sent": [
+          {
+            "at": 40,
+            "text": "m0"
+          },
+          {
+            "at": 45,
+            "text": "m1"
+          },
+          {
+            "at": 50,
+            "text": "m2"
+          },
+          {
+            "at": 55,
+            "text": "m3"
+          },
+          {
+            "at": 60,
+            "text": "m4"
+          },
+          {
+            "at": 65,
+            "text": "m5"
+          },
+          {
+            "at": 70,
+            "text": "m6"
+          },
+          {
+            "at": 75,
+            "text": "m7"
+          },
+          {
+            "at": 80,
+            "text": "m8"
+          },
+          {
+            "at": 85,
+            "text": "m9"
+          }
+        ],
+        "text": "b",
+        "now": 100,
+        "refusal": null
+      },
+      {
+        "level": 2,
+        "sent": [
+          {
+            "at": 85,
+            "text": "m0"
+          },
+          {
+            "at": 80,
+            "text": "m1"
+          },
+          {
+            "at": 75,
+            "text": "m2"
+          },
+          {
+            "at": 70,
+            "text": "m3"
+          },
+          {
+            "at": 65,
+            "text": "m4"
+          },
+          {
+            "at": 60,
+            "text": "m5"
+          },
+          {
+            "at": 55,
+            "text": "m6"
+          },
+          {
+            "at": 50,
+            "text": "m7"
+          },
+          {
+            "at": 45,
+            "text": "m8"
+          },
+          {
+            "at": 41,
+            "text": "m9"
+          }
+        ],
+        "text": "m0",
+        "now": 100,
+        "refusal": "per-minute"
+      },
+      {
+        "level": 1,
+        "sent": [
+          {
+            "at": 99,
+            "text": "m0"
+          }
+        ],
+        "text": "b",
+        "now": 100,
+        "refusal": "level-low"
+      }
+    ]
+  }
 }

@@ -31,6 +31,8 @@ import {
   ONLINE_WINDOW_S,
   acceptInvitationRefusal,
   checkFollow,
+  filterWords,
+  normalMessage,
   declineRequestRefusal,
   editSettingsRefusal,
   guildNameRefusal,
@@ -46,6 +48,7 @@ import {
   requestRefusal,
   sendRefusal,
   type GuildRank,
+  type SentMessage,
   type GuildSettings,
 } from "../src/social";
 
@@ -137,6 +140,36 @@ function cases(): Case[] {
   ];
 }
 
+/** The World's words, texts and sends as game-core answers them (#1233): the service's `send` replays each. */
+function world() {
+  const words = ["ass", "darn it", "Éclair", "spam"];
+  const texts = ["  hi \t there\n ", "a\u200bb\u202ec\u0007d", "\ufeffx\u00a0y\u0085", "", " \n ", "class ASS ass. darn  it", "éclairs ÉCLAIR spam1 _spam_ x-spam", "ass·ass assass 🙂ass"];
+  const long = "é".repeat(200);
+  const at = (...times: number[]): SentMessage[] => times.map((t, i) => ({ at: t, text: `m${i}` }));
+  const send: { level: number; sent: SentMessage[]; text: string; now: number }[] = [
+    { level: 2, sent: [], text: "hello", now: 100 },
+    { level: 1, sent: [], text: "hello", now: 100 },
+    { level: 0, sent: [], text: "   ", now: 100 },
+    { level: 2, sent: [], text: long, now: 100 },
+    { level: 2, sent: [], text: `${long}é`, now: 100 },
+    { level: 1, sent: [], text: `${long}é`, now: 100 },
+    { level: 2, sent: at(96), text: "b", now: 100 },
+    { level: 2, sent: at(95), text: "b", now: 100 },
+    { level: 2, sent: at(95), text: " M0 ", now: 100 },
+    { level: 2, sent: [{ at: 0, text: "Same  Text" }], text: "same text", now: 10_000 },
+    { level: 2, sent: at(41, 45, 50, 55, 60, 65, 70, 75, 80, 85), text: "b", now: 100 },
+    { level: 2, sent: at(40, 45, 50, 55, 60, 65, 70, 75, 80, 85), text: "b", now: 100 },
+    { level: 2, sent: at(85, 80, 75, 70, 65, 60, 55, 50, 45, 41), text: "m0", now: 100 },
+    { level: 1, sent: at(99), text: "b", now: 100 },
+  ];
+  return {
+    words,
+    normal: texts.map((text) => ({ text, normal: normalMessage(text) })),
+    filter: texts.map((text) => ({ text, filtered: filterWords(text, words) })),
+    send: send.map((c) => ({ ...c, refusal: sendRefusal({ kind: "world" }, { level: c.level, guild: null }, c.text, c.sent, c.now) })),
+  };
+}
+
 /** The fixture: `config` is `/v1/config`'s answer but `word_list_version` (the service's own, not a rule's). */
 export function socialRules() {
   return {
@@ -166,6 +199,7 @@ export function socialRules() {
       chat_retention_private_s: CHAT_RETENTION_S.private,
     },
     cases: cases(),
+    world: world(),
   };
 }
 

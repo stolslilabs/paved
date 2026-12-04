@@ -5,174 +5,16 @@
 // A test crate: its helpers fail the test by panicking (clippy.toml allows it inside the `#[test]` functions only).
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+mod common;
 
-use paved_protocol::wire::social::{ErrorCode, LoginChallenge, Session, SocialConfig, SocialError};
-use paved_protocol::{Felt, Signature, short_string, verify};
-use paved_social::accounts::{Accounts, Answer};
-use paved_social::rules::{CHALLENGE_TTL_S, SESSION_RENEW_EVERY_S, SESSION_TTL_S, WORD_LIST_VERSION};
-use paved_social::store::Store;
-use paved_social::{LoginSetup, Social, routes};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use common::{ORIGIN, START, Server, TempFile, chain_id, refused};
+use paved_protocol::Felt;
+use paved_protocol::wire::social::{ErrorCode, LoginChallenge, Session, SocialConfig};
+use paved_social::rules::{CHALLENGE_TTL_S, SESSION_RENEW_EVERY_S, SESSION_TTL_S};
 use serde_json::{Value, json};
-
-const START: u64 = 1_800_000_000;
-
-/// A fresh database file in the system's temporary folder, removed with its WAL files when dropped.
-struct TempFile(PathBuf);
-
-impl TempFile {
-    fn new(name: &str) -> TempFile {
-        let file =
-            TempFile(std::env::temp_dir().join(format!("paved-social-frame-{}-{name}.sqlite", std::process::id())));
-        file.remove();
-        file
-    }
-
-    fn remove(&self) {
-        for suffix in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{suffix}", self.0.display()));
-        }
-    }
-}
-
-impl Drop for TempFile {
-    fn drop(&mut self) {
-        self.remove();
-    }
-}
-
-/// The deployed accounts and their keys, as the tests set them; each judges a signature as OpenZeppelin's account does.
-/// `rotation` is a key set right after the next key is read (a rotation between a login's two calls); `down` makes the
-/// node fail every key read.
-#[derive(Default)]
-struct Chain(Mutex<HashMap<Felt, Felt>>, Mutex<Option<(Felt, Felt)>>, AtomicBool);
-
-impl Chain {
-    fn key(&self, account: Felt) -> Option<Felt> {
-        self.0.lock().unwrap().get(&account).copied()
-    }
-}
-
-impl Accounts for Chain {
-    fn is_valid_signature(&self, account: Felt, hash: Felt, signature: Signature) -> Answer<'_, bool> {
-        let key = self.key(account);
-        Box::pin(async move { Ok(key.map(|key| verify(key, hash, &signature))) })
-    }
-
-    fn public_key(&self, account: Felt) -> Answer<'_, Felt> {
-        let key = self.key(account);
-        if let Some((account, key)) = self.1.lock().unwrap().take() {
-            self.0.lock().unwrap().insert(account, key);
-        }
-        let down = self.2.load(Ordering::SeqCst);
-        Box::pin(async move {
-            if down {
-                return Err(paved_chain::Error::Transport {
-                    method: "starknet_call",
-                    kind: "connect",
-                });
-            }
-            Ok(key)
-        })
-    }
-}
-
-/// The login's origin and chain: those of the fixture's signed `Login`.
-const ORIGIN: &str = "https://social.paved.gg";
-
-fn chain_id() -> Felt {
-    short_string("SN_SEPOLIA").unwrap()
-}
-
-/// The service on `file`, served on a free port, its clock the test's.
-struct Server {
-    runtime: tokio::runtime::Runtime,
-    addr: SocketAddr,
-    social: Social,
-    clock: Arc<AtomicU64>,
-    chain: Arc<Chain>,
-}
-
-impl Server {
-    fn start(file: &TempFile, clock: Arc<AtomicU64>) -> Server {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .unwrap();
-        let read = Arc::clone(&clock);
-        let chain = Arc::new(Chain::default());
-        let login = LoginSetup {
-            origin: ORIGIN.into(),
-            chain_id: chain_id(),
-            accounts: chain.clone(),
-        };
-        let social = Social::new(Store::open(&file.0).unwrap(), login, move || {
-            read.load(Ordering::SeqCst)
-        });
-        let router = axum::Router::new().nest("/v1", routes(social.clone()));
-        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
-        let addr = listener.local_addr().unwrap();
-        let app = router.into_make_service_with_connect_info::<SocketAddr>();
-        runtime.spawn(async move { axum::serve(listener, app).await });
-        Server {
-            runtime,
-            addr,
-            social,
-            clock,
-            chain,
-        }
-    }
-
-    /// The status and the body of a request, with `token` as its bearer header.
-    fn request(&self, method: &str, path: &str, token: Option<&str>) -> (u16, String) {
-        self.send(method, path, token, "")
-    }
-
-    /// The same, with a body.
-    fn send(&self, method: &str, path: &str, token: Option<&str>, body: &str) -> (u16, String) {
-        let mut stream = TcpStream::connect(self.addr).unwrap();
-        let auth = token
-            .map(|t| format!("Authorization: Bearer {t}\r\n"))
-            .unwrap_or_default();
-        write!(
-            stream,
-            "{method} {path} HTTP/1.1\r\nHost: test\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        let status = answer[9..12].parse().unwrap();
-        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
-        if !body.is_empty() {
-            assert!(head.to_lowercase().contains("content-type: application/json"), "{head}");
-        }
-        let body = body.to_owned();
-        (status, body)
-    }
-
-    fn session(&self, account: Felt, key: Felt) -> String {
-        self.runtime
-            .block_on(self.social.start_session(account, key))
-            .unwrap()
-            .token
-    }
-
-    fn at(&self, now: u64) {
-        self.clock.store(now, Ordering::SeqCst);
-    }
-}
-
-fn refused(answer: (u16, String)) -> (u16, ErrorCode) {
-    let error: SocialError = serde_json::from_str(&answer.1).unwrap_or_else(|_| panic!("a SocialError: {}", answer.1));
-    (answer.0, error.code)
-}
 
 #[test]
 fn config_equals_the_fixture_generated_from_game_core() {
@@ -181,7 +23,7 @@ fn config_equals_the_fixture_generated_from_game_core() {
     let (status, body) = server.request("GET", "/v1/config", None);
     assert_eq!(status, 200);
     let served: SocialConfig = serde_json::from_str(&body).unwrap();
-    assert_eq!(served.word_list_version, WORD_LIST_VERSION);
+    assert_eq!(served.word_list_version, 0, "no list served");
 
     let fixture: Value = serde_json::from_str(include_str!("../../../fixtures/social-rules.json")).unwrap();
     let mut served: Value = serde_json::from_str(&body).unwrap();
