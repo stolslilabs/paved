@@ -52,7 +52,7 @@ fn declaration() -> String {
         PublicProfile, PlayerQuery, FollowRow, FollowLists, FollowStatus, TargetRequest, PresenceSetting, ReportReason,
         RevealedMessage, ReportRequest,
         ChatKind, PrivateStanding, ChatAuthor, SealedEnvelope, ChatBody, ChatRow, ConversationSummary, ChatOverview,
-        ConversationPage, WorldPost, SealedPost, AnswerRequest, KeyBinding, KeyBindings, Wrap, EpochRecord,
+        ConversationPage, ChatHead, WorldPost, SealedPost, AnswerRequest, KeyBinding, KeyBindings, Wrap, EpochRecord,
         JoinRequestPost, GuildRequestRow, InvitationPost, InvitationRow, GuildDescription, Announcement, Announcements,
         AnnouncementPost, MyGuild,
     }
@@ -162,6 +162,8 @@ fn a_login_carries_the_signed_challenge() {
     );
     round_trip::<ClientFrame>(json!({ "type": "subscribe", "conversation": "world" }));
     round_trip::<ClientFrame>(json!({ "type": "subscribe", "conversation": null }));
+    // A resume names the last sequence number the client holds.
+    round_trip::<ClientFrame>(json!({ "type": "subscribe", "conversation": "world", "after": 41 }));
 }
 
 fn profile(address: &str) -> Value {
@@ -211,11 +213,21 @@ fn a_message_is_a_world_text_or_a_sealed_envelope() {
     });
     let post: SealedPost = round_trip(json!({ "envelope": sealed }));
     assert_eq!(post.envelope.message.epoch, 3);
+    let head = json!({
+        "conversation": { "id": "world", "kind": "world", "guild": null, "other": null, "last": null, "unread": 0 },
+        "standing": null, "awaits_reply": false, "write_refusal": "unauthenticated", "next_send_at": 6,
+    });
     let deleted: ServerFrame = round_trip(json!({
         "type": "message",
         "message": { "id": "g5", "conversation": "guild:7", "author": author, "at": 6, "body": null, "may_delete": false, "may_report": false },
+        "seq": 8, "head": head,
     }));
     assert!(matches!(deleted, ServerFrame::Message { .. }));
+    let gone: ServerFrame =
+        round_trip(json!({ "type": "deleted", "conversation": "world", "id": "4", "seq": 9, "head": head }));
+    assert!(matches!(gone, ServerFrame::Deleted { seq: 9, .. }));
+    round_trip::<ServerFrame>(json!({ "type": "subscribed", "conversation": "world", "seq": 8 }));
+    round_trip::<ServerFrame>(json!({ "type": "resync", "conversation": "world" }));
     let record: EpochRecord = round_trip(json!({
         "epoch": {
             "guild": "7", "number": "4", "block": "1200", "members": { "low": "0x1", "high": "0x0" },
