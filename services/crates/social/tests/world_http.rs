@@ -10,109 +10,11 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use common::{START, Server, TempFile, chain_id, refused};
+use common::{START, Server, TempFile, Writer, chain_id, refused};
+use paved_protocol::TypedMessage;
 use paved_protocol::wire::chat::{ChatBody, ChatRow, ConversationPage, WorldPost};
 use paved_protocol::wire::social::ErrorCode;
-use paved_protocol::{Felt, Signature, TypedMessage, WorldMessage, string_hash, verify};
-use serde_json::{Value, json};
-use starknet_curve::curve_params::{EC_ORDER, GENERATOR};
-use starknet_types_core::curve::ProjectivePoint;
-use starknet_types_core::felt::NonZeroFelt;
-
-fn fixture(name: &str) -> Value {
-    let path = format!("{}/../../fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-}
-
-/// A player of the fixture's test keys, signed in, writing with their own counter.
-struct Writer {
-    account: Felt,
-    key: Felt,
-    private: Felt,
-    token: String,
-    counter: u128,
-}
-
-impl Writer {
-    fn new(server: &Server, n: usize, level: u64) -> Writer {
-        let key = &fixture("typed-data")["keys"][n];
-        let felt = |name: &str| Felt::from_hex(key[name].as_str().unwrap()).unwrap();
-        let (account, public) = (felt("address"), felt("publicKey"));
-        server.indexer.0.lock().unwrap().insert(account, level);
-        Writer {
-            account,
-            key: public,
-            private: felt("privateKey"),
-            token: server.session(account, public),
-            counter: 0,
-        }
-    }
-
-    /// Stark ECDSA, `s = k^-1 (hash + r * key) mod n`, with a nonce derived from the hash (the next one while `r` or
-    /// `s^-1` is out of the range `protocol` takes).
-    fn sign(&self, hash: Felt) -> Signature {
-        let order = NonZeroFelt::from_felt_unchecked(EC_ORDER);
-        let generator = ProjectivePoint::from_affine_unchecked(GENERATOR.x(), GENERATOR.y());
-        let mut k = hash.mul_mod(&Felt::ONE, &order) + Felt::from(7u8);
-        loop {
-            let r = (&generator * k).to_affine().unwrap().x();
-            let k_inv = k.mod_inverse(&order).unwrap();
-            // Both terms are below n: their sum mod n, with no wrap at the field's prime.
-            let (a, b) = (
-                k_inv.mul_mod(&hash, &order),
-                k_inv.mul_mod(&r.mul_mod(&self.private, &order), &order),
-            );
-            let s = if a >= EC_ORDER - b { a - (EC_ORDER - b) } else { a + b };
-            let signature = Signature { r, s };
-            if verify(self.key, hash, &signature) {
-                return signature;
-            }
-            k += Felt::ONE;
-        }
-    }
-
-    /// The signed message of `text`, answering `reply_to` (0 for none), at `at`, the counter risen.
-    fn post(&mut self, text: &str, reply_to: u64, at: u64) -> WorldPost {
-        self.counter += 1;
-        let message = WorldMessage {
-            conversation: "world".into(),
-            sender: self.account,
-            text_hash: string_hash(text),
-            reply_to: reply_to.into(),
-            at,
-            counter: self.counter,
-        };
-        let signature = self.sign(message.message_hash(chain_id(), self.account));
-        WorldPost {
-            message,
-            text: text.into(),
-            signature,
-        }
-    }
-
-    fn send(&self, server: &Server, post: &WorldPost) -> (u16, String) {
-        server.send(
-            "POST",
-            "/v1/conversations/world",
-            Some(&self.token),
-            &serde_json::to_string(post).unwrap(),
-        )
-    }
-
-    /// The refusal of `post`'s arguments, signed and sent.
-    fn refused(&mut self, server: &Server, (text, reply_to, at): (&str, u64, u64)) -> (u16, ErrorCode) {
-        let post = self.post(text, reply_to, at);
-        refused(self.send(server, &post))
-    }
-
-    /// Writes `text` now; the row kept.
-    fn write(&mut self, server: &Server, text: &str, reply_to: u64) -> ChatRow {
-        let post = self.post(text, reply_to, server.clock.load(Ordering::SeqCst));
-        let (status, body) = self.send(server, &post);
-        assert_eq!(status, 200, "{body}");
-        serde_json::from_str(&body).unwrap()
-    }
-}
+use serde_json::json;
 
 fn page(server: &Server, query: &str, token: Option<&str>) -> ConversationPage {
     let (status, body) = server.request("GET", &format!("/v1/conversations/world{query}"), token);

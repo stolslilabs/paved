@@ -275,15 +275,20 @@ export type WordList = { version: number, words: Array<string>, };
 export type Page<T> = { items: Array<T>, next: string | null, };
 
 /**
- * A frame the client sends on the socket (`GET /v1/socket`): `auth` first, with the session's token; then the
- * conversations it follows, `null` for every conversation of the player (the overview's badge).
+ * A frame the client sends on the socket (`GET /v1/socket`): `auth` first, with the session's token (a socket whose
+ * first frame is another reads the World only, as a guest); then the conversations it follows, `null` for every
+ * conversation of the player (the overview's badge). `after`: the last `seq` the client holds of that conversation,
+ * to be sent what came since (a resume); absent, only what comes from now on.
  */
-export type ClientFrame = { "type": "auth", token: string, } | { "type": "subscribe", conversation: string | null, } | { "type": "unsubscribe", conversation: string | null, };
+export type ClientFrame = { "type": "auth", token: string, } | { "type": "subscribe", conversation: string | null, after?: number, } | { "type": "unsubscribe", conversation: string | null, };
 
 /**
- * A frame the service sends on the socket: a new message, one deleted, a new guild epoch, or a refusal.
+ * A frame the service sends on the socket: a subscription taken, from `seq` on; a new message, one deleted (each
+ * with its conversation's `seq`, one higher than the last, and the conversation's head after it, as `me` sees it);
+ * `resync` when a resume's gap is too large (read the latest page over HTTP, then subscribe again); a new guild
+ * epoch, or a refusal.
  */
-export type ServerFrame = { "type": "message", message: ChatRow, } | { "type": "deleted", conversation: string, id: string, } | { "type": "epoch", guild: number, number: number, } | { "type": "error", error: SocialError, };
+export type ServerFrame = { "type": "subscribed", conversation: string, seq: number, } | { "type": "message", message: ChatRow, seq: number, head: ChatHead, } | { "type": "deleted", conversation: string, id: string, seq: number, head: ChatHead, } | { "type": "resync", conversation: string, } | { "type": "epoch", guild: number, number: number, } | { "type": "error", error: SocialError, };
 
 /**
  * A Stark ECDSA signature, as starknet.js's `{r, s}`.
@@ -447,6 +452,12 @@ export type ChatOverview = { conversations: Array<ConversationSummary>, requests
  * when the rate limits let `me` write. A conversation `me` may not read is `not-found`.
  */
 export type ConversationPage = { conversation: ConversationSummary, messages: Array<ChatRow>, before: string | null, standing: PrivateStanding | null, awaits_reply: boolean, write_refusal: ErrorCode | null, next_send_at: number, };
+
+/**
+ * A conversation's head as a page gives it, without its messages (`ChatPageHead`): what a socket's event carries,
+ * as the conversation stands after it.
+ */
+export type ChatHead = { conversation: ConversationSummary, standing: PrivateStanding | null, awaits_reply: boolean, write_refusal: ErrorCode | null, next_send_at: number, };
 
 /**
  * `POST /v1/conversations/world`, answered with the `ChatRow` kept: the signed message, the text whose
