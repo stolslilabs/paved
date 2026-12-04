@@ -357,8 +357,8 @@ impl Social {
                         may_delete: false,
                         may_report: false,
                     };
-                    let (conversation, kind, last) = (WORLD.into(), Kind::Message(row.clone()), Some(row.clone()));
-                    social.inner.hub.publish(Event { conversation, seq, kind, last, next_send_at });
+                    let (kind, last) = (Kind::Message(row.clone()), Some(row.clone()));
+                    social.inner.hub.publish(Event { seq, kind, last, next_send_at });
                     Ok(Ok(row))
                 })
             })
@@ -396,9 +396,8 @@ impl Social {
                 let seq = socket::record(&db, WORLD, id, true)?;
                 let last = last_row(&db, "")?;
                 db.commit()?;
-                let (conversation, kind) = (WORLD.into(), Kind::Deleted(id.to_string()));
+                let kind = Kind::Deleted(id.to_string());
                 social.inner.hub.publish(Event {
-                    conversation,
                     seq,
                     kind,
                     last,
