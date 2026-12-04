@@ -138,7 +138,7 @@ pub mod Challenge {
 
     // Internal imports
 
-    use paved::engine::{IEngineDispatcherTrait, IEngineHost, MoveRandom};
+    use paved::engine::{IEngineDispatcherTrait, IEngineHost, MoveRandom, Seeding};
     use paved::events::Event as PavedEvent;
     use paved::models::game::GameImpl;
     use paved::ports::access::AccessPort;
@@ -445,8 +445,10 @@ pub mod Challenge {
     /// randoms from `Challenge`'s draw kind.
     impl EngineLocal of EnginePort<ContractState> {
         #[inline(always)]
-        fn start(ref self: ContractState, mode: Mode, random: felt252, free: bool) -> (u32, u256) {
-            self.engine_host.engine().start(mode, random, free)
+        fn start(
+            ref self: ContractState, mode: Mode, random: felt252, free: bool, seeding: Seeding,
+        ) -> (u32, u256) {
+            self.engine_host.engine().start(mode, random, free, seeding)
         }
 
         #[inline(always)]

@@ -36,6 +36,11 @@ Since #1189 (Contracts v2 B5) `Village.json` is the village v2 (`save_layout`, `
 `Arena.json`'s `Attack` loses `parcels`. The v1 files are in git (`git show bc65c550b:contracts/abis/Village.json`, and
 `Arena.json`); `@paved/chain` keeps frozen copies of both for the v1 village's and attack's client.
 
+Since #1193 (Contracts v2 C1) `Trial.json` is the seeded games and the Puzzle (`start(context)`, `build`, `discard`,
+`surrender`, `deck_seed`; `IPuzzle`: `claim`, `open_game`, `best`, `leader`; the wiring `set_account`, `set_organiser`;
+`TrialStarted`, `TrialOver`, `PuzzleRecorded`, `PuzzlePrizeClaimed`); no deployment and no client reads it yet (#1200,
+D1).
+
 Regenerate them after any change of the contract interface (functions, events, types):
 
 ```sh

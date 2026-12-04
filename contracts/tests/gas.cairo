@@ -98,6 +98,9 @@ use paved::systems::story::{
     IStoryAccountDispatcher, IStoryAccountDispatcherTrait, IStoryDispatcher, IStoryDispatcherTrait,
     StoryMove, StoryTile,
 };
+use paved::systems::trial::{
+    IPuzzleDispatcherTrait, ITrialDispatcherTrait, ITrialWiringDispatcherTrait,
+};
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
 use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
 use paved::types::mode::Mode;
@@ -1948,7 +1951,12 @@ const ENGINE_KIND: felt252 = 'ENGINE_GAS';
 fn engine_host() -> (IEngineHostMockDispatcher, TestStore) {
     let engine = *declare("Engine").unwrap().contract_class().class_hash;
     let class = declare("EngineHostMock").unwrap().contract_class();
-    let (address, _) = class.deploy(@array![OWNER().into(), engine.into()]).unwrap();
+    // [Info] At a fixed address, as `Challenge` (`setup::deploy_challenge`): the VRF mock's words
+    // are salted with the caller, so a deployed address (a hash of the class of `Engine` among its
+    // calldata) would move the draws, and the cost of each, with every change of the engine (#1193)
+    let (address, _) = class
+        .deploy_at(@array![OWNER().into(), engine.into()], ENGINE_HOST_ADDRESS.try_into().unwrap())
+        .unwrap();
     let host = IEngineHostMockDispatcher { contract_address: address };
     let provider = declare("MockVrfProvider").unwrap().contract_class();
     let (provider, _) = provider.deploy(@array![]).unwrap();
@@ -3058,4 +3066,164 @@ fn test_gas_z88_village_facts() {
     let after = get_available_gas();
     assert(value == 1, 'Gas: a layout saved');
     report("z88_village_facts", before - after, CEILING_VILLAGE_FACTS);
+}
+
+// C1 (#1193, `Trial`): t1 the day's first start (the deck seed written, the player's id given), t2
+// a later start of a known player, t3 a move (a0's open move, measured on `Trial` and on
+// `Challenge` in the same test), t4 a game's end in its day (a surrender: the order, the best, the
+// lead), t5 a claim of one day (one call, `Account`), t6 a discard (the queue drawn). Measured by
+// CI's "Test game" job (test profile, snforge 0.64.0, PR #1275, run 47425929565, 2026-12-04),
+// `Trial` at its fixed address (`TRIAL_ADDRESS`): t1 8,268,848, t2 7,472,369, t3 5,981,326
+// (`Challenge`'s same move in that run 5,792,000), t4 2,046,655, t5 976,720, t6 2,774,522; + 5 %,
+// rounded up.
+pub const CEILING_TRIAL_START_FIRST: u128 = 8682291;
+pub const CEILING_TRIAL_START: u128 = 7845988;
+pub const CEILING_TRIAL_MOVE: u128 = 6280393;
+pub const CEILING_TRIAL_END: u128 = 2148988;
+pub const CEILING_TRIAL_CLAIM: u128 = 1025556;
+pub const CEILING_TRIAL_DISCARD: u128 = 2913249;
+
+/// The fixed addresses of the engine's host and of `Trial` in the gas tests: their draws, salted
+/// with the caller, stay those of the figures whatever the class hashes.
+const ENGINE_HOST_ADDRESS: felt252 = 'ENGINE_HOST_MOCK';
+const TRIAL_ADDRESS: felt252 = 'TRIAL';
+
+/// A Puzzle day of the gas tests and its context.
+const TRIAL_DAY: u32 = 20_400;
+
+fn trial_context() -> u64 {
+    paved::trial::context::pack(
+        paved::trial::context::Context {
+            kind: paved::trial::context::KIND_PUZZLE, period: TRIAL_DAY, sub: 0,
+        },
+    )
+}
+
+/// `Trial` on `Engine` and the VRF mock, its `Account` set (a reporter of it), at the day's
+/// second 100.
+fn trial_world() -> (ContractAddress, ContractAddress) {
+    start_cheat_block_timestamp_global(TRIAL_DAY.into() * 86_400 + 100);
+    let account = setup::deploy("Account", array![OWNER().into()]);
+    let class = declare("Trial").unwrap().contract_class();
+    let calldata = array![OWNER().into(), setup::engine_class()];
+    let (trial, _) = class.deploy_at(@calldata, TRIAL_ADDRESS.try_into().unwrap()).unwrap();
+    setup::set_mock_vrf(trial);
+    start_cheat_caller_address(trial, OWNER());
+    paved::systems::trial::ITrialWiringDispatcher { contract_address: trial }.set_account(account);
+    stop_cheat_caller_address(trial);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(trial, true);
+    stop_cheat_caller_address(account);
+    (trial, account)
+}
+
+fn trial_of(trial: ContractAddress) -> paved::systems::trial::ITrialDispatcher {
+    paved::systems::trial::ITrialDispatcher { contract_address: trial }
+}
+
+/// `PLAYER` starts a Puzzle game of the day, in a transaction of its own; the gas of the call.
+fn trial_start(trial: ContractAddress) -> (u32, u128) {
+    next_tx();
+    start_cheat_caller_address(trial, PLAYER());
+    let before = get_available_gas();
+    let game_id = trial_of(trial).start(trial_context());
+    let after = get_available_gas();
+    stop_cheat_caller_address(trial);
+    next_tx();
+    (game_id, before - after)
+}
+
+/// `PLAYER` surrenders `game_id`; the gas of the call.
+fn trial_surrender(trial: ContractAddress, game_id: u32) -> u128 {
+    next_tx();
+    start_cheat_caller_address(trial, PLAYER());
+    let before = get_available_gas();
+    trial_of(trial).surrender(game_id);
+    let after = get_available_gas();
+    stop_cheat_caller_address(trial);
+    next_tx();
+    before - after
+}
+
+#[test]
+fn test_gas_t1_trial_start_first_of_day() {
+    let (trial, _) = trial_world();
+    let (_, gas) = trial_start(trial);
+    report("t1_trial_start_first_of_day", gas, CEILING_TRIAL_START_FIRST);
+}
+
+#[test]
+fn test_gas_t2_trial_start() {
+    let (trial, _) = trial_world();
+    let (game_id, _) = trial_start(trial);
+    trial_surrender(trial, game_id);
+    let (_, gas) = trial_start(trial);
+    report("t2_trial_start", gas, CEILING_TRIAL_START);
+}
+
+/// t3. a0's move (a road east of the starter, closing nothing, the queue drawn) on `Trial`, and the
+/// same move on `Challenge` measured in this test for the comparison.
+#[test]
+fn test_gas_t3_trial_move_against_challenge() {
+    let (trial, _) = trial_world();
+    let (game_id, _) = trial_start(trial);
+    let store = TestStoreTrait::new(trial);
+    let game = store.game(game_id);
+    let mut tile = store.tile(game, game.held_tile);
+    tile.plan = Plan::RFFFRFFFR.into();
+    store.set_tile(tile);
+    next_tx();
+    start_cheat_caller_address(trial, PLAYER());
+    let before = get_available_gas();
+    trial_of(trial).build(game_id, Orientation::North, CENTER + 1, CENTER);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(trial);
+    let s = ScenarioTrait::new();
+    let challenge = s.build(Plan::RFFFRFFFR, Orientation::North, CENTER + 1, CENTER);
+    println!("GAS t3_challenge_same_move: {}", challenge);
+    report("t3_trial_move", gas, CEILING_TRIAL_MOVE);
+}
+
+/// t4. A game ended in its day by its player (a surrender of a game of 900): the completion order,
+/// the player's first best of the day and the day's lead written.
+#[test]
+fn test_gas_t4_trial_end() {
+    let (trial, _) = trial_world();
+    let (game_id, _) = trial_start(trial);
+    let store = TestStoreTrait::new(trial);
+    let mut game = store.game(game_id);
+    game.score = 900;
+    store.set_game(game);
+    let gas = trial_surrender(trial, game_id);
+    report("t4_trial_end", gas, CEILING_TRIAL_END);
+}
+
+/// t5. The day's winner claims it the next day: one credit on `Account`.
+#[test]
+fn test_gas_t5_trial_claim() {
+    let (trial, _) = trial_world();
+    let (game_id, _) = trial_start(trial);
+    trial_surrender(trial, game_id);
+    start_cheat_block_timestamp_global((TRIAL_DAY.into() + 1) * 86_400 + 100);
+    start_cheat_caller_address(trial, PLAYER());
+    let puzzle = paved::systems::trial::IPuzzleDispatcher { contract_address: trial };
+    let before = get_available_gas();
+    puzzle.claim(array![TRIAL_DAY].span());
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(trial);
+    report("t5_trial_claim", gas, CEILING_TRIAL_CLAIM);
+}
+
+/// t6. A discard of the tile in hand on `Trial`, the game going on (the queue drawn).
+#[test]
+fn test_gas_t6_trial_discard() {
+    let (trial, _) = trial_world();
+    let (game_id, _) = trial_start(trial);
+    next_tx();
+    start_cheat_caller_address(trial, PLAYER());
+    let before = get_available_gas();
+    trial_of(trial).discard(game_id);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(trial);
+    report("t6_trial_discard", gas, CEILING_TRIAL_DISCARD);
 }
