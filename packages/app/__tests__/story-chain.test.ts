@@ -19,15 +19,12 @@ function chain(stars: number[], best = 100): StoryViews {
 }
 
 describe("Story's progress on chain", () => {
-  it("reads every campaign, and the best score only of a level this device has no run of", async () => {
+  it("reads every campaign, and the chain's best score of every level with stars, whatever the device holds", async () => {
     const views = chain([3, 2]);
-    const level = TUTORIAL.levels[0]!;
-    const device: StoryProgress = { v: 1, levels: { "1-1": { best: 321, stars: 3, run: run(1, 1), deck: deckFingerprint(level) } } };
-    const read = await readChainStory(views, "0x1", device);
-    expect(read).toEqual({ "1-1": { stars: 3, best: 321 }, "1-2": { stars: 2, best: 100 } });
+    const read = await readChainStory(views, "0x1");
+    expect(read).toEqual({ "1-1": { stars: 3, best: 100 }, "1-2": { stars: 2, best: 100 } });
     expect(views.storyProgress).toHaveBeenCalledTimes(CAMPAIGNS.length);
-    expect(views.storyBestScore).toHaveBeenCalledTimes(1);
-    expect(views.storyBestScore).toHaveBeenCalledWith("0x1", 1, 2);
+    expect(views.storyBestScore).toHaveBeenCalledTimes(2);
   });
 
   it("takes the chain's stars, keeps the device's runs, and leaves out what the chain has not seen", () => {
@@ -39,7 +36,8 @@ describe("Story's progress on chain", () => {
       },
     };
     const progress = withChainStars(device, { "1-1": { stars: 3, best: 321 }, "1-2": { stars: 1, best: 200 } });
-    expect(progress.levels["1-1"]).toMatchObject({ best: 321, stars: 3, run: run(1, 1) });
+    // The device's run of 1-1 (300) is not the chain's best (321): the chain's best stands, with no run lent
+    expect(progress.levels["1-1"]).toMatchObject({ best: 321, stars: 3, run: { campaignId: 1, levelIndex: 1, moves: [] } });
     expect(progress.levels["1-2"]).toMatchObject({ best: 200, stars: 1, run: { campaignId: 1, levelIndex: 2, moves: [] } });
     expect(progress.levels["1-3"]).toBeUndefined();
     // The unlocks follow the chain: level 3 is open (level 2 finished there), level 4 is not

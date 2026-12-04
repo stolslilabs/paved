@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import {
   PlanType,
@@ -35,6 +35,8 @@ export interface StorySceneProps {
   renders?: TileRenders;
   /** The device refused to save the progress: it lasts for this visit only. */
   storageOff?: boolean;
+  /** Why the levels are not open yet (#1192): the chain's progress being read, or a failed read. */
+  progressNotice?: ReactNode;
   onCampaign?: (campaignId: number) => void;
   onLevel?: (campaignId: number, levelIndex: number) => void;
 }
@@ -75,7 +77,7 @@ const EDGE_ARROW =
  * before it is finished (1 star); every campaign after the Tutorial opens, from its level 1, once the Tutorial is finished (the
  * owner's rule of 2026-11-07). The star thresholds are never shown (#593).
  */
-export function StoryScene({ campaigns, progress, campaignId, justUnlocked = [], renders, storageOff, onCampaign, onLevel }: StorySceneProps) {
+export function StoryScene({ campaigns, progress, campaignId, justUnlocked = [], renders, storageOff, progressNotice, onCampaign, onLevel }: StorySceneProps) {
   const [chosen, setChosen] = useState(() => campaignId ?? [...campaigns].reverse().find((c) => campaignUnlocked(progress, campaigns, c))?.id ?? campaigns[0]?.id);
   const [api, setApi] = useState<CarouselApi>();
   // One motion at a time (#615): the carousel opens on the chosen card without a scroll, and a card's unlock waits until
@@ -169,6 +171,7 @@ export function StoryScene({ campaigns, progress, campaignId, justUnlocked = [],
           This browser refuses local storage: your stars last until the page closes.
         </Notice>
       )}
+      {progressNotice}
       {campaign && <CampaignLevels campaigns={campaigns} campaign={campaign} progress={progress} onLevel={onLevel} />}
     </div>
   );
