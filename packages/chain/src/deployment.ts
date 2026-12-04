@@ -29,7 +29,7 @@ export interface Deployment {
   deployedBlock: number;
   /** From the deployment file only; null when it is missing or not an integer 0..77: amounts are then not shown. */
   tokenDecimals: number | null;
-  /** Addresses of the contracts; an empty string when unknown. `Account`, `Missions`, `Avatar`, `Village`, `Rewards`, `Matchmaker`, `Arena` and `Story` are optional: not part of `configured`. */
+  /** Addresses of the contracts; an empty string when unknown. `Account`, `Missions`, `Avatar`, `Village`, `Rewards`, `Matchmaker` and `Arena` are optional: not part of `configured`. */
   addresses: Record<ContractName, string>;
   /** The `Faucet`, the faucet's token, on devnet and Sepolia; an empty string where there is none (mainnet, any other network). Not part of `configured`. */
   faucet: string;
@@ -126,9 +126,7 @@ export function resolveDeployment(input: {
   // the village's reads are `not-configured` and its writes refused.
   // `Matchmaker` (#639, #644) and `Arena` (#643): the PvP flow (#647). Optional too: without them the PvP reads are
   // `not-configured` and its writes refused.
-  // `Story` (#1192): the campaigns and each player's stars. Optional too: without it the Story reads are `not-configured`, its
-  // write refused, and the client keeps Story's progress on the device.
-  for (const name of ["Village", "Rewards", "Matchmaker", "Arena", "Story"] as const) {
+  for (const name of ["Village", "Rewards", "Matchmaker", "Arena"] as const) {
     const value = env.addresses?.[name] || file.contracts?.[name]?.address;
     addresses[name] = isAddress(value) ? value : "";
   }

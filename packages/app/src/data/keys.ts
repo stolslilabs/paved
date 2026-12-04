@@ -18,8 +18,6 @@ export const queryKeys = {
     currentDay: () => ["chain", "currentDay"] as const,
     /** `Account.player_level(player)`: the XP and level of the ring (#641). */
     playerLevel: (playerId: string) => ["chain", "playerLevel", addressKey(playerId)] as const,
-    /** `Story.progress` of every campaign and `best_score` of the levels the device lacks: the player's Story progress on chain (#1192). */
-    storyProgress: (playerId: string) => ["chain", "storyProgress", addressKey(playerId)] as const,
     /** `Missions.tutorial_claimed(player)`. */
     tutorialClaimed: (playerId: string) => ["chain", "tutorialClaimed", addressKey(playerId)] as const,
     entryPrice: () => ["chain", "entryPrice"] as const,

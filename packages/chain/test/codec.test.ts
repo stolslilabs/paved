@@ -28,7 +28,7 @@ describe("view types follow the ABIs of contracts/abis", () => {
   });
 
   test("the on-chain Tutorial left (D-21): no Tutorial or Lobby ABI, Missions holds the claim", () => {
-    expect(Object.keys(ABIS).sort()).toEqual(["Account", "Arena", "Avatar", "Challenge", "Matchmaker", "Missions", "Rewards", "Story", "Village"]);
+    expect(Object.keys(ABIS).sort()).toEqual(["Account", "Arena", "Avatar", "Challenge", "Matchmaker", "Missions", "Rewards", "Village"]);
     expect(codecs.Missions.hasFunction("claim_tutorial")).toBe(true);
     expect(codecs.Missions.encodeCall("claim_tutorial", [])).toEqual([]);
     // The claim's state is a view of Missions (step D, on Setup before #1182): read before any write.

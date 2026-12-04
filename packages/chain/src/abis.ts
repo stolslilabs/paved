@@ -16,7 +16,6 @@ import rewardsAbi from "./legacy/rewards-v1.abi.json";
 // No deployment holds them.
 import villageAbi from "./legacy/village-v1.abi.json";
 import arenaAbi from "./legacy/arena-v1.abi.json";
-import storyAbi from "../../../contracts/abis/Story.json";
 import { AbiCodec, type Abi } from "./codec";
 
 /**
@@ -25,10 +24,9 @@ import { AbiCodec, type Abi } from "./codec";
  * quests, the achievements, the free-game credits, the XP and the tutorial claim; both are optional in a deployment (`deployment.ts`).
  * `Avatar` (#627) holds the avatar items, each player's avatar and the tile skins; it is optional too. `Village` (#640) and `Rewards` (#642) hold the player's village,
  * its rewards and the tiers; both are optional. `Matchmaker` (#639, #644) and `Arena` (#643) hold the PvP: the opponents drawn, the
- * crowns, the leagues, the attacks; both are optional. `Story` (#1192) holds the campaigns, the levels and each player's stars;
- * optional too.
+ * crowns, the leagues, the attacks; both are optional.
  */
-export type ContractName = "Challenge" | "Account" | "Missions" | "Avatar" | "Village" | "Rewards" | "Matchmaker" | "Arena" | "Story";
+export type ContractName = "Challenge" | "Account" | "Missions" | "Avatar" | "Village" | "Rewards" | "Matchmaker" | "Arena";
 
 export const ABIS: Record<ContractName, Abi> = {
   Challenge: challengeAbi as Abi,
@@ -39,7 +37,6 @@ export const ABIS: Record<ContractName, Abi> = {
   Rewards: rewardsAbi as Abi,
   Matchmaker: matchmakerAbi as Abi,
   Arena: arenaAbi as Abi,
-  Story: storyAbi as Abi,
 };
 
 export type Codecs = Record<ContractName, AbiCodec>;
@@ -54,7 +51,6 @@ export function createCodecs(abis: Record<ContractName, Abi> = ABIS): Codecs {
     Rewards: new AbiCodec(abis.Rewards),
     Matchmaker: new AbiCodec(abis.Matchmaker),
     Arena: new AbiCodec(abis.Arena),
-    Story: new AbiCodec(abis.Story),
   };
 }
 

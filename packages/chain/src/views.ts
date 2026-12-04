@@ -23,7 +23,6 @@ import { SKIN_PLANS, type FakeSkinPlayer, type SkinViews } from "./skins";
 import { rewardGrants, rewardOffer, type RewardGrants, type RewardOffer } from "./rewards";
 import { attack as attackOf, attackDeck, attackMove, type Attack, type AttackDeck, type AttackMove } from "./arena";
 import { NO_MATCH, leagueStatus, matchmakerVillage, npcLevel, pvpMatch, pvpShield, type FakePvpState, type LeagueStatus, type MatchmakerVillage, type NpcLevel, type PvpMatch, type PvpShield, type PvpViews } from "./matchmaker";
-import { storyStarsOf, type StoryCampaignProgress, type StoryViews } from "./story";
 import { NO_VILLAGE, villageCell, villageInfo, villageTile, type FakeVillagePlayer, type VillageCell, type VillageInfo, type VillageTile, type VillageViews } from "./village";
 
 /**
@@ -242,7 +241,7 @@ export interface CallProvider {
 export const MAX_PAGE = 64;
 
 /** The game views, and the Cobbles views of `Account` and `Missions` (`cobbles.ts`), the packs, `Avatar`'s (`avatar.ts`: the look, the name and the skins, `skins.ts`), and the village's (`village.ts`). */
-export class RpcGameViews implements GameViews, DrawViews, CobbleViews, PackViews, SkinViews, LevelViews, AvatarViews, NameViews, VillageViews, PvpViews, StoryViews {
+export class RpcGameViews implements GameViews, DrawViews, CobbleViews, PackViews, SkinViews, LevelViews, AvatarViews, NameViews, VillageViews, PvpViews {
   constructor(
     private readonly provider: CallProvider,
     private readonly deployment: Deployment,
@@ -337,15 +336,6 @@ export class RpcGameViews implements GameViews, DrawViews, CobbleViews, PackView
 
   async pack(packId: number): Promise<PackView> {
     return packView(packId, (await this.call("Account", "pack", [packId])) as Struct);
-  }
-
-  async storyProgress(playerId: string, campaignId: number, levels: number): Promise<StoryCampaignProgress> {
-    const view = (await this.call("Story", "progress", [playerId, campaignId])) as Struct;
-    return { stars: storyStarsOf(BigInt((view.stars as bigint | number | string | undefined) ?? 0), levels), total: Number(view.total ?? 0) };
-  }
-
-  async storyBestScore(playerId: string, campaignId: number, levelId: number): Promise<number> {
-    return Number(await this.call("Story", "best_score", [playerId, campaignId, levelId]));
   }
 
   async skinPrice(theme: number, plan: number): Promise<number> {

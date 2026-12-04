@@ -9,7 +9,7 @@ const committedFile = (network: "devnet" | "sepolia") =>
   JSON.parse(readFileSync(resolve(__dirname, `../../../contracts/deployments/${network}.json`), "utf8")) as DeploymentFile;
 
 /** The addresses' keys: the contracts the client calls. */
-const KEYS = ["Account", "Arena", "Avatar", "Challenge", "Matchmaker", "Missions", "Rewards", "Story", "Village"];
+const KEYS = ["Account", "Arena", "Avatar", "Challenge", "Matchmaker", "Missions", "Rewards", "Village"];
 
 const FILE: DeploymentFile = {
   chain_id: "0x534e5f5345504f4c4941",
@@ -45,7 +45,7 @@ describe("resolveDeployment", () => {
     });
     expect(d.rpcUrl).toBe("http://env/rpc");
     expect(d.deployedBlock).toBe(40);
-    expect(d.addresses).toEqual({ Challenge: "0x22", Account: "0x3", Missions: "0x4", Avatar: "", Village: "", Rewards: "", Matchmaker: "", Arena: "", Story: "" });
+    expect(d.addresses).toEqual({ Challenge: "0x22", Account: "0x3", Missions: "0x4", Avatar: "", Village: "", Rewards: "", Matchmaker: "", Arena: "" });
   });
 
   test("no file and no env: not configured, with what is missing", () => {
@@ -265,7 +265,7 @@ describe("a Sepolia file from before F (fixture): not configured, nothing guesse
     const d = resolveDeployment({ network: "sepolia", file: OLD, env: { rpcUrl: RPC } });
     expect(d.configured).toBe(false);
     expect(d.missing).toEqual(["Challenge address"]);
-    expect(d.addresses).toEqual({ Challenge: "", Account: "", Missions: "", Avatar: "", Village: "", Rewards: "", Matchmaker: "", Arena: "", Story: "" });
+    expect(d.addresses).toEqual({ Challenge: "", Account: "", Missions: "", Avatar: "", Village: "", Rewards: "", Matchmaker: "", Arena: "" });
     expect(d.faucet).toBe("");
     expect(d.collection).toBe("0x6");
   });
