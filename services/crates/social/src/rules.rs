@@ -15,6 +15,10 @@ pub const CHAT_PAGE_SIZE: u32 = 50;
 
 // Follows (`follow.ts`).
 pub const FOLLOW_LIMIT: u32 = 500;
+/// The follows a player may ask a minute (`social.md` 5.3, #954).
+pub const FOLLOWS_PER_MINUTE: u32 = 30;
+/// A signed follow's time is within this of the service's clock (seconds).
+pub const FOLLOW_SKEW_S: u64 = 300;
 
 // Guilds (`guild.ts`); ranks 0 Recruit, 1 Member, 2 Veteran, 3 Officer, 4 Leader.
 pub const GUILD_MAX_MEMBERS: u32 = 50;

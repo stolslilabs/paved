@@ -46,7 +46,7 @@ impl Drop for TempFile {
 
 /// The deployed accounts and their keys, as the tests set them; each judges a signature as OpenZeppelin's account does.
 /// `rotation` is a key set right after the next key is read (a rotation between a login's two calls); `down` makes the
-/// node fail every key read.
+/// node fail every key read. An account of key 0 tells no key, and its contract takes any signature.
 #[derive(Default)]
 pub struct Chain(
     pub Mutex<HashMap<Felt, Felt>>,
@@ -63,7 +63,7 @@ impl Chain {
 impl Accounts for Chain {
     fn is_valid_signature(&self, account: Felt, hash: Felt, signature: Signature) -> Answer<'_, bool> {
         let key = self.key(account);
-        Box::pin(async move { Ok(key.map(|key| verify(key, hash, &signature))) })
+        Box::pin(async move { Ok(key.map(|key| key == Felt::ZERO || verify(key, hash, &signature))) })
     }
 
     fn public_key(&self, account: Felt) -> Answer<'_, Felt> {
