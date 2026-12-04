@@ -621,6 +621,23 @@ describe("the stored chat's version 4 (#1220 part 2)", () => {
     expect(now.epochs[guild]!.map((e) => [e.epoch, e.members, e.keyCommitment])).toEqual(before.epochs[guild]!.map((e) => [e.epoch, e.members, e.keyCommitment]));
     expect(JSON.stringify(now.epochs[guild])).not.toContain("ephemeral");
   });
+
+  it("refuses an epoch whose stored commitment changed, even with its key already read (warm cache)", async () => {
+    const { chat, social, store, clock, restore, reopen } = world();
+    known(store, ME, OTHER);
+    const gid = await social.createGuild(ME, draft());
+    await social.joinGuild(OTHER, gid);
+    const guild = guildConversation(gid);
+    clock.now += 1;
+    await chat.send(OTHER, guild, "committed guild message");
+    expect((await messagesOf(chat, ME, guild)).find((m) => m.text === "committed guild message")).toMatchObject({ unreadable: false });
+    restore((c) => {
+      c.epochs[guild] = c.epochs[guild]!.map((e) => ({ ...e, keyCommitment: "00".repeat(32) }));
+    });
+    const shown = await messagesOf(reopen().chat as MockChatSource, ME, guild);
+    expect(shown.map((m) => m.text)).not.toContain("committed guild message");
+    expect(shown.some((m) => m.unreadable)).toBe(true);
+  });
 });
 
 describe("the encryption's cost", () => {

@@ -359,8 +359,10 @@ function epochKeyFor(chat: StoredChat, w: ChatWorld, record: EpochRecord, viewer
   const wrap = record.wraps[key(viewer)];
   const mine = wrap && pairAt(chat, w, viewer, wrap.version);
   if (!wrap || !mine) return null;
-  // Cached by the reader's key pair as well as the wrap: a key the device no longer holds opens nothing, warm or cold.
-  return cached(epochKeys, `${record.conversation}|${record.epoch}|${key(viewer)}|${wrap.enc}|${bytesToHex(mine.publicKey)}`, () => openEpoch(record, viewer, [mine]));
+  // Cached by the reader's key pair as well as the whole wrap and the key's commitment: a key the device no longer holds, a
+  // changed wrap or a changed commitment opens nothing, warm or cold.
+  const id = `${record.conversation}|${record.epoch}|${key(viewer)}|${wrap.enc}|${wrap.ciphertext}|${record.keyCommitment}|${bytesToHex(mine.publicKey)}`;
+  return cached(epochKeys, id, () => openEpoch(record, viewer, [mine]));
 }
 
 /** The members of a guild as its epoch covers them, each with their latest key (a device member's made if need be). */
