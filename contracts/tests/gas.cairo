@@ -450,7 +450,8 @@ impl ScenarioImpl of ScenarioTrait {
 // milestone's claim reads its period's one slot (`MilestoneComponent`); z72 also writes the
 // tutorial's slot for the first time (step 7), z74 too. Round 2 (the slot reused by the next
 // period, carrying it; the live quests one felt a kind, carrying their period): z72 970,935, z73
-// 818,436, z76 1,544,720, z78 2,858,491, z79 4,554,117, under their ceilings.
+// 818,436, z76 1,544,720, z78 2,858,491, z79 4,554,117, under their ceilings. Round 4 (one view a
+// tutorial claim, `Account`'s by `IFacts`; one write of the slot): z74 1,933,795, z75 1,601,001.
 pub const CEILING_CLAIM_MILESTONE_DAY: u128 = 1003462;
 pub const CEILING_CLAIM_MILESTONE_WEEK: u128 = 843338;
 pub const CEILING_TUTORIAL_TWO_CALLS: u128 = 2148065;

@@ -597,8 +597,8 @@ one felt a kind, replaced by a later period's first computation. `Challenge` rep
 rows "a game over" and "claim a quest, a milestone" of section 5 hold as planned: one call each. The design, the parity and the
 measures are in `docs/architecture/quests.md`, "As built: milestones and the tutorial on chain".
 
-- **Sizes** (release CASM, main `76aa8ada6` against this change): `Missions` 37,222 -> 49,559 (60.5 % of the cap); `Account`
-  25,233 -> 26,632; `Village` 10,827 -> 11,168; `Challenge` 16,519 -> 16,234.
+- **Sizes** (release CASM, main `76aa8ada6` against this change): `Missions` 37,222 -> 49,410 (60.3 % of the cap); `Account`
+  25,233 -> 25,735; `Village` 10,827 -> 11,168; `Challenge` 16,519 -> 16,234.
 
 ## How it was measured
 

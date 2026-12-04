@@ -719,7 +719,7 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
 | An attack's report, the player's first (z40) | 1,121,339 | 1,587,930 |
 | `Missions.report_outcome` of a Challenge game, 7 quests completed: live known (z78) / the day's first (z79) | | 2,858,491 / 4,554,117 |
 | `claim_milestone`, a day (z72, the tutorial's slot written) / a week (z73) | | 970,935 / 818,436 |
-| `claim_tutorial_step`, two calls (z74) / one call (z75) | | 2,045,776 / 1,607,131 |
+| `claim_tutorial_step`, two calls (z74: `Account`'s view, the purse) / one call (z75) | | 1,933,795 / 1,601,001 |
 | `list_quest` (z76) | | 1,544,720 |
 | A week's bonus with no `Challenge` (z77) | | 1,469,906 |
 | `set_village` (z80), `set_challenge_off` (z82) | | 299,640, 270,640 |
