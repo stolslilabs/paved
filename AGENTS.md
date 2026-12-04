@@ -189,6 +189,9 @@ On the Mac (P-33, organisation rule set by the Overseer on 2026-10-09 from the P
   not due before the pull request: the CI runs it on GitHub's runners. It is the tool to reproduce a CI failure locally.
 - **Push early (R4).** Open the pull request as soon as the first quick check passes, as a draft while the work is not finished.
   The CI runs while you go on.
+- **The protocol crate's WASM (#1221).** A change to `services/crates/protocol`, `services/Cargo.*` or the Rust toolchain must
+  re-run `sh packages/protocol/scripts/build-wasm.sh` and commit the regenerated `packages/protocol/wasm/` in the same pull
+  request, or the CI's `services` job (and `bun run check`) fails on its byte check.
 - One `check` at a time per worktree (the pre-push run included): its builds write shared folders (`packages/app/storybook-static`, `dist`), so a second run clobbers the
   first. A lock in the worktree's git dir makes the second run exit 1 at once, naming the pid of the first. To wait, poll that pid
   (`while kill -0 <pid> 2>/dev/null; do sleep 5; done`); never `pgrep -f check-run`, whose pattern matches its own shell.
