@@ -31,6 +31,8 @@ import {
   ONLINE_WINDOW_S,
   acceptInvitationRefusal,
   checkFollow,
+  filterWords,
+  normalMessage,
   declineRequestRefusal,
   editSettingsRefusal,
   guildNameRefusal,
@@ -46,11 +48,13 @@ import {
   requestRefusal,
   sendRefusal,
   type GuildRank,
+  type SentMessage,
   type GuildSettings,
 } from "../src/social";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SOCIAL_RULES_TARGET = resolve(HERE, "../../../services/fixtures/social-rules.json");
+export const TEXT_TABLES_TARGET = resolve(HERE, "../../../services/crates/protocol/src/text_tables.rs");
 
 /**
  * `max`: the largest value allowed (the next refused); `min`: the smallest allowed (the one before refused); `first`: the
@@ -137,6 +141,94 @@ function cases(): Case[] {
   ];
 }
 
+/** The World's words, texts and sends as game-core answers them (#1233): the service's `send` replays each. */
+function world() {
+  const words = ["ass", "darn it", "Éclair", "spam", "σ", "kit", "ΐ", "ﬆ"];
+  const texts = ["  hi \t there\n ", "a\u200bb\u202ec\u0007d", "\ufeffx\u00a0y\u0085", "", " \n ", "class ASS ass. darn  it", "éclairs ÉCLAIR spam1 _spam_ x-spam", "ass·ass assass 🙂ass", "ſpam ς Σ σ ϲ", "kit KIT kıt Kit", "ΐ ΐ ﬅ", "काspam spamा ⓐspam ⅷspam"];
+  const long = "é".repeat(200);
+  const at = (...times: number[]): SentMessage[] => times.map((t, i) => ({ at: t, text: `m${i}` }));
+  const send: { level: number; sent: SentMessage[]; text: string; now: number }[] = [
+    { level: 2, sent: [], text: "hello", now: 100 },
+    { level: 1, sent: [], text: "hello", now: 100 },
+    { level: 0, sent: [], text: "   ", now: 100 },
+    { level: 2, sent: [], text: long, now: 100 },
+    { level: 2, sent: [], text: `${long}é`, now: 100 },
+    { level: 1, sent: [], text: `${long}é`, now: 100 },
+    { level: 2, sent: at(96), text: "b", now: 100 },
+    { level: 2, sent: at(95), text: "b", now: 100 },
+    { level: 2, sent: at(95), text: " M0 ", now: 100 },
+    { level: 2, sent: [{ at: 0, text: "Same  Text" }], text: "same text", now: 10_000 },
+    { level: 2, sent: at(41, 45, 50, 55, 60, 65, 70, 75, 80, 85), text: "b", now: 100 },
+    { level: 2, sent: at(40, 45, 50, 55, 60, 65, 70, 75, 80, 85), text: "b", now: 100 },
+    { level: 2, sent: at(85, 80, 75, 70, 65, 60, 55, 50, 45, 41), text: "m0", now: 100 },
+    { level: 1, sent: at(99), text: "b", now: 100 },
+  ];
+  return {
+    words,
+    normal: texts.map((text) => ({ text, normal: normalMessage(text) })),
+    filter: texts.map((text) => ({ text, filtered: filterWords(text, words) })),
+    send: send.map((c) => ({ ...c, refusal: sendRefusal({ kind: "world" }, { level: c.level, guild: null }, c.text, c.sent, c.now) })),
+  };
+}
+
+/** The code point ranges where `test` holds. */
+function ranges(test: (c: string) => boolean): [number, number][] {
+  const out: [number, number][] = [];
+  for (let c = 0; c <= 0x10ffff; c++) {
+    if ((c < 0xd800 || c > 0xdfff) && test(String.fromCodePoint(c))) {
+      const last = out[out.length - 1];
+      if (last && last[1] === c - 1) last[1] = c;
+      else out.push([c, c]);
+    }
+  }
+  return out;
+}
+
+/**
+ * `filterWords`' Unicode as the engine has it, for `protocol`'s `filter_words`: a word character (`\p{L}` or `\p{N}`), and each
+ * cased code point mapped to the least of those its `/iu` match takes as equal (each pair checked by the engine).
+ */
+export function textTables(): string {
+  const word = ranges((c) => /^[\p{L}\p{N}]$/u.test(c));
+  // Classes of code points the `/iu` match takes as equal: each cased one joined to its case mappings when the match agrees,
+  // then the classes whose representatives match (as U+0390 and U+1FD3, which no mapping joins).
+  const parent = new Map<number, number>();
+  const find = (c: number): number => (parent.has(c) && parent.get(c) !== c ? find(parent.get(c)!) : c);
+  const join = (a: number, b: number) => parent.set(Math.max(find(a), find(b)), Math.min(find(a), find(b)));
+  const equal = (a: string, b: string) => new RegExp(`^${b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "iu").test(a);
+  for (const [lo, hi] of ranges((c) => c.toUpperCase() !== c || c.toLowerCase() !== c)) {
+    for (let c = lo; c <= hi; c++) {
+      const s = String.fromCodePoint(c);
+      if (!parent.has(c)) parent.set(c, c);
+      for (const m of [s.toUpperCase(), s.toLowerCase(), s.toUpperCase().toLowerCase()]) {
+        if ([...m].length === 1 && m !== s && equal(s, m)) join(c, m.codePointAt(0)!);
+      }
+    }
+  }
+  const roots = [...new Set([...parent.keys()].map(find))].map((c) => String.fromCodePoint(c));
+  for (const a of roots) for (const b of roots) if (a < b && equal(a, b)) join(a.codePointAt(0)!, b.codePointAt(0)!);
+  const fold = [...parent.keys()].map((c): [number, number] => [c, find(c)]).filter(([c, to]) => c !== to).sort((a, b) => a[0] - b[0]);
+  const rows = (pairs: [number, number][]) =>
+    pairs.map(([a, b]) => `(0x${a.toString(16)}, 0x${b.toString(16)}),`).reduce((lines, pair, i) => (i % 8 ? lines.slice(0, -1).concat(`${lines.at(-1)} ${pair}`) : lines.concat(`    ${pair}`)), [] as string[]);
+  return [
+    "// Generated by packages/game-core/scripts/social-rules.ts from the JavaScript engine's Unicode (#1233): `filter_words`",
+    "// reads its tables, so it masks as game-core's `filterWords` does. Do not edit by hand.",
+    "",
+    "/// The ranges of `\\p{L}` and `\\p{N}`.",
+    "#[rustfmt::skip]",
+    "pub(crate) const WORD: &[(u32, u32)] = &[",
+    ...rows(word),
+    "];",
+    "",
+    "/// Each cased code point and the least code point its case-insensitive match takes as equal, by code point.",
+    "#[rustfmt::skip]",
+    "pub(crate) const FOLD: &[(u32, u32)] = &[",
+    ...rows(fold),
+    "];",
+    "",
+  ].join("\n");
+}
+
 /** The fixture: `config` is `/v1/config`'s answer but `word_list_version` (the service's own, not a rule's). */
 export function socialRules() {
   return {
@@ -166,7 +258,11 @@ export function socialRules() {
       chat_retention_private_s: CHAT_RETENTION_S.private,
     },
     cases: cases(),
+    world: world(),
   };
 }
 
-if (import.meta.main) writeFileSync(SOCIAL_RULES_TARGET, `${JSON.stringify(socialRules(), null, 2)}\n`);
+if (import.meta.main) {
+  writeFileSync(SOCIAL_RULES_TARGET, `${JSON.stringify(socialRules(), null, 2)}\n`);
+  writeFileSync(TEXT_TABLES_TARGET, textTables());
+}

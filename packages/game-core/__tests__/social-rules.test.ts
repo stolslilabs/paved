@@ -3,11 +3,12 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { SOCIAL_RULES_TARGET, socialRules } from "../scripts/social-rules";
+import { SOCIAL_RULES_TARGET, TEXT_TABLES_TARGET, socialRules, textTables } from "../scripts/social-rules";
 
 describe("the social rules' fixture", () => {
   it("is current with game-core (run `bun run generate:social-rules` in packages/game-core)", () => {
     expect(JSON.parse(readFileSync(SOCIAL_RULES_TARGET, "utf8"))).toEqual(socialRules());
+    expect(readFileSync(TEXT_TABLES_TARGET, "utf8")).toBe(textTables());
   });
 
   it("draws each figure from a refusal function at its constant's value", () => {
