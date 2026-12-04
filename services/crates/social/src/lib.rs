@@ -98,7 +98,7 @@ impl Social {
                 facts: Mutex::default(),
                 head: Mutex::default(),
                 seen: Mutex::default(),
-                hub: tokio::sync::broadcast::channel(socket::BACKLOG).0,
+                hub: socket::Hub::default(),
                 clock: Box::new(clock),
             }),
         }
