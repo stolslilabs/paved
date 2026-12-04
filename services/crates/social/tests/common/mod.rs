@@ -104,7 +104,7 @@ pub struct Indexer(
     pub AtomicBool,
     pub AtomicU64,
     pub Mutex<HashMap<Felt, String>>,
-    pub AtomicU64,
+    pub Mutex<(u64, String)>,
 );
 
 impl Levels for Indexer {
@@ -121,7 +121,7 @@ impl Levels for Indexer {
         let name = self.3.lock().unwrap().get(&account).cloned();
         let level = self.0.lock().unwrap().get(&account).copied();
         let known = name.is_some() || level.is_some();
-        let head = self.4.load(Ordering::SeqCst);
+        let head = self.4.lock().unwrap().clone();
         let level = self.level(account);
         Box::pin(async move {
             let level = if known { level.await? } else { 0 };

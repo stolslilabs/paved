@@ -1,7 +1,7 @@
 //! A player's level, read from the indexer's API (`services.md` 3 and 4): the World needs level 2 to write. A level read
 //! is kept a minute, never as the truth; while the indexer is down, a player whose level is not kept is refused
 //! `chain-unavailable`. A profile's facts (name, level) are read the same way and kept `FACTS_KEPT_S`, while the indexer's
-//! head has not moved past theirs.
+//! head is the one they were read at.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -14,11 +14,12 @@ use serde_json::Value;
 /// A level, or why it could not be read (for the log).
 pub type LevelAnswer<'a> = Pin<Box<dyn Future<Output = Result<u64, String>> + Send + 'a>>;
 
-/// A player's chain facts, as the indexer serves them at its head (`number`); `known` false for a player it does not
+/// A player's chain facts, as the indexer serves them at its head (number and hash: a rewind or a replaced block is
+/// another head); `known` false for a player it does not
 /// know. The crowns, the league, the score and the guild are not served by the indexer yet (#1228, #1230).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
-    pub head: u64,
+    pub head: (u64, String),
     pub known: bool,
     pub name: Option<String>,
     pub level: u64,
@@ -32,7 +33,7 @@ pub trait Levels: Send + Sync {
     fn facts(&self, account: Felt) -> FactsAnswer<'_>;
 }
 
-/// A profile's facts are kept this long (seconds), and never past a newer head.
+/// A profile's facts are kept this long (seconds), and only while the indexer serves the head they were read at.
 pub const FACTS_KEPT_S: u64 = 10;
 
 /// A level read is kept this long (seconds).
@@ -93,7 +94,8 @@ impl Levels for Indexer {
         Box::pin(async move {
             let body = self.get(account, "").await?;
             let player: PlayerAnswer = serde_json::from_value(body).map_err(|e| e.to_string())?;
-            let (head, known) = (player.envelope.head.number, player.player.is_some());
+            let head = player.envelope.head;
+            let (head, known) = ((head.number, head.hash), player.player.is_some());
             let name = player.player.and_then(|p| p.name);
             let level = if known { self.level(account).await? } else { 0 };
             Ok(Facts {

@@ -21,7 +21,6 @@ pub mod world;
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -55,9 +54,9 @@ struct Inner {
     world: WorldSetup,
     /// The levels read from the indexer, with when (`levels::LEVEL_KEPT_S`).
     levels: Mutex<HashMap<Felt, (u64, u64)>>,
-    /// The profiles' facts read from the indexer, with when (`levels::FACTS_KEPT_S`), and the latest head it served.
+    /// The profiles' facts read from the indexer, with when (`levels::FACTS_KEPT_S`), and the head of its latest answer.
     facts: Mutex<HashMap<Felt, (levels::Facts, u64)>>,
-    head: AtomicU64,
+    head: Mutex<(u64, String)>,
     /// When each active player's presence was last written (`presence`).
     seen: Mutex<HashMap<Felt, u64>>,
     clock: Box<Clock>,
@@ -92,7 +91,7 @@ impl Social {
                 world,
                 levels: Mutex::default(),
                 facts: Mutex::default(),
-                head: AtomicU64::new(0),
+                head: Mutex::default(),
                 seen: Mutex::default(),
                 clock: Box::new(clock),
             }),

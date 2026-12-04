@@ -127,16 +127,27 @@ fn a_profile_joins_the_indexers_facts_kept_by_head_and_time() {
     assert_eq!(profile(Felt::from(A), Some(&erin)).last_seen, None);
     assert_eq!(profile(b, Some(&erin)).last_seen, Some(START - 1000));
 
-    // Kept: B's facts are read once; a newer head read for C makes them stale, and so does time.
+    // Kept while the indexer serves the head they were read at: a newer head, a rewind to a lower one and a replaced
+    // block at the same height, each seen on another player's read, make B's facts stale; so does time.
     let before = reads();
-    server.indexer.4.store(1, Ordering::SeqCst);
-    profile(c, None);
-    profile(b, None);
-    assert_eq!(reads(), before + 2);
-    profile(b, None);
+    for (n, (other, number, hash, level)) in [(c, 2, "0x2", 7), (d, 1, "0x1b", 4), (e, 1, "0x1c", 5)]
+        .into_iter()
+        .enumerate()
+    {
+        *server.indexer.4.lock().unwrap() = (number, hash.into());
+        server.indexer.0.lock().unwrap().insert(b, level);
+        profile(other, None);
+        assert_eq!(profile(b, None).level, level, "head {number} {hash}");
+        profile(b, None);
+        assert_eq!(
+            reads(),
+            before + 2 * (n as u64 + 1),
+            "B read once at head {number} {hash}"
+        );
+    }
     server.at(START + FACTS_KEPT_S);
     profile(b, None);
-    assert_eq!(reads(), before + 3);
+    assert_eq!(reads(), before + 7);
 
     let unknown = server.request("GET", "/v1/players/0x99", None);
     assert_eq!(refused(unknown), (404, ErrorCode::UnknownPlayer));

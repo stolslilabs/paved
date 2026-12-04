@@ -1,7 +1,6 @@
 //! The profiles and the follow status (S2, #1232 part 3): the service's facts (the follows, presence) joined with the
-//! indexer's (name, level), read through its API and kept `FACTS_KEPT_S` while its head has not moved.
-
-use std::sync::atomic::Ordering;
+//! indexer's (name, level), read through its API and kept `FACTS_KEPT_S` while the indexer serves
+//! the head they were read at (a newer head, a rewind or a replaced block makes them stale).
 
 use axum::extract::{Path, State};
 use axum::response::Response;
@@ -47,9 +46,10 @@ impl Store {
 impl Social {
     /// `account`'s facts: kept, or read from the indexer (`chain-unavailable` when it cannot tell them).
     pub async fn facts(&self, account: Felt) -> Result<Facts, Refusal> {
-        let (now, head) = (self.now(), self.inner.head.load(Ordering::SeqCst));
+        let now = self.now();
+        let head = self.inner.head.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let lock = || self.inner.facts.lock().unwrap_or_else(|p| p.into_inner());
-        let fresh = |(facts, at): &(Facts, u64)| facts.head >= head && now < at + FACTS_KEPT_S;
+        let fresh = |(facts, at): &(Facts, u64)| facts.head == head && now < at + FACTS_KEPT_S;
         if let Some((facts, _)) = lock().get(&account).filter(|kept| fresh(kept)) {
             return Ok(facts.clone());
         }
@@ -57,7 +57,7 @@ impl Social {
             tracing::warn!(error = %e, "a profile could not be read from the indexer");
             Refusal::new(ErrorCode::ChainUnavailable, "the chain cannot be read: try again later")
         })?;
-        self.inner.head.fetch_max(facts.head, Ordering::SeqCst);
+        *self.inner.head.lock().unwrap_or_else(|p| p.into_inner()) = facts.head.clone();
         let mut kept = lock();
         if kept.len() > FACTS_KEPT_MAX {
             kept.retain(|_, (_, at)| now < *at + FACTS_KEPT_S);
