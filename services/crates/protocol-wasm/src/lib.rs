@@ -87,6 +87,13 @@ pub fn public_key(secret: &[u8]) -> Answer<Vec<u8>> {
     Ok(pair(secret, 1.0)?.public().bytes.to_vec())
 }
 
+/// The secret key of a labelled pair (`KeyPair::labelled`): for a fixture or the mock's players only.
+#[wasm_bindgen(js_name = labelledSecret)]
+pub fn labelled_secret(label: &str, version: f64) -> Answer<Vec<u8>> {
+    let pair = KeyPair::labelled(label, whole(version)?).map_err(refused)?;
+    Ok(pair.secret_bytes().to_vec())
+}
+
 /// Whether `me` is the first player of a private conversation's id (its keys and versions come in that order).
 #[wasm_bindgen(js_name = mineFirst)]
 pub fn mine_first(conversation: &str, me: &str) -> Answer<bool> {
@@ -231,4 +238,10 @@ pub fn open_epoch_key(
     let (mine, expected) = (pair(secret, version)?, array(commitment)?);
     let key = epoch::open(&wrap, guild(conversation)?, whole(epoch)?, &mine, &expected).map_err(refused)?;
     Ok(key.as_bytes().to_vec())
+}
+
+/// The safety code of two public keys (`e2e::safety_code`): 20 digits in 4 groups of 5.
+#[wasm_bindgen(js_name = safetyCode)]
+pub fn safety_code(a: &[u8], b: &[u8]) -> Answer<String> {
+    Ok(e2e::safety_code(&array(a)?, &array(b)?))
 }

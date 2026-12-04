@@ -61,7 +61,7 @@ export const TEST_HEAP_MB: Record<string, number> = {
   "@paved/ui": 384,
   "@paved/app": 1536,
   "@paved/indexer": 384,
-  "@paved/protocol": 192,
+  "@paved/protocol": 448,
 };
 
 /** Paths outside packages/, or outside the package that reads them, that touch packages, as prefixes. */

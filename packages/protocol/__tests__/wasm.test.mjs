@@ -1,6 +1,6 @@
 // The committed WASM of the protocol crate (#1221 part 1) against the shared vectors (`services/fixtures/e2e.json`, written by
 // game-core's `e2e.ts`): it loads under Node, derives the keys, opens every envelope and epoch, seals what opens again, and
-// refuses a changed envelope and short randomness. The typed wrapper and its tests against `e2e.ts` come with part 2.
+// refuses a changed envelope and short randomness. `protocol.test.ts` holds the typed wrapper (`src/index.ts`) against `e2e.ts`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
