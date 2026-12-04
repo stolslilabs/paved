@@ -716,7 +716,8 @@ pub mod Missions {
         }
     }
 
-    /// The tutorial's facts (#1191): `Village`'s and `Account`'s, each by a view (`IFacts`).
+    /// The tutorial's facts (#1191): `Village`'s and `Account`'s, each by a view (`IFacts`);
+    /// `Account`'s with the claim's credit, the purse's address read once for both calls.
     impl FactsRemote of FactsPort<ContractState> {
         fn village_facts(self: @ContractState, player_id: felt252) -> u32 {
             let village = self.village.read();
@@ -724,10 +725,14 @@ pub mod Missions {
             IFactsDispatcher { contract_address: village }.facts(player_id)
         }
 
-        fn account_facts(self: @ContractState, player_id: felt252) -> u32 {
+        fn account_facts_credit(
+            ref self: ContractState, player_id: felt252, cobbles: u32,
+        ) -> (u64, u32) {
             let account = self.purse.read();
             assert(account.is_non_zero(), errors::NO_PURSE);
-            IFactsDispatcher { contract_address: account }.facts(player_id)
+            let facts = IFactsDispatcher { contract_address: account }.facts(player_id);
+            let balance = IPurseDispatcher { contract_address: account }.credit(player_id, cobbles);
+            (balance, facts)
         }
     }
 

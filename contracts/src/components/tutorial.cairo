@@ -3,8 +3,8 @@
 //! steps claimed and steps known completed are one slot. The features that hold a step's action
 //! mark it here once in a life (`reach`, the `Tutorial` port's local side: an attack settled or
 //! won, a day's milestone claimed); the claim reads the rest where it lives: the lifetime games
-//! (`Games` port), `Village`'s or `Account`'s facts (`Facts` port, one view; at most two calls with
-//! the credit). The rules are `paved::missions::tutorial`.
+//! (`Games` port), `Village`'s and `Account`'s facts (`Facts` port, each a view; `Account`'s with
+//! the credit, at one address read once). The rules are `paved::missions::tutorial`.
 //!
 //! Storage, flat: `tutorials` (key `player_id`, `Tutorial`). Event: `TutorialStepClaimed`.
 
@@ -61,16 +61,17 @@ pub mod TutorialComponent {
             }
         }
 
-        /// The caller claims step `step` (1 to 8), once: steps 1 to `step` completed, whenever
-        /// their action was done. The facts it does not know yet are read where they live, then
-        /// kept: the lifetime games (no call), else one view (#1191, proposal 3: "one view call
-        /// at the claim, paid once in a player's life"), `Village`'s or `Account`'s; then the
-        /// purse. At most two calls (#1191's constraint), one write of the slot (#1178's gas rule
-        /// 1), before the purse's call.
+        /// The caller claims step `step` (1 to 8), once, as game-core's `tutorialStepRefusal`:
+        /// not claimed, and steps 1 to `step` completed, whenever their action was done; no
+        /// earlier step's claim is needed. The facts it needs and does not know yet are read where
+        /// they live (#1191, proposal 3: "one view call at the claim, paid once in a player's
+        /// life"), then kept: the lifetime games (no call), `Village`'s view, `Account`'s view.
+        /// `Account` is the purse too: its view and the credit are two calls at one address, read
+        /// once (#1178's gas rule 8). One write of the slot (gas rule 1).
         ///
-        /// A claim that needs both views' facts unknown (a step from 5 on, step 1's layout never
-        /// read) reads `Village`'s only, so it is refused until a claim of step 1 to 4 has kept it
-        /// (reported against game-core, which counts it at once).
+        /// Calls: one (the purse) when the facts are known, two when one holder's are not, three
+        /// once in a player's life when a step from 5 on is the first claim to need both
+        /// `Village`'s and `Account`'s.
         fn claim(ref self: ComponentState<TContractState>, step: u8) {
             let player_id: felt252 = get_caller_address().into();
             let mut tutorial = self.tutorials.read(player_id);
@@ -79,7 +80,7 @@ pub mod TutorialComponent {
             let claimed = tutorial.claimed;
             assert(claimed & step_bit(step) == 0, refusal(step, tutorial.reached, claimed));
             // [Check] The facts the claim needs and the slot does not hold: the games (local),
-            // then one view, `Village`'s (the earlier step) or else `Account`'s
+            // `Village`'s (a view)
             let need = needed(step);
             if need & STEP_CHALLENGE & ~tutorial.reached != 0
                 && Games::games(self.get_contract(), player_id) != 0 {
@@ -88,19 +89,34 @@ pub mod TutorialComponent {
             if need & VILLAGE_STEPS & ~tutorial.reached != 0 {
                 let facts = Facts::village_facts(self.get_contract(), player_id);
                 tutorial.reached = tutorial.reached | steps_of(facts);
-            } else if need & ACCOUNT_STEPS & ~tutorial.reached != 0 {
-                let facts = Facts::account_facts(self.get_contract(), player_id);
-                tutorial.reached = tutorial.reached | steps_of(facts);
             }
-            // [Check] Steps 1 to `step` completed
-            let refused = refusal(step, tutorial.reached, claimed);
-            assert(refused == 0, refused);
-            // [Effect] Claimed, the facts read kept: the slot's one write
-            tutorial.claimed = claimed | step_bit(step);
-            self.tutorials.write(player_id, tutorial);
-            // [Interaction] The cobbles, to the purse
             let mut contract = self.get_contract_mut();
-            let balance = Purse::credit(ref contract, player_id, cobbles);
+            let balance = if need & ACCOUNT_STEPS & ~tutorial.reached != 0 {
+                // `Account`'s facts by its view, then the credit, its address read once. The check
+                // follows them and reverts the whole claim, the credit included, when a step is
+                // short; the slot's one write comes last. `Account` is the deployment's own purse:
+                // its view and its credit make no call, so nothing re-enters this claim first.
+                let (balance, facts) = Facts::account_facts_credit(
+                    ref contract, player_id, cobbles,
+                );
+                tutorial.reached = tutorial.reached | steps_of(facts);
+                // [Check] Steps 1 to `step` completed
+                let refused = refusal(step, tutorial.reached, claimed);
+                assert(refused == 0, refused);
+                // [Effect] Claimed, the facts read kept: the slot's one write
+                tutorial.claimed = claimed | step_bit(step);
+                self.tutorials.write(player_id, tutorial);
+                balance
+            } else {
+                // [Check] Steps 1 to `step` completed
+                let refused = refusal(step, tutorial.reached, claimed);
+                assert(refused == 0, refused);
+                // [Effect] Claimed, the facts read kept: the slot's one write
+                tutorial.claimed = claimed | step_bit(step);
+                self.tutorials.write(player_id, tutorial);
+                // [Interaction] The cobbles, to the purse
+                Purse::credit(ref contract, player_id, cobbles)
+            };
             self.emit(TutorialStepClaimed { player_id, step, cobbles, balance });
         }
 

@@ -452,6 +452,8 @@ impl ScenarioImpl of ScenarioTrait {
 // period, carrying it; the live quests one felt a kind, carrying their period): z72 970,935, z73
 // 818,436, z76 1,544,720, z78 2,858,491, z79 4,554,117, under their ceilings. Round 4 (one view a
 // tutorial claim, `Account`'s by `IFacts`; one write of the slot): z74 1,933,795, z75 1,601,001.
+// Round 5 (every unknown fact read, `Account`'s view and credit at one address read once): z74
+// 1,892,145, z75 1,606,571.
 pub const CEILING_CLAIM_MILESTONE_DAY: u128 = 1003462;
 pub const CEILING_CLAIM_MILESTONE_WEEK: u128 = 843338;
 pub const CEILING_TUTORIAL_TWO_CALLS: u128 = 2148065;
@@ -474,6 +476,11 @@ pub const CEILING_TUTORIAL_VIEW: u128 = 162407;
 pub const CEILING_MILESTONES_VIEW: u128 = 200991;
 pub const CEILING_ACCOUNT_FACTS: u128 = 349592;
 pub const CEILING_VILLAGE_FACTS: u128 = 143966;
+// #1191 round 5 (test profile): z89, a tutorial step's claim that knows none of its facts
+// (`Village`'s view, `Account`'s view and the credit, the purse's address read once): the three
+// calls a player's first claim of a step from 5 on makes once in a life. Measured + 5 %.
+// Measured 2,100,576.
+pub const CEILING_TUTORIAL_THREE_CALLS: u128 = 2205604;
 pub const CEILING_WEEKLY_BONUS: u128 = 1543402;
 
 fn report(name: ByteArray, gas: u128, ceiling: u128) {
@@ -2788,6 +2795,22 @@ fn test_gas_z74_tutorial_two_calls() {
     let after = get_available_gas();
     assert(milestones.tutorial(PLAYER().into()).reached == 0xff, 'Gas: every fact');
     report("z74_tutorial_two_calls", before - after, CEILING_TUTORIAL_TWO_CALLS);
+}
+
+/// z89. `claim_tutorial_step(8)` with no fact known (the layout not read either): the record,
+/// `Village.facts`, `Account.facts` and the purse, the purse's address read once.
+#[test]
+fn test_gas_z89_tutorial_three_calls() {
+    let systems = tutorial_scenario();
+    let missions = systems.missions.contract_address;
+    let slot = map_entry_address(selector!("tutorials"), array![PLAYER().into()].span());
+    store_felts(missions, slot, array![0x4c00].span());
+    let milestones = milestones_of(@systems);
+    let before = get_available_gas();
+    milestones.claim_tutorial_step(8);
+    let after = get_available_gas();
+    assert(milestones.tutorial(PLAYER().into()).reached == 0xff, 'Gas: every fact');
+    report("z89_tutorial_three_calls", before - after, CEILING_TUTORIAL_THREE_CALLS);
 }
 
 /// z75. `claim_tutorial_step(7)` once the facts are known: the slot and the purse, one call.

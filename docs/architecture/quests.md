@@ -673,17 +673,22 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
   keeps `saved`, written by the first save with a tile and never cleared, so a layout emptied later keeps the step
   (`IFacts::facts`, a view of one slot). Steps 5, 6 and 8 (a chest opened, a tile bought, level 3) are `Account`'s. The
   claim reads the facts it needs and does not know yet, and keeps them.
-- **One view at the claim, at most two calls.** #1191, proposal 3: "To add no call to those transactions, the claim of such
-  a step reads the fact where it lives (one view call at the claim, paid once in a player's life) rather than being told at
-  each action." Its constraint: "a tutorial step's claim at most two" calls. So a claim reads at most one view,
-  `IFacts::facts` of `Village` (step 1's layout) or of `Account` (steps 5, 6 and 8), then pays through the purse: two calls
-  at most, one when its facts are known. No call is added to `Village`'s or `Account`'s actions. When a claim needs facts of
-  both views that it does not know (a step from 5 on, step 1's layout never read), it reads `Village`'s, the earlier step,
-  only; the step is then refused (`'Tutorial: step not done'`) until a claim of a step from 1 to 4 has kept the layout,
-  after which it reads `Account`'s. Reported against game-core, which counts a fact as soon as the action is done
-  (`test_tutorial_reads_one_view_a_claim`).
+- **The facts by views, at the claim.** #1191, proposal 3: "To add no call to those transactions, the claim of such a step
+  reads the fact where it lives (one view call at the claim, paid once in a player's life) rather than being told at each
+  action." A claim reads each fact it needs and does not know yet by its holder's view, `IFacts::facts`: `Village`'s (step
+  1's layout), `Account`'s (steps 5, 6 and 8), and keeps it. No call is added to `Village`'s or `Account`'s actions.
+- **The opening rule is game-core's** (`rules/tutorial.ts`: "the next step opens when the one before is completed, not
+  claimed, so a forgotten claim never blocks the player"; "an action done before its step opened counts";
+  `tutorialStepRefusal`): step `n` is claimable once it is not claimed and steps 1 to `n` are completed, with no earlier
+  step claimed (`test_tutorial_step_claimable_with_no_earlier_claim`).
+- **Calls.** `Account` is the purse too: its view and the credit are two calls at one address, read once (#1178's gas rule
+  8). A claim whose facts are known makes one call (the purse); one that needs one holder's facts, two. The first claim to
+  need both holders' facts (a step from 5 on, before any claim has read the layout) makes three, once in a player's life
+  (z89): parity with the opening rule takes precedence there over #1191's "a tutorial step's claim at most two"; a player
+  who claims in order (the client's path) never makes it.
 - **One write of the slot** (#1178's gas rule 1): the claim reads `tutorials` once, adds the facts read in memory, checks
-  the step, and writes the slot once, before the purse's call (checks, effect, interaction).
+  the step, and writes the slot once: before the purse's call, or after `Account`'s view and credit (the deployment's own
+  purse, which makes no call, so nothing re-enters the claim first).
 - **`claim_tutorial_step(step)`**: step `n` needs steps 1 to `n` completed, whenever their action was done (the next step opens
   on completion, not on the claim). Refusals in game-core's order: `'Tutorial: no step'`, `'Tutorial: step claimed'`,
   `'Tutorial: step locked'`, `'Tutorial: step not done'`. 10, 10, 15, 15, 20, 20, 30 and 50 Cobbles, 170 in all
@@ -719,7 +724,7 @@ the bonus, the steps, 168 milestone claims and 360 tutorial claims with their re
 | An attack's report, the player's first (z40) | 1,121,339 | 1,587,930 |
 | `Missions.report_outcome` of a Challenge game, 7 quests completed: live known (z78) / the day's first (z79) | | 2,858,491 / 4,554,117 |
 | `claim_milestone`, a day (z72, the tutorial's slot written) / a week (z73) | | 970,935 / 818,436 |
-| `claim_tutorial_step`, two calls (z74: `Account`'s view, the purse) / one call (z75) | | 1,933,795 / 1,601,001 |
+| `claim_tutorial_step`, two calls (z74: `Account`'s view, the purse) / one call (z75) / three, once in a life (z89) | | 1,892,145 / 1,606,571 / 2,100,576 |
 | `list_quest` (z76) | | 1,544,720 |
 | A week's bonus with no `Challenge` (z77) | | 1,469,906 |
 | `set_village` (z80), `set_challenge_off` (z82) | | 299,640, 270,640 |
