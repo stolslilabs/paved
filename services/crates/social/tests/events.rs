@@ -65,6 +65,8 @@ fn a_resume_gets_what_came_after_it_as_it_reads_now() {
     assert_eq!(since(&server, 0), Some(all));
     assert_eq!(since(&server, 4), Some(Vec::new()));
     assert_eq!(since(&server, 5), None, "past the last event");
+    assert_eq!(since(&server, i64::MAX as u64 + 1), None, "past an i64");
+    assert_eq!(since(&server, u64::MAX), None, "the largest cursor");
 
     // `EVENTS_KEPT` more drop the oldest (5 to 1,004 are kept): a client holding 3 cannot resume, one holding 4 can.
     let more = server

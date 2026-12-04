@@ -49,16 +49,20 @@ pub fn head(db: &Connection, conversation: &str) -> rusqlite::Result<u64> {
 /// between the check and the rows; the rows are checked to run on from `after` all the same.
 pub fn world_since(db: &Connection, after: u64) -> rusqlite::Result<Option<Vec<Stored>>> {
     let snapshot = db.unchecked_transaction()?;
+    // Past the last event (any cursor beyond `i64::MAX` included): checked first, so `after` fits the query and `+ 1`.
+    if after > head(&snapshot, WORLD)? {
+        return Ok(None);
+    }
     let sql = "SELECT seq, message, deleted FROM events WHERE conversation = ?1 AND seq > ?2 ORDER BY seq";
     let mut events = snapshot.prepare_cached(sql)?;
     let rows = events.query_map(params![WORLD, after as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     let rows = rows.collect::<rusqlite::Result<Vec<(i64, i64, bool)>>>()?;
-    // A gap (pruned events) or an `after` past the last event: the client reads the page again.
+    // A gap (pruned events): the client reads the page again.
     let runs_on = rows
         .iter()
         .zip(after + 1..)
         .all(|((seq, _, _), expected)| *seq as u64 == expected);
-    if !runs_on || after > head(&snapshot, WORLD)? {
+    if !runs_on {
         return Ok(None);
     }
     let mut message = snapshot.prepare_cached(&format!("{} AND id = ?2", world::ROWS))?;
