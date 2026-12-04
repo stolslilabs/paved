@@ -1,10 +1,11 @@
 //! The social service (docs/architecture/services.md, sections 2 and 5): its store, login, the rules, the API and the
 //! socket. This crate ships the routes the binary mounts under `/v1`. S1's frame (#1231): the database and its
 //! migrations, the sessions and the bearer authentication, the rate limits' mechanism, `GET /v1/config` and the
-//! refusals; then the login by a signed challenge (part 2); the features from S2 (#1232) on.
+//! refusals; then the login by a signed challenge (part 2); the follows and the blocks (S2, #1232).
 
 pub mod accounts;
 pub mod auth;
+pub mod follows;
 pub mod limits;
 pub mod login;
 pub mod refusal;
@@ -99,6 +100,12 @@ pub fn routes(social: Social) -> Router {
         .route("/session/challenge", post(login::challenge))
         .route("/session", post(login::session))
         .route("/logout", post(logout))
+        .route("/me/follow", post(follows::follow))
+        .route("/me/unfollow", post(follows::unfollow))
+        .route("/me/remove-follower", post(follows::remove_follower))
+        .route("/me/block", post(follows::block))
+        .route("/me/unblock", post(follows::unblock))
+        .route("/players/{address}/follow", get(follows::status))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(social)

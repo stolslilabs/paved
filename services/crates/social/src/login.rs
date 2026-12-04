@@ -180,7 +180,7 @@ impl Social {
     }
 }
 
-fn unavailable(e: paved_chain::Error) -> Refusal {
+pub(crate) fn unavailable(e: paved_chain::Error) -> Refusal {
     tracing::warn!(error = %e, "a login's check failed on the node");
     Refusal::new(ErrorCode::ChainUnavailable, "the chain cannot be read: try again later")
 }
