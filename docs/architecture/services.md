@@ -190,8 +190,11 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   `--role social` or `all`), the indexer's origin, read for a writer's level (`GET /v1/players/{id}/cobbles`, kept a
   minute; the indexer down and the level not kept: `chain-unavailable`), and take `--social-words` (`PAVED_SOCIAL_WORDS`),
   the word list's file, one word a line, blank lines and `#` comments skipped (none: nothing is filtered, and the version in
-  `/v1/config` is 0). `GET /v1/words` serves the list and its version. The World's routes (writing, then reading,
-  deleting and reports) are the next parts of #1233. The units' values on the host are the owner's act.
+  `/v1/config` is 0). `GET /v1/words` serves the list and its version. Writing (part 3):
+  `POST /v1/conversations/world` takes a signed `WorldMessage` (its key the session's, its counter rising, its time within
+  5 minutes of the service's), then game-core's rules in their order, then the reply's target; the filtered text is served,
+  the text as signed kept for the moderators, and a message's repeat key outlives its deletion. Reading, deleting and
+  reports are part 4. The units' values on the host are the owner's act.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
