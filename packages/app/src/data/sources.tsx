@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import type { EconomyViews, EconomyWriter, EventReader, GameViews, IndexerClient, PackBuyer, PavedWriter, PoolQuoter } from "@paved/chain";
+import type { EconomyViews, EconomyWriter, EventReader, GameViews, IndexerClient, PackBuyer, PavedWriter, PoolQuoter, StoryViews } from "@paved/chain";
 import { browserStore, type KeyValueStore } from "@paved/game-core";
 import type { ExpeditionSource } from "./expedition-source";
 import type { JoustSource } from "./joust-source";
@@ -133,6 +133,12 @@ export interface DataSources {
   colossus?: ColossusSource | null;
   /** The Tournament (the weekly individual event), as the Joust: the mock's on `mock`; null or left out (the chain): `unavailable`, no card in Play. */
   tournament?: TournamentSource | null;
+  /**
+   * `Story`'s views (#1192): the player's stars and best scores on chain. The chain's (its `views`, which refuse them `not-configured`
+   * on a deployment without `Story`); null or left out (the mock): Story's progress stays on the device, and a run is reported, not
+   * sent. Given apart from `views` because the mock's and the chain's lazy proxies answer every name: no probe can tell.
+   */
+  story?: StoryViews | null;
   /** Where the device's own data is saved (Story's progress): `localStorage` by default. */
   store?: () => KeyValueStore | null;
 }

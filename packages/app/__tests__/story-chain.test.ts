@@ -52,12 +52,14 @@ describe("Story's progress on chain", () => {
     expect(CAMPAIGNS.every((c) => campaignUnlocked(progress, CAMPAIGNS, c))).toBe(true);
   });
 
-  it("serves the chain's Story only where the source has it", () => {
-    expect(storyViews({ views: chain([]) as never })).not.toBeNull();
-    expect(storyViews({ views: {} as never })).toBeNull();
+  it("serves the chain's Story only where the source gives `story`, never on a probe of `views` or of the signer", () => {
     const submitStoryRun = vi.fn();
-    expect(storySigner({ signer: { address: "0x1", submitStoryRun } as never })).not.toBeNull();
-    expect(storySigner({ signer: { address: "0x1" } as never })).toBeNull();
-    expect(storySigner({ signer: null })).toBeNull();
+    expect(storyViews({ story: chain([]) })).not.toBeNull();
+    expect(storyViews({})).toBeNull();
+    expect(storySigner({ story: chain([]), signer: { address: "0x1", submitStoryRun } as never })).not.toBeNull();
+    expect(storySigner({ story: chain([]), signer: { address: "0x1" } as never })).toBeNull();
+    expect(storySigner({ story: chain([]), signer: null })).toBeNull();
+    // A signer whose writes answer every name (the mock's) sends no Story run without `story`.
+    expect(storySigner({ signer: { address: "0x1", submitStoryRun } as never })).toBeNull();
   });
 });

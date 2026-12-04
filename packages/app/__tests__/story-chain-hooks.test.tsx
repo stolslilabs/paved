@@ -1,9 +1,10 @@
 import { act, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CAMPAIGNS, STORY_KEY, TUTORIAL, deckFingerprint, levelUnlocked, saveProgress, type StoryProgress } from "@paved/game-core";
-import { playerLevelOf, type StoryViews } from "@paved/chain";
+import { ViewError, playerLevelOf, type StoryViews } from "@paved/chain";
 import type { DataSources } from "../src/data/sources";
 import { useStoryProgress, useStorySubmit } from "../src/data/story";
+import { offline, offlineSigner } from "../src/data/mock/app";
 import { memoryStore, renderData } from "./data-fakes";
 
 // Story's hooks on chain (#1192, B8's round-1 findings): the chain's best over the device's, no unlock on the device's word while
@@ -24,7 +25,7 @@ function deviceWithLevelOne() {
 /** Chain sources: `views` as the Story views (and whatever else is given), a connected signer. */
 function chainSources(views: Partial<StoryViews> & Record<string, unknown>, signer: Record<string, unknown> = {}): DataSources {
   const store = deviceWithLevelOne();
-  return { views: views as never, events: {} as never, economy: null, pool: null, indexer: {} as never, store: () => store, signer: { address: PLAYER, ...signer } as never };
+  return { views: views as never, story: views as StoryViews, events: {} as never, economy: null, pool: null, indexer: {} as never, store: () => store, signer: { address: PLAYER, ...signer } as never };
 }
 
 describe("useStoryProgress on chain (#1192)", () => {
@@ -69,10 +70,35 @@ describe("useStoryProgress on chain (#1192)", () => {
 
   it("keeps the device's progress without a connected player", () => {
     const store = deviceWithLevelOne();
-    const sources: DataSources = { views: { storyProgress: vi.fn(), storyBestScore: vi.fn() } as never, events: {} as never, economy: null, pool: null, indexer: {} as never, store: () => store };
+    const sources: DataSources = { views: {} as never, story: { storyProgress: vi.fn(), storyBestScore: vi.fn() }, events: {} as never, economy: null, pool: null, indexer: {} as never, store: () => store };
     const { result } = renderData(() => useStoryProgress(), sources);
     expect(result.current.source.kind).toBe("device");
     expect(levelUnlocked(result.current.progress, CAMPAIGNS, TUTORIAL, 2)).toBe(true);
+  });
+});
+
+describe("Story where the chain does not serve it (#1192)", () => {
+  /** The mock's sources as the app builds them: parts and a signer whose proxies answer a function for every name. */
+  function mockSources(): DataSources {
+    const store = deviceWithLevelOne();
+    return { views: offline("views"), events: offline("events"), economy: null, pool: null, indexer: offline("indexer"), store: () => store, signer: offlineSigner({ address: PLAYER }) };
+  }
+
+  it("on the mock, a connected player keeps the device's progress, and no run is sent to Story", () => {
+    const progress = renderData(() => useStoryProgress(), mockSources());
+    expect(progress.result.current.source.kind).toBe("device");
+    expect(progress.result.current.progress.levels["1-1"]).toMatchObject({ best: 100, stars: 1 });
+    expect(levelUnlocked(progress.result.current.progress, CAMPAIGNS, TUTORIAL, 2)).toBe(true);
+    expect(renderData(() => useStorySubmit(), mockSources()).result.current).toBeNull();
+  });
+
+  it("on a deployment without Story (its reads not-configured), the device's progress, and no run sent", async () => {
+    const refused = async () => Promise.reject(new ViewError("not-configured", "No Story contract in this deployment"));
+    const sources = chainSources({ storyProgress: refused, storyBestScore: refused }, { submitStoryRun: vi.fn() });
+    const { result } = renderData(() => ({ progress: useStoryProgress(), submit: useStorySubmit() }), sources);
+    await waitFor(() => expect(result.current.progress.source.kind).toBe("device"));
+    expect(levelUnlocked(result.current.progress.progress, CAMPAIGNS, TUTORIAL, 2)).toBe(true);
+    expect(result.current.submit).toBeNull();
   });
 });
 
