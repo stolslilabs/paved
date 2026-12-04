@@ -1,5 +1,7 @@
 # The Puzzle: Play's Limited mode (contracts specification)
 
+**As built** in `Trial` (#1193, Contracts v2 C1): section 8 lists what the contract does differently from this specification.
+
 Written by track CLIENT for track CORE, with the client side built (PUZZLE-MODE). The client runs on the mock source today
 (`packages/app/src/data/mock/puzzle.ts`). On chain the Puzzle has no contract yet, so Play's card shows "Coming soon" there
 (`routes/sources.ts`, no `puzzle` source). This document is the contract the chain and the indexer must meet so that the client's
@@ -258,3 +260,45 @@ and a local hide.
 3. **A player who abandons a game.** Only an unfinished game of the current UTC day blocks another spawn (section 3.2). An
    unfinished game of a prior day does not block today's spawn, and it stays open unless it is surrendered. The client always
    offers Resume or Surrender. A separate, optional cleanup: should the chain close old open games by itself?
+
+## 8. As built (#1193, Contracts v2 C1)
+
+The Puzzle is in `Trial` (`contracts/src/systems/trial.cairo`), the contract of the seeded games (`docs/architecture/contracts-v2.md`,
+section 17): `SeededComponent` plays the game, `PuzzleComponent` is the Puzzle's organiser, local to it. Sections 3 to 6 above
+are the specification; what differs is listed here. Open point 1 of #1193 kept its defaults (unlimited tries, the deck public,
+ties to the earlier result); open point 2 too (no Puzzle in `Challenge`'s class).
+
+- **The system and the mode.** `Trial`, not `Puzzle`; a Puzzle game is a `Mode::Trial` game (code 4, `types/mode.cairo`: the
+  simple deck, free, one player), its context in its `GameConfig`. game-core's `ModeType` gains the code with the client's
+  source (#1200, D1).
+- **The start.** `start(context) -> u32` in place of `spawn()`: the Puzzle's context of day `d` is `1 + d * 256`
+  (`trial/context.cairo`); any other day is refused (`'Puzzle: the day is over'`, `'Puzzle: the day is not open'`), and so is a
+  round (`'Puzzle: no round'`). The draw kinds are `'TRIAL_SPAWN'` (salted with the player and their start count,
+  `spawn_salt(player)`) and `'TRIAL'` (a move, as `Challenge`'s), not `'PUZZLE_SPAWN'` and `'PUZZLE'`.
+- **The day's seed.** Poseidon(1, `d`, 0, `r`), `r` the VRF word of the day's first start (section 3.1 had Poseidon(`r`,
+  `'PUZZLE_DAY'`)); `deck_seed(context)` replaces `day_seed(day)`, 0 until the first start. The deck is `puzzleDeck` of it,
+  checked by the fixture below.
+- **The day's end.** The game's end is in its `GameConfig` (`ends_at`, the day's end): a move at or after it is refused by the
+  engine with `'Game: expired'`, not `'Puzzle: the day is over'` (the client maps the reason, D1); a surrender is always
+  accepted, and records nothing after the day's end.
+- **The slots** (`trial/puzzle.cairo`, one felt each, every one carrying its day: gas rule 3 of the plan):
+  - per player (`Entrant`): an id in the Puzzle (given at the first start), the open game and its day, the best of the player's
+    last day with a result (score, time, order). `open_game(player)` reads today's open game; `best(day, player)` answers only
+    that last day, an earlier one being the indexer's;
+  - per day (`Leader`): the first place (the player's id, score, time, order) and the claimed flag: `claimed(day)` is
+    `leader(day)`'s last field;
+  - the completion order (`order`), a counter; the ids given.
+  - Not kept: `players[day]` and `led_days[player]` (a list the chain would only append to): the indexer counts the players and
+    lists a player's days from `PuzzleRecorded` (`leader` true), and a client without it asks `leader(d)` of the days it knows.
+- **The events.** `TrialStarted { game_id, player, context, deck_seed }` (for `PuzzleSpawned`), `TrialOver { game_id, player,
+  context, score, recorded }` and `PuzzleRecorded { day, player, game_id, score, time, order, best, leader }` (for
+  `PuzzleOver` and `PuzzleBest`: one event per ranked game), `PuzzlePrizeClaimed { player, day, cobbles }` per day claimed,
+  as the client's mock.
+- **The claim.** `claim(days: Span<u32>) -> u32`, 1 to 64 days (`'Puzzle: no days'`, `'Puzzle: too many days'`), the
+  refusals of section 3.5, then one `IPurse::credit` to `Account` for the batch (`Trial` a reporter of `Account`), in place of
+  `ISetupPuzzle::credit_puzzle`.
+- **No report.** A Puzzle game reports nothing to `Missions`: its end makes no call.
+- **The parity fixture** (`contracts/fixtures/puzzle.json`, written by `packages/game-core/scripts/puzzle-fixture.ts`): three
+  days' decks from their seeds, three games of one day on its deck with their own randoms and moves (each move's plan and
+  running score), and a day's results with its winner. `paved::tests::trial` replays it on the engine and on `Trial`,
+  `__tests__/puzzle-parity.test.ts` checks it against game-core.

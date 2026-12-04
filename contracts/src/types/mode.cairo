@@ -13,15 +13,19 @@ use paved::types::plan::PlanImpl;
 
 pub const NONE: felt252 = 0;
 pub const CHALLENGE: felt252 = 'CHALLENGE';
+pub const TRIAL: felt252 = 'TRIAL';
 
 // The u8 codes of the modes are persisted in `Game.mode`: 1 is Challenge (named Daily before D-23,
 // same code), 2 was Weekly and 3 was Tutorial (gone with D-21). Both stay reserved, never given to
-// another mode (P-42, P-49 ruling 4): they read as `None`.
+// another mode (P-42, P-49 ruling 4): they read as `None`. 4 is Trial (#1193): a seeded game of
+// `Trial` (the Puzzle, the Joust's and the Tournament's games), the Challenge's deck and rules,
+// free, its deck from its context's seed.
 
 #[derive(Copy, Drop, Serde, PartialEq)]
 pub enum Mode {
     None,
     Challenge,
+    Trial,
 }
 
 #[generate_trait]
@@ -37,7 +41,7 @@ pub impl ModeImpl of ModeTrait {
     #[inline]
     fn duration(self: Mode) -> u64 {
         match self {
-            Mode::Challenge => constants::CHALLENGE_DURATION,
+            Mode::Challenge | Mode::Trial => constants::CHALLENGE_DURATION,
             _ => 0,
         }
     }
@@ -51,13 +55,14 @@ pub impl ModeImpl of ModeTrait {
         match self {
             Mode::None => false,
             Mode::Challenge => true,
+            Mode::Trial => true,
         }
     }
 
     #[inline]
     fn deck(self: Mode) -> Deck {
         match self {
-            Mode::Challenge => Deck::Simple,
+            Mode::Challenge | Mode::Trial => Deck::Simple,
             _ => Deck::None,
         }
     }
@@ -75,6 +80,7 @@ pub impl IntoModeFelt252 of Into<Mode, felt252> {
     fn into(self: Mode) -> felt252 {
         match self {
             Mode::Challenge => CHALLENGE,
+            Mode::Trial => TRIAL,
             _ => NONE,
         }
     }
@@ -85,6 +91,7 @@ pub impl IntoModeU8 of Into<Mode, u8> {
     fn into(self: Mode) -> u8 {
         match self {
             Mode::Challenge => 1,
+            Mode::Trial => 4,
             _ => 0,
         }
     }
@@ -96,6 +103,7 @@ pub impl IntoU8Mode of Into<u8, Mode> {
         match self {
             0 => Mode::None,
             1 => Mode::Challenge,
+            4 => Mode::Trial,
             _ => Mode::None,
         }
     }
@@ -107,7 +115,7 @@ pub mod tests {
 
     // Local imports
 
-    use super::{CHALLENGE, Mode, NONE};
+    use super::{CHALLENGE, Mode, NONE, TRIAL};
 
     // Constants
 
@@ -136,6 +144,14 @@ pub mod tests {
     fn test_u8_into_mode() {
         assert(Mode::None == 0_u8.into(), 'Mode: wrong None');
         assert(Mode::Challenge == 1_u8.into(), 'Mode: wrong Challenge');
+    }
+
+    /// A Trial game (#1193) is code 4, the codes of the modes that went left alone
+    #[test]
+    fn test_trial_mode() {
+        assert(TRIAL == Mode::Trial.into(), 'Mode: wrong Trial');
+        assert(4_u8 == Mode::Trial.into(), 'Mode: wrong Trial code');
+        assert(Mode::Trial == 4_u8.into(), 'Mode: wrong code Trial');
     }
 
     #[test]
