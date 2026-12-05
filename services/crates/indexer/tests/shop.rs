@@ -10,6 +10,7 @@ use paved_chain::events::Indexed;
 use paved_chain::fake::{FakeEvent, FakeNode, event};
 use paved_indexer::follow::{Indexer, Status};
 use paved_indexer::store::Store;
+use paved_protocol::wire::indexer::{PlayerEstateAnswer, PlayerShopAnswer};
 use serde_json::{Value, json};
 
 const ID: &str = "0x00000000000000000000000000000000000000000000000000000000000000a1";
@@ -56,7 +57,18 @@ fn answer(indexer: &Indexer, file: &File, sub: &str, query: &str) -> Value {
         .unwrap()
         .unwrap();
     let db = rusqlite::Connection::open(&file.0).unwrap();
-    serde_json::from_str(&read(&db, indexer.served.as_ref().unwrap(), None).unwrap()).unwrap()
+    let a: Value = serde_json::from_str(&read(&db, indexer.served.as_ref().unwrap(), None).unwrap()).unwrap();
+    // Each answer is its generated wire type's (packages/chain/src/wire.ts), field for field, beside an envelope.
+    let mut whole =
+        json!({"version": 1, "status": "ok", "head": {"number": 1, "hash": "0x1", "timestamp": 1}, "behind": 0});
+    whole.as_object_mut().unwrap().extend(a.as_object().unwrap().clone());
+    let typed = match sub {
+        "shop" => serde_json::to_value(serde_json::from_value::<PlayerShopAnswer>(whole.clone()).unwrap()),
+        "estate" => serde_json::to_value(serde_json::from_value::<PlayerEstateAnswer>(whole.clone()).unwrap()),
+        _ => Ok(whole.clone()),
+    };
+    assert_eq!(typed.unwrap(), whole, "{sub}");
+    a
 }
 
 fn tile(player: u64, data: &[u64]) -> FakeEvent {
