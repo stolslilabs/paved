@@ -101,10 +101,12 @@ pub enum Source {
     Arena,
     Vault,
     Avatar,
+    /// The guilds (#1195), read by this indexer only (`rust_only`).
+    Guild,
 }
 
 impl Source {
-    pub const ALL: [Source; 9] = [
+    pub const ALL: [Source; 10] = [
         Source::Challenge,
         Source::Account,
         Source::Missions,
@@ -114,6 +116,7 @@ impl Source {
         Source::Arena,
         Source::Vault,
         Source::Avatar,
+        Source::Guild,
     ];
 
     pub fn name(self) -> &'static str {
@@ -127,6 +130,7 @@ impl Source {
             Source::Arena => "arena",
             Source::Vault => "vault",
             Source::Avatar => "avatar",
+            Source::Guild => "guild",
         }
     }
 
@@ -137,7 +141,25 @@ impl Source {
         match self {
             Source::Vault => Some(&["Claimed", "Collected"]),
             Source::Avatar => Some(&["Renamed", "SkinPriced", "SkinBought", "SkinsActivated"]),
+            // The guilds' membership and log, not the nonces of their signed messages (the social service's).
+            Source::Guild => Some(&[
+                "GuildCreated",
+                "GuildSettingsChanged",
+                "GuildDisbanded",
+                "MemberJoined",
+                "MemberLeft",
+                "MemberKicked",
+                "RankChanged",
+                "LeaderChanged",
+                "RotationClaimed",
+                "RotationCancelled",
+            ]),
             _ => None,
         }
+    }
+
+    /// A source `@paved/indexer` (TypeScript) does not read: its events are this indexer's only.
+    pub fn rust_only(self) -> bool {
+        self == Source::Guild
     }
 }
