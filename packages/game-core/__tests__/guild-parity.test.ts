@@ -36,11 +36,12 @@ describe("the guild rules against the contracts' fixture", () => {
 
 describe("creating a guild: the level and the delay (social.md, open points 4 and 8)", () => {
   const draft = { name: "Iron Quay", emblem: { icon: 0, primary: 0, secondary: 0 }, description: "", joinType: "open" as const, requirements: { level: 0, crowns: 0 } };
-  test("from level 2, once a day", () => {
-    expect(createGuildRefusal({ guild: null, level: GUILD_CREATE_MIN_LEVEL - 1 }, draft)).toBe("level-low");
-    expect(createGuildRefusal({ guild: null, level: GUILD_CREATE_MIN_LEVEL }, draft)).toBeNull();
-    expect(createGuildRefusal({ guild: null, level: 5, lastCreatedAt: 100 }, draft, undefined, 100 + GUILD_CREATE_COOLDOWN_S - 1)).toBe("create-too-soon");
-    expect(createGuildRefusal({ guild: null, level: 5, lastCreatedAt: 100 }, draft, undefined, 100 + GUILD_CREATE_COOLDOWN_S)).toBeNull();
+  test("from level 2, once a day, when the contract's limits are given", () => {
+    const at = (level: number, lastCreatedAt: number | null, now: number) => ({ level, lastCreatedAt, now });
+    expect(createGuildRefusal({ guild: null }, draft, undefined, at(GUILD_CREATE_MIN_LEVEL - 1, null, 0))).toBe("level-low");
+    expect(createGuildRefusal({ guild: null }, draft, undefined, at(GUILD_CREATE_MIN_LEVEL, null, 0))).toBeNull();
+    expect(createGuildRefusal({ guild: null }, draft, undefined, at(5, 100, 100 + GUILD_CREATE_COOLDOWN_S - 1))).toBe("create-too-soon");
+    expect(createGuildRefusal({ guild: null }, draft, undefined, at(5, 100, 100 + GUILD_CREATE_COOLDOWN_S))).toBeNull();
     // Left out, as the mock calls it: neither is checked
     expect(createGuildRefusal({ guild: null }, draft)).toBeNull();
     expect(GUILD_RANK.leader).toBe(4);

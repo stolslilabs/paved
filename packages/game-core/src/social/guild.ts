@@ -264,20 +264,24 @@ export function guildSettingsInvalid(s: GuildSettings): GuildRefusal | null {
   return null;
 }
 
+/** The contract's brakes on creating a guild (`social.md`, open points 4 and 8): the creator's level, when they last created one. */
+export interface GuildCreateLimits {
+  level: number;
+  /** When they last created a guild, in seconds, or null. */
+  lastCreatedAt: number | null;
+  now: number;
+}
+
 /**
- * Creating a guild: only for a player in no guild, from level `GUILD_CREATE_MIN_LEVEL`, one a day (`lastCreatedAt`: when they last
- * created one, in seconds, or null; checked when `now` is given), with a free name and valid settings. Free in this step (open
- * point 5). A `level` left out is not checked (the mock before the contract's rules).
+ * Creating a guild: only for a player in no guild, with a free name and valid settings. Free in this step (open point 5). With
+ * `limits` (the contract's rules, #1195), also from level `GUILD_CREATE_MIN_LEVEL` and one a day; the mock gives none yet.
  */
-export function createGuildRefusal(
-  player: { guild: number | null; level?: number; lastCreatedAt?: number | null },
-  draft: GuildDraft,
-  taken?: (key: string) => boolean,
-  now?: number,
-): GuildRefusal | null {
+export function createGuildRefusal(player: { guild: number | null }, draft: GuildDraft, taken?: (key: string) => boolean, limits?: GuildCreateLimits): GuildRefusal | null {
   if (player.guild !== null) return "in-guild";
-  if (player.level !== undefined && player.level < GUILD_CREATE_MIN_LEVEL) return "level-low";
-  if (now !== undefined && player.lastCreatedAt != null && now - player.lastCreatedAt < GUILD_CREATE_COOLDOWN_S) return "create-too-soon";
+  if (limits) {
+    if (limits.level < GUILD_CREATE_MIN_LEVEL) return "level-low";
+    if (limits.lastCreatedAt !== null && limits.now - limits.lastCreatedAt < GUILD_CREATE_COOLDOWN_S) return "create-too-soon";
+  }
   return guildNameRefusal(draft.name, taken) ?? guildSettingsInvalid(draft);
 }
 

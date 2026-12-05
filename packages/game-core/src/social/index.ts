@@ -107,7 +107,7 @@ export {
   validEmblem,
   validRequirements,
 } from "./guild";
-export type { GuildActor, GuildCandidate, GuildDraft, GuildEmblem, GuildFilters, GuildJoinType, GuildListing, GuildOpening, GuildRank, GuildRefusal, GuildRequirements, GuildRosterEntry, GuildSettings } from "./guild";
+export type { GuildActor, GuildCandidate, GuildCreateLimits, GuildDraft, GuildEmblem, GuildFilters, GuildJoinType, GuildListing, GuildOpening, GuildRank, GuildRefusal, GuildRequirements, GuildRosterEntry, GuildSettings } from "./guild";
 export {
   CHAT_FILTER_MASK,
   CHAT_INTERVAL_S,

@@ -78,7 +78,7 @@ export const GUILD_REASONS: readonly (readonly [GuildRefusal, string])[] = [
 export const FN = {
   /** `guildSettingsInvalid`: icon, primary, secondary, charge, join type (1 Open, 2 By request, 3 Invite only, else none), level, crowns. */
   settings: 1,
-  /** `createGuildRefusal` (a valid draft): in a guild (0, 1), level, created before (0, 1), when, now. */
+  /** `createGuildRefusal` (a valid draft, with the contract's limits): in a guild (0, 1), level, created before (0, 1), when, now. */
   create: 2,
   /** `joinRefusal`: the player's guild (0 none), the guild's id, join type, members, minimum level, minimum crowns, level, crowns. */
   join: 3,
@@ -189,8 +189,8 @@ function cases(): number[][] {
         [1, now - GUILD_CREATE_COOLDOWN_S],
         [1, 0],
       ]) {
-        const player = { guild: inGuild ? 7 : null, level, lastCreatedAt: before ? at! : null };
-        rows.push(row(FN.create, [inGuild, level, before!, at!, now], createGuildRefusal(player, DRAFT, undefined, now)));
+        const limits = { level, lastCreatedAt: before ? at! : null, now };
+        rows.push(row(FN.create, [inGuild, level, before!, at!, now], createGuildRefusal({ guild: inGuild ? 7 : null }, DRAFT, undefined, limits)));
       }
     }
   }
