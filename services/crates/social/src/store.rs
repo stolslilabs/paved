@@ -27,6 +27,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0010_reads.sql"),
     include_str!("migrations/0011_keys.sql"),
     include_str!("migrations/0012_envelopes.sql"),
+    include_str!("migrations/0013_sides.sql"),
 ];
 
 /// The version a file has once every migration is applied.
@@ -401,6 +402,39 @@ mod tests {
             .as_secs();
         store.see_followers(a, seen).unwrap();
         assert_eq!(new(&store), [false]);
+    }
+
+    #[test]
+    fn the_private_messages_kept_before_migration_13_accept_their_authors_side() {
+        let file = TempFile::new("sides");
+        let mut db = Connection::open(&file.0).unwrap();
+        migrate(&mut db, 12).unwrap();
+        let envelope =
+            "INSERT INTO envelopes (conversation, author, at, counter, envelope) VALUES (?1, ?2, 0, ?3, '{}')";
+        for (conversation, author, counter) in [
+            ("dm:a:b", "0xa", 1),
+            ("dm:a:b", "0xb", 1),
+            ("dm:a:b", "0xa", 2),
+            ("dm:a:c", "0xc", 1),
+        ] {
+            db.execute(envelope, params![conversation, author, counter]).unwrap();
+        }
+        drop(db);
+        let store = Store::open(&file.0).unwrap();
+        let sides = "SELECT player, conversation, accepted, declined FROM sides ORDER BY conversation, player";
+        let rows: Vec<(String, String, bool, bool)> = store
+            .read(|db| {
+                let mut query = db.prepare(sides)?;
+                let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
+            .unwrap();
+        let side = |p: &str, c: &str| (p.to_owned(), c.to_owned(), true, false);
+        // Both wrote in a:b, so it is open for both; c's message to a still waits as a's request.
+        assert_eq!(
+            rows,
+            [side("0xa", "dm:a:b"), side("0xb", "dm:a:b"), side("0xc", "dm:a:c")]
+        );
     }
 
     #[test]
