@@ -306,7 +306,7 @@ I6 (#1228) adds `GET /v1/players/{id}/estate` (`Account.estate`: the Town Hall, 
 inventory), from tables only the Rust indexer has (`services/crates/indexer/src/estate.sql`).
 
 I8 (#1230, part 1a) reads `Guild`'s events (`Guild`, optional in the deployment file) into tables only the Rust indexer has
-(`services/crates/indexer/src/guilds.sql`: the guilds, their settings, the memberships and the guild's log), each event after
+(`services/crates/indexer/src/guilds.sql`: the guilds, their settings and the memberships), each event after
 the contract's checks (one that fails is a halt). Each row is written at its event's position, so a read can be made as of the
 served block and a rewind is a delete by block. Their routes come in part 1b.
 

@@ -135,8 +135,14 @@ pub(crate) fn apply(
                 return halt("the guild is full".into());
             }
             let via = f.int("via");
+            // An open join only into an open guild (`join_refusal`: BY_REQUEST, INVITE_ONLY otherwise).
+            let join_type: i64 = tx
+                .prepare_cached(
+                    "SELECT join_type FROM guild_settings WHERE guild_id = ?1 ORDER BY block DESC, tx DESC, idx DESC",
+                )?
+                .query_row([guild], |r| r.get(0))?;
             let allowed = match via {
-                1 => by == player,
+                1 => by == player && join_type == 1,
                 2 => rank_of(&by).is_some_and(|(rank, _)| rank >= RIGHT_ANSWER),
                 _ => rank_of(&by).is_some_and(|(rank, _)| rank >= RIGHT_INVITE),
             };

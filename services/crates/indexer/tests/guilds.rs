@@ -191,6 +191,14 @@ async fn an_event_the_contract_refuses_halts() {
             "may not move",
         ),
         ("missing", vec![of(7, "MemberJoined", &[BOB, 1, BOB])], "no such guild"),
+        (
+            "invite only",
+            vec![
+                guild("GuildSettingsChanged", &[EMBLEM, 3, 0, 0]),
+                guild("MemberJoined", &[BOB, 1, BOB]),
+            ],
+            "may not let",
+        ),
     ];
     for (name, events, reason) in cases {
         let node = FakeNode::start(1).await;
