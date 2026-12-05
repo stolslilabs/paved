@@ -14,8 +14,8 @@ CREATE TABLE IF NOT EXISTS estate_upgrades (
 );
 CREATE INDEX IF NOT EXISTS estate_upgrades_player ON estate_upgrades (player_id, block);
 
--- The inventory's history: the copies of a plan an event added, and why (`origin` 'founded'; the chests and the shop in
--- part 2).
+-- The inventory's history: the copies of a plan an event added, and why (`origin` 'founded' or 'chest'; the shop's
+-- later).
 CREATE TABLE IF NOT EXISTS inventory_adds (
   block INTEGER NOT NULL, tx INTEGER NOT NULL, idx INTEGER NOT NULL, plan INTEGER NOT NULL, player_id TEXT NOT NULL,
   copies INTEGER NOT NULL, origin TEXT NOT NULL, time INTEGER NOT NULL,

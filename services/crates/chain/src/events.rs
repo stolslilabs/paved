@@ -53,7 +53,11 @@ impl std::error::Error for DecodeError {}
 
 /// The indexed events `@paved/indexer` (`events.ts`) does not read: the v2 families of #1228, which only the Rust
 /// indexer keeps, as `IGNORED` there. `tests/events.rs` compares the lists with `events.ts` without them.
-pub const RUST_ONLY: &[Indexed] = &[Indexed::Founded, Indexed::TownHallUpgraded, Indexed::LayoutSlotBought];
+#[rustfmt::skip]
+pub const RUST_ONLY: &[Indexed] = &[
+    Indexed::Founded, Indexed::TownHallUpgraded, Indexed::LayoutSlotBought,
+    Indexed::ChestGranted, Indexed::ChestDropped, Indexed::ChestOpened, Indexed::ChestClaimed,
+];
 
 /// The field prime, 2^251 + 17 * 2^192 + 1, as 64 hex digits.
 const PRIME: &str = "0800000000000011000000000000000000000000000000000000000000000001";
@@ -123,8 +127,9 @@ impl Indexed {
             // The Vault's claims (D-31) and the players' names (PLAYER-RENAME).
             Claimed | Collected => &[Vault],
             Renamed => &[Avatar],
-            // The estate (#1228): Account's Hall component.
+            // The estate (#1228): Account's Hall component, then its chests.
             Founded | TownHallUpgraded | LayoutSlotBought => &[Account],
+            ChestGranted | ChestDropped | ChestOpened | ChestClaimed => &[Account],
             // The guilds (#1230).
             GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
             | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => &[Guild],
@@ -219,6 +224,10 @@ impl Indexed {
             Founded => "k player_id felt252, d starter u8",
             TownHallUpgraded => "k player_id felt252, d level u8, d slots u8",
             LayoutSlotBought => "k player_id felt252, d slot u8",
+            ChestGranted => "k player_id felt252, d rank u8, d league u8, d origin u8, d index u8",
+            ChestDropped => "k player_id felt252, d rank u8, d origin u8, d reason u8",
+            ChestOpened => "k player_id felt252, d rank u8, d origin u8, d plans u32, d cobbles u8",
+            ChestClaimed => "k player_id felt252, d plan u8, d copies u16",
             GuildCreated => concat!(
                 "k guild_id u32, d leader ContractAddress, d name felt252, d emblem u32, d join_type u8, ",
                 "d min_level u16, d min_crowns u32"

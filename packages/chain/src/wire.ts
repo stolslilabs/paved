@@ -238,6 +238,25 @@ export type InventoryCount = { plan: number, count: number, };
 export type PlayerEstateAnswer = { player_id: string, founded: EstateFounding | null, level: number, slots: number, bought: number, inventory: Array<InventoryCount>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A pending chest (#1228): `rank` 1 basic, 2 rare, 3 epic; `league` the holder's when granted (0 to 22); `origin` 0 PvP,
+ * 1 Story; its grant's block and time.
+ */
+export type PendingChest = { rank: number, league: number, origin: number, block: number, time: number, };
+
+/**
+ * The open chest: the plans it shows (`rank` of them, one to claim), the Cobbles it credited, its opening's block and
+ * time.
+ */
+export type OpenChest = { rank: number, origin: number, plans: Array<number>, cobbles: number, block: number, time: number, };
+
+/**
+ * `GET /v1/players/{id}/chests` (#1228, Rust indexer only): `Account.chests` at the served block (`today` the PvP
+ * chests granted on its day, `opened` the chests opened, `pending` oldest first, `open` or null) and the count of
+ * chests dropped.
+ */
+export type PlayerChestsAnswer = { player_id: string, today: number, opened: number, pending: Array<PendingChest>, open: OpenChest | null, dropped: number, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */
