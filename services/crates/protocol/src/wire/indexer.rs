@@ -524,15 +524,8 @@ wire! {
     /// settings in force (`join_type` 1 Open, 2 By request, 3 Invite only; `emblem` its four bytes), the leader (the member
     /// of rank 4), the member count and the creation time.
     pub struct GuildRow {
-        pub guild_id: u64,
-        pub name: String,
-        pub emblem: u64,
-        pub join_type: u64,
-        pub min_level: u64,
-        pub min_crowns: u64,
-        pub leader: String,
-        pub members: u64,
-        pub created_at: u64,
+        pub guild_id: u64, pub name: String, pub emblem: u64, pub join_type: u64, pub min_level: u64, pub min_crowns: u64,
+        pub leader: String, pub members: u64, pub created_at: u64,
     }
 
     /// A member: `rank` 0 Recruit to 4 Leader, `joined_at` their joining time (seconds).
@@ -555,13 +548,8 @@ wire! {
     /// heir); `rank` a promotion's or demotion's new rank; `detail` a join's way (1 open, 2 request, 3 invitation) or a
     /// leader change's cause (1 transfer, 2 rotation).
     pub struct GuildLogRow {
-        pub kind: GuildLogKind,
-        pub at: u64,
-        pub block: u64,
-        pub actor: Option<String>,
-        pub target: Option<String>,
-        pub rank: Option<u64>,
-        pub detail: Option<u64>,
+        pub kind: GuildLogKind, pub at: u64, pub block: u64, pub actor: Option<String>, pub target: Option<String>,
+        pub rank: Option<u64>, pub detail: Option<u64>,
     }
 
     /// `GET /v1/guilds/{id}/log`: the latest 100 lines, oldest first; 404 for a guild not created.
@@ -573,12 +561,7 @@ wire! {
 
     /// A player's membership: their guild's name and emblem, their rank and joining time, the block of its last change.
     pub struct Membership {
-        pub guild_id: u64,
-        pub name: String,
-        pub emblem: u64,
-        pub rank: u64,
-        pub joined_at: u64,
-        pub since_block: u64,
+        pub guild_id: u64, pub name: String, pub emblem: u64, pub rank: u64, pub joined_at: u64, pub since_block: u64,
     }
 
     /// `GET /v1/players/{id}/guild`: `membership` null in no guild. The head is the block the social service authorises a

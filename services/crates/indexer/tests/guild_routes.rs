@@ -85,33 +85,27 @@ fn get(indexer: &Indexer, file: &File, path: &str, typed: fn(&Value)) -> Result<
     Ok(whole)
 }
 
-/// The guild's members, `player rank`, and its card's leader and member count.
-fn roster(indexer: &Indexer, file: &File) -> (Vec<String>, String) {
+/// The guild's card, `leader members |`, then its members, `player rank`.
+fn roster(indexer: &Indexer, file: &File) -> String {
     let a = get(indexer, file, "/v1/guilds/1", typed!(GuildAnswer)).unwrap();
-    let members = a["members"].as_array().unwrap();
-    let rows = members
-        .iter()
-        .map(|m| format!("{} {}", short(&m["player_id"]), m["rank"]))
-        .collect();
-    (
-        rows,
-        format!("{} {}", short(&a["guild"]["leader"]), a["guild"]["members"]),
-    )
+    let mut out = format!("{} {} |", short(&a["guild"]["leader"]), a["guild"]["members"]);
+    for m in a["members"].as_array().unwrap() {
+        out += &format!(" {} {}", short(&m["player_id"]), m["rank"]);
+    }
+    out
 }
 
-/// The log's lines, `kind block rank detail`.
-fn log(indexer: &Indexer, file: &File) -> Vec<String> {
+/// The log's lines, `kind block rank detail`, joined by commas.
+fn log(indexer: &Indexer, file: &File) -> String {
     let a = get(indexer, file, "/v1/guilds/1/log", typed!(GuildLogAnswer)).unwrap();
-    let line = |l: &Value| {
-        format!(
-            "{} {} {} {}",
-            l["kind"].as_str().unwrap(),
-            l["block"],
-            l["rank"],
-            l["detail"]
-        )
-    };
-    a["log"].as_array().unwrap().iter().map(line).collect()
+    let line = |l: &Value| format!("{} {} {} {}", l["kind"], l["block"], l["rank"], l["detail"]).replace('"', "");
+    a["log"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(line)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn membership(indexer: &Indexer, file: &File, player: u64) -> Value {
@@ -137,31 +131,16 @@ async fn the_routes_follow_a_guild_s_life_and_a_reorg_undoes_a_kick() {
         n.mine(vec![vec![guild("GuildSettingsChanged", &[EMBLEM, 2, 5, 100])]]);
     });
     let (mut indexer, file) = followed(&node, "life").await;
-    assert_eq!(
-        roster(&indexer, &file),
-        (vec!["a1 4".into(), "b0b 1".into(), "ca 0".into()], "a1 3".into())
-    );
+    assert_eq!(roster(&indexer, &file), "a1 3 | a1 4 b0b 1 ca 0");
     let card = get(&indexer, &file, "/v1/guilds/1", typed!(GuildAnswer)).unwrap()["guild"].clone();
-    assert_eq!(card["name"], "The Mill");
-    assert_eq!(
-        [&card["join_type"], &card["min_level"], &card["min_crowns"]],
-        [2, 5, 100]
-    );
+    let settings = json!([card["name"], card["join_type"], card["min_level"], card["min_crowns"]]);
+    assert_eq!(settings, json!(["The Mill", 2, 5, 100]));
     let bob = membership(&indexer, &file, BOB);
-    assert_eq!(
-        [&bob["guild_id"], &bob["rank"], &bob["since_block"], &bob["emblem"]],
-        [1, 1, 3, EMBLEM]
-    );
+    let bob = json!([bob["guild_id"], bob["rank"], bob["since_block"], bob["emblem"]]);
+    assert_eq!(bob, json!([1, 1, 3, EMBLEM]));
     assert_eq!(membership(&indexer, &file, 0xdead), Value::Null);
-    let lines = [
-        "created 1 null null",
-        "joined 2 null 1",
-        "joined 2 null 3",
-        "promoted 3 1 null",
-        "promoted 3 2 null",
-        "demoted 3 1 null",
-        "settings 4 null null",
-    ];
+    let lines = "created 1 null null, joined 2 null 1, joined 2 null 3, promoted 3 1 null, promoted 3 2 null, \
+                 demoted 3 1 null, settings 4 null null";
     assert_eq!(log(&indexer, &file), lines);
 
     // The leader hands the guild to Bob (an Officer first), who kicks Carol: each at its own block.
@@ -174,19 +153,20 @@ async fn the_routes_follow_a_guild_s_life_and_a_reorg_undoes_a_kick() {
         n.mine(vec![vec![guild("MemberKicked", &[CAROL, BOB])]]);
     });
     indexer.settle().await.unwrap();
-    assert_eq!(
-        roster(&indexer, &file),
-        (vec!["b0b 4".into(), "a1 3".into()], "b0b 2".into())
-    );
+    assert_eq!(roster(&indexer, &file), "b0b 2 | b0b 4 a1 3");
     assert_eq!(membership(&indexer, &file, CAROL), Value::Null);
-    assert_eq!(log(&indexer, &file)[9..], ["leader 5 null 1", "kicked 6 null null"]);
+    assert!(
+        log(&indexer, &file).ends_with(
+            "settings 4 null null, promoted 5 2 null, promoted 5 3 null, leader 5 null 1, kicked 6 null null"
+        )
+    );
 
     // The kick's block is replaced by an empty one: Carol is a member again, the kick is out of the log.
     node.with(|n| n.reorg(1, vec![vec![]], false));
     indexer.settle().await.unwrap();
     assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
     assert_eq!(membership(&indexer, &file, CAROL)["since_block"], 2);
-    assert_eq!(log(&indexer, &file).len(), 10);
+    assert!(log(&indexer, &file).ends_with("leader 5 null 1"));
 }
 
 #[tokio::test]
@@ -197,18 +177,11 @@ async fn a_disbanded_guild_is_not_found_but_its_log_is_and_the_ids_are_checked()
         n.mine(vec![vec![guild("GuildDisbanded", &[])]]);
     });
     let (indexer, file) = followed(&node, "disband").await;
-    assert_eq!(get(&indexer, &file, "/v1/guilds/1", typed!(GuildAnswer)), Err(404));
     assert_eq!(membership(&indexer, &file, ALICE), Value::Null);
-    assert_eq!(log(&indexer, &file), ["created 1 null null", "disbanded 2 null null"]);
-    assert_eq!(
-        get(&indexer, &file, "/v1/guilds/2/log", typed!(GuildLogAnswer)),
-        Err(404)
-    );
-    for bad in ["/v1/guilds/0", "/v1/guilds/x", "/v1/guilds/4294967296"] {
-        assert_eq!(get(&indexer, &file, bad, typed!(GuildAnswer)), Err(400), "{bad}");
+    assert_eq!(log(&indexer, &file), "created 1 null null, disbanded 2 null null");
+    for case in "1 404, 2/log 404, 1/members 404, 0 400, x 400, 4294967296 400".split(", ") {
+        let (path, code) = case.split_once(' ').unwrap();
+        let got = get(&indexer, &file, &format!("/v1/guilds/{path}"), |_| ()).err();
+        assert_eq!(got.map(|c| c.to_string()).as_deref(), Some(code), "{path}");
     }
-    assert_eq!(
-        get(&indexer, &file, "/v1/guilds/1/members", typed!(GuildAnswer)),
-        Err(404)
-    );
 }

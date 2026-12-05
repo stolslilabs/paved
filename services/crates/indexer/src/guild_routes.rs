@@ -48,12 +48,8 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
     let id = integer(parts.get(3).copied(), "guild_id", 1, u64::from(u32::MAX))? as i64;
     parameters(query, &[], &[])?;
     Ok(Some(Box::new(move |db, served, _| {
-        let head = i64::try_from(served.number).unwrap_or(i64::MAX);
-        if log {
-            guild_log(db, id, head)
-        } else {
-            guild(db, id, head)
-        }
+        let read = if log { guild_log } else { guild };
+        read(db, id, i64::try_from(served.number).unwrap_or(i64::MAX))
     })))
 }
 
@@ -116,28 +112,21 @@ fn guild_log(db: &Connection, id: i64, head: i64) -> Result<String> {
                 let position = params![f.padded("player"), at, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?];
                 let was: i64 = db.prepare_cached(before)?.query_row(position, |r| r.get(0))?;
                 let new = f.int("rank");
-                (
-                    if new > was { "promoted" } else { "demoted" },
-                    by,
-                    player,
-                    Some(new),
-                    None,
-                )
+                let kind = if new > was { "promoted" } else { "demoted" };
+                (kind, by, player, Some(new), None)
             }
-            LeaderChanged => (
-                "leader",
-                Some(f.padded("from")),
-                Some(f.padded("to")),
-                None,
-                Some(f.int("cause")),
-            ),
+            LeaderChanged => {
+                let (from, to) = (Some(f.padded("from")), Some(f.padded("to")));
+                ("leader", from, to, None, Some(f.int("cause")))
+            }
             RotationClaimed => ("rotation_claimed", by, Some(f.padded("heir")), None, None),
             RotationCancelled => ("rotation_cancelled", None, None, None, None),
             _ => continue,
         };
+        let time: i64 = r.get(6)?;
         lines.push(
-            json!({"kind": kind, "at": r.get::<_, i64>(6)?, "block": at, "actor": actor, "target": target,
-            "rank": rank, "detail": detail}),
+            json!({"kind": kind, "at": time, "block": at, "actor": actor, "target": target, "rank": rank,
+            "detail": detail}),
         );
     }
     lines.reverse();
