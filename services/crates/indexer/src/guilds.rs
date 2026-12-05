@@ -136,11 +136,27 @@ pub(crate) fn apply(
             }
             let via = f.int("via");
             // An open join only into an open guild (`join_refusal`: BY_REQUEST, INVITE_ONLY otherwise).
-            let join_type: i64 = tx
+            let (join_type, min_level): (i64, i64) = tx
                 .prepare_cached(
-                    "SELECT join_type FROM guild_settings WHERE guild_id = ?1 ORDER BY block DESC, tx DESC, idx DESC",
+                    "SELECT join_type, min_level FROM guild_settings WHERE guild_id = ?1
+                     ORDER BY block DESC, tx DESC, idx DESC",
                 )?
-                .query_row([guild], |r| r.get(0))?;
+                .query_row([guild], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            // An open join or an accepted request meets the guild's level (`check_requirements`): the player's level is
+            // their last XpGained's (1 with no XP, `level_of(0)`). The crowns are not checked: they are the Matchmaker's
+            // league count (its holds, season resets and operator's sets), a contract this indexer does not read.
+            if via != 3 && min_level > 1 {
+                let level: i64 = tx
+                    .prepare_cached(
+                        "SELECT level FROM xp_gains WHERE player_id = ?1 ORDER BY block DESC, tx DESC, idx DESC LIMIT 1",
+                    )?
+                    .query_row([&player], |r| r.get(0))
+                    .optional()?
+                    .unwrap_or(1);
+                if level < min_level {
+                    return halt(format!("{player} is level {level}, under the guild's {min_level}"));
+                }
+            }
             let allowed = match via {
                 1 => by == player && join_type == 1,
                 2 => rank_of(&by).is_some_and(|(rank, _)| rank >= RIGHT_ANSWER),

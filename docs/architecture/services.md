@@ -307,7 +307,8 @@ inventory), from tables only the Rust indexer has (`services/crates/indexer/src/
 
 I8 (#1230, part 1a) reads `Guild`'s events (`Guild`, optional in the deployment file) into tables only the Rust indexer has
 (`services/crates/indexer/src/guilds.sql`: the guilds, their settings and the memberships), each event after
-the contract's checks (one that fails is a halt). Each row is written at its event's position, so a read can be made as of the
+the contract's checks (one that fails is a halt), but for a joiner's crowns: they are the Matchmaker's, a contract
+this indexer does not read. Each row is written at its event's position, so a read can be made as of the
 served block and a rewind is a delete by block. Their routes come in part 1b.
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to

@@ -158,6 +158,25 @@ async fn a_leader_alone_disbands_on_an_invitation_and_the_name_is_free_again() {
     assert_eq!(rows(&file, guilds), ["1 The Mill 2", "2 Other -", "3 The Mill -"]);
 }
 
+/// An open join needs the guild's level (Bob's last XpGained, level 2); an invitation does not (Carol, no XP).
+#[tokio::test]
+async fn an_open_join_meets_the_guild_s_level_and_an_invitation_skips_it() {
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        n.mine(vec![vec![
+            guild("GuildCreated", &[ALICE, NAME, EMBLEM, 1, 2, 0]),
+            event(Source::Account, "XpGained", &[BOB], &[3, 100, 100, 2]),
+        ]]);
+        n.mine(vec![vec![
+            guild("MemberJoined", &[BOB, 1, BOB]),
+            guild("MemberJoined", &[CAROL, 3, ALICE]),
+        ]]);
+    });
+    let (indexer, file) = followed(&node, "level").await;
+    assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    assert_eq!(roster(&file, 1), ["a1 4", "b0b 0", "ca 0"]);
+}
+
 /// Each event the contract would refuse halts the indexer, with its reason.
 #[tokio::test]
 async fn an_event_the_contract_refuses_halts() {
@@ -191,6 +210,14 @@ async fn an_event_the_contract_refuses_halts() {
             "may not move",
         ),
         ("missing", vec![of(7, "MemberJoined", &[BOB, 1, BOB])], "no such guild"),
+        (
+            "level",
+            vec![
+                guild("GuildSettingsChanged", &[EMBLEM, 1, 2, 0]),
+                guild("MemberJoined", &[BOB, 1, BOB]),
+            ],
+            "is level 1, under the guild's 2",
+        ),
         (
             "invite only",
             vec![
