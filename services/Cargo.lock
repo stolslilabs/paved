@@ -1122,6 +1122,7 @@ dependencies = [
  "axum",
  "form_urlencoded",
  "paved-chain",
+ "paved-protocol",
  "percent-encoding",
  "reqwest",
  "rusqlite",
