@@ -463,22 +463,4 @@ wire! {
         pub player_id: Option<String>,
         pub source: Option<NameSource>,
     }
-
-    /// A village's founding (#1228): its starter layout (0 to 63), its block and time.
-    pub struct EstateFounding { pub starter: u64, pub block: u64, pub time: u64 }
-
-    /// The copies of a plan in the inventory, 1 to 4,095.
-    pub struct InventoryCount { pub plan: u64, pub count: u64 }
-
-    /// `GET /v1/players/{id}/estate` (#1228, Rust indexer only): `Account.estate`'s answer, `level` 0, `slots` 0 and
-    /// `bought` 0 before the founding; `bought` the layout slots open, bit `i` slot `i`; `inventory` by plan, none at 0.
-    pub struct PlayerEstateAnswer {
-        #[serde(flatten)] pub envelope: Envelope,
-        pub player_id: String,
-        pub founded: Option<EstateFounding>,
-        pub level: u64,
-        pub slots: u64,
-        pub bought: u64,
-        pub inventory: Vec<InventoryCount>,
-    }
 }

@@ -222,22 +222,6 @@ export type NameSource = "chain" | "cartridge";
 export type NameHolderAnswer = { name: string, player_id: string | null, source: NameSource | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
- * A village's founding (#1228): its starter layout (0 to 63), its block and time.
- */
-export type EstateFounding = { starter: number, block: number, time: number, };
-
-/**
- * The copies of a plan in the inventory, 1 to 4,095.
- */
-export type InventoryCount = { plan: number, count: number, };
-
-/**
- * `GET /v1/players/{id}/estate` (#1228, Rust indexer only): `Account.estate`'s answer, `level` 0, `slots` 0 and
- * `bought` 0 before the founding; `bought` the layout slots open, bit `i` slot `i`; `inventory` by plan, none at 0.
- */
-export type PlayerEstateAnswer = { player_id: string, founded: EstateFounding | null, level: number, slots: number, bought: number, inventory: Array<InventoryCount>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
-
-/**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */

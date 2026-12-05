@@ -22,7 +22,5 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-# The wire types of the answers (#1228): the estate's route is checked against its generated type.
-paved-protocol.workspace = true
 paved-chain = { workspace = true, features = ["fake-node"] }
 rusqlite.workspace = true
