@@ -1,0 +1,5 @@
+# The Swift names of the generated bindings (services/swift): the module and its C module.
+[bindings.swift]
+module_name = "PavedProtocol"
+ffi_module_name = "PavedProtocolFFI"
+ffi_module_filename = "PavedProtocolFFI"

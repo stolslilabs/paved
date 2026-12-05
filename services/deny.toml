@@ -21,6 +21,10 @@ allow = [
   "Unicode-3.0",
   # foldhash (#1225: the hasher of hashbrown, under rusqlite's statement cache).
   "Zlib",
+  # UniFFI (#1222: the protocol crate's Swift bindings; file-level copyleft, used unmodified) and target-lexicon (its
+  # generator's, `--features cli` only).
+  "MPL-2.0",
+  "Apache-2.0 WITH LLVM-exception",
 ]
 confidence-threshold = 0.93
 # The workspace's own crates (MIT, as the repository).
