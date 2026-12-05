@@ -31,6 +31,7 @@ pub const ARENA: &str = "0x6666";
 pub const VAULT: &str = "0x7777";
 pub const AVATAR: &str = "0x8888";
 pub const GUILD: &str = "0xaaaa";
+pub const VILLAGE: &str = "0xbbbb";
 /// `SN_SEPOLIA`.
 pub const CHAIN_ID: &str = "0x534e5f5345504f4c4941";
 
@@ -46,6 +47,7 @@ pub fn address(source: Source) -> &'static str {
         Source::Vault => VAULT,
         Source::Avatar => AVATAR,
         Source::Guild => GUILD,
+        Source::Village => VILLAGE,
     }
 }
 

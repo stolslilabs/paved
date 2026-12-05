@@ -35,9 +35,9 @@ export type ErrorAnswer = { version: 1, status: ErrorStatus, error: string, stat
 export type UnavailableAnswer = { version: 1, status: Unavailable, reason?: string, head: ApiHead | null, };
 
 /**
- * `arena`, `vault`, `avatar` and `guild` are absent for a deployment without them.
+ * `arena`, `vault`, `avatar`, `guild` and `village` are absent for a deployment without them.
  */
-export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, };
+export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, village?: string, };
 
 export type HeadChecks = { definitions_excluded: number, };
 
@@ -266,6 +266,24 @@ export type ShopPurchase = { slot: number, plan: number, price: number, block: n
  * slot, and their bitmap `bought` (bit `i` slot `i`), at the served block.
  */
 export type PlayerShopAnswer = { player_id: string, day: number, bought: number, purchases: Array<ShopPurchase>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A tile of a village layout, the Town Hall left out: its plan, orientation (1 North to 4 West) and cell relative
+ * to the Town Hall's south-west cell (x east, y north; the Town Hall holds (0, 0) to (1, 1)).
+ */
+export type VillageTile = { plan: number, orientation: number, x: number, y: number, };
+
+/**
+ * The layout saved last in a slot, as `Village.layout` gives it (its tiles' count, the Town Hall's slots when it
+ * was saved, its score, its felts `packed` as sent), its tiles read from the packing, its block and time.
+ */
+export type VillageLayout = { slot: number, tiles: number, slots: number, score: number, packed: Array<string>, placed: Array<VillageTile>, block: number, time: number, };
+
+/**
+ * `GET /v1/players/{id}/village` (#1228, Rust indexer only): the active slot (the layout attackers face; 0 until
+ * an activation) and the slots with a layout saved, by slot, at the served block.
+ */
+export type PlayerVillageAnswer = { player_id: string, active: number, layouts: Array<VillageLayout>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,

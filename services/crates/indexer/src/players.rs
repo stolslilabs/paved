@@ -180,6 +180,14 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
                 player,
             )
         }
+        (5, Some("village"), _) => {
+            let player = player_id(a)?;
+            parameters(query, none, none)?;
+            read(
+                |db, head, player, _, _| crate::village::answer(db, head, player),
+                player,
+            )
+        }
         (5, Some("referrals"), _) => {
             let player = player_id(a)?;
             parameters(query, none, none)?;

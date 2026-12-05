@@ -133,6 +133,8 @@ impl Indexed {
             // The guilds (#1230).
             GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
             | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => &[Guild],
+            // The village (#1228, part 3): Village's layouts.
+            LayoutSaved | LayoutActivated => &[Village],
         }
     }
 
@@ -241,6 +243,10 @@ impl Indexed {
             LeaderChanged => "k guild_id u32, d from ContractAddress, d to ContractAddress, d cause u8",
             RotationClaimed => "k guild_id u32, d heir ContractAddress, d by ContractAddress",
             TileBought => "k player_id felt252, d day u32, d slot u8, d plan u8, d price u32",
+            LayoutSaved => {
+                "k player_id felt252, d slot u8, d tiles u8, d slots u8, d score u32, d active bool, d packed Span<felt252>"
+            }
+            LayoutActivated => "k player_id felt252, d slot u8",
         }
     }
 }

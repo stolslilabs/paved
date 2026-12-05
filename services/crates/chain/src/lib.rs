@@ -103,10 +103,12 @@ pub enum Source {
     Avatar,
     /// The guilds (#1195), read by this indexer only (`rust_only`).
     Guild,
+    /// The village's layouts (#1189), read by this indexer only (`rust_only`).
+    Village,
 }
 
 impl Source {
-    pub const ALL: [Source; 10] = [
+    pub const ALL: [Source; 11] = [
         Source::Challenge,
         Source::Account,
         Source::Missions,
@@ -117,6 +119,7 @@ impl Source {
         Source::Vault,
         Source::Avatar,
         Source::Guild,
+        Source::Village,
     ];
 
     pub fn name(self) -> &'static str {
@@ -131,6 +134,7 @@ impl Source {
             Source::Vault => "vault",
             Source::Avatar => "avatar",
             Source::Guild => "guild",
+            Source::Village => "village",
         }
     }
 
@@ -154,12 +158,14 @@ impl Source {
                 "RotationClaimed",
                 "RotationCancelled",
             ]),
+            // The layouts, not the games its engine lays them in (`Built`, `GameOver`: no game of a player's).
+            Source::Village => Some(&["LayoutSaved", "LayoutActivated"]),
             _ => None,
         }
     }
 
     /// A source `@paved/indexer` (TypeScript) does not read: its events are this indexer's only.
     pub fn rust_only(self) -> bool {
-        self == Source::Guild
+        matches!(self, Source::Guild | Source::Village)
     }
 }
