@@ -204,7 +204,7 @@ fn another_schema_or_deployment_is_refused() {
     assert!(matches!(store.configure(&redeployed), Err(Error::Config(_))));
     drop(store);
 
-    // The TypeScript indexer's schema (22) is refused, and the reverse holds there (it refuses `r1`).
+    // The TypeScript indexer's schema (22) is refused, and the reverse holds there (it refuses the `r` series).
     rusqlite::Connection::open(&file.0)
         .unwrap()
         .execute("UPDATE meta SET value = '22' WHERE key = 'schema'", [])

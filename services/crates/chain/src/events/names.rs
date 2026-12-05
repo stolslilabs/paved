@@ -38,6 +38,10 @@ pub const INDEXED: &[&str] = &[
     "Claimed",
     "Collected",
     "Renamed",
+    // The estate (#1228, part 1): read by the Rust indexer only (`RUST_ONLY`).
+    "Founded",
+    "TownHallUpgraded",
+    "LayoutSlotBought",
     // The guilds (#1230): Guild's events, read by the Rust indexer only (`Source::rust_only`).
     "GuildCreated",
     "GuildSettingsChanged",
@@ -91,9 +95,6 @@ pub const IGNORED: &[&str] = &[
     "AttackPlayed",
     "WiringSet",
     "NpcLevelSet",
-    "Founded",
-    "TownHallUpgraded",
-    "LayoutSlotBought",
     "ChestGranted",
     "ChestDropped",
     "ChestOpened",

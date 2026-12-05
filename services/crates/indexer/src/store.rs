@@ -23,10 +23,12 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r2";
+pub const SCHEMA_VERSION: &str = "r3";
 
 const SCHEMA: &str = include_str!("schema.sql");
-/// The guilds' tables (#1230), this indexer's own: `@paved/indexer` has none.
+/// The tables only this indexer has (#1228), beside the TypeScript store's.
+const RUST_SCHEMA: &str = include_str!("estate.sql");
+/// The guilds' tables (#1230), also this indexer's only.
 const GUILDS: &str = include_str!("guilds.sql");
 const DAY_SECONDS: u64 = 86_400;
 
@@ -58,6 +60,17 @@ pub const TABLES: &[(&str, &str)] = &[
     ("renames", "block, tx, idx"),
     ("events", "block, tx, idx"),
     ("blocks", "number"),
+];
+
+/// The tables only this indexer has (`estate.sql`, #1228; `guilds.sql`, #1230), dumped after `TABLES`.
+pub const RUST_TABLES: &[(&str, &str)] = &[
+    ("estates", "player_id"),
+    ("estate_upgrades", "block, tx, idx"),
+    ("inventory_adds", "block, tx, idx, plan"),
+    ("guilds", "guild_id"),
+    ("guild_settings", "block, tx, idx"),
+    ("guild_members", "player_id, block, tx, idx"),
+    ("guild_log", "block, tx, idx"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -97,6 +110,9 @@ const REWIND: &[&str] = &[
     "DELETE FROM packs WHERE block > ?1",
     "DELETE FROM podium WHERE close_block > ?1",
     "DELETE FROM day_closes WHERE block > ?1",
+    "DELETE FROM estates WHERE founded_block > ?1",
+    "DELETE FROM estate_upgrades WHERE block > ?1",
+    "DELETE FROM inventory_adds WHERE block > ?1",
     "DELETE FROM guilds WHERE created_block > ?1",
     "UPDATE guilds SET disbanded_block = NULL, disbanded_time = NULL WHERE disbanded_block > ?1",
     "DELETE FROM guild_settings WHERE block > ?1",
@@ -267,6 +283,7 @@ impl Store {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "NORMAL")?;
         db.execute_batch(SCHEMA)?;
+        db.execute_batch(RUST_SCHEMA)?;
         db.execute_batch(GUILDS)?;
         Ok(Store { db })
     }
@@ -467,11 +484,11 @@ impl Store {
         Ok(())
     }
 
-    /// Every row of every table of `TABLES`, in a fixed order, as JSON (INTEGER a number, TEXT a string, NULL null):
+    /// Every row of every table of `TABLES` and `RUST_TABLES`, in a fixed order, as JSON (INTEGER a number, TEXT a string, NULL null):
     /// two databases hold the same tables when their dumps are equal.
     pub fn dump(&self) -> Result<Map<String, Value>> {
         let mut tables = Map::new();
-        for (table, order) in TABLES {
+        for (table, order) in TABLES.iter().chain(RUST_TABLES) {
             let mut statement = self.db.prepare(&format!("SELECT * FROM {table} ORDER BY {order}"))?;
             let columns: Vec<String> = statement.column_names().map(str::to_owned).collect();
             let rows = statement

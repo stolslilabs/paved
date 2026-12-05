@@ -302,6 +302,9 @@ indexer process, answer for answer (I4, #1226), from the tables of I3 (#1225):
 | `GET /v1/players/{id}/referrals`, `/claims`, `/vault/claims` | the economy: referrals, claims, the Vault's USDC claims |
 | `GET /v1/games/{contract}/{id}` | one game |
 
+I6 (#1228) adds `GET /v1/players/{id}/estate` (`Account.estate`: the Town Hall, the slots bought, the founding, the
+inventory), from tables only the Rust indexer has (`services/crates/indexer/src/estate.sql`).
+
 I8 (#1230, part 1) adds `GET /v1/guilds/{id}` (the guild, its settings in force, its members by rank), `GET
 /v1/guilds/{id}/log` (its latest 100 lines) and `GET /v1/players/{id}/guild` (a membership and its rank at the served head,
 which the social service authorises a write against), from `Guild`'s events (`Guild`, optional in the deployment file) into

@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use paved_chain::events::{DecodeError, IGNORED, IGNORED_SELECTORS, INDEXED, Indexed, STRUCTS, felt, route};
+use paved_chain::events::{DecodeError, IGNORED, IGNORED_SELECTORS, INDEXED, Indexed, RUST_ONLY, STRUCTS, felt, route};
 use paved_chain::{Source, selector};
 use serde_json::Value;
 
@@ -392,8 +392,9 @@ fn sources(list: &[Source]) -> Vec<String> {
 #[test]
 fn the_lists_are_those_of_the_typescript_indexer() {
     let ts = repo("packages/indexer/src/events.ts");
-    // The sources only this indexer reads (`Source::rust_only`) and their events are not there.
-    let ours = |e: &Indexed| !e.emitters().iter().all(|s| s.rust_only());
+    // The events only this indexer reads are not indexed there: the estate's (#1228, `RUST_ONLY`) are ignored there, the
+    // guilds' (#1230, of a source only this indexer reads, `Source::rust_only`) are not known at all.
+    let ours = |e: &Indexed| !RUST_ONLY.contains(e) && !e.emitters().iter().all(|s| s.rust_only());
     let all = Indexed::ALL.into_iter().filter(ours);
     let sources_ts = Source::ALL.into_iter().filter(|s| !s.rust_only());
     assert_eq!(
@@ -401,11 +402,12 @@ fn the_lists_are_those_of_the_typescript_indexer() {
         all.clone().map(|e| e.name().to_owned()).collect::<Vec<_>>(),
         "INDEXED"
     );
-    assert_eq!(
-        quoted(&block(&ts, "export const IGNORED").join(" ")),
-        names(IGNORED),
-        "IGNORED"
-    );
+    let rust_only = |name: &String| RUST_ONLY.iter().any(|e| e.name() == name);
+    let (skipped, theirs): (Vec<_>, Vec<_>) = quoted(&block(&ts, "export const IGNORED").join(" "))
+        .into_iter()
+        .partition(rust_only);
+    assert_eq!(theirs, names(IGNORED), "IGNORED");
+    assert_eq!(skipped.len(), RUST_ONLY.len(), "RUST_ONLY is IGNORED there");
 
     let emitters = record(&block(&ts, "export const EMITTERS"));
     let ours: BTreeMap<_, _> = all.map(|e| (e.name().to_owned(), sources(e.emitters()))).collect();

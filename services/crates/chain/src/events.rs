@@ -51,6 +51,10 @@ impl fmt::Display for DecodeError {
 
 impl std::error::Error for DecodeError {}
 
+/// The indexed events `@paved/indexer` (`events.ts`) does not read: the v2 families of #1228, which only the Rust
+/// indexer keeps, as `IGNORED` there. `tests/events.rs` compares the lists with `events.ts` without them.
+pub const RUST_ONLY: &[Indexed] = &[Indexed::Founded, Indexed::TownHallUpgraded, Indexed::LayoutSlotBought];
+
 /// The field prime, 2^251 + 17 * 2^192 + 1, as 64 hex digits.
 const PRIME: &str = "0800000000000011000000000000000000000000000000000000000000000001";
 
@@ -119,6 +123,8 @@ impl Indexed {
             // The Vault's claims (D-31) and the players' names (PLAYER-RENAME).
             Claimed | Collected => &[Vault],
             Renamed => &[Avatar],
+            // The estate (#1228): Account's Hall component.
+            Founded | TownHallUpgraded | LayoutSlotBought => &[Account],
             // The guilds (#1230).
             GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
             | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => &[Guild],
@@ -210,6 +216,9 @@ impl Indexed {
             Claimed => "k account ContractAddress, d amount u256",
             Collected => "k holder ContractAddress, d recipient ContractAddress, d amount u256",
             Renamed => "k player_id felt252, d name ByteArray, d cobbles u16, d count u32",
+            Founded => "k player_id felt252, d starter u8",
+            TownHallUpgraded => "k player_id felt252, d level u8, d slots u8",
+            LayoutSlotBought => "k player_id felt252, d slot u8",
             GuildCreated => concat!(
                 "k guild_id u32, d leader ContractAddress, d name felt252, d emblem u32, d join_type u8, ",
                 "d min_level u16, d min_crowns u32"

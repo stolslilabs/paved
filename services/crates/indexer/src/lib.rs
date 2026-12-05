@@ -5,6 +5,7 @@
 pub mod api;
 mod apply;
 pub mod decode;
+pub mod estate;
 pub mod fields;
 pub mod follow;
 pub mod guilds;

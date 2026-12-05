@@ -165,6 +165,11 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
                 player,
             )
         }
+        (5, Some("estate"), _) => {
+            let player = player_id(a)?;
+            parameters(query, none, none)?;
+            read(|db, head, player, _, _| crate::estate::answer(db, head, player), player)
+        }
         (5, Some("referrals"), _) => {
             let player = player_id(a)?;
             parameters(query, none, none)?;

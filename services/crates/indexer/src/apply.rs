@@ -467,6 +467,7 @@ pub(crate) fn event(tx: &Transaction<'_>, block: &Header, raw: &RawEvent, event:
                 ":time": time },
             )
         }
+        Founded | TownHallUpgraded | LayoutSlotBought => crate::estate::apply(tx, &f, event, [at, t, i, time]),
         Renamed => {
             // The player's name from here on (Avatar checked its shape and that no other player holds its key).
             let text = f.text("name");
