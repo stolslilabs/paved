@@ -376,7 +376,7 @@ then corrected in #1195 (a `u8` rank has the room; "no guild" moves to the membe
 4. **Push notifications** (a native client needs them for private messages). Default: out of this plan, designed with the Swift
    client.
 5. **Guild ranks**: three (`social.md`) or five (game-core, the client). Default: five; `social.md`'s contract section corrected
-   in #1195.
+   in #1195. Built with five (#1195, `social.md` section 11).
 
 Out of this note: the key service of the accounts (`accounts.md`, as designed), and the engine's rules for a Swift client (#1216,
 open point 4).

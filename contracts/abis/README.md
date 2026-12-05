@@ -53,6 +53,12 @@ Regenerate them after any change of the contract interface (functions, events, t
 scripts/abis.sh
 ```
 
+Since #1195 (Contracts v2 C3) `Guild.json` is the allegiances (`IGuild`: `create`, `update_settings`, `disband`, `join`,
+`accept_request` and `accept_invitation` with their signed `JoinRequest` and `Invitation`, `cancel_signed`, `kick`, `promote`,
+`demote`, `make_leader`, `leave`, the rotation's `check_in`, `claim_rotation`, `contest_rotation`, `finish_rotation`, and the
+views; `IRoster::member`; the wiring `set_account`, `set_matchmaker`), `docs/architecture/social.md` as built; no deployment
+and no client reads it yet.
+
 The script builds `contracts/` with the toolchain of `.tool-versions` (scarb on the `PATH`) and
 rewrites the nine files. CI runs it and fails on `git diff --exit-code contracts/abis` when the
 committed files are stale.

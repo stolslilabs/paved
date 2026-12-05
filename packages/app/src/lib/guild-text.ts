@@ -86,6 +86,7 @@ export function logLine(e: GuildLogEntry): string {
 /** Why an action is refused, in the player's words (game-core's `GuildRefusal`). */
 export const REFUSALS: Record<GuildRefusal, string> = {
   "in-guild": "You are in an allegiance already.",
+  "create-too-soon": "You created an allegiance less than a day ago.",
   "not-in-guild": "You are not in this allegiance.",
   "member-already": "This player is in the allegiance already.",
   "name-length": "A name has 3 to 20 characters.",
