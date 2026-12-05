@@ -6,7 +6,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { EXPEDITION_BAG, EXPEDITION_HAND, expeditionBag, rationPicks } from "../src/expedition";
+import { EXPEDITION_BAG, EXPEDITION_HAND, Expedition, expeditionChainBag, expeditionOrder, rationPicks } from "../src/expedition";
+import { PlanType } from "../src/types/plan";
 import { WEEKS, expeditionFixture } from "../scripts/expedition-fixture";
 
 const fixture = JSON.parse(readFileSync(resolve(__dirname, "../../../contracts/fixtures/expedition.json"), "utf8")) as ReturnType<
@@ -70,9 +71,20 @@ describe("the Expedition against the contracts' fixture", () => {
   });
 
   test("a bag holds the map's needs and 42 cards, the picks never repeat", () => {
-    const bag = expeditionBag(2979, 1n);
+    const bag = expeditionChainBag(2979, 1n);
     expect(bag).toHaveLength(EXPEDITION_BAG);
     const picks = rationPicks(0n, EXPEDITION_BAG, 7n);
     expect(new Set(picks).size).toBe(EXPEDITION_BAG);
+  });
+
+  test("the mock's own order is unchanged, so the boards it saved replay as they were", () => {
+    // A board the mock saved before the chain's draw existed (its week, seed and log are all it keeps)
+    const seed = 1852842714161659007789832808963575730156720768275314192065117418067095191108n;
+    expect(expeditionOrder(2970, seed)[0]).toBe(PlanType.CCCCCFFFC);
+    const board = Expedition.replay(2970, seed, [
+      { k: "draw", day: 0 },
+      { k: "build", card: 0, o: 2, x: 0, y: 1 },
+    ]);
+    expect(board.laid).toBe(1);
   });
 });

@@ -252,12 +252,6 @@ pub impl StoreImpl of StoreTrait {
         storage().tile_positions.entry((game_id, x, y)).read() % POSITION_WONDER
     }
 
-    /// The counters of a game (`Game.counts`): one read, of the state's second slot (#1197).
-    fn game_counts(game_id: u32) -> u32 {
-        let s: u256 = storage().game_states.entry(game_id).b.read().into();
-        ((s.high / TWO_POW_88) & MASK_24).try_into().unwrap()
-    }
-
     /// The tile at a position and its refs, the zero tile (and no refs) when the position is
     /// empty.
     fn tile_at(game_id: u32, x: u32, y: u32) -> (Tile, u128) {

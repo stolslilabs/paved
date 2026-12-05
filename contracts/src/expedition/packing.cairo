@@ -19,7 +19,6 @@ pub struct Board {
     pub reached: u8,
     pub done: u8,
     pub surround: u16,
-    pub forests: u8,
     pub claimed: bool,
 }
 
@@ -27,20 +26,18 @@ const TWO_POW_36: u128 = 0x1000000000;
 const TWO_POW_42: u128 = 0x40000000000;
 const TWO_POW_47: u128 = 0x800000000000;
 const TWO_POW_51: u128 = 0x8000000000000;
-const TWO_POW_67: u128 = 0x80000000000000000;
 const TWO_POW_73: u128 = 0x2000000000000000000;
 const TWO_POW_74: u128 = 0x4000000000000000000;
 const TWO_POW_78: u128 = 0x40000000000000000000;
 const MASK_4: u128 = 0xf;
 const MASK_5: u128 = 0x1f;
-const MASK_6: u128 = 0x3f;
 const MASK_16: u128 = 0xffff;
 const MASK_32: u128 = 0xffffffff;
 const MASK_42: u128 = 0x3ffffffffff;
 
 /// Layout, low half: `game_id` [0, 32) · `hand.last` [32, 36) · `hand.hand` [36, 78) · `board`
 /// [78, 110); high half: `hand.gone` [0, 42) · `reached` [42, 47) · `done` [47, 51) ·
-/// `surround` [51, 67) · `forests` [67, 73) · `claimed` [73, 74) · `total` [74, 106).
+/// `surround` [51, 67) · `claimed` [73, 74) · `total` [74, 106) (bits 67 to 73 unused).
 pub impl BoardPacking of starknet::storage_access::StorePacking<Board, felt252> {
     fn pack(value: Board) -> felt252 {
         let claimed: u128 = if value.claimed {
@@ -57,7 +54,6 @@ pub impl BoardPacking of starknet::storage_access::StorePacking<Board, felt252> 
                 + value.reached.into() * TWO_POW_42
                 + value.done.into() * TWO_POW_47
                 + value.surround.into() * TWO_POW_51
-                + value.forests.into() * TWO_POW_67
                 + claimed * TWO_POW_73
                 + value.total.into() * TWO_POW_74,
         )
@@ -77,7 +73,6 @@ pub impl BoardPacking of starknet::storage_access::StorePacking<Board, felt252> 
             reached: ((high / TWO_POW_42) & MASK_5).try_into().unwrap(),
             done: ((high / TWO_POW_47) & MASK_4).try_into().unwrap(),
             surround: ((high / TWO_POW_51) & MASK_16).try_into().unwrap(),
-            forests: ((high / TWO_POW_67) & MASK_6).try_into().unwrap(),
             claimed: (high / TWO_POW_73) & 1 != 0,
         }
     }

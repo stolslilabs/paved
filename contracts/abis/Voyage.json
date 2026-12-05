@@ -69,10 +69,6 @@
         "type": "core::integer::u16"
       },
       {
-        "name": "forests",
-        "type": "core::integer::u8"
-      },
-      {
         "name": "claimed",
         "type": "core::bool"
       }

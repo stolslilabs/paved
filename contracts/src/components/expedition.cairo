@@ -50,6 +50,8 @@ pub mod ExpeditionComponent {
     use paved::ration::rules::{bag_size, draw, held, plan_of};
     use paved::schedule::clock::{KIND_EXPEDITION, day_in_period, is_open, period_at};
     use paved::store::StoreImpl;
+    use paved::structure::forest::scan;
+    use paved::structure::owners::Tally;
     use paved::structure::record::{open_of, ref_of};
     use paved::structure::state::{Structures, StructuresTrait};
     use paved::structure::{oriented, tables};
@@ -61,9 +63,6 @@ pub mod ExpeditionComponent {
     /// The camp: the usual starter, `RFFFRFCFR` facing South at the centre.
     const CAMP_PLAN: u8 = 9;
     const SOUTH: u8 = 3;
-    /// A forest's unit in the engine's counters (`Game.counts`), and its 6 bits.
-    const FOREST_UNIT: u32 = 0x80;
-    const MASK_6: u32 = 0x3f;
     /// The tile limit of a board: the camp and the week's 42 cards.
     const TILE_LIMIT: u16 = 43;
 
@@ -409,7 +408,7 @@ pub mod ExpeditionComponent {
     /// a site reached; the ring of a site's tile full (its bits in `board.surround`, set here); one
     /// closed structure of the category through every tile of the site, tested from the structure
     /// state only when the move scored (`gained`), a road or a city then closed by this tile, or,
-    /// for a forest, when the engine's forest count rose (`board.forests`, kept on such a map).
+    /// for a forest, on every build until done (a forest scores only if no road along it is open).
     fn assess(
         ref board: Board, map: @ExpeditionMap, x: u32, y: u32, gained: u32, built: u32,
     ) -> u8 {
@@ -429,13 +428,9 @@ pub mod ExpeditionComponent {
                     board.surround = surround.try_into().unwrap();
                     (surround / shift) & 0xff == 0xff
                 } else if goal.kind == CLOSE && goal.category == FOREST {
-                    let forests = (StoreImpl::game_counts(board.game_id) / FOREST_UNIT) & MASK_6;
-                    let scored = forests > board.forests.into();
-                    board.forests = forests.try_into().unwrap();
-                    scored
-                        && closes_through(
-                            board.game_id, goal.category, built, goal.first, goal.count,
-                        )
+                    // [Info] A forest may close and not score (an adjacent road open), and may
+                    // score 0 points: tested on every build until done
+                    closes_through(board.game_id, goal.category, built, goal.first, goal.count)
                 } else {
                     gained > 0
                         && closes_through(
@@ -452,22 +447,31 @@ pub mod ExpeditionComponent {
         fresh
     }
 
-    /// Whether one closed structure of `category` holds an area of the tile `built` and of every
-    /// written tile `first` to `first + count - 1`: the closed roots of the built tile's areas,
-    /// then each written tile's roots against them. A structure closes on the move that lays one
-    /// of its tiles, so one closed through the site's tiles was closed by this move.
+    /// Whether one structure of `category` closed and scored by this move holds an area of the tile
+    /// `built` and of every written tile `first` to `first + count - 1`: the closed roots of the
+    /// built tile's areas, then each written tile's roots against them. A structure closes on the
+    /// move that lays one of its tiles, so one closed through the site's tiles was closed by this
+    /// move. A road or a city scores when it closes (a game of one player); a forest only if no
+    /// road along it is open, which the engine's own scan of the forest tells
+    /// (`structure::forest::scan`, as `assess_forest` runs it on this move), once, on the move
+    /// that closes it through the site.
     fn closes_through(game_id: u32, category: u8, built: u32, first: u8, count: u8) -> bool {
         let mut structures = StructuresTrait::new(game_id);
         let (tile, refs) = StoreImpl::tile_with_refs(game_id, built);
-        let roots = roots_of(ref structures, tile.plan, tile.orientation, refs, category, true);
+        let (roots, areas) = roots_of(
+            ref structures, tile.plan, tile.orientation, refs, category, true,
+        );
+        let mut at: u32 = 0;
         for root in roots {
+            let area = *areas[at];
+            at += 1;
             let mut all = true;
             let mut index = first;
             while index != first + count {
                 let (written, written_refs) = StoreImpl::tile_with_refs(
                     game_id, PLACED_ID + index.into(),
                 );
-                let theirs = roots_of(
+                let (theirs, _) = roots_of(
                     ref structures,
                     written.plan,
                     written.orientation,
@@ -482,13 +486,19 @@ pub mod ExpeditionComponent {
                 index += 1;
             }
             if all {
-                return true;
+                if category != FOREST {
+                    return true;
+                }
+                let mut none: Option<Tally> = Option::None;
+                let (open_road, _, _) = scan(tile, refs, area, ref structures, ref none);
+                return !open_road;
             }
         }
         false
     }
 
-    /// The roots of a tile's areas of `category` (`closed`: only the closed ones).
+    /// The roots of a tile's areas of `category` (`closed`: only the closed ones), and the area of
+    /// the tile in each.
     fn roots_of(
         ref structures: Structures,
         plan: u8,
@@ -496,8 +506,9 @@ pub mod ExpeditionComponent {
         refs: u128,
         category: u8,
         closed: bool,
-    ) -> Array<u32> {
+    ) -> (Array<u32>, Array<u8>) {
         let mut roots: Array<u32> = array![];
+        let mut areas: Array<u8> = array![];
         let row = oriented::plan_row(plan, orientation);
         let mut count = oriented::start_count(row);
         let mut starts = oriented::starts(row);
@@ -516,9 +527,10 @@ pub mod ExpeditionComponent {
             let (root, record) = structures.find(sid);
             if (!closed || open_of(record) == 0) && !contains(roots.span(), root) {
                 roots.append(root);
+                areas.append(area);
             }
         }
-        roots
+        (roots, areas)
     }
 
     fn contains(items: Span<u32>, item: u32) -> bool {

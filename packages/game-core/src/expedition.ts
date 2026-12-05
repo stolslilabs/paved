@@ -183,10 +183,49 @@ export const EXPEDITION_MAPS: Record<ExpeditionSeason, ExpeditionMap> = {
 const WEEK_SALT = 0x45585045444954n; // 'EXPEDIT'
 const ORDER_SALT = 0x45584f52444552n; // 'EXORDER'
 
-/** The schedule kind of the Expedition (`schedule::clock::KIND_EXPEDITION`): its bags' seeds take it. */
-export const EXPEDITION_KIND = 3;
+/** A small generator in [0, 1) from a felt (mulberry32 on its Poseidon's low word): the bag's and the order's shuffles. */
+function generator(salt: bigint, seed: bigint): () => number {
+  let a = Number(poseidon(salt, seed) & 0xffffffffn);
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+function shuffled<T>(items: readonly T[], random: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
 
 const PLAN_ORDER = Object.values(PlanType);
+
+/**
+ * A week's bag: the 42 cards every explorer draws, public. The cards the map's objectives need, then cards of the base deck (its 72
+ * less the camp's) kept by the week's seed, in plan order. On chain the seed is the VRF's; here, Poseidon on the week.
+ */
+export function expeditionBag(week: number): PlanType[] {
+  const map = EXPEDITION_MAPS[expeditionSeasonOf(week)];
+  const rules = DECKS.simple;
+  const deck: PlanType[] = [];
+  for (let index = 1; index <= rules.total; index++) if (index !== rules.starter + 1) deck.push(rules.plan(index));
+  for (const plan of map.needs) deck.splice(deck.indexOf(plan), 1);
+  const rest = shuffled(deck, generator(WEEK_SALT, BigInt(week))).slice(0, EXPEDITION_BAG - map.needs.length);
+  return [...map.needs, ...rest].sort((a, b) => PLAN_ORDER.indexOf(a) - PLAN_ORDER.indexOf(b));
+}
+
+/** The order a board draws the week's bag in, from its own seed (on chain a day at a time by the VRF; here, the whole week's at once). */
+export function expeditionOrder(week: number, seed: bigint): PlanType[] {
+  return shuffled(expeditionBag(week), generator(ORDER_SALT, seed));
+}
+
+/** The schedule kind of the Expedition (`schedule::clock::KIND_EXPEDITION`): its bags' seeds take it. */
+export const EXPEDITION_KIND = 3;
 
 /**
  * The seed of a week's bag on chain (`RationComponent::bag_of`): `Poseidon(kind, week, word)`, `word` the VRF word of the week's
@@ -195,13 +234,13 @@ const PLAN_ORDER = Object.values(PlanType);
 export const expeditionBagSeed = (week: number, word: bigint): bigint => poseidon(EXPEDITION_KIND, week, word);
 
 /**
- * A week's bag: the 42 cards every explorer draws, public, in plan code order (a card is its place there). The cards the map's
- * objectives need (each the lowest deck index of its plan, after the starter), then cards of the simple deck (its 72 less the
- * starter and the needs) kept from `seed` by the engine's selection sampling (`withdrawExtra`, the contracts' `sample`): the
- * contracts' `ration::rules::bag`. On chain the seed is `expeditionBagSeed` of the week's first VRF word; the client's mock
- * stands in Poseidon on the week.
+ * A week's bag as the contracts draw it (`ration::rules::bag`, #1197): the 42 cards every explorer draws, public, in plan code
+ * order (a card is its place there). The cards the map's objectives need (each the lowest deck bit of its plan, after the
+ * starter's), then cards of the simple deck (its 72 less the starter and the needs) kept from `seed` by the engine's selection
+ * sampling (`withdrawExtra`, the contracts' `sample`). On chain the seed is `expeditionBagSeed` of the week's first VRF word.
+ * The mock keeps its own bag and order (`expeditionBag`, `expeditionOrder`), so the boards it saved replay as they were.
  */
-export function expeditionBag(week: number, seed: bigint = poseidon(WEEK_SALT, BigInt(week))): PlanType[] {
+export function expeditionChainBag(week: number, seed: bigint): PlanType[] {
   const map = EXPEDITION_MAPS[expeditionSeasonOf(week)];
   const rules = DECKS.simple;
   const counts = new Map<number, number>();
@@ -240,15 +279,6 @@ export function rationPicks(gone: bigint, count: number, word: bigint, size = EX
     picks.push(card - 1);
   }
   return picks;
-}
-
-/**
- * The order a board draws the week's bag in, from its own seed: the chain's picks (`rationPicks`) with one word for the whole
- * week. On chain each day's ration is picked with that day's VRF word (#1197, open point 1); the mock draws the week at once.
- */
-export function expeditionOrder(week: number, seed: bigint): PlanType[] {
-  const bag = expeditionBag(week);
-  return rationPicks(0n, bag.length, poseidon(ORDER_SALT, seed), bag.length).map((card) => bag[card]!);
 }
 
 /** A tile of the hand: `card` is its place in the board's draw order, its name in a move. */

@@ -2297,11 +2297,20 @@ fn test_gas_z93_story_set_account() {
 }
 
 // The chests (#1187, B3, `docs/architecture/village-rewards.md`): `Account` alone with the VRF
-// mock, `PLAYER`'s chests granted before the window by `REPORTER`.
+// mock, `PLAYER`'s chests granted before the window by `REPORTER`. `Account` is deployed at a
+// fixed address (`CHEST_ACCOUNT_ADDRESS`, #1197): the mock's word is salted with its caller, so at
+// a deployed address, which hashes `Account`'s class, any change to `Account` moved the chests'
+// draws and their cost (z53 1,659,870 -> 1,840,631 in CI when `credit_at_level` was added). At the
+// fixed address, measured on `Account`'s modules built alone (2026-12-05, test profile, z52 equal
+// to CI's 886,309): z53 1,659,870, z54 1,781,422, z55 2,397,113, under their ceilings.
+
+const CHEST_ACCOUNT_ADDRESS: felt252 = 'CHEST_ACCOUNT';
 
 fn chest_account() -> ContractAddress {
     let class = declare("Account").unwrap().contract_class();
-    let (account, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let (account, _) = class
+        .deploy_at(@array![OWNER().into()], CHEST_ACCOUNT_ADDRESS.try_into().unwrap())
+        .unwrap();
     let (provider, _) = declare("MockVrfProvider")
         .unwrap()
         .contract_class()
@@ -3239,17 +3248,17 @@ fn test_gas_t6_trial_discard() {
 // of the camp, the same move as `Challenge`'s, measured in the same test), x5 a discard, x6 a claim
 // (one call, `Account`, the level read with the credit). Measured on `Voyage`'s modules built alone
 // with these tests (test profile, snforge 0.64.0, 2026-12-05; the whole crate's test build does not
-// fit the build machine's memory rule): x1 35,328,729, x2 21,659,674, x3 2,964,932, x4 6,229,411
-// (`Challenge`'s same move, a0, 5,792,000 in #1275's run), x5 1,980,508, x6 1,132,373; + 5 %,
+// fit the build machine's memory rule): x1 35,307,486, x2 21,638,431, x3 2,943,689, x4 6,202,718
+// (`Challenge`'s same move, a0, 5,792,000 in #1275's run), x5 1,959,155, x6 1,111,230; + 5 %,
 // rounded up.
 use paved::systems::voyage::{IVoyageAdminDispatcherTrait, IVoyageDispatcherTrait};
 
-pub const CEILING_VOYAGE_OPEN_FIRST: u128 = 37095166;
-pub const CEILING_VOYAGE_OPEN_BOARD: u128 = 22742658;
-pub const CEILING_VOYAGE_OPEN_DAY: u128 = 3113179;
-pub const CEILING_VOYAGE_MOVE: u128 = 6540882;
-pub const CEILING_VOYAGE_DISCARD: u128 = 2079534;
-pub const CEILING_VOYAGE_CLAIM: u128 = 1188992;
+pub const CEILING_VOYAGE_OPEN_FIRST: u128 = 37072861;
+pub const CEILING_VOYAGE_OPEN_BOARD: u128 = 22720353;
+pub const CEILING_VOYAGE_OPEN_DAY: u128 = 3090874;
+pub const CEILING_VOYAGE_MOVE: u128 = 6512854;
+pub const CEILING_VOYAGE_DISCARD: u128 = 2057113;
+pub const CEILING_VOYAGE_CLAIM: u128 = 1166792;
 
 /// The Expedition's week of the gas tests (a winter) and the second `second` of its day `day`.
 const VOYAGE_WEEK: u32 = 2_976;

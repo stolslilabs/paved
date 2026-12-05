@@ -731,8 +731,8 @@ hand, the map's bounds and the trail checked by the component), the objectives t
   section 3 table's `Purse` order with its minimum level, as one call that reads the level from the slot it credits.
 - **Calls** (the row "a move of the Expedition or the Masterpiece; a claim" of section 5): an open 0 (the VRF apart; one
   library call to `Engine` when it makes the board), a move 0 (one library call), a claim 1 (`Account`).
-- **Size**: `Voyage` 43,214 CASM (52.8 %), against the map's estimate of 62,000 (with the engine compiled in); `Account`
-  26,364. **Gas**: `contracts/tests/gas.cairo` x1 to x6; a move 6,229,411 against `Challenge`'s same move 5,792,000 (+7.6 %);
+- **Size**: `Voyage` 51,722 CASM (63.1 %; the engine's forest scan 8,508 of it), against the map's estimate of 62,000 (with the engine compiled in); `Account`
+  26,364. **Gas**: `contracts/tests/gas.cairo` x1 to x6; a move 6,202,718 against `Challenge`'s same move 5,792,000 (+7.1 %);
   each figure in `expedition.md`, "Measures".
 
 ## How it was measured

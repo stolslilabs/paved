@@ -27,7 +27,7 @@ import {
   EXPEDITION_HAND,
   EXPEDITION_RATION,
   Expedition,
-  expeditionBag,
+  expeditionChainBag,
   expeditionBagSeed,
   expeditionTierOf,
   rationPicks,
@@ -51,13 +51,13 @@ export const wordOf = (week: number, day: number, trial: number): bigint => pose
 
 /** A week's bag from its first word, as plan codes. */
 export const bagOf = (week: number, trial: number): number[] =>
-  expeditionBag(week, expeditionBagSeed(week, wordOf(week, 0, trial))).map((plan) => PLANS.indexOf(plan));
+  expeditionChainBag(week, expeditionBagSeed(week, wordOf(week, 0, trial))).map((plan) => PLANS.indexOf(plan));
 
 const done = (board: Expedition): number => board.done.reduce((bits, id) => bits | OBJECTIVE_BITS[id], 0);
 
 /** A week of `trial` played by the bot: the fixture's entries, and the objectives it completed. */
 export function playWeek(week: number, trial: number): { entries: number[][]; done: number } {
-  const bag = expeditionBag(week, expeditionBagSeed(week, wordOf(week, 0, trial)));
+  const bag = expeditionChainBag(week, expeditionBagSeed(week, wordOf(week, 0, trial)));
   // The chain's picks, day by day: due since the last day drawn (6 a day), whatever the hand holds; the first fill the hand
   let gone = 0n;
   let last = -1;
