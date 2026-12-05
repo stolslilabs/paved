@@ -128,12 +128,23 @@ laid later can count it). On a move that scored (step 1 above):
   beat the best, against the complete wonders within its reach (its size, in side steps from the laid tile: its tiles are at
   most its nodes), until one holds it on its nine tiles (`holds`: each tile's areas of that category, their roots).
 
-**Worst case.** On a move that scored: the move's closings (at most the laid tile's areas), each wonder the move completes
-(at most 9: the laid tile and the 8 around it) crowned (9 tiles, two reads each, their roots), and for each closing that
-would lift the best, the complete wonders within its reach (9 tiles each). A move that scores nothing reads one slot more
-than a city week's (the forests' count) and the wonders' count, and writes a wonder entry if it lays one. Measured on the
-fixture's summer week (below): the costliest move 24,150,330 against 15,713,076 with the best's reading switched off
-(+8,437,254), the week +106.4 M (+15.2 %).
+**Worst case.** A move that scores nothing reads two slots more than a city week's (the forests' count, the wonders'
+count) and writes a wonder's entry if it lays one. A move that scored reads every stored wonder's entry (at most 42 a week:
+the deck holds 6 wonder tiles and a day draws 12 cards without repeat), crowns each wonder it completes (at most 9: the laid
+tile and the 8 around it), and checks each closing that would lift the best against the complete wonders within its reach
+until one holds it. Measured on boards built to those bounds (`contracts/tests/gas.cairo`, mp14 and mp15, test profile):
+
+| Construct | L2 gas | Without the crowns' reading | Unit |
+|---|---:|---:|---:|
+| mp14: the move that completes 9 wonders at once, 42 stored (a 7 x 6 block, its inner cell laid last) | 56,820,458 | 22,595,690 | 3.80 M a crown |
+| mp15: a road of 9 nodes closed beside that block, on none of its tiles, checked against the 17 complete wonders in its reach | 69,763,612 | 14,378,445 | 3.26 M a check |
+
+The bound of a move is then the move itself, plus 3.80 M for each wonder it completes (9 at most), plus 3.26 M for each check: a
+closing that would lift the best, against a complete wonder within its reach that does not hold it. A wonder is complete when
+its 8 neighbours hold any tiles, so all 42 can be. The checks are bounded by the closings of the laid tile's areas times the
+complete wonders, and only a closing that beats the best and lies on no complete wonder near it reads them all. The fixture's
+summer week, played by the bot, peaks at 24,150,330 (mp12) against 15,713,076 with the best's reading switched off, the week
++106.4 M (+15.2 %).
 
 ### The ranking (proposal 3)
 
@@ -153,15 +164,19 @@ fixture's summer week (below): the costliest move 24,150,330 against 15,713,076 
   across a tier's last place pays all its boards that tier: with 1,001 counted boards, one above and 1,000 in the next
   bucket, the exact ranking pays the top 1 % to 11 boards and the histogram to 1,001. The strict side (the worst place of the
   bucket) would pay less than the share instead. **Proposed for the client**: the kinder rule, the client showing a place as
-  "top x %" of the bucket's best place; to be agreed by the owner (the note's acceptance).
+  "top x %" of the bucket's best place. **It awaits the owner's agreement** (the note's acceptance, escalated); until then
+  the rule stays as implemented.
 
 ### The claim (proposal 4)
 
-`claim(period)` once the period is over (`'Masterpiece: week not over'`; open point 2, the default: the boards freeze at the
-period's end, since a move is always on the current week's board, and claims open after it), for a counted board
+`claim(period)` once the period is over (`'Masterpiece: week not over'`: a period before the current one; open point 2, the
+default: the boards freeze at the period's end, since a move is always on the current week's board, and claims open after
+it), for a counted board
 (`'Masterpiece: not counted'`), once (`'Masterpiece: already claimed'`): its tier by place, top 1 % 300 Cobbles, top 5 %
 150, top 20 % 60, top 50 % 20, counted 5; one call, `Account.credit_at_level(player, cobbles, 0)` (no level asked, as the
-client's).
+client's). The claim does not read the claimed week's schedule: the periods' indexes run on across the calendar's changes (a
+new schedule starts at a boundary of the one before), and the calendar keeps only the schedule in force and the next, so a
+week of an older schedule is over when it is before the current period (`test_claim_after_the_calendar_changed_twice`).
 
 ### Calls (the plan's row "a move of the Expedition or the Masterpiece; a claim": 0; 1)
 
@@ -182,8 +197,8 @@ found.
 
 ### Measures
 
-- **Size** (release CASM, counted as `scripts/class-sizes.sh` counts, 2026-12-05): `Masterpiece` 63,615 (77.7 % of the cap,
-  10,113 under the 73,728 line); `Voyage` 51,738 (the event `DayBagDrawn` of the shared `RationComponent`); `Engine` 65,973,
+- **Size** (release CASM, counted as `scripts/class-sizes.sh` counts, 2026-12-05): `Masterpiece` 62,602 (76.4 % of the cap,
+  11,126 under the 73,728 line); `Voyage` 51,738 (the event `DayBagDrawn` of the shared `RationComponent`); `Engine` 65,973,
   unchanged. Both events in `Voyage` measured 77,957.
 - **Gas** (`contracts/tests/gas.cairo`, mp1 to mp13, test profile, L2 gas; each ceiling the figure + 5 %):
 
@@ -200,6 +215,7 @@ found.
   | mp8 | `play`, a discard that moves the bucket to the felt below (two counters, two felts) | 2,178,748 |
   | mp9 | `claim`: the 8 felts read, one call to `Account` | 4,988,079 |
   | mp10 to mp13 | `play`, the costliest move of the fixture's city, road, summer and forest weeks | 11,525,504; 12,768,324; 24,150,330; 24,265,578 |
+  | mp14, mp15 | `play`, the crowned wonder's worst constructs (above) | 56,820,458; 69,763,612 |
 
   **The histogram's cost**: 222,453 on mp6 (one felt) and 394,160 on mp8 (two felts), on the moves whose bucket moves;
   nothing on the others (the bucket is computed in memory, a binary search of the bounds).

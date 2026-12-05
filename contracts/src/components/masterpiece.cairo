@@ -307,13 +307,20 @@ pub mod MasterpieceComponent {
         }
 
         /// The caller's tier of `period`, once the period is over (`'Masterpiece: week not
-        /// over'`): its place, 1 plus the counted boards of the buckets above its own, among the
+        /// over'`, a period before the current one, whatever the calendar's changes since): its
+        /// place, 1 plus the counted boards of the buckets above its own, among the
         /// counted boards; paid once, one call. Returns the Cobbles.
         fn claim(ref self: ComponentState<TContractState>, period: u32) -> u32 {
             let player_id: felt252 = get_caller_address().into();
-            // [Check] The period over, a board counted, not claimed
-            let ends_at = get_dep_component!(@self, Calendar).ends_at(KIND_MASTERPIECE, period);
-            assert(get_block_timestamp() >= ends_at, errors::NOT_OVER);
+            // [Check] The period over: before the current one. The periods' indexes run on across
+            // the calendar's changes (a new schedule starts at a boundary of the one before), so an
+            // old week needs no schedule of its own, which the calendar may no longer hold
+            let now = get_block_timestamp();
+            let current = period_at(
+                get_dep_component!(@self, Calendar).at(KIND_MASTERPIECE, now), now,
+            );
+            assert(period < current, errors::NOT_OVER);
+            // [Check] A board counted, not claimed
             let key = (player_id, period);
             let mut board = self.masterpieces.read(key);
             assert(board.game_id != 0, errors::NO_BOARD);

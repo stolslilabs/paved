@@ -3448,6 +3448,8 @@ pub const CEILING_MP_WEEK_CITY: u128 = 12101780;
 pub const CEILING_MP_WEEK_ROAD: u128 = 13406741;
 pub const CEILING_MP_WEEK_WONDER: u128 = 25357847;
 pub const CEILING_MP_WEEK_FOREST: u128 = 25478857;
+pub const CEILING_MP_NINE_WONDERS: u128 = 59661481;
+pub const CEILING_MP_CLOSING_CHECKED: u128 = 73251793;
 
 /// The Masterpiece's week of the gas tests (a winter: the city).
 const MP_WEEK: u32 = 2_976;
@@ -3740,6 +3742,91 @@ fn test_gas_mp12_masterpiece_week_wonder() {
 #[test]
 fn test_gas_mp13_masterpiece_week_forest() {
     report("mp13_masterpiece_week_forest", mp_week(3), CEILING_MP_WEEK_FOREST);
+}
+
+// The crowned wonder's worst case (#1198, proposal 2; `masterpiece.md`, "The crowned wonder"): a
+// summer board built to the bounds, each move's card written in hand. A week holds at most 42
+// wonder tiles (the deck's 6, twelve cards a day drawn without repeat): a connector south of the
+// starter, then a block of 7 x 6 `WFFFFFFFF` (x -3 to 3, y -7 to -2), its cell (0, -4) laid last:
+// mp14, the move that completes 9 wonders at once (the laid one and the 8 around it, each crowned
+// from its nine tiles) with 42 stored, 20 complete. Then a road along the starter's row, closed by
+// its west cap: mp15, a closing of 9 nodes that would lift the best, on no wonder's tiles, checked
+// against the 17 complete wonders within its reach (9 tiles each). The board's best stays
+// (900, 9): the parity of the construct with game-core's `masterpieceOf`. Measured as mp1 to
+// mp13: mp14 56,820,458 (22,595,690 with the crowns read as none: 3.80 M a crown), mp15
+// 69,763,612 (14,378,445 with no wonder checked: 3.26 M a check); + 5 %, rounded up.
+const MP_SUMMER: u32 = 2_978;
+
+/// The construct's moves: plan code, orientation, x + 10, y + 10 (from the starter).
+fn mp_worst_moves() -> Span<u32> {
+    array![
+        4, 1, 10, 9, 18, 1, 10, 8, 18, 1, 11, 8, 18, 1, 9, 8, 18, 1, 10, 7, 18, 1, 12, 8, 18, 1, 11,
+        7, 18, 1, 8, 8, 18, 1, 9, 7, 18, 1, 13, 8, 18, 1, 12, 7, 18, 1, 11, 6, 18, 1, 7, 8, 18, 1,
+        8, 7, 18, 1, 9, 6, 18, 1, 13, 7, 18, 1, 12, 6, 18, 1, 11, 5, 18, 1, 7, 7, 18, 1, 8, 6, 18,
+        1, 9, 5, 18, 1, 13, 6, 18, 1, 12, 5, 18, 1, 10, 5, 18, 1, 11, 4, 18, 1, 7, 6, 18, 1, 8, 5,
+        18, 1, 9, 4, 18, 1, 13, 5, 18, 1, 12, 4, 18, 1, 10, 4, 18, 1, 11, 3, 18, 1, 7, 5, 18, 1, 8,
+        4, 18, 1, 9, 3, 18, 1, 13, 4, 18, 1, 12, 3, 18, 1, 10, 3, 18, 1, 7, 4, 18, 1, 8, 3, 18, 1,
+        13, 3, 18, 1, 7, 3, 18, 1, 10, 6, 10, 1, 11, 10, 10, 1, 12, 10, 10, 1, 13, 10, 10, 1, 9, 10,
+        10, 1, 8, 10, 10, 1, 7, 10, 3, 2, 14, 10, 3, 4, 6, 10,
+    ]
+        .span()
+}
+
+/// Lays `plan` from the hand of `who`'s summer board (the card written in hand, Monday's cards all
+/// `plan`); the gas of the move.
+fn mp_lay(
+    masterpiece: ContractAddress, who: ContractAddress, plan: u8, o: u8, x: u32, y: u32,
+) -> u128 {
+    let mut codes: Array<u8> = array![];
+    let mut n: u32 = 0;
+    while n != 12 {
+        codes.append(plan);
+        n += 1;
+    }
+    let cards = map_entry_address(
+        selector!("day_bags"),
+        array![paved::schedule::clock::KIND_MASTERPIECE.into(), MP_SUMMER.into(), 0].span(),
+    );
+    store_felts(masterpiece, cards, array![paved::ration::rules::pack(codes.span())].span());
+    let mut board = mp_of(masterpiece).board(who, MP_SUMMER);
+    board.hand = 1;
+    board.gone = 1;
+    let slot = map_entry_address(
+        selector!("masterpieces"), array![who.into(), MP_SUMMER.into()].span(),
+    );
+    store_felts(
+        masterpiece, slot, array![paved::masterpiece::packing::BoardPacking::pack(board)].span(),
+    );
+    mp_play(masterpiece, who, o, CENTER + x - 10, CENTER + y - 10)
+}
+
+/// The construct played up to move `upto` (excluded); the gas of move `upto`.
+fn mp_worst(upto: u32) -> u128 {
+    let (masterpiece, _, _) = mp_world(MP_SUMMER);
+    mp_open(masterpiece, PLAYER(), MP_SUMMER);
+    let moves = mp_worst_moves();
+    let mut at: u32 = 0;
+    let mut gas: u128 = 0;
+    while at <= upto {
+        let m = 4 * at;
+        let plan: u8 = (*moves[m]).try_into().unwrap();
+        let o: u8 = (*moves[m + 1]).try_into().unwrap();
+        gas = mp_lay(masterpiece, PLAYER(), plan, o, *moves[m + 2], *moves[m + 3]);
+        at += 1;
+    }
+    let board = mp_of(masterpiece).board(PLAYER(), MP_SUMMER);
+    assert_eq!((board.points, board.size), (900, 9));
+    gas
+}
+
+#[test]
+fn test_gas_mp14_masterpiece_nine_wonders_completed() {
+    report("mp14_masterpiece_nine_wonders_completed", mp_worst(42), CEILING_MP_NINE_WONDERS);
+}
+
+#[test]
+fn test_gas_mp15_masterpiece_closing_checked_against_wonders() {
+    report("mp15_masterpiece_closing_checked", mp_worst(50), CEILING_MP_CLOSING_CHECKED);
 }
 
 // C2 (#1194, `Tournament`): v1 a registration (the league read once, the group's counter), v2 the

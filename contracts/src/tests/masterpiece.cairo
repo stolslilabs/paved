@@ -12,11 +12,14 @@
 //!   no `Account` set); a claim makes one call, to `Account`.
 
 use core::poseidon::poseidon_hash_span;
+use paved::components::schedulable::{ISchedulableAdminDispatcher, ISchedulableAdminDispatcherTrait};
 use paved::masterpiece::histogram::{FELTS, above_and_total, moved, slot_of};
 use paved::masterpiece::packing::{Board, BoardPacking};
 use paved::masterpiece::rules::{bucket_of, errors, tier_of};
 use paved::ration::rules::plan_of;
-use paved::schedule::clock::{DAY_S, FIRST_MONDAY_S, WEEK_S};
+use paved::schedule::clock::{
+    DAY_S, FIRST_MONDAY_S, KIND_MASTERPIECE, Schedule, WEEK_S, default_of, starts_at,
+};
 use paved::systems::account::{IAccountDispatcher, IAccountDispatcherTrait};
 use paved::systems::masterpiece::{
     IMasterpieceAdminDispatcher, IMasterpieceAdminDispatcherTrait, IMasterpieceDispatcher,
@@ -485,6 +488,28 @@ fn test_claim_by_place_after_the_week_once() {
     // [Check] No board
     assert_eq!(panic_of(safe(world).claim(WEEK - 1).unwrap_err()), errors::NO_BOARD);
     stop_cheat_caller_address(world.masterpiece);
+}
+
+/// The default weekly calendar from period `since`.
+fn weekly_from(since: u32) -> Schedule {
+    let weekly = default_of(KIND_MASTERPIECE);
+    Schedule { origin: starts_at(weekly, since), since, ..weekly }
+}
+
+/// A week claimed after two changes of the calendar queued one after the other: the schedule of
+/// that week is gone from the calendar, the claim still sees it is over.
+#[test]
+fn test_claim_after_the_calendar_changed_twice() {
+    let world = world(WEEK, true);
+    scored(world, ALICE(), 5_000, 12, 0);
+    let admin = ISchedulableAdminDispatcher { contract_address: world.masterpiece };
+    start_cheat_caller_address(world.masterpiece, OWNER());
+    admin.set_schedule(KIND_MASTERPIECE, weekly_from(WEEK + 1));
+    at(WEEK + 1, 0);
+    admin.set_schedule(KIND_MASTERPIECE, weekly_from(WEEK + 2));
+    stop_cheat_caller_address(world.masterpiece);
+    at(WEEK + 2, 3);
+    assert_eq!(claim(world, ALICE(), WEEK), 300);
 }
 
 #[test]

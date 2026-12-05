@@ -249,7 +249,7 @@ not exist, with their basis). The line is 73,728 (90 % of 81,920):
 | `Village` | Layouts | 54,000 | the engine (43,600) and a layout's save, check and score (about 10,000; v1's parcels and demolition go) | 19,700 |
 | `Arena` | Attacks, Deckable, Recordable, Drawable | 65,000 | today's 65,383; the snapshot of a layout replaces the parcels' reads, `Spoils` and `Herald` replace nothing of size | 8,700 |
 | `Voyage` | Rations, the Expedition, the Masterpiece | 62,000 | the engine (44,700) and three components of 4,000 to 7,000; two classes if C6 measures more | 11,700 |
-| `Masterpiece` (as built, #1198) | `Voyage`'s components with the Masterpiece's in place of the Expedition's | 63,615 (measured) | the two events in `Voyage` measured 77,957: two classes (section 21) | 10,113 |
+| `Masterpiece` (as built, #1198) | `Voyage`'s components with the Masterpiece's in place of the Expedition's | 62,602 (measured) | the two events in `Voyage` measured 77,957: two classes (section 21) | 11,126 |
 | `Colossus` | the shared site | 58,000 | the engine and its own placing rules (walls), about 10,000 | 15,700 |
 | `Account` | ledger, packs, XP and level, inventory, Town Hall, layout slots, chests, tile shop, `Callers` | 30,000 | from `Setup` 11,300 (account, spend, packs, XP, story credit, rewards grant, wiring and owner); chests about 10,000 (`Rewards`' 9,067); inventory, Town Hall, slots and shop about 8,000 | 43,700 |
 | `Missions` | quests, achievements, milestones, the tutorial, free-game credits, `Callers` | 40,000 | from `Setup` 33,900 (quests to credits, the PvP ledger, the shared code); milestones and the tutorial about 4,000; owner and wiring about 2,000 | 33,700 |
@@ -749,9 +749,10 @@ after the boards of the buckets above.
 - **Ports**: `Replay` and `Draw` local; `PurseClaim` remote (`Account.credit_at_level`, level 0).
 - **Calls** (the row "a move of the Expedition or the Masterpiece; a claim" of section 5): an open 0 (the VRF apart; one library
   call to `Engine` when it makes the board), a laid tile 0 (one library call), a discard 0 (none), a claim 1 (`Account`).
-- **Size**: `Masterpiece` 63,615 CASM (77.7 %), `Voyage` 51,738. **Gas**: `contracts/tests/gas.cairo` mp1 to mp13; a move
-  closing nothing 5,325,685 against `Challenge`'s same move 5,792,000; the histogram 222,453 (one felt) or 394,160 (two) on the
-  moves that move a bucket, nothing on the others; each figure in `masterpiece.md`, "Measures".
+- **Size**: `Masterpiece` 62,602 CASM (76.4 %), `Voyage` 51,738. **Gas**: `contracts/tests/gas.cairo` mp1 to mp15 (mp14 and mp15
+  the crowned wonder's worst constructs); a move closing nothing 5,325,685 against `Challenge`'s same move 5,792,000; the
+  histogram 222,453 (one felt) or 394,160 (two) on the moves that move a bucket, nothing on the others; each figure in
+  `masterpiece.md`, "Measures".
 
 ## How it was measured
 
