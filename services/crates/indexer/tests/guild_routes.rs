@@ -1,5 +1,6 @@
 //! The guilds' routes (#1230, part 1b): `/v1/guilds/{id}`, `/v1/guilds/{id}/log` and `/v1/players/{id}/guild` after
 //! Guild's events through the fake node, each answer its generated wire type's; a kick undone by a reorg, a disband.
+//! Then the lists (part 2): the search, the suggestions, the ranking and a guild's place, with the Matchmaker's crowns.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -9,7 +10,10 @@ use paved_chain::Source;
 use paved_chain::fake::{FakeEvent, FakeNode, event};
 use paved_indexer::follow::{Indexer, Status};
 use paved_indexer::store::Store;
-use paved_protocol::wire::indexer::{GuildAnswer, GuildLogAnswer, PlayerGuildAnswer};
+use paved_protocol::wire::indexer::{
+    GuildAnswer, GuildLogAnswer, GuildPlaceAnswer, GuildRankingAnswer, GuildSearchAnswer, GuildSuggestionsAnswer,
+    PlayerGuildAnswer,
+};
 use serde_json::{Value, json};
 
 /// A check that a whole answer is its wire type `$t`'s, field for field.
@@ -49,9 +53,13 @@ impl Drop for File {
 }
 
 async fn followed(node: &FakeNode, name: &str) -> (Indexer, File) {
+    followed_with(node, name, &["guild"]).await
+}
+
+async fn followed_with(node: &FakeNode, name: &str, contracts: &[&str]) -> (Indexer, File) {
     let path = std::env::temp_dir().join(format!("paved-guild-routes-{}-{name}", std::process::id()));
     let file = File(path.display().to_string());
-    let s = json!({"options": {"depth": 1000, "contracts": ["guild"]}});
+    let s = json!({"options": {"depth": 1000, "contracts": contracts}});
     let store = Store::open(&file.0, true).unwrap();
     let mut indexer = Indexer::new(common::chain(node, &s), store, &common::config(&s), common::options(&s)).unwrap();
     indexer.settle().await.unwrap();
@@ -71,10 +79,11 @@ fn short(v: &Value) -> &str {
 
 /// `path`'s answer at the served block (Err: its status), with its envelope, after the check `typed`.
 fn get(indexer: &Indexer, file: &File, path: &str, typed: fn(&Value)) -> Result<Value, u16> {
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
     let parts: Vec<&str> = path.split('/').collect();
     let read = match parts[2] {
-        "players" => paved_indexer::players::route(&parts, ""),
-        _ => paved_indexer::guild_routes::route(&parts, ""),
+        "players" => paved_indexer::players::route(&parts, query),
+        _ => paved_indexer::guild_routes::route(&parts, query),
     };
     let read = read.map_err(|_| 400u16)?.ok_or(404u16)?;
     let db = rusqlite::Connection::open(&file.0).unwrap();
@@ -182,6 +191,107 @@ async fn a_disbanded_guild_is_not_found_but_its_log_is_and_the_ids_are_checked()
     for case in "1 404, 2/log 404, 1/members 404, 0 400, x 400, 4294967296 400".split(", ") {
         let (path, code) = case.split_once(' ').unwrap();
         let got = get(&indexer, &file, &format!("/v1/guilds/{path}"), |_| ()).err();
+        assert_eq!(got.map(|c| c.to_string()).as_deref(), Some(code), "{path}");
+    }
+}
+
+/// The guild IDs of a list's answer, joined by spaces.
+fn ids(answer: &Value) -> String {
+    let guilds = answer["guilds"].as_array().unwrap();
+    guilds
+        .iter()
+        .map(|g| g["guild_id"].to_string())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[tokio::test]
+async fn the_lists_search_suggest_and_rank_the_live_guilds() {
+    const DAVE: u64 = 0xd;
+    const ERIN: u64 = 0xe;
+    let (old_mill, stone) = (0x4f6c_6420_4d69_6c6c, 0x53_746f_6e65);
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        let of = |id, name, data: &[u64]| event(Source::Guild, name, &[id], data);
+        let set = |village, count| event(Source::Matchmaker, "CrownsSet", &[village], &[count]);
+        n.mine(vec![vec![
+            guild("GuildCreated", &[ALICE, NAME, EMBLEM, 1, 0, 0]),
+            of(2, "GuildCreated", &[BOB, old_mill, EMBLEM, 2, 0, 100]),
+            of(3, "GuildCreated", &[CAROL, stone, EMBLEM, 3, 5, 0]),
+            of(4, "GuildCreated", &[DAVE, 0x4d_696c_6c73, EMBLEM, 1, 0, 0]),
+        ]]);
+        n.mine(vec![vec![
+            set(ALICE, 50),
+            set(BOB, 300),
+            set(CAROL, 1000),
+            set(DAVE, 200),
+            guild("MemberJoined", &[ERIN, 1, ERIN]),
+            of(4, "GuildDisbanded", &[]),
+        ]]);
+        // A week on, guild 2 changes its settings: the only guild active in the last week.
+        n.time += 8 * 86_400;
+        n.mine(vec![vec![of(2, "GuildSettingsChanged", &[EMBLEM, 2, 0, 100])]]);
+    });
+    let (indexer, file) = followed_with(&node, "lists", &["guild", "matchmaker"]).await;
+    assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    let list = |path: &str, typed: fn(&Value)| ids(&get(&indexer, &file, path, typed).unwrap());
+
+    // The ranking by score: Stone 1000, Old Mill 300, The Mill 50 + 0 (Erin has no crowns). Dave's guild is disbanded.
+    assert_eq!(list("/v1/guilds/ranking", typed!(GuildRankingAnswer)), "3 2 1");
+    let place = get(&indexer, &file, "/v1/guilds/1/place", typed!(GuildPlaceAnswer)).unwrap();
+    let place = json!([
+        place["place"],
+        place["guild"]["members"],
+        place["guild"]["score"],
+        place["guild"]["active"]
+    ]);
+    assert_eq!(place, json!([3, 2, 50, 0]));
+    let two = get(&indexer, &file, "/v1/guilds/2/place", typed!(GuildPlaceAnswer)).unwrap();
+    assert_eq!(
+        (two["place"].clone(), two["guild"]["active"].clone()),
+        (json!(2), json!(1))
+    );
+
+    // The search: by a word's start whatever the case, those it starts first; by tag ("#8" is 2); then the filters.
+    for (query, found) in [
+        ("q=mill", "1 2"),
+        ("q=MILL", "1 2"),
+        ("q=old", "2"),
+        ("q=the+m", "1"),
+        ("q=ill", ""),
+        ("q=%238", "2"),
+        ("q=%23zz", ""),
+        ("", "3 2 1"),
+        ("q=+&join_type=2", "2"),
+        (&format!("meets={}", id(DAVE)), "2 1"),
+        (&format!("q=mill&meets={}", id(ERIN)), "1"),
+        ("min_members=2", "1"),
+        ("max_members=1", "3 2"),
+    ] {
+        assert_eq!(
+            list(&format!("/v1/guilds?{query}"), typed!(GuildSearchAnswer)),
+            found,
+            "{query}"
+        );
+    }
+
+    // Suggestions: Dave (200 crowns) may apply to Old Mill (the most active) and The Mill, not Stone (Invite only);
+    // Erin is in The Mill and under Old Mill's 100 crowns.
+    let suggested = |player| format!("/v1/guilds/suggestions?player={}", id(player));
+    assert_eq!(list(&suggested(DAVE), typed!(GuildSuggestionsAnswer)), "2 1");
+    assert_eq!(list(&suggested(ERIN), typed!(GuildSuggestionsAnswer)), "");
+
+    for case in
+        "9/place 404, 4/place 404, ?join_type=4 400, ?meets=0x1 400, suggestions 400, ranking?x=1 400".split(", ")
+    {
+        let (path, code) = case.split_once(' ').unwrap();
+        let got = get(
+            &indexer,
+            &file,
+            &format!("/v1/guilds/{path}").replace("/?", "?"),
+            |_| (),
+        )
+        .err();
         assert_eq!(got.map(|c| c.to_string()).as_deref(), Some(code), "{path}");
     }
 }

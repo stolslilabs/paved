@@ -571,4 +571,40 @@ wire! {
         pub player_id: String,
         pub membership: Option<Membership>,
     }
+
+    /// A guild as the search, the suggestions and the ranking list it (#1230, part 2): its settings in force, its member
+    /// count, `score` the sum of its members' crowns at the served time, `active` its Guild events of the last week.
+    pub struct GuildListingRow {
+        pub guild_id: u64, pub name: String, pub emblem: u64, pub join_type: u64, pub min_level: u64, pub min_crowns: u64,
+        pub members: u64, pub score: u64, pub active: u64,
+    }
+
+    /// `GET /v1/guilds?q=&join_type=&meets=&min_members=&max_members=`: by tag (`#` and its digits), the one guild; by
+    /// name, from a word's start whatever the case, those it starts first, then by ID; an empty query, every guild by
+    /// the ranking's order. Then the filters (`meets`: a player whose level and crowns meet the requirements), at most 30.
+    pub struct GuildSearchAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub guilds: Vec<GuildListingRow>,
+    }
+
+    /// `GET /v1/guilds/suggestions?player=`: the guilds the player may apply to (not theirs, not Invite only, not full,
+    /// the requirements met), the most active first, then by score, then the lowest ID; at most 30.
+    pub struct GuildSuggestionsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub guilds: Vec<GuildListingRow>,
+    }
+
+    /// `GET /v1/guilds/ranking`: the first 30 guilds by score, then by members, then the lowest ID.
+    pub struct GuildRankingAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub guilds: Vec<GuildListingRow>,
+    }
+
+    /// `GET /v1/guilds/{id}/place`: the guild's place in the whole ranking (1 first), past its 30; 404 for no live guild.
+    pub struct GuildPlaceAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub place: u64,
+        pub guild: GuildListingRow,
+    }
 }

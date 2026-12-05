@@ -218,7 +218,9 @@ the `Matchmaker`'s Crowns events (each optional in the deployment file, as `Aren
   or rank. Every row is kept at its event's chain position, so a read is made as of a block and a rewind is a delete by
   block;
 - the guild's **log** has no table of its own: Guild's events are kept in `events` like every source's (part 1b serves it: `GET /v1/guilds/{id}/log`, beside `/v1/guilds/{id}` and `/v1/players/{id}/guild`);
-- the **search** by name or tag (a `LIKE` on the lowercased name; the tag is the id);
+- the **search** by name or tag (from a word's start of the name, whatever the case, as game-core's `nameMatches`; the tag
+  is the id), served by part 2 (`GET /v1/guilds`, with `/v1/guilds/suggestions`, `/v1/guilds/ranking` and
+  `/v1/guilds/{id}/place`);
 - `crowns (block, tx, idx, player_id, crowns, held, rolled_time)` and `season_clocks`, from the Matchmaker's events (a
   second source, #1230 part 1a''): a village's count, hold and last roll into a season, from which the join's
   minimum-crowns check computes `league(player).crowns` at the join, the season's reset included;

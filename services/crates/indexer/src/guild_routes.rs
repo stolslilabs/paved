@@ -38,8 +38,12 @@ fn live(db: &Connection, guild: i64, head: i64) -> rusqlite::Result<Option<(Stri
     .optional()
 }
 
-/// The read of a guild's route (`parts`: the path split at `/`, `["", "v1", "guilds", ...]`); None when there is none.
+/// The read of a guild's route (`parts`: the path split at `/`, `["", "v1", "guilds", ...]`), the lists' first
+/// (`guild_lists.rs`); None when there is none.
 pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, BadRequest> {
+    if let Some(list) = crate::guild_lists::route(parts, query)? {
+        return Ok(Some(list));
+    }
     let log = match parts {
         ["", "v1", "guilds", _] => false,
         ["", "v1", "guilds", _, "log"] => true,

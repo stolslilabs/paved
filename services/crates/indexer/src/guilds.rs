@@ -22,7 +22,7 @@ fn one(db: &Connection, sql: &str, key: impl rusqlite::ToSql) -> rusqlite::Resul
 }
 
 /// Whether the deployment names the Matchmaker, whose Crowns events fill `crowns` (`crowns.sql`).
-fn matchmaker(db: &Connection) -> rusqlite::Result<bool> {
+pub(crate) fn matchmaker(db: &Connection) -> rusqlite::Result<bool> {
     db.prepare_cached("SELECT 1 FROM meta WHERE key = 'addresses' AND json_extract(value, '$.matchmaker') IS NOT NULL")?
         .exists([])
 }
