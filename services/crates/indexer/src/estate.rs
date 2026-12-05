@@ -64,12 +64,16 @@ fn state(db: &Connection, player: &str, head: i64) -> rusqlite::Result<Option<[i
 }
 
 /// Whether Account's `CobblesSpent` of `price` for `reason` (a short string) comes before the event at `pos` (block,
-/// transaction, index) in its transaction: the spend's own check is the balance.
+/// transaction, index) in its transaction, not taken yet: no other paid event of the player (an estate upgrade, a shop
+/// purchase) lies between them, so one spend pays for one event. The spend's own check is the balance.
 pub(crate) fn paid(tx: &Transaction<'_>, id: &str, pos: [i64; 3], reason: &str, price: i64) -> Result<bool> {
     let hex: String = reason.bytes().map(|b| format!("{b:02x}")).collect();
     let [at, t, i] = pos;
-    let sql = "SELECT 1 FROM cobble_spends WHERE player_id = ?1 AND block = ?2 AND tx = ?3 AND idx < ?4 AND reason = ?5
-                 AND cobbles = ?6";
+    let sql =
+        "SELECT 1 FROM cobble_spends s WHERE player_id = ?1 AND block = ?2 AND tx = ?3 AND idx < ?4 AND reason = ?5
+                 AND cobbles = ?6 AND NOT EXISTS (SELECT idx FROM estate_upgrades WHERE player_id = ?1 AND block = ?2
+                   AND tx = ?3 AND idx > s.idx AND idx < ?4 UNION ALL SELECT idx FROM shop_purchases
+                   WHERE player_id = ?1 AND block = ?2 AND tx = ?3 AND idx > s.idx AND idx < ?4)";
     let found = tx
         .prepare_cached(sql)?
         .query_row(params![id, at, t, i, padded(&format!("0x{hex}")), price], |_| Ok(()));

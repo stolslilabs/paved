@@ -123,6 +123,16 @@ async fn the_stores_checks_halt() {
             vec![bought(DAY, 0, 7, 10, 90), bought(DAY, 0, 7, 10, 80)],
             "slot 0 of day 11 is bought already",
         ),
+        // One spend for two purchases in a transaction: a spend pays for one event.
+        (
+            "reused",
+            vec![{
+                let mut both = bought(DAY, 0, 7, 10, 90);
+                both.push(tile(0xa1, &[DAY, 1, 10, 10]));
+                both
+            }],
+            "no CobblesSpent 'SHOP_TILE' of 10 before it",
+        ),
         // Another player's purchase of the same offer: the offers are everyone's.
         (
             "offer",
@@ -135,6 +145,14 @@ async fn the_stores_checks_halt() {
         assert_eq!(indexer.status, Status::Halted, "{name}");
         assert!(indexer.reason.contains(why), "{name}: {}", indexer.reason);
     }
+}
+
+#[tokio::test]
+async fn each_purchase_of_a_transaction_has_its_spend() {
+    let both = [bought(DAY, 0, 7, 10, 90), bought(DAY, 1, 10, 10, 80)].concat();
+    let (indexer, _, file) = followed("paired", vec![both]).await;
+    assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    assert_eq!(answer(&indexer, &file, "shop", "")["bought"], 3);
 }
 
 #[test]
