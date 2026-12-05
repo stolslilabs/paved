@@ -8,7 +8,7 @@
 //! Pruning forgets the headers below the kept history; the rows stay (they are the state, not a history).
 //!
 //! Each indexed event then fills the read tables of its family (games and podium; quests, achievements and progress;
-//! economy and purchases; cobbles, packs, skins, vault, renames, attacks) after its checks (`apply.rs`).
+//! economy and purchases; cobbles, packs, skins, vault, renames, attacks; guilds) after its checks (`apply.rs`, `guilds.rs`).
 
 use std::fmt;
 use std::path::Path;
@@ -23,9 +23,11 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r1";
+pub const SCHEMA_VERSION: &str = "r2";
 
 const SCHEMA: &str = include_str!("schema.sql");
+/// The guilds' tables (#1230), this indexer's own: `@paved/indexer` has none.
+const GUILDS: &str = include_str!("guilds.sql");
 const DAY_SECONDS: u64 = 86_400;
 
 /// Every table but `meta` and the `names` cache, as `Store.dump` of the TypeScript store lists them, with its order.
@@ -95,6 +97,11 @@ const REWIND: &[&str] = &[
     "DELETE FROM packs WHERE block > ?1",
     "DELETE FROM podium WHERE close_block > ?1",
     "DELETE FROM day_closes WHERE block > ?1",
+    "DELETE FROM guilds WHERE created_block > ?1",
+    "UPDATE guilds SET disbanded_block = NULL, disbanded_time = NULL WHERE disbanded_block > ?1",
+    "DELETE FROM guild_settings WHERE block > ?1",
+    "DELETE FROM guild_members WHERE block > ?1",
+    "DELETE FROM guild_log WHERE block > ?1",
     "DELETE FROM events WHERE block > ?1",
     "DELETE FROM blocks WHERE number > ?1",
 ];
@@ -170,7 +177,12 @@ impl Config {
             json!(felt(&a.economy)),
             json!(a.collection.as_deref().map(felt)),
         );
-        for (name, address) in [("arena", &a.arena), ("vault", &a.vault), ("avatar", &a.avatar)] {
+        for (name, address) in [
+            ("arena", &a.arena),
+            ("vault", &a.vault),
+            ("avatar", &a.avatar),
+            ("guild", &a.guild),
+        ] {
             if let Some(address) = address {
                 addresses.push_str(&format!(r#","{name}":{}"#, json!(felt(address))));
             }
@@ -255,6 +267,7 @@ impl Store {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "NORMAL")?;
         db.execute_batch(SCHEMA)?;
+        db.execute_batch(GUILDS)?;
         Ok(Store { db })
     }
 

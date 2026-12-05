@@ -100,6 +100,7 @@ impl Chain {
             Source::Arena => addresses.arena.as_ref(),
             Source::Vault => addresses.vault.as_ref(),
             Source::Avatar => addresses.avatar.as_ref(),
+            Source::Guild => addresses.guild.as_ref(),
         };
         let sources = Source::ALL
             .into_iter()

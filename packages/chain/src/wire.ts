@@ -35,9 +35,9 @@ export type ErrorAnswer = { version: 1, status: ErrorStatus, error: string, stat
 export type UnavailableAnswer = { version: 1, status: Unavailable, reason?: string, head: ApiHead | null, };
 
 /**
- * `arena`, `vault` and `avatar` are absent for a deployment without them.
+ * `arena`, `vault`, `avatar` and `guild` are absent for a deployment without them.
  */
-export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, };
+export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, };
 
 export type HeadChecks = { definitions_excluded: number, };
 
@@ -220,6 +220,46 @@ export type NameSource = "chain" | "cartridge";
  * `GET /v1/names/{name}`: `player_id` and `source` are null for nobody known.
  */
 export type NameHolderAnswer = { name: string, player_id: string | null, source: NameSource | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A live guild at the served block (#1230), as `Guild.guild` and its creation's event give it: the settings in force
+ * (`join_type` 1 Open, 2 Request, 3 Invite; `emblem` its four bytes), the leader and the member count.
+ */
+export type GuildRow = { guild_id: number, name: string, emblem: number, join_type: number, min_level: number, min_crowns: number, leader: string, members: number, created_at: number, };
+
+/**
+ * A member: `rank` 0 Recruit to 4 Leader, `joined_at` their joining time (seconds).
+ */
+export type GuildMemberRow = { player_id: string, rank: number, joined_at: number, };
+
+/**
+ * `GET /v1/guilds/{id}`: the members by rank, then the earliest joined first; 404 for no live guild.
+ */
+export type GuildAnswer = { guild: GuildRow, members: Array<GuildMemberRow>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type GuildLogKind = "created" | "settings" | "disbanded" | "joined" | "left" | "kicked" | "promoted" | "demoted" | "leader" | "rotation_claimed" | "rotation_cancelled";
+
+/**
+ * A line of a guild's log: `player` the member it is about (the new leader, the heir), `actor` who did it; `rank` a
+ * promotion's or demotion's new rank; `detail` a join's way (1 open, 2 request, 3 invitation) or a leader change's
+ * cause (1 transfer, 2 rotation).
+ */
+export type GuildLogRow = { kind: GuildLogKind, at: number, block: number, player: string | null, actor: string | null, rank: number | null, detail: number | null, };
+
+/**
+ * `GET /v1/guilds/{id}/log`: the latest 100 lines, oldest first; 404 for a guild not created.
+ */
+export type GuildLogAnswer = { guild_id: number, log: Array<GuildLogRow>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A player's membership: their guild's name and emblem, their rank, and the block of its last change.
+ */
+export type Membership = { guild_id: number, name: string, emblem: number, rank: number, joined_at: number, since_block: number, };
+
+/**
+ * `GET /v1/players/{id}/guild`: null in no guild. The head is the block the social service authorises against.
+ */
+export type PlayerGuildAnswer = { player_id: string, membership: Membership | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,

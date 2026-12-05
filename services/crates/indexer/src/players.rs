@@ -127,6 +127,14 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
                 player,
             )
         }
+        (5, Some("guild"), _) => {
+            let player = player_id(a)?;
+            parameters(query, none, none)?;
+            read(
+                |db, head, player, _, _| crate::guilds::player_guild(db, head, player),
+                player,
+            )
+        }
         (5, Some("cobbles"), _) => {
             let player = player_id(a)?;
             parameters(query, none, none)?;

@@ -23,4 +23,5 @@ tracing.workspace = true
 
 [dev-dependencies]
 paved-chain = { workspace = true, features = ["fake-node"] }
+paved-protocol.workspace = true
 rusqlite.workspace = true

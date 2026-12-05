@@ -302,6 +302,12 @@ indexer process, answer for answer (I4, #1226), from the tables of I3 (#1225):
 | `GET /v1/players/{id}/referrals`, `/claims`, `/vault/claims` | the economy: referrals, claims, the Vault's USDC claims |
 | `GET /v1/games/{contract}/{id}` | one game |
 
+I8 (#1230, part 1) adds `GET /v1/guilds/{id}` (the guild, its settings in force, its members by rank), `GET
+/v1/guilds/{id}/log` (its latest 100 lines) and `GET /v1/players/{id}/guild` (a membership and its rank at the served head,
+which the social service authorises a write against), from `Guild`'s events (`Guild`, optional in the deployment file) into
+tables only the Rust indexer has (`services/crates/indexer/src/guilds.sql`): each row is written at its event's position, so
+every read is as of the served block and a rewind is a delete by block.
+
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.
 

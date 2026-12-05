@@ -119,6 +119,9 @@ impl Indexed {
             // The Vault's claims (D-31) and the players' names (PLAYER-RENAME).
             Claimed | Collected => &[Vault],
             Renamed => &[Avatar],
+            // The guilds (#1230).
+            GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
+            | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => &[Guild],
         }
     }
 
@@ -207,6 +210,18 @@ impl Indexed {
             Claimed => "k account ContractAddress, d amount u256",
             Collected => "k holder ContractAddress, d recipient ContractAddress, d amount u256",
             Renamed => "k player_id felt252, d name ByteArray, d cobbles u16, d count u32",
+            GuildCreated => concat!(
+                "k guild_id u32, d leader ContractAddress, d name felt252, d emblem u32, d join_type u8, ",
+                "d min_level u16, d min_crowns u32"
+            ),
+            GuildSettingsChanged => "k guild_id u32, d emblem u32, d join_type u8, d min_level u16, d min_crowns u32",
+            GuildDisbanded | RotationCancelled => "k guild_id u32",
+            MemberJoined => "k guild_id u32, d player ContractAddress, d via u8, d by ContractAddress",
+            MemberLeft => "k guild_id u32, d player ContractAddress",
+            MemberKicked => "k guild_id u32, d player ContractAddress, d by ContractAddress",
+            RankChanged => "k guild_id u32, d player ContractAddress, d rank u8, d by ContractAddress",
+            LeaderChanged => "k guild_id u32, d from ContractAddress, d to ContractAddress, d cause u8",
+            RotationClaimed => "k guild_id u32, d heir ContractAddress, d by ContractAddress",
         }
     }
 }

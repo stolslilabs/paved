@@ -423,6 +423,10 @@ pub(crate) fn event(tx: &Transaction<'_>, block: &Header, raw: &RawEvent, event:
             )
         }
         AttackOpened | AttackFinished | AttackSkipped => attack(tx, &f, event, at, time, &place),
+        GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
+        | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => {
+            crate::guilds::apply(tx, &f, event, [at, t, i, time], &place)
+        }
         XpGained => {
             let id = f.padded("player_id");
             let total = f.int("total");
