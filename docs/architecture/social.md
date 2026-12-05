@@ -608,7 +608,7 @@ leader'`, `'Guild: not the invitee'`, `'Guild: window closed'`, and the `'Signed
 
 New rules in game-core first (section 7): `GUILD_CREATE_MIN_LEVEL` (2), `GUILD_CREATE_COOLDOWN_S` (a day, the refusal
 `create-too-soon`, added to the service's error codes), `GUILD_REQUEST_TTL_S` (7 days). `createGuildRefusal` checks the level
-and the delay when it is given them; the mock does not give them yet.
+and the delay when it is given the contract's limits (`GuildCreateLimits`); the mock gives none yet, so it creates as before.
 
 ### 11.5 Gas, measured
 
