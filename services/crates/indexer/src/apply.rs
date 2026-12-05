@@ -48,19 +48,9 @@ fn claim_subject(kind: u64) -> &'static str {
     }
 }
 
-/// The player's last running balance of cobbles: the last row of its ledger (claims, packs, skins, spends), 0 before any.
+/// The player's running balance of cobbles (`chests::balance`), 0 before any.
 fn cobble_balance(tx: &Transaction<'_>, player: &str) -> Result<i128> {
-    let sql = "SELECT balance FROM (
-         SELECT block, tx, idx, balance FROM cobble_claims WHERE player_id = :p
-         UNION ALL SELECT block, tx, idx, balance FROM pack_purchases WHERE player_id = :p
-         UNION ALL SELECT block, tx, idx, balance FROM skin_purchases WHERE player_id = :p
-         UNION ALL SELECT block, tx, idx, balance FROM cobble_spends WHERE player_id = :p
-       ) ORDER BY block DESC, tx DESC, idx DESC LIMIT 1";
-    let found: Option<i64> = tx
-        .prepare_cached(sql)?
-        .query_row(named_params! { ":p": player }, |row| row.get(0))
-        .optional()?;
-    Ok(i128::from(found.unwrap_or(0)))
+    Ok(i128::from(crate::chests::balance(tx, player, i64::MAX)?))
 }
 
 /// The player's credits: the last row of its claims and spends, 0 before any.
@@ -468,6 +458,9 @@ pub(crate) fn event(tx: &Transaction<'_>, block: &Header, raw: &RawEvent, event:
             )
         }
         Founded | TownHallUpgraded | LayoutSlotBought => crate::estate::apply(tx, &f, event, [at, t, i, time]),
+        ChestGranted | ChestDropped | ChestOpened | ChestClaimed => {
+            crate::chests::apply(tx, &f, event, [at, t, i, time])
+        }
         Renamed => {
             // The player's name from here on (Avatar checked its shape and that no other player holds its key).
             let text = f.text("name");
