@@ -27,6 +27,8 @@ reqwest.workspace = true
 form_urlencoded.workspace = true
 # The session tokens' randomness, from the system (already in the tree through ring).
 getrandom = { version = "0.2.17", default-features = false, features = ["std"] }
+# The sealed envelopes' nonce and ciphertext, standard base64 (#1234; already in the tree through axum and reqwest).
+base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 # The tests sign their World messages with the fixtures' test keys, on the curve `protocol` verifies with.
