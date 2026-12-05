@@ -9,6 +9,7 @@ pub mod decode;
 pub mod estate;
 pub mod fields;
 pub mod follow;
+pub mod guild_routes;
 pub mod guilds;
 pub mod json;
 pub mod names;
