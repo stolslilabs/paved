@@ -38,6 +38,10 @@ pub const INDEXED: &[&str] = &[
     "Claimed",
     "Collected",
     "Renamed",
+    // The estate (#1228, part 1): read by the Rust indexer only (`RUST_ONLY`).
+    "Founded",
+    "TownHallUpgraded",
+    "LayoutSlotBought",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,
@@ -80,9 +84,6 @@ pub const IGNORED: &[&str] = &[
     "AttackPlayed",
     "WiringSet",
     "NpcLevelSet",
-    "Founded",
-    "TownHallUpgraded",
-    "LayoutSlotBought",
     "ChestGranted",
     "ChestDropped",
     "ChestOpened",
