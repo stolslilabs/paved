@@ -1,5 +1,4 @@
-import { CHAT_MESSAGE_MAX, CHAT_WORLD_INTERVAL_S, WORLD_CONVERSATION, guildConversation, guildTag, privateConversation } from "@paved/game-core";
-import { labelledKeyPair, safetyCode } from "@paved/game-core/e2e";
+import { CHAT_MESSAGE_MAX, CHAT_WORLD_INTERVAL_S, WORLD_CONVERSATION, guildConversation, guildTag, playerKey, poseidon, privateConversation } from "@paved/game-core";
 import type { ChatConversationProps } from "../components/containers/chat-conversation";
 import type { ChatListProps } from "../components/containers/chat-list";
 import type { ChatMenuProps } from "../components/containers/chat-menu";
@@ -189,8 +188,15 @@ export const CHAT_BADGES = {
   stress: { guild: 999, private: 1_234 },
 } satisfies Record<string, ChatBadges>;
 
-/** The safety code of the connected player's key and `other`'s at `theirVersion`: game-core's, from the mock's labelled keys. */
-const codeWith = (other: string, theirVersion = 1): string => safetyCode(labelledKeyPair(CHAT_ME).publicKey, labelledKeyPair(other, theirVersion).publicKey);
+/**
+ * A safety code of the connected player and `other` at `theirVersion`, in the real code's form (20 digits in 4 groups of 5), its
+ * own for each pair and version. Drawn, not computed: a story loads no encryption (`data/encryption.ts`); the ledger's tests
+ * check the real one.
+ */
+const codeWith = (other: string, theirVersion = 1): string => {
+  const digits = (poseidon(BigInt(playerKey(CHAT_ME)), BigInt(playerKey(other)), BigInt(theirVersion)) % 10n ** 20n).toString().padStart(20, "0");
+  return digits.match(/\d{5}/g)!.join(" ");
+};
 
 const head = (conversation: ConversationSummary, over: Partial<ChatPageHead> = {}): ChatPageHead => ({
   conversation,

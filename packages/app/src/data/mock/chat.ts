@@ -10,6 +10,7 @@ import {
   chatBadge,
   chatPage,
   compareMessages,
+  epochDue,
   deleteRefusal,
   filterWords,
   guildConversation,
@@ -30,8 +31,10 @@ import {
   privateRefusal,
   privateStanding,
   reachesDirectly,
+  replayedEnvelopes,
   replyRefusal,
   reportRefusal,
+  reportReveal,
   sendRefusal,
   sortConversations,
   unreadMessages,
@@ -46,37 +49,9 @@ import {
   type PrivatePair,
   type PrivateSide,
 } from "@paved/game-core";
-import {
-  bytesToHex,
-  checkCommitment,
-  conversationKey,
-  epochDue,
-  guildMessageKey,
-  hexToBytes,
-  isLegacyEpoch,
-  labelledKeyPair,
-  legacyConversationKey,
-  makeEpoch,
-  newKeyPair,
-  open,
-  openEpoch,
-  openLegacy,
-  openLegacyEpoch,
-  privateVersions,
-  publicOf,
-  replayedEnvelopes,
-  reportReveal,
-  rewrapEpoch,
-  safetyCode,
-  seal,
-  type EpochMember,
-  type EpochRecord,
-  type Envelope,
-  type LegacyEpochRecord,
-  type MessagingKeyPair,
-  type PublicMessagingKey,
-} from "@paved/game-core/e2e";
+import { bytesToHex, encryption, hexToBytes, type Envelope, type EpochMember, type EpochRecord, type MessagingKeyPair, type PublicMessagingKey } from "../encryption";
 import { ChatRefusedError, type ChatAuthor, type ChatEncryption, type ChatMessage, type ChatReplyTarget, type ChatOverview, type ChatPage, type ChatPageHead, type ChatWriteRefusal, type ConversationSummary, type GuildAnnouncement, type GuildLogEntry, type PublicProfile } from "../social-source";
+import { legacyChat, type LegacyEpochRecord } from "./chat-legacy";
 import { CHAT_FILTER_WORDS, GUILD_LINES, REPLY_LINES, REQUEST_LINES, WORLD_LINES } from "./chat-lines";
 import { community, communityMember } from "./community";
 import type { GuildPeople, GuildWorld, StoredGuild, StoredLogEntry } from "./guilds";
@@ -95,15 +70,16 @@ import type { GuildPeople, GuildWorld, StoredGuild, StoredLogEntry } from "./gui
 // - a stranger of the community sends a request `MOCK_REQUEST_S` after the player's first visit to the Chat tab, so that the
 //   flow can be tried.
 //
-// End-to-end encryption (#997, game-core's `social/e2e.ts`): the private and guild messages are stored sealed, never as text,
+// End-to-end encryption (#997, the services' `protocol` crate through `../encryption.ts`, #1221): the private and guild messages are stored sealed, never as text,
 // and opened on each read with the reader's keys; the World stays public. Each player has a messaging key (X25519, with a
 // version): a device player's is made the first time the chat meets them on this device and kept in the ledger's state, as the
 // account's key is; a community player's is derived from their ID (`labelledKeyPair`), so that every device agrees, as the mock
 // plays their part. The directory serves each player's latest public key. A guild's messages are sealed with its epoch's key,
 // wrapped for each member; a new epoch starts as soon as its members change (a joining, a kick, a leave) or one changes key,
 // so that a departed member cannot open what follows, and a joiner reads from their joining on. A report reveals the reported
-// message and the 5 before it, each commitment checked as a moderator will. The encryption's code (`@paved/game-core/e2e`) is
-// a chunk of its own beside the mock's, fetched with it, never in the home's first load (`vite.config.ts`).
+// message and the 5 before it, each commitment checked as a moderator will. The encryption's code is a chunk of its own with
+// its WebAssembly, loaded by the ledger before the chat's first read or write (`chatReady`): after the first paint, never in the
+// first load of `/` (the home's chat badge reads the chat, so the home loads it then).
 
 /** A community player answers a private message this long after it at the earliest, and up to 5 seconds later. */
 export const MOCK_REPLY_MIN_S = 3;
@@ -227,7 +203,7 @@ export interface StoredChatV1 extends Omit<StoredChat, "version" | "messages" | 
 
 /**
  * The chat as version 2 stored it: sealed with the scheme of before #1220 (`legacyConversationKey`, `openLegacy`). Opened and
- * sealed again in place on load (`settleChat`).
+ * sealed again in place on load (`settleChat`), with the scheme's code loaded for it alone (`chat-legacy.ts`).
  */
 export type StoredChatV2 = Omit<StoredChat, "version" | "epochs"> & { version: 2; epochs: Record<ConversationId, (EpochRecord | LegacyEpochRecord)[]> };
 
@@ -307,7 +283,7 @@ const epochKeys = new Map<string, Uint8Array | null>();
 
 /** A community player's key pair of `version`, derived from their ID: every device agrees, as the mock plays their part. */
 const communityPair = (player: string, version: number): MessagingKeyPair =>
-  cached(communityPairs, `${player}|${version}`, () => labelledKeyPair(`paved-mock-community|${player}`, version));
+  cached(communityPairs, `${player}|${version}`, () => encryption().labelledKeyPair(`paved-mock-community|${player}`, version));
 
 const storedPair = (s: StoredKeyPair): MessagingKeyPair =>
   cached(storedPairs, s.secretKey, () => ({ version: s.version, secretKey: hexToBytes(s.secretKey), publicKey: hexToBytes(s.publicKey) }));
@@ -324,14 +300,14 @@ const pairAt = (chat: StoredChat, w: ChatWorld, player: string, version: number)
 /** The directory: a player's latest public key and its version, or null (a device player the chat has not met yet). */
 export function directoryOf(chat: StoredChat, w: ChatWorld, player: string): PublicMessagingKey | null {
   const latest = ringOf(chat, w, player).at(-1);
-  return latest ? publicOf(latest) : null;
+  return latest ? encryption().publicOf(latest) : null;
 }
 
 /** Makes a device player's key the first time the chat meets them (their first connect, on the mock's device); true if made. */
 function ensureKey(chat: StoredChat, w: ChatWorld, player: string): boolean {
   const k = key(player);
   if (isCommunity(k) || (chat.keys[k]?.length ?? 0) > 0) return false;
-  const pair = newKeyPair(1);
+  const pair = encryption().newKeyPair(1);
   chat.keys[k] = [{ version: 1, secretKey: bytesToHex(pair.secretKey), publicKey: bytesToHex(pair.publicKey), at: w.now }];
   return true;
 }
@@ -347,7 +323,7 @@ function privateKeyFor(chat: StoredChat, w: ChatWorld, id: ConversationId, viewe
   if (!mine || !theirs) return null;
   return cached(conversationKeys, `${id}|${me}|${bytesToHex(mine.publicKey)}|${bytesToHex(theirs.publicKey)}`, () => {
     try {
-      return conversationKey(id, me, mine, publicOf(theirs));
+      return encryption().conversationKey(id, me, mine, encryption().publicOf(theirs));
     } catch {
       return null;
     }
@@ -362,7 +338,7 @@ function epochKeyFor(chat: StoredChat, w: ChatWorld, record: EpochRecord, viewer
   // Cached by the reader's key pair as well as the whole wrap and the key's commitment: a key the device no longer holds, a
   // changed wrap or a changed commitment opens nothing, warm or cold.
   const id = `${record.conversation}|${record.epoch}|${key(viewer)}|${wrap.enc}|${wrap.ciphertext}|${record.keyCommitment}|${bytesToHex(mine.publicKey)}`;
-  return cached(epochKeys, id, () => openEpoch(record, viewer, [mine]));
+  return cached(epochKeys, id, () => encryption().openEpoch(record, viewer, [mine]));
 }
 
 /** The members of a guild as its epoch covers them, each with their latest key (a device member's made if need be). */
@@ -402,7 +378,7 @@ function settleEpochs(chat: StoredChat, w: ChatWorld): boolean {
       const joiner = latest ? joiners.find((p) => !covered.has(p)) : undefined;
       const creator = joiner ?? [...roster].sort((a, b) => (rank.get(b) ?? -1) - (rank.get(a) ?? -1) || (a < b ? -1 : 1))[0]!;
       const members = roster.map((p) => ({ player: p, key: keyFor(chat, w, p) }));
-      chat.epochs[id] = [...list, makeEpoch({ conversation: id, epoch: (latest?.epoch ?? 0) + 1, creator, at, members }).record];
+      chat.epochs[id] = [...list, encryption().makeEpoch({ conversation: id, epoch: (latest?.epoch ?? 0) + 1, creator, at, members }).record];
       changed = true;
     };
     // Each change of the roster since the latest epoch, in order.
@@ -456,15 +432,15 @@ function sealIn(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Conversat
     const other = otherPlayer(id, sender)!;
     ensureKey(chat, w, sender);
     ensureKey(chat, w, other);
-    const versions = privateVersions(id, sender, directoryOf(chat, w, sender)!.version, directoryOf(chat, w, other)!.version);
+    const versions = encryption().privateVersions(id, sender, directoryOf(chat, w, sender)!.version, directoryOf(chat, w, other)!.version);
     const k = privateKeyFor(chat, w, id, sender, versions);
     if (!k) throw new Error("mock chat: no conversation key");
-    return seal(k, { conversation: id, sender: key(sender), versions, at, counter, ...reply }, text);
+    return encryption().seal(k, { conversation: id, sender: key(sender), versions, at, counter, ...reply }, text);
   }
   const latest = chat.epochs[id]?.at(-1);
   const epochKey = latest && (epochKeyFor(chat, w, latest, sender) ?? epochKeyOfAny(chat, w, latest));
   if (!latest || !epochKey) throw new Error("mock chat: no epoch to seal with");
-  return seal(guildMessageKey(epochKey, id, latest.epoch), { conversation: id, sender: key(sender), epoch: latest.epoch, at, counter, ...reply }, text);
+  return encryption().seal(encryption().guildMessageKey(epochKey, id, latest.epoch), { conversation: id, sender: key(sender), epoch: latest.epoch, at, counter, ...reply }, text);
 }
 
 /** Opens a sealed message of `author` in `id` with `viewer`'s keys, or null: a key they do not hold, or a mismatch. */
@@ -476,9 +452,9 @@ function openFor(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Conversa
   if (c.kind === "guild" && "epoch" in h) {
     const record = chat.epochs[id]?.find((e) => e.epoch === h.epoch);
     const epochKey = record ? epochKeyFor(chat, w, record, viewer) : null;
-    k = epochKey ? guildMessageKey(epochKey, id, h.epoch) : null;
+    k = epochKey ? encryption().guildMessageKey(epochKey, id, h.epoch) : null;
   }
-  return k ? open(k, sealed) : null;
+  return k ? encryption().open(k, sealed) : null;
 }
 
 /** Version 1's chat, sealed in place (#997, point 5): its keys made, its guilds' first epochs, its texts sealed, its reports kept. */
@@ -497,7 +473,7 @@ function upgradeChat(old: StoredChatV1, w: ChatWorld): StoredChat {
       // A guild with no member on this device, or none left: no one here reads it, so its texts are not kept.
       const g = w.guilds.guilds.find((x) => x.id === c.guild);
       if (!g || g.members.length === 0) continue;
-      next.epochs[id] = [makeEpoch({ conversation: id, epoch: 1, creator: g.members[0]!.address, at: w.now, members: epochMembers(next, w, g) }).record];
+      next.epochs[id] = [encryption().makeEpoch({ conversation: id, epoch: 1, creator: g.members[0]!.address, at: w.now, members: epochMembers(next, w, g) }).record];
     }
     next.messages[id] = list.map((m) => ({ id: m.id, author: m.author, at: m.at, deleted: m.deleted, sealed: sealIn(next, w, id, c, m.author, m.deleted ? "" : m.text, m.at) }));
   }
@@ -515,9 +491,9 @@ function rewrapEpochs(old: StoredChatV3, w: ChatWorld): StoredChat {
   const epochs: StoredChat["epochs"] = {};
   for (const [id, list] of Object.entries(next.epochs)) {
     epochs[id] = list.map((record) => {
-      if (!isLegacyEpoch(record)) return record;
-      const key = record.members.map((p) => openLegacyEpoch(record, p, ringOf(next, w, p))).find((k) => k !== null);
-      return key ? rewrapEpoch(record, key) : { ...record, wraps: {}, keyCommitment: "" };
+      if (!legacyChat().isLegacyEpoch(record)) return record;
+      const key = record.members.map((p) => legacyChat().openLegacyEpoch(record, p, ringOf(next, w, p))).find((k) => k !== null);
+      return key ? legacyChat().rewrapEpoch(record, key) : { ...record, wraps: {}, keyCommitment: "" };
     });
   }
   return { ...next, version: 4, epochs };
@@ -536,12 +512,12 @@ function resealChat(old: StoredChatV2, w: ChatWorld): StoredChat {
       const mine = pairAt(next, w, first, h.versions[0]);
       const theirs = pairAt(next, w, second, h.versions[1]);
       const now = privateKeyFor(next, w, id, first, h.versions);
-      return mine && theirs && now ? [legacyConversationKey(id, first, mine, publicOf(theirs)), now] : null;
+      return mine && theirs && now ? [legacyChat().legacyConversationKey(id, first, mine, encryption().publicOf(theirs)), now] : null;
     }
     const record = c.kind === "guild" && "epoch" in h ? next.epochs[id]?.find((e) => e.epoch === h.epoch) : undefined;
     const epochKey = record && epochKeyOfAny(next, w, record);
     if (!epochKey || !("epoch" in h)) return null;
-    const k = guildMessageKey(epochKey, id, h.epoch);
+    const k = encryption().guildMessageKey(epochKey, id, h.epoch);
     return [k, k];
   };
   for (const [id, list] of Object.entries(next.messages)) {
@@ -551,8 +527,8 @@ function resealChat(old: StoredChatV2, w: ChatWorld): StoredChat {
       if (!m.sealed) return m;
       try {
         const keys = keysOf(id, c, m.sealed.header);
-        const opened = keys && openLegacy(keys[0], m.sealed);
-        return keys && opened ? { ...m, sealed: seal(keys[1], m.sealed.header, opened.text) } : m;
+        const opened = keys && legacyChat().openLegacy(keys[0], m.sealed);
+        return keys && opened ? { ...m, sealed: encryption().seal(keys[1], m.sealed.header, opened.text) } : m;
       } catch {
         return m;
       }
@@ -1048,7 +1024,7 @@ function encryptionOf(chat: StoredChat, w: ChatWorld, id: ConversationId, c: Con
   const first = chat.messages[id]?.[0]?.at;
   return {
     mode: "private",
-    safetyCode: mine && theirs ? safetyCode(mine.publicKey, theirs.publicKey) : null,
+    safetyCode: mine && theirs ? encryption().safetyCode(mine.publicKey, theirs.publicKey) : null,
     keyChanges: first === undefined ? [] : chat.keyChanges.filter((k) => k.player === key(other) && k.at >= first).map(({ at, version }) => ({ at, version })),
     joinedAt: null,
   };
@@ -1187,7 +1163,7 @@ export function deleteIn({ chat, w, player }: ChatWrite, id: ConversationId, mes
 function revealOf(w: ChatWorld, id: ConversationId, l: Line): RevealedMessage {
   if (!l.sealed || !l.opened) return { id: l.id, author: l.author, at: l.at, text: l.text, frankingKey: null, commitment: null, checked: null };
   const { text, frankingKey } = l.opened;
-  const checked = checkCommitment({ text, frankingKey, conversation: id, sender: l.author, at: l.sealed.header.at }, l.sealed.commitment);
+  const checked = encryption().checkCommitment({ text, frankingKey, conversation: id, sender: l.author, at: l.sealed.header.at }, l.sealed.commitment);
   return { id: l.id, author: l.author, at: l.at, text, frankingKey, commitment: l.sealed.commitment, checked };
 }
 
@@ -1241,7 +1217,7 @@ export function rotateKeysIn({ chat, w, player }: ChatWrite): void {
   const version = (directoryOf(chat, w, k)?.version ?? 0) + 1;
   if (isCommunity(k)) chat.rotations[k] = version;
   else {
-    const pair = newKeyPair(version);
+    const pair = encryption().newKeyPair(version);
     chat.keys[k] = [...(chat.keys[k] ?? []), { version, secretKey: bytesToHex(pair.secretKey), publicKey: bytesToHex(pair.publicKey), at: w.now }];
   }
   chat.keyChanges.push({ player: k, version, at: w.now });

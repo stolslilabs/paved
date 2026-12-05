@@ -182,6 +182,8 @@ import { playerPlace, rankPlayers, type GuildDraft, type GuildSettings } from "@
 import { townHallLevelAt, townHallRefusal, townHallSlots } from "@paved/game-core";
 import type { TownHallWrites, UpgradeTownHallRequest } from "../free-village-base";
 import * as guilds from "./guilds";
+import { loadEncryption } from "../encryption";
+import { loadLegacyChat } from "./chat-legacy";
 import * as chat from "./chat";
 import type { ChatEvent, ChatSource } from "../social-source";
 import type { ConversationId, TutorialCounts, TutorialTask } from "@paved/game-core";
@@ -540,6 +542,8 @@ interface ChatSubscriber {
   since: number;
   heard: Set<string>;
   timer: ReturnType<typeof setTimeout> | null;
+  /** Its first load of the encryption failed: woken by the next one that succeeds (`chatReady`). */
+  dormant?: boolean;
 }
 
 const fresh = (): StoredState => ({ version: 1, players: {}, vault: { assets: MOCK_VAULT.assets.toString(), supply: MOCK_VAULT.supply.toString() }, transactions: 0 });
@@ -1907,9 +1911,21 @@ export class MockLedger {
     return read(settled.chat, w);
   }
 
+  /**
+   * What the chat's code needs before a read or a write settles it: the encryption (`loadEncryption`, once), and the scheme of
+   * before #1220 when the stored chat is of version 2 or 3, to seal its history again (`chat-legacy.ts`).
+   */
+  private async chatReady(): Promise<void> {
+    this.sync();
+    const version = (this.state.chat as { version?: number } | undefined)?.version;
+    await Promise.all([loadEncryption(), version === 2 || version === 3 ? loadLegacyChat() : null]);
+    // A subscriber whose own load failed has no timer: the load is in now, so it hears what comes again.
+    for (const sub of this.chatSubscribers) if (sub.dormant) this.wakeChat(sub);
+  }
+
   /** One chat write under the lock: the chat settled, the change applied and stored, or, refused, left as it was. */
   private async chatWrite<T>(player: string, change: (write: chat.ChatWrite) => T): Promise<T> {
-    await sleep(this.latency);
+    await Promise.all([sleep(this.latency), this.chatReady()]);
     return this.lock(() => {
       this.sync();
       const w = this.chatWorld(this.second());
@@ -1962,6 +1978,7 @@ export class MockLedger {
   /** Sets a subscriber's timer to the next line due for it (`nextDue`): no polling, one timer to what comes next. */
   private wakeChat(sub: ChatSubscriber): void {
     if (!this.chatSubscribers.has(sub)) return;
+    sub.dormant = false;
     const due = this.chatRead(sub.player, (stored, w) => chat.nextDue(stored, w, sub.player, sub.conversation));
     if (due === null) return;
     sub.timer = setTimeout(
@@ -1977,16 +1994,26 @@ export class MockLedger {
 
   /**
    * The chat source of the ledger (#955): every read and write of `ChatSource`, on game-core's rules (`chat.ts`), sealed end
-   * to end (#997); and `rotateKeys`, the mock's own, for the tests and the stories (no page calls it).
+   * to end (#997); and `rotateKeys`, the mock's own, for the tests and the stories (no page calls it). Each read and write
+   * loads the encryption first (`chatReady`): the chat's first call fetches its chunk.
    */
   chatSource(): MockChatSource {
+    const read = async <T>(player: string, run: (stored: chat.StoredChat, w: chat.ChatWorld) => T): Promise<T> => {
+      await this.chatReady();
+      return this.chatRead(player, run);
+    };
     return {
-      overview: async (player) => this.chatRead(player, (stored, w) => chat.overviewOf(stored, w, player)),
-      conversation: async (player, id, before = null) => this.chatRead(player, (stored, w) => chat.pageOf(stored, w, player, id, before)),
+      overview: (player) => read(player, (stored, w) => chat.overviewOf(stored, w, player)),
+      conversation: (player, id, before = null) => read(player, (stored, w) => chat.pageOf(stored, w, player, id, before)),
       subscribe: (player, conversation, listener) => {
         const sub: ChatSubscriber = { player: addressKey(player), conversation, listener, since: this.second(), heard: new Set(), timer: null };
         this.chatSubscribers.add(sub);
-        this.wakeChat(sub);
+        // Its timer once the encryption is in: what it hears is read sealed. A load that fails leaves it dormant, woken by the
+        // next load that succeeds (`chatReady`: a read, a write).
+        this.chatReady().then(
+          () => this.wakeChat(sub),
+          () => (sub.dormant = true),
+        );
         return () => {
           if (sub.timer) clearTimeout(sub.timer);
           this.chatSubscribers.delete(sub);
@@ -2004,7 +2031,7 @@ export class MockLedger {
       report: (player, id, message, reason) => this.chatWrite(player, (write) => chat.reportIn(write, id, message, reason)),
       mute: (player, target) => this.chatWrite(player, (write) => chat.muteIn(write, target)),
       unmute: (player, target) => this.chatWrite(player, (write) => chat.unmuteIn(write, target)),
-      mutes: async (player) => this.chatRead(player, (stored, w) => chat.mutesOf(stored, w, player)),
+      mutes: (player) => read(player, (stored, w) => chat.mutesOf(stored, w, player)),
       answerRequest: (player, id, accept) => this.chatWrite(player, (write) => chat.answerRequestIn(write, id, accept)),
       markRead: (player, id) => this.chatWrite(player, (write) => chat.markReadIn(write, id)),
       seeNotice: (player) => this.chatWrite(player, (write) => chat.seeNoticeIn(write)),
@@ -2062,7 +2089,8 @@ export class MockLedger {
 
   /** One guild write under the lock: the world (and the Joust's weeks) settled, the change applied and stored, or, refused, left as it was. */
   private async guildWrite<T>(player: string, change: (w: guilds.GuildWrite) => T): Promise<T> {
-    await sleep(this.latency);
+    // A guild write settles the chat's epochs (below): the encryption first.
+    await Promise.all([sleep(this.latency), this.chatReady()]);
     return this.lock(() => {
       this.sync();
       const now = this.second();

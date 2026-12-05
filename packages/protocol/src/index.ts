@@ -10,6 +10,9 @@ import { playerKey } from "@paved/game-core";
 import type { Committed, Envelope, EnvelopeHeader, EpochMember, EpochRecord, KeyWrap, MessagingKeyPair, OpenedMessage, PublicMessagingKey, RandomBytes } from "@paved/game-core/e2e";
 import init, * as wasm from "../wasm/protocol.js";
 
+// The shapes, for a caller that types against this package alone (the app imports no `e2e.ts`).
+export type { Committed, Envelope, EnvelopeHeader, EpochMember, EpochRecord, KeyWrap, MessagingKeyPair, OpenedMessage, PublicMessagingKey, RandomBytes };
+
 const KEY = 32;
 const NONCE = 24;
 

@@ -1,6 +1,8 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { guildConversation, playerKey, privateConversation, type GuildDraft } from "@paved/game-core";
-import { checkCommitment, guildMessageKey, hexToBytes, keyPairOf, legacyConversationKey, openEpoch, publicOf, safetyCode, sealLegacy, wrapLegacyKey, type Envelope } from "@paved/game-core/e2e";
+import { checkCommitment, conversationKey, guildMessageKey, hexToBytes, keyPairOf, legacyConversationKey, open, openEpoch, publicOf, safetyCode, seal, sealLegacy, wrapLegacyKey, type Envelope } from "@paved/game-core/e2e";
 import { MOCK_REPLY_MIN_S, MOCK_REQUEST_S, type StoredChat, type StoredChatV1, type StoredChatV2, type StoredChatV3 } from "../src/data/mock/chat";
 import { REPLY_LINES, REQUEST_LINES } from "../src/data/mock/chat-lines";
 import { followBackDelay } from "../src/data/mock/follows";
@@ -667,4 +669,28 @@ it("safety codes agree with game-core's for the directory's keys", async () => {
   await chat.send(ME, id, "hi");
   const keys = stored().keys;
   expect((await chat.conversation(ME, id))!.encryption.safetyCode).toBe(safetyCode(hexToBytes(keys[ME]![0]!.publicKey), hexToBytes(keys[OTHER]![0]!.publicKey)));
+});
+
+it("seals what game-core's e2e.ts opens, and opens what it seals (#1221): the app's WebAssembly and the reference agree", async () => {
+  const { chat, store, clock, stored, restore, reopen } = world();
+  known(store, ME, OTHER);
+  const id = privateConversation(ME, OTHER);
+  clock.now += 1;
+  await chat.send(ME, id, "sealed by the crate");
+  const pair = (c: StoredChat, p: string) => keyPairOf(hexToBytes(c.keys[playerKey(p)]![0]!.secretKey), 1);
+  const keyOf = (c: StoredChat) => conversationKey(id, ME, pair(c, ME), publicOf(pair(c, OTHER)));
+  const first = stored().messages[id]![0]!.sealed!;
+  expect(open(keyOf(stored()), first)?.text).toBe("sealed by the crate");
+  restore((c) => {
+    c.messages[id] = c.messages[id]!.map((m) => ({ ...m, sealed: seal(keyOf(c), m.sealed!.header, "sealed by game-core") }));
+  });
+  expect((await messagesOf(reopen().chat as MockChatSource, OTHER, id)).map((m) => [m.text, m.unreadable])).toEqual([["sealed by game-core", false]]);
+});
+
+it("leaves game-core's e2e.ts to the tests and the chats stored before #1220: no other module of the app imports it (#1221)", () => {
+  const files = readdirSync(join(__dirname, "../src"), { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
+  const text = (f: string) => readFileSync(join(__dirname, "../src", f), "utf8");
+  expect(files.filter((f) => /["']@paved\/game-core\/e2e["']/.test(text(f)))).toEqual(["data/mock/chat-legacy.ts"]);
+  // There, by `import()` only (and types), never a module's static import: a chat of today never fetches it.
+  expect(text("data/mock/chat-legacy.ts").match(/^import .*@paved\/game-core\/e2e.*$/gm)).toEqual(['import type * as E2e from "@paved/game-core/e2e";']);
 });

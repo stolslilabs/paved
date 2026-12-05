@@ -13,6 +13,8 @@
  *   chunk of `/` (`firstLoad.route`), and every chunk those import statically.
  * - `css`: the stylesheets of `dist/assets`.
  * - `fontAwesome`: the three scripts of `dist/fontawesome/js` (the subset: the owner's whole files must stay out of `dist/`).
+ * - `encryption`: the chat's end-to-end encryption (#1221), `@paved/protocol`: its chunk `protocol-<hash>.js`, loaded with
+ *   `import()` and never in the first load of `/`, and its WebAssembly `protocol_bg-<hash>.wasm`.
  *
  * A mock build (#927) must also carry no starknet.js (`starknetInMock`): its chunks cannot fetch it, nor reach a node.
  */
@@ -25,7 +27,7 @@ import { dataSourceOf } from "../src/data/source-of.ts";
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const APP = join(HERE, "..");
 
-export const METRICS = ["entry", "largestRoute", "firstLoadJs", "css", "fontAwesome"] as const;
+export const METRICS = ["entry", "largestRoute", "firstLoadJs", "css", "fontAwesome", "encryption"] as const;
 export type Metric = (typeof METRICS)[number];
 export interface Size {
   raw: number;
@@ -83,11 +85,11 @@ export function measureDist(dist: string, firstLoadRoute: string): Sizes & { rou
   // A page's chunk is the one named for it that some chunk loads with `import()`: a module of the same name that is only
   // imported statically (`settings-*.js` twice) is a shared chunk, not the route.
   const dynamic = new Set(assets.filter((f) => f.endsWith(".js")).flatMap((f) => dynamicImports(readFileSync(join(dist, "assets", f), "utf8"))));
-  const chunk = (name: string) => {
+  const chunk = (name: string, what = "page") => {
     const hit = assets.filter((f) => new RegExp(`^${name}-[A-Za-z0-9_-]{8}\\.js$`).test(f) && dynamic.has(f));
     if (hit.length !== 1)
       throw new Error(
-        `the page "${name}" must have exactly one chunk ${name}-<hash>.js that is loaded with import(), found ${hit.length}${hit.length ? ` (${hit.join(", ")})` : ""}. ` +
+        `the ${what} "${name}" must have exactly one chunk ${name}-<hash>.js that is loaded with import(), found ${hit.length}${hit.length ? ` (${hit.join(", ")})` : ""}. ` +
           "The budget cannot measure a page it cannot find: fix the chunk, or the match in scripts/bundle-budget.ts.",
       );
     return `assets/${hit[0]}`;
@@ -105,6 +107,11 @@ export function measureDist(dist: string, firstLoadRoute: string): Sizes & { rou
   };
   for (const f of [entry, ...preloads, chunk(firstLoadRoute)]) visit(f);
 
+  const protocol = chunk("protocol", "encryption");
+  const wasm = assets.filter((f) => /^protocol_bg-[A-Za-z0-9_-]{8}\.wasm$/.test(f)).map((f) => `assets/${f}`);
+  if (files.has(protocol)) throw new Error(`the encryption's chunk ${protocol} is in the first load of /: it must be fetched with the chat only (src/data/encryption.ts)`);
+  if (wasm.length !== 1) throw new Error(`the encryption must have exactly one protocol_bg-<hash>.wasm, found ${wasm.length}`);
+
   const stylesheets = new Set([...css, ...assets.filter((f) => f.endsWith(".css")).map((f) => `assets/${f}`)]);
   const fa = existsSync(join(dist, "fontawesome/js")) ? readdirSync(join(dist, "fontawesome/js")).filter((f) => f.endsWith(".js")) : [];
   const biggest = Object.values(routes).reduce<Size>((a, b) => (b.raw > a.raw ? b : a), { raw: 0, gzip: 0 });
@@ -114,6 +121,7 @@ export function measureDist(dist: string, firstLoadRoute: string): Sizes & { rou
     firstLoadJs: sum([...files].map((f) => measure(join(dist, f)))),
     css: sum([...stylesheets].map((f) => measure(join(dist, f)))),
     fontAwesome: sum(fa.map((f) => measure(join(dist, "fontawesome/js", f)))),
+    encryption: sum([protocol, ...wasm].map((f) => measure(join(dist, f)))),
     routes,
     firstLoadFiles: [...files].sort(),
   };

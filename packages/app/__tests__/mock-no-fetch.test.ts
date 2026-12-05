@@ -62,9 +62,15 @@ function cutNetwork() {
     touched.push(`${kind} ${String(target)}`);
     throw new Error(`${kind}: no request on the mock`);
   };
+  // The one fetch a mock build makes: the chat's encryption, its WebAssembly from the app's own origin (#1221).
+  const ownFetch = globalThis.fetch;
+  const ownWasm = (input: unknown) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    return url.origin === location.origin && url.pathname.endsWith("/protocol_bg.wasm");
+  };
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: unknown) => refuse("fetch")(input)),
+    vi.fn(async (input: unknown) => (ownWasm(input) ? ownFetch(input as RequestInfo) : refuse("fetch")(input))),
   );
   vi.stubGlobal(
     "XMLHttpRequest",

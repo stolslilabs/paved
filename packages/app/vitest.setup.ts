@@ -1,9 +1,19 @@
 import "@testing-library/jest-dom/vitest";
+import { readFile } from "node:fs/promises";
 import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach } from "vitest";
 import { toast } from "sonner";
 import { queryClient } from "./src/lib/query-client";
 import { slow } from "./test-slow";
+
+// The encryption's WebAssembly (`@paved/protocol`, #1221): Vite gives it a URL of its dev server (`/@fs/<path>`), which the tests
+// do not run. Such a request is answered from the file, offline; any other goes to the real fetch.
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = new URL(input instanceof Request ? input.url : input, location.href);
+  if (!url.pathname.startsWith("/@fs/") || !url.pathname.endsWith(".wasm")) return realFetch(input, init);
+  return new Response(await readFile(decodeURIComponent(url.pathname.slice("/@fs".length))), { headers: { "content-type": "application/wasm" } });
+}) as typeof fetch;
 
 // Sonner keeps its toasts in a module store and replays the active ones to each `Toaster` that mounts: an error toast (no
 // timeout) left on screen by one test showed again in every later test of the file, its buttons slowing each `findByRole`
