@@ -74,6 +74,22 @@ fn held(db: &Connection, player: &str, plan: i64, head: i64) -> rusqlite::Result
         .query_row(params![player, plan, head, COUNT_MAX], |r| r.get(0))
 }
 
+/// The player's Cobbles at `head`: the last row of its ledger (claims, packs, skins, spends), 0 before any, and the
+/// Cobbles of the chests opened after it (credited by Account with no balance of their own).
+pub(crate) fn balance(db: &Connection, player: &str, head: i64) -> rusqlite::Result<i64> {
+    let sql = "WITH last AS (SELECT block, tx, idx, balance FROM (
+         SELECT block, tx, idx, balance FROM cobble_claims WHERE player_id = :p AND block <= :h
+         UNION ALL SELECT block, tx, idx, balance FROM pack_purchases WHERE player_id = :p AND block <= :h
+         UNION ALL SELECT block, tx, idx, balance FROM skin_purchases WHERE player_id = :p AND block <= :h
+         UNION ALL SELECT block, tx, idx, balance FROM cobble_spends WHERE player_id = :p AND block <= :h
+       ) ORDER BY block DESC, tx DESC, idx DESC LIMIT 1)
+       SELECT coalesce((SELECT balance FROM last), 0) + (SELECT coalesce(sum(cobbles), 0) FROM chests c
+         WHERE player_id = :p AND cobbles > 0 AND opened_block <= :h AND NOT EXISTS (SELECT 1 FROM last
+           WHERE (last.block, last.tx, last.idx) > (c.opened_block, c.opened_tx, c.opened_idx)))";
+    db.prepare_cached(sql)?
+        .query_row(rusqlite::named_params! {":p": player, ":h": head}, |r| r.get(0))
+}
+
 /// Applies a chest event (`apply::event`) after its checks; `pos` its block, transaction, index and time.
 pub(crate) fn apply(tx: &Transaction<'_>, f: &Fields, event: Indexed, pos: [i64; 4]) -> Result<()> {
     let [at, t, i, time] = pos;

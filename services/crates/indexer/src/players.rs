@@ -457,17 +457,7 @@ fn games(
 
 /// A player's cobbles and credits at `head`; zeros for a player with none.
 fn player_cobbles(db: &Connection, head: i64, player: &str) -> Result<String> {
-    let balance: Option<i64> = db
-        .prepare_cached(
-            "SELECT balance FROM (
-               SELECT block, tx, idx, balance FROM cobble_claims WHERE player_id = :p AND block <= :h
-               UNION ALL SELECT block, tx, idx, balance FROM pack_purchases WHERE player_id = :p AND block <= :h
-               UNION ALL SELECT block, tx, idx, balance FROM skin_purchases WHERE player_id = :p AND block <= :h
-               UNION ALL SELECT block, tx, idx, balance FROM cobble_spends WHERE player_id = :p AND block <= :h
-             ) ORDER BY block DESC, tx DESC, idx DESC LIMIT 1",
-        )?
-        .query_row(named_params! {":p": player, ":h": head}, |row| row.get(0))
-        .optional()?;
+    let balance = crate::chests::balance(db, player, head)?;
     let claimed = count(
         db,
         "SELECT count(*) FROM credit_claims WHERE player_id = ? AND block <= ?",
@@ -495,7 +485,7 @@ fn player_cobbles(db: &Connection, head: i64, player: &str) -> Result<String> {
         .optional()?;
     Ok(Obj::new()
         .str("player_id", player)
-        .raw("cobbles", balance.unwrap_or(0))
+        .raw("cobbles", balance)
         .raw("credits", claimed - spent)
         .raw("credits_claimed", claimed)
         .raw("credits_spent", spent)

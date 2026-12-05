@@ -48,23 +48,9 @@ fn claim_subject(kind: u64) -> &'static str {
     }
 }
 
-/// The player's running balance of cobbles: the last row of its ledger (claims, packs, skins, spends), 0 before any, and
-/// the Cobbles of the chests opened after it (#1228: credited with no balance of their own).
+/// The player's running balance of cobbles (`chests::balance`), 0 before any.
 fn cobble_balance(tx: &Transaction<'_>, player: &str) -> Result<i128> {
-    let sql = "WITH last AS (SELECT block, tx, idx, balance FROM (
-         SELECT block, tx, idx, balance FROM cobble_claims WHERE player_id = :p
-         UNION ALL SELECT block, tx, idx, balance FROM pack_purchases WHERE player_id = :p
-         UNION ALL SELECT block, tx, idx, balance FROM skin_purchases WHERE player_id = :p
-         UNION ALL SELECT block, tx, idx, balance FROM cobble_spends WHERE player_id = :p
-       ) ORDER BY block DESC, tx DESC, idx DESC LIMIT 1)
-       SELECT coalesce((SELECT balance FROM last), 0) + (SELECT coalesce(sum(cobbles), 0) FROM chests c
-         WHERE player_id = :p AND cobbles > 0 AND NOT EXISTS (SELECT 1 FROM last
-           WHERE (last.block, last.tx, last.idx) > (c.opened_block, c.opened_tx, c.opened_idx)))";
-    let found: Option<i64> = tx
-        .prepare_cached(sql)?
-        .query_row(named_params! { ":p": player }, |row| row.get(0))
-        .optional()?;
-    Ok(i128::from(found.unwrap_or(0)))
+    Ok(i128::from(crate::chests::balance(tx, player, i64::MAX)?))
 }
 
 /// The player's credits: the last row of its claims and spends, 0 before any.

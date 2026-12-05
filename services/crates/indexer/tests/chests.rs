@@ -87,6 +87,11 @@ async fn the_route_follows_the_chests_and_a_reorg_undoes_them() {
     assert_eq!(a, expected);
     let estate = answer(&indexer, &file, "estate", "");
     assert_eq!(estate["inventory"], json!([{"plan": 9, "count": 1}]));
+    assert_eq!(
+        answer(&indexer, &file, "cobbles", "")["cobbles"],
+        0,
+        "the chest's 10 Cobbles, spent"
+    );
     // The claim and the spend replaced by empty blocks: the rare chest is open again, the inventory empty.
     node.with(|n| n.reorg(2, vec![vec![], vec![]], false));
     indexer.settle().await.unwrap();
@@ -94,6 +99,11 @@ async fn the_route_follows_the_chests_and_a_reorg_undoes_them() {
     let open = json!({"rank": 2, "origin": 0, "plans": [7, 9], "cobbles": 10, "block": 2, "time": 1_000_002});
     assert_eq!((&a["open"], &a["claimed"]), (&open, &json!([])));
     assert_eq!(answer(&indexer, &file, "estate", "")["inventory"], json!([]));
+    assert_eq!(
+        answer(&indexer, &file, "cobbles", "")["cobbles"],
+        10,
+        "the opened chest's Cobbles"
+    );
 }
 
 /// The indexer halts on `blocks`, with a reason that holds `why` and the player.
