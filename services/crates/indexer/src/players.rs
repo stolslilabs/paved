@@ -170,6 +170,16 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
                 player,
             )
         }
+        (5, Some("shop"), _) => {
+            let player = player_id(a)?;
+            let day = day(&parameters(query, none, &["day"])?)?;
+            read(
+                move |db, head, player, now, _| {
+                    crate::shop::answer(db, head, player, day.map_or(now.div_euclid(DAY as i64), |d| d as i64))
+                },
+                player,
+            )
+        }
         (5, Some("referrals"), _) => {
             let player = player_id(a)?;
             parameters(query, none, none)?;

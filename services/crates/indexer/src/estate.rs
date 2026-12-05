@@ -3,7 +3,7 @@
 //! and opens a layout slot (`LayoutSlotBought`), each after a `CobblesSpent` of its price in its transaction. Only this
 //! indexer reads them (`RUST_ONLY`); their tables are `estate.sql`'s. The rules are `contracts/fixtures/estate.json`, never
 //! copied. Rows: `estates` 1 per player ever; `estate_upgrades` at most 11 per player ever; `inventory_adds` at most 8 per
-//! player at the founding (the chests and the shop add theirs in part 2).
+//! player at the founding (the chests and the shop add theirs: `chests.rs`, `shop.rs`).
 
 use std::sync::OnceLock;
 
@@ -63,6 +63,23 @@ fn state(db: &Connection, player: &str, head: i64) -> rusqlite::Result<Option<[i
     .optional()
 }
 
+/// Whether Account's `CobblesSpent` of `price` for `reason` (a short string) comes before the event at `pos` (block,
+/// transaction, index) in its transaction, not taken yet: no other paid event of the player (an estate upgrade, a shop
+/// purchase) lies between them, so one spend pays for one event. The spend's own check is the balance.
+pub(crate) fn paid(tx: &Transaction<'_>, id: &str, pos: [i64; 3], reason: &str, price: i64) -> Result<bool> {
+    let hex: String = reason.bytes().map(|b| format!("{b:02x}")).collect();
+    let [at, t, i] = pos;
+    let sql =
+        "SELECT 1 FROM cobble_spends s WHERE player_id = ?1 AND block = ?2 AND tx = ?3 AND idx < ?4 AND reason = ?5
+                 AND cobbles = ?6 AND NOT EXISTS (SELECT idx FROM estate_upgrades WHERE player_id = ?1 AND block = ?2
+                   AND tx = ?3 AND idx > s.idx AND idx < ?4 UNION ALL SELECT idx FROM shop_purchases
+                   WHERE player_id = ?1 AND block = ?2 AND tx = ?3 AND idx > s.idx AND idx < ?4)";
+    let found = tx
+        .prepare_cached(sql)?
+        .query_row(params![id, at, t, i, padded(&format!("0x{hex}")), price], |_| Ok(()));
+    Ok(found.optional()?.is_some())
+}
+
 /// Applies an estate event (`apply::event`) after its checks; `pos` its block, transaction, index and time.
 pub(crate) fn apply(tx: &Transaction<'_>, f: &Fields, event: Indexed, pos: [i64; 4]) -> Result<()> {
     let [at, t, i, time] = pos;
@@ -118,16 +135,7 @@ pub(crate) fn apply(tx: &Transaction<'_>, f: &Fields, event: Indexed, pos: [i64;
     let Some(price) = price.as_i64() else {
         return halt("no price in the rules".into());
     };
-    // Account's `CobblesSpent` of the price comes before it in its transaction; its own check is the balance.
-    let hex: String = reason.bytes().map(|b| format!("{b:02x}")).collect();
-    let paid = tx
-        .prepare_cached(
-            "SELECT 1 FROM cobble_spends WHERE player_id = ?1 AND block = ?2 AND tx = ?3 AND idx < ?4 AND reason = ?5
-               AND cobbles = ?6",
-        )?
-        .query_row(params![id, at, t, i, padded(&format!("0x{hex}")), price], |_| Ok(()))
-        .optional()?;
-    if paid.is_none() {
+    if !paid(tx, &id, [at, t, i], reason, price)? {
         return halt(format!("no CobblesSpent '{reason}' of {price} before it"));
     }
     tx.prepare_cached(

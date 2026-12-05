@@ -19,6 +19,7 @@ pub mod quests;
 pub mod ratelimit;
 pub mod routes;
 pub mod service;
+pub mod shop;
 pub mod store;
 
 use axum::{Router, http::header, response::IntoResponse, routing::get};

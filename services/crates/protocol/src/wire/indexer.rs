@@ -504,4 +504,17 @@ wire! {
         pub open: Option<OpenChest>,
         pub dropped: u64,
     }
+
+    /// A purchase of the daily shop: its offer's slot (0 to 2), the plan, its price in Cobbles, its block and time.
+    pub struct ShopPurchase { pub slot: u64, pub plan: u64, pub price: u64, pub block: u64, pub time: u64 }
+
+    /// `GET /v1/players/{id}/shop?day` (#1228, Rust indexer only): the player's purchases of `day` (today's by default) by
+    /// slot, and their bitmap `bought` (bit `i` slot `i`), at the served block.
+    pub struct PlayerShopAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub day: u64,
+        pub bought: u64,
+        pub purchases: Vec<ShopPurchase>,
+    }
 }
