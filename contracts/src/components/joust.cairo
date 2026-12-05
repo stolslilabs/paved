@@ -103,8 +103,8 @@ pub mod JoustComponent {
         WeekPacking, band_key, entry_key, places_of, ranks_of, team_key,
     };
     use paved::joust::rules::{
-        BANDS, BYE, BandDraw, GAMES, Place, Score, band_of, cobbles, draw_bands, opponent, outcome,
-        rank, rating_change, total_of,
+        BANDS, BYE, BandDraw, GAMES, Place, Score, band_of, cobbles, draw_bands, joust_times,
+        opponent, outcome, rank, rating_change, total_of,
     };
     use paved::ports::access::AccessPort;
     use paved::ports::draw::DrawPort;
@@ -298,8 +298,7 @@ pub mod JoustComponent {
             let calendar = get_dep_component!(@self, Calendar);
             let schedule = calendar.of_period(SCHEDULE_KIND, week);
             let start = calendar.starts_at(SCHEDULE_KIND, week);
-            let opens = start + Into::<u8, u64>::into(schedule.phase_day_1) * DAY_S;
-            let ends = start + schedule.period.into();
+            let (opens, ends) = joust_times(schedule, start);
             let now = get_block_timestamp();
             assert(now >= opens, errors::REGISTRATION_OPEN);
             // [Check] Not over: a week nobody paired in time never happened (`register`)

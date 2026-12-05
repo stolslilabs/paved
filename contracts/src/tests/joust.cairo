@@ -21,6 +21,7 @@ use paved::components::guild::{IGuildDispatcher, IGuildDispatcherTrait};
 use paved::components::joust::{
     IJoustDispatcher, IJoustDispatcherTrait, IJoustSafeDispatcher, IJoustSafeDispatcherTrait,
 };
+use paved::components::schedulable::{ISchedulableAdminDispatcher, ISchedulableAdminDispatcherTrait};
 use paved::guild::rules::OFFICER;
 use paved::joust::rules::{
     BANDS, BYE, BandDraw, DRAW, LOSS, Place, Score, WIN, band_of, cobbles, draw_bands, opponent,
@@ -32,7 +33,7 @@ use paved::ports::organiser::{
     IOrganiserSafeDispatcherTrait, pack_entry, pack_result,
 };
 use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait};
-use paved::schedule::clock::{DAY_S, FIRST_MONDAY_S, WEEK_S};
+use paved::schedule::clock::{DAY_S, FIRST_MONDAY_S, KIND_JOUST as SCHEDULE_JOUST, Schedule, WEEK_S};
 use paved::systems::guild::{IGuildWiringDispatcher, IGuildWiringDispatcherTrait};
 use paved::systems::trial::{
     ITrialDispatcher, ITrialDispatcherTrait, ITrialWiringDispatcher, ITrialWiringDispatcherTrait,
@@ -673,6 +674,54 @@ fn test_entry_refusals() {
     start_cheat_block_timestamp_global(week_start(WEEK + 1));
     start_cheat_caller_address(w.guild, TRIAL());
     expect(organiser.enter(member(0, 2), pack_entry(context(WEEK, 7), 9)), 'Joust: joust not open');
+}
+
+/// A calendar of a fortnight open 7 days, the joust from day 4: a game is refused once the window
+/// closes, and `Trial` is told the window's end, not the period's.
+#[test]
+#[feature("safe_dispatcher")]
+fn test_the_joust_ends_with_the_calendar_window() {
+    let w = world();
+    found(w, 0, 2);
+    // From week `WEEK + 1` (period `WEEK + 1` of the new calendar): 14 days, 7 open
+    let since = WEEK + 1;
+    let start = week_start(since);
+    let schedule = Schedule {
+        origin: start,
+        since,
+        period: 2 * WEEK_S,
+        window_days: 7,
+        phase_day_1: 4,
+        phase_day_2: 0,
+        phase_day_3: 0,
+        phase_day_4: 0,
+        every: 1,
+        phase_of_cycle: 0,
+    };
+    start_cheat_caller_address(w.guild, OWNER());
+    ISchedulableAdminDispatcher { contract_address: w.guild }
+        .set_schedule(SCHEDULE_JOUST, schedule);
+    stop_cheat_caller_address(w.guild);
+    start_cheat_block_timestamp_global(start + DAY_S);
+    assert_eq!(register(w, member(0, 0), 1), since);
+    start_cheat_block_timestamp_global(start + 4 * DAY_S + 10);
+    set_word(w, 'WORD');
+    pair(w, since);
+    assert_eq!(joust(w).joust_week(since).ends, start + 7 * DAY_S);
+    // Day 6: open, the game ends with the window
+    start_cheat_block_timestamp_global(start + 6 * DAY_S + 10);
+    assert_eq!(enter(w, member(0, 1), since, 6, 1), start + 7 * DAY_S);
+    record(w, member(0, 1), since, 6, 1, 100);
+    // Day 8: the window is closed, though the period goes on
+    start_cheat_block_timestamp_global(start + 8 * DAY_S + 10);
+    let organiser = IOrganiserSafeDispatcher { contract_address: w.guild };
+    start_cheat_caller_address(w.guild, TRIAL());
+    expect(
+        organiser.enter(member(0, 1), pack_entry(context(since, 8), 2)), 'Joust: joust not open',
+    );
+    stop_cheat_caller_address(w.guild);
+    // Settled once the window is over
+    assert_eq!(joust(w).settle(since, 1), BYE);
 }
 
 #[test]

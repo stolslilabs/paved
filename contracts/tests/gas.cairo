@@ -3939,7 +3939,7 @@ fn test_gas_guild_cancel_signed() {
 // The pairing's word is a stand-in's (`FixedVrfProvider`), the credit a stand-in's (`PurseMock`):
 // a figure is the Joust's own and one call. Measured on the Joust's modules built alone with this
 // file's Joust tests (test profile, snforge 0.64.0, 2026-12-05; the whole crate's test build does
-// not fit the build machine's memory rule): j1 1,396,781, j2 18,780,601, j3 1,169,478, j4
+// not fit the build machine's memory rule): j1 1,396,781, j2 18,787,571, j3 1,169,478, j4
 // 2,638,770, j5 1,858,290, j6 903,000; + 5 %, rounded up.
 pub const CEILING_JOUST_REGISTER: u128 = 1466621;
 pub const CEILING_JOUST_PAIR_32_BANDS: u128 = 19719632;

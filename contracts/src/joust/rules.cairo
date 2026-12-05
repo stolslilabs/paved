@@ -20,6 +20,7 @@
 
 use core::hash::HashStateTrait;
 use core::poseidon::PoseidonTrait;
+use paved::schedule::clock::{DAY_S, Schedule};
 use paved::tournament::rules::{position, shuffle};
 
 /// The games a member may play in a week; only their best counts (`JOUST_GAMES`).
@@ -38,6 +39,20 @@ pub const BANDS: u8 = 32;
 /// draw's too) (`JOUST_WIN_COBBLES`, `JOUST_LOSS_COBBLES`).
 pub const WIN_COBBLES: u32 = 50;
 pub const LOSS_COBBLES: u32 = 15;
+
+/// When a week's joust opens and ends, from the schedule that numbers the week and its first
+/// second: it opens at the calendar's phase 1 (`joustOpensAt`) and ends with the week's open window
+/// (`window_days`), or with the period when the window is the whole period (`joustEndsAt`). A
+/// game counts only when it ends before.
+pub fn joust_times(schedule: Schedule, start: u64) -> (u64, u64) {
+    let opens = start + Into::<u8, u64>::into(schedule.phase_day_1) * DAY_S;
+    let ends = if schedule.window_days == 0 {
+        start + schedule.period.into()
+    } else {
+        start + Into::<u8, u64>::into(schedule.window_days) * DAY_S
+    };
+    (opens, ends)
+}
 
 /// A joust's outcome for a guild: 0 not settled.
 pub const WIN: u8 = 1;
@@ -407,6 +422,16 @@ mod tests {
         BYE, BandDraw, DRAW, LOSS, Place, Score, WIN, band_of, draw_bands, index_at, inverse,
         opponent, outcome, rank, rating_change, total_of, win_change,
     };
+
+    #[test]
+    fn test_a_joust_ends_with_the_open_window() {
+        let weekly = paved::schedule::clock::default_of(paved::schedule::clock::KIND_JOUST);
+        assert_eq!(super::joust_times(weekly, 1_000), (1_000 + 4 * 86_400, 1_000 + 604_800));
+        let fortnight = paved::schedule::clock::Schedule {
+            period: 1_209_600, window_days: 7, ..weekly,
+        };
+        assert_eq!(super::joust_times(fortnight, 0), (4 * 86_400, 7 * 86_400));
+    }
 
     #[test]
     fn test_bands_are_clamped_hundreds() {

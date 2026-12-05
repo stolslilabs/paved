@@ -716,7 +716,7 @@ its games end. The Elo is integer: a table of 32 thresholds of the rating differ
   `Organiser` served to `Trial`.
 - **Calls** (the row "start a Joust or Tournament game; end one" of section 5, for the Joust): register 0, a start 1 and an end 1
   (`Trial` to `Guild`), settle 0, claim 1 (`Account`); the week's pairing is the VRF's only.
-- **Size**: `Guild` 59,106 CASM (72.2 %), against the map's estimate of 48,700 (section 5): under the 73,728 line, so the Joust
+- **Size**: `Guild` 59,152 CASM (72.2 %), against the map's estimate of 48,700 (section 5): under the 73,728 line, so the Joust
   stays in `Guild`.
 - **Gas**: `contracts/tests/gas.cairo` j1 to j6; each figure in `joust.md`, "Constant cost".
 
