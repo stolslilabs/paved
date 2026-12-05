@@ -14,6 +14,30 @@ anstyle 1.0.15
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-cli/anstyle.git
 
+anyhow 1.0.105
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/dtolnay/anyhow
+
+askama 0.16.1
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/askama-rs/askama
+
+askama_derive 0.16.1
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/askama-rs/askama
+
+askama_macros 0.16.1
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/askama-rs/askama
+
+askama_parser 0.16.1
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/askama-rs/askama
+
+async-trait 0.1.92
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/dtolnay/async-trait
+
 atomic-waker 1.1.2
   Licence: Apache-2.0 OR MIT
   Source:  https://github.com/smol-rs/atomic-waker
@@ -38,6 +62,10 @@ base64 0.23.1
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/marshallpierce/rust-base64
 
+basic-toml 0.1.10
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/dtolnay/basic-toml
+
 bitflags 2.13.2
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/bitflags/bitflags
@@ -57,6 +85,18 @@ bumpalo 3.20.4
 bytes 1.12.2
   Licence: MIT
   Source:  https://github.com/tokio-rs/bytes
+
+camino 1.2.6
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/camino-rs/camino
+
+cargo-platform 0.3.3
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-lang/cargo
+
+cargo_metadata 0.23.1
+  Licence: MIT
+  Source:  https://github.com/oli-obk/cargo_metadata
 
 cc 1.12.0
   Licence: MIT OR Apache-2.0
@@ -102,6 +142,10 @@ clap_lex 1.1.2
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/clap-rs/clap
 
+codespan-reporting 0.13.1
+  Licence: Apache-2.0
+  Source:  https://github.com/brendanzab/codespan
+
 core-foundation 0.10.1
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/servo/core-foundation-rs
@@ -142,6 +186,10 @@ displaydoc 0.2.7
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/yaahc/displaydoc
 
+equivalent 1.0.3
+  Licence: Apache-2.0 OR MIT
+  Source:  https://github.com/indexmap-rs/equivalent
+
 errno 0.3.15
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/lambda-fairy/rust-errno
@@ -153,6 +201,10 @@ fallible-iterator 0.3.0
 fallible-streaming-iterator 0.1.9
   Licence: MIT/Apache-2.0
   Source:  https://github.com/sfackler/fallible-streaming-iterator
+
+fastrand 2.5.0
+  Licence: Apache-2.0 OR MIT
+  Source:  https://github.com/smol-rs/fastrand
 
 fiat-crypto 0.3.0
   Licence: MIT OR Apache-2.0 OR BSD-1-Clause
@@ -169,6 +221,10 @@ foldhash 0.2.0
 form_urlencoded 1.2.3
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/servo/rust-url
+
+fs-err 3.3.2
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/andrewhickman/fs-err
 
 futures-channel 0.3.34
   Licence: MIT OR Apache-2.0
@@ -205,6 +261,14 @@ getrandom 0.3.4
 getrandom 0.4.3
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-random/getrandom
+
+glob 0.3.4
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/rust-lang/glob
+
+goblin 0.8.2
+  Licence: MIT
+  Source:  https://github.com/m4b/goblin
 
 hashbrown 0.17.2
   Licence: MIT OR Apache-2.0
@@ -294,6 +358,10 @@ idna_adapter 1.2.2
   Licence: Apache-2.0 OR MIT
   Source:  https://github.com/hsivonen/idna_adapter
 
+indexmap 2.14.2
+  Licence: Apache-2.0 OR MIT
+  Source:  https://github.com/indexmap-rs/indexmap
+
 inout 0.1.4
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/RustCrypto/utils
@@ -334,6 +402,10 @@ libsqlite3-sys 0.40.0
   Licence: MIT
   Source:  https://github.com/rusqlite/rusqlite
 
+linux-raw-sys 0.12.1
+  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  Source:  https://github.com/sunfishcode/linux-raw-sys
+
 litemap 0.8.3
   Licence: Unicode-3.0
   Source:  https://github.com/unicode-org/icu4x
@@ -358,9 +430,17 @@ mime 0.3.18
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/hyperium/mime
 
+minimal-lexical 0.2.1
+  Licence: MIT/Apache-2.0
+  Source:  https://github.com/Alexhuszagh/minimal-lexical
+
 mio 1.2.5
   Licence: MIT
   Source:  https://github.com/tokio-rs/mio
+
+nom 7.1.3
+  Licence: MIT
+  Source:  https://github.com/Geal/nom
 
 num-bigint 0.4.8
   Licence: MIT OR Apache-2.0
@@ -397,6 +477,10 @@ pin-project-lite 0.2.19
 pkg-config 0.3.34
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/rust-lang/pkg-config-rs
+
+plain 0.2.3
+  Licence: MIT/Apache-2.0
+  Source:  https://github.com/randomites/plain
 
 poly1305 0.8.0
   Licence: Apache-2.0 OR MIT
@@ -498,6 +582,10 @@ rustc_version 0.4.1
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/djc/rustc-version-rs
 
+rustix 1.1.6
+  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  Source:  https://github.com/bytecodealliance/rustix
+
 rustls 0.23.47
   Licence: Apache-2.0 OR ISC OR MIT
   Source:  https://github.com/rustls/rustls
@@ -525,6 +613,14 @@ ryu 1.0.23
 schannel 0.1.30
   Licence: MIT
   Source:  https://github.com/steffengy/schannel-rs
+
+scroll 0.12.0
+  Licence: MIT
+  Source:  https://github.com/m4b/scroll
+
+scroll_derive 0.12.1
+  Licence: MIT
+  Source:  https://github.com/m4b/scroll
 
 security-framework 3.7.0
   Licence: MIT OR Apache-2.0
@@ -558,6 +654,10 @@ serde_path_to_error 0.1.20
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/dtolnay/path-to-error
 
+serde_spanned 1.1.3
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/toml-rs/toml
+
 serde_urlencoded 0.7.1
   Licence: MIT/Apache-2.0
   Source:  https://github.com/nox/serde_urlencoded
@@ -586,6 +686,10 @@ signal-hook-registry 1.4.8
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/vorner/signal-hook
 
+siphasher 1.0.4
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/jedisct1/rust-siphash
+
 slab 0.4.12
   Licence: MIT
   Source:  https://github.com/tokio-rs/slab
@@ -593,6 +697,10 @@ slab 0.4.12
 smallvec 1.16.6
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/smallvec/smallvec
+
+smawk 0.3.3
+  Licence: MIT
+  Source:  https://github.com/mgeisler/smawk
 
 socket2 0.6.5
   Licence: MIT OR Apache-2.0
@@ -614,6 +722,14 @@ starknet-types-core 0.2.4
   Licence: MIT
   Source:  https://github.com/starknet-io/types-rs
 
+static_assertions 1.1.0
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/nvzqz/static-assertions-rs
+
+strsim 0.11.1
+  Licence: MIT
+  Source:  https://github.com/rapidfuzz/strsim-rs
+
 subtle 2.6.1
   Licence: BSD-3-Clause
   Source:  https://github.com/dalek-cryptography/subtle
@@ -634,9 +750,21 @@ synstructure 0.14.0
   Licence: MIT
   Source:  https://github.com/mystor/synstructure
 
+target-lexicon 0.13.6
+  Licence: Apache-2.0 WITH LLVM-exception
+  Source:  https://github.com/bytecodealliance/target-lexicon
+
+tempfile 3.27.0
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/Stebalien/tempfile
+
 termcolor 1.4.1
   Licence: Unlicense OR MIT
   Source:  https://github.com/BurntSushi/termcolor
+
+textwrap 0.16.4
+  Licence: MIT
+  Source:  https://github.com/mgeisler/textwrap
 
 thiserror 2.0.21
   Licence: MIT OR Apache-2.0
@@ -673,6 +801,22 @@ tokio-rustls 0.26.6
 tokio-tungstenite 0.29.0
   Licence: MIT
   Source:  https://github.com/snapview/tokio-tungstenite
+
+toml 1.2.3+spec-1.1.0
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/toml-rs/toml
+
+toml_datetime 1.1.3+spec-1.1.0
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/toml-rs/toml
+
+toml_parser 1.1.7+spec-1.1.0
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/toml-rs/toml
+
+toml_writer 1.2.0+spec-1.1.0
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/toml-rs/toml
 
 tower 0.5.3
   Licence: MIT
@@ -729,6 +873,46 @@ typenum 1.20.1
 unicode-ident 1.0.27
   Licence: (MIT OR Apache-2.0) AND Unicode-3.0
   Source:  https://github.com/dtolnay/unicode-ident
+
+unicode-width 0.2.3
+  Licence: MIT OR Apache-2.0
+  Source:  https://github.com/unicode-rs/unicode-width
+
+uniffi 0.33.0
+  Licence: MPL-2.0
+  Source:  https://github.com/mozilla/uniffi-rs
+
+uniffi_bindgen 0.33.0
+  Licence: MPL-2.0
+  Source:  https://github.com/mozilla/uniffi-rs
+
+uniffi_core 0.33.0
+  Licence: MPL-2.0
+  Source:  https://github.com/mozilla/uniffi-rs
+
+uniffi_internal_macros 0.33.0
+  Licence: MPL-2.0
+  Source:  https://github.com/mozilla/uniffi-rs
+
+uniffi_macros 0.33.0
+  Licence: MPL-2.0
+  Source:  https://github.com/mozilla/uniffi-rs
+
+uniffi_meta 0.33.0
+  Licence: MPL-2.0
+  Source:  https://github.com/mozilla/uniffi-rs
+
+uniffi_parse_rs 0.33.0
+  Licence: MPL-2.0
+  Source:  https://github.com/mozilla/uniffi-rs
+
+uniffi_pipeline 0.33.0
+  Licence: MPL-2.0
+  Source:  https://github.com/mozilla/uniffi-rs
+
+uniffi_udl 0.33.0
+  Licence: MPL-2.0
+  Source:  https://github.com/mozilla/uniffi-rs
 
 universal-hash 0.5.1
   Licence: MIT OR Apache-2.0
@@ -798,6 +982,10 @@ web-time 1.1.0
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/daxpedda/web-time
 
+weedle2 5.0.0
+  Licence: MIT
+  Source:  https://github.com/mozilla/uniffi-rs
+
 winapi-util 0.1.11
   Licence: Unlicense OR MIT
   Source:  https://github.com/BurntSushi/winapi-util
@@ -849,6 +1037,10 @@ windows_x86_64_gnullvm 0.52.6
 windows_x86_64_msvc 0.52.6
   Licence: MIT OR Apache-2.0
   Source:  https://github.com/microsoft/windows-rs
+
+winnow 1.0.5
+  Licence: MIT
+  Source:  https://github.com/winnow-rs/winnow
 
 wit-bindgen 0.57.1
   Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
