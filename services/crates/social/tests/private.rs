@@ -1,5 +1,6 @@
-//! The key directory and the private messages (#1234 parts 1 and 2): a binding is taken when its version rises; two
-//! clients (the `protocol` crate) exchange sealed messages, none kept in clear; each refusal has its code.
+//! The key directory and the private conversations (#1234 parts 1 to 3): a binding is taken when its version rises; two clients
+//! (the `protocol` crate) exchange sealed messages, none kept in clear; each refusal has its code; a stranger's first
+//! message waits as a request and a declined one refuses the next; friends talk directly; a year's retention.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -14,7 +15,9 @@ use base64::engine::general_purpose::STANDARD;
 use common::{START, Server, TempFile, Writer, chain_id, refused};
 use paved_protocol::e2e::{self, Header, KeyPair, Scope, Sealed};
 use paved_protocol::franking::sealed_hash;
-use paved_protocol::wire::chat::{ChatBody, ChatRow, KeyBinding, KeyBindings, SealedEnvelope, SealedPost};
+use paved_protocol::wire::chat::{
+    ChatBody, ChatRow, ConversationPage, KeyBinding, KeyBindings, PrivateStanding, SealedEnvelope, SealedPost,
+};
 use paved_protocol::wire::social::ErrorCode;
 use paved_protocol::{Felt, Message, MessagingKey, TypedMessage, U256};
 
@@ -114,6 +117,18 @@ fn send(server: &Server, from: &Writer, envelope: SealedEnvelope) -> (u16, Strin
     server.send("POST", &path, Some(&from.token), &body)
 }
 
+fn page(server: &Server, me: &Writer, other: &Writer) -> ConversationPage {
+    let path = format!("/v1/conversations/{}", conversation(me, other));
+    let (status, body) = server.request("GET", &path, Some(&me.token));
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+fn answer(server: &Server, me: &Writer, other: &Writer, accept: bool) -> (u16, String) {
+    let path = format!("/v1/conversations/{}/answer", conversation(me, other));
+    server.send("POST", &path, Some(&me.token), &format!(r#"{{"accept":{accept}}}"#))
+}
+
 #[test]
 fn the_directory_takes_a_rising_version_or_the_same_key_signed_again() {
     let file = TempFile::new("keys");
@@ -172,7 +187,7 @@ fn the_directory_takes_a_rising_version_or_the_same_key_signed_again() {
 }
 
 #[test]
-fn two_clients_exchange_sealed_messages_no_text_is_kept_and_each_refusal_has_its_code() {
+fn two_clients_talk_in_private_a_strangers_message_waits_as_a_request_and_no_text_is_kept() {
     let file = TempFile::new("private");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     let (mut alice, mut bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
@@ -189,8 +204,13 @@ fn two_clients_exchange_sealed_messages_no_text_is_kept_and_each_refusal_has_its
     assert_eq!(status, 200, "{body}");
     let row: ChatRow = serde_json::from_str(&body).unwrap();
 
-    // Bob opens what the service kept, with his key and Alice's from the directory.
-    let Some(ChatBody::Sealed { envelope }) = &row.body else {
+    let theirs = page(&server, &bob, &alice);
+    assert_eq!(
+        (theirs.standing, theirs.awaits_reply),
+        (Some(PrivateStanding::Request), false)
+    );
+    assert_eq!(theirs.messages, [row]);
+    let Some(ChatBody::Sealed { envelope }) = &theirs.messages[0].body else {
         panic!("sealed")
     };
     let m = &envelope.message;
@@ -205,6 +225,11 @@ fn two_clients_exchange_sealed_messages_no_text_is_kept_and_each_refusal_has_its
         e2e::open(&key, &header, &sealed).unwrap().text,
         "hello bob",
         "bob opens it"
+    );
+    let mine = page(&server, &alice, &bob);
+    assert_eq!(
+        (mine.standing, mine.awaits_reply, mine.next_send_at),
+        (Some(PrivateStanding::Open), true, START + 2)
     );
 
     // The refusals, each with its code.
@@ -235,8 +260,14 @@ fn two_clients_exchange_sealed_messages_no_text_is_kept_and_each_refusal_has_its
         "a stale counter"
     );
 
+    assert_eq!(answer(&server, &alice, &bob, false).0, 422, "not a request for alice");
+    assert_eq!(answer(&server, &bob, &alice, false).0, 204);
+    assert_eq!(page(&server, &bob, &alice).standing, Some(PrivateStanding::Declined));
+    let next = seal(&mut alice, &bob, (&ka, &kb), "please", START + 2);
+    assert_eq!(refused(send(&server, &alice, next)), (422, ErrorCode::Declined));
     let reply = seal(&mut bob, &alice, (&kb, &ka), "fine", START + 2);
-    assert_eq!(send(&server, &bob, reply).0, 200);
+    assert_eq!(send(&server, &bob, reply).0, 200, "writing clears the decline");
+    assert_eq!(page(&server, &bob, &alice).standing, Some(PrivateStanding::Open));
     let next = seal(&mut alice, &bob, (&ka, &kb), "thanks", START + 2);
     assert_eq!(send(&server, &alice, next).0, 200);
 
@@ -267,31 +298,49 @@ fn two_clients_exchange_sealed_messages_no_text_is_kept_and_each_refusal_has_its
             "{text} kept in clear"
         );
     }
+
+    server.at(START + 365 * 86_400 + 2);
+    bob.token = server.session(bob.account, bob.key);
+    assert!(page(&server, &bob, &alice).messages.is_empty(), "kept a year");
 }
 
 #[test]
-fn a_block_refuses_either_way_and_a_conversation_is_its_two_players() {
-    let file = TempFile::new("private-blocks");
+fn friends_talk_directly_and_a_block_refuses_either_way() {
+    let file = TempFile::new("private-friends");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
-    let (mut alice, mut bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
+    let (mut alice, bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
     let (ka, kb) = (
         KeyPair::labelled("alice", 1).unwrap(),
         KeyPair::labelled("bob", 1).unwrap(),
     );
     assert_eq!((publish(&server, &alice, &ka), publish(&server, &bob, &kb)), (204, 204));
-    let message = seal(&mut alice, &bob, (&ka, &kb), "hi", START);
-    assert_eq!(send(&server, &alice, message.clone()).0, 200);
-    let other = format!("/v1/conversations/dm:0x1:{}", e2e::player_key(bob.account));
-    let body = serde_json::to_string(&SealedPost { envelope: message }).unwrap();
-    let elsewhere = refused(server.send("POST", &other, Some(&alice.token), &body));
-    assert_eq!(elsewhere.1, ErrorCode::NotFound, "not alice's conversation");
-
     let (a, b) = (format!("0x{:064x}", alice.account), format!("0x{:064x}", bob.account));
     let db = rusqlite::Connection::open(&file.0).unwrap();
+    let follow = "INSERT INTO follows (follower, followed, at, signature_r, signature_s) VALUES (?1, ?2, 0, '0x1', '0x1'), (?2, ?1, 0, '0x1', '0x1')";
+    db.execute(follow, [&a, &b]).unwrap();
+    assert_eq!(page(&server, &bob, &alice).standing, Some(PrivateStanding::Open));
+    let message = seal(&mut alice, &bob, (&ka, &kb), "hi friend", START);
+    assert_eq!(send(&server, &alice, message).0, 200);
+    let theirs = page(&server, &bob, &alice);
+    assert_eq!(
+        (theirs.standing, theirs.messages.len()),
+        (Some(PrivateStanding::Open), 1)
+    );
+    assert!(!page(&server, &alice, &bob).awaits_reply);
+    assert_eq!(answer(&server, &bob, &alice, true).0, 422, "no request between friends");
+
     db.execute("INSERT INTO blocks VALUES (?1, ?2, 0)", [&b, &a]).unwrap();
     server.at(START + 2);
     let message = seal(&mut alice, &bob, (&ka, &kb), "hi?", START + 2);
     assert_eq!(refused(send(&server, &alice, message)).1, ErrorCode::Blocked);
-    let reply = seal(&mut bob, &alice, (&kb, &ka), "hi", START + 2);
-    assert_eq!(refused(send(&server, &bob, reply)).1, ErrorCode::Blocking);
+    let theirs = page(&server, &bob, &alice);
+    assert_eq!(
+        (theirs.write_refusal, theirs.messages.len()),
+        (Some(ErrorCode::Blocking), 0)
+    );
+    let other = format!("/v1/conversations/dm:0x1:{}", e2e::player_key(bob.account));
+    assert_eq!(
+        refused(server.request("GET", &other, Some(&alice.token))).1,
+        ErrorCode::NotFound
+    );
 }

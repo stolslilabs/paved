@@ -183,7 +183,7 @@ impl Social {
 
 /// A profile: the indexer's facts beside the service's presence. The crowns, the league, the score and the look wait
 /// for the indexer (#1228).
-fn public(account: Felt, facts: Facts, last_seen: Option<u64>) -> PublicProfile {
+pub(crate) fn public(account: Felt, facts: Facts, last_seen: Option<u64>) -> PublicProfile {
     let Facts { name, level, .. } = facts;
     let address = hex(account);
     PublicProfile {

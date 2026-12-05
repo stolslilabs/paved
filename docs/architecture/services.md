@@ -214,9 +214,15 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   `SealedPost` from one of its two players (any other is `not-found`). The checks, in this order (the first that fails is
   the answer): the form (a 24-byte nonce and a 1,040-byte ciphertext that give the signed `sealed`, a time within 5
   minutes, a counter and key versions from 1; else `invalid`), the sender's signature over `Message` (`bad-signature`),
-  a block either way (`blocking`, `blocked`), a reader with no key (`no-key`), the two key versions the directory's
-  (`invalid`), 2 seconds since the sender's last message there (`too-fast`), the counter above the sender's last there
+  a block either way (`blocking`, `blocked`), a declined request (`declined`), a reader with no key (`no-key`), the two
+  key versions the directory's (`invalid`), 2 seconds since the sender's last message there (`too-fast`), the counter above the sender's last there
   (`invalid`), and a reply's target in the conversation (`not-found`). The envelope is kept as signed, never a text.
+  Requests and reading (part 3, `chat.ts`'s `PrivateStanding`): friends (a mutual follow) talk directly, guildmates too
+  once the indexer serves the guilds (#1230); a stranger's first message waits as the other's request until they write
+  or accept it (`POST /v1/conversations/dm:<a>:<b>/answer`, `not-a-request` for anything else), and once declined it
+  refuses the stranger's next (`declined`). `GET /v1/conversations/dm:<a>:<b>?before=` serves one of the two players a
+  page of 50, oldest first, without the authors they block, with the standing, `awaits_reply`, the `write_refusal` and
+  `next_send_at`. The envelopes are kept a year, then dropped.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
