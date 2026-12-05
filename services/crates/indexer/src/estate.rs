@@ -48,7 +48,7 @@ pub fn decode(event: Indexed, value: impl Fn(usize) -> u64) -> std::result::Resu
 }
 
 /// `player`'s Town Hall level, slots bought (bit `i` slot `i`), starter, founding block and time at `head`; None unfounded.
-pub(crate) fn state(db: &Connection, player: &str, head: i64) -> rusqlite::Result<Option<[i64; 5]>> {
+fn state(db: &Connection, player: &str, head: i64) -> rusqlite::Result<Option<[i64; 5]>> {
     db.prepare_cached(
         "SELECT 1 + (SELECT count(*) FROM estate_upgrades u WHERE u.player_id = e.player_id AND u.block <= ?2
                      AND kind = 'town_hall'),
