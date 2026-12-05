@@ -210,15 +210,19 @@ into one line; a rejoin delay is left for later if it is seen.
 It stays display only, holds no key, and is rebuilt from the chain's events (`indexer.md`). One new source, `Guild` (optional
 in the deployment file, as `Arena` is), and these tables:
 
-- `guilds (guild_id, name, emblem, join_type, min_level, min_crowns, members, created_at, disbanded)`, from the creation,
-  the settings and the disband events;
-- `guild_members (guild_id, player_id, rank, joined_at)`, from the membership and rank events;
-- `guild_log`, one row per event at its chain position (a rewind is a delete by block), the last 100 per guild served;
+- `guilds (guild_id, name, name_key, created_block, created_time, disbanded_block, disbanded_time)`, from the creation
+  and the disband events (`services/crates/indexer/src/guilds.sql`, #1230 part 1a');
+- `guild_settings (block, tx, idx, guild_id, emblem, join_type, min_level, min_crowns)`, one row per creation or settings
+  change;
+- `guild_members (block, tx, idx, player_id, guild_id, rank, joined_time)`, one row per change of a player's membership
+  or rank. Every row is kept at its event's chain position, so a read is made as of a block and a rewind is a delete by
+  block;
+- the guild's **log** has no table of its own: Guild's events are kept in `events` like every source's (part 1b serves it);
 - the **search** by name or tag (a `LIKE` on the lowercased name; the tag is the id);
-- the **ranking**: a guild's score is the sum of its members' crowns, which the indexer already has from the PvP attacks
-  (`gained`, `lost` of `pvp_attacks`) and the season resets;
+- the **ranking**: a guild's score is the sum of its members' crowns, the Matchmaker's (read from #1230 part 1a'', with
+  the join's minimum-crowns check);
 - the **suggestions** of #953: guilds the player may join (requirements, not full, not Invite only), the most active first
-  (the log's last week).
+  (their events of the last week).
 
 A halt, as for the other sources, on an event that contradicts the indexer's state (a join to a full guild, a rank change of
 a non-member): it means a contract the indexer does not know.
