@@ -302,6 +302,12 @@ indexer process, answer for answer (I4, #1226), from the tables of I3 (#1225):
 | `GET /v1/players/{id}/referrals`, `/claims`, `/vault/claims` | the economy: referrals, claims, the Vault's USDC claims |
 | `GET /v1/games/{contract}/{id}` | one game |
 
+The new routes of I6 (#1228), from tables only the Rust indexer has (`services/crates/indexer/src/estate.sql`):
+
+| Route | Data from |
+|---|---|
+| `GET /v1/players/{id}/estate` | `Account`'s Hall: the Town Hall's level and slots, the layout slots bought, the founding and the inventory's counters, as `Account.estate` (part 1) |
+
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.
 
