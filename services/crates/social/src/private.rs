@@ -1,24 +1,33 @@
-//! The private conversations' messages (#1234 part 2; game-core's `chat.ts`, `messaging-encryption.md` 5 and 7): a
-//! sealed envelope the service cannot read. The checks, in this order (the first that fails is the answer): the form (a
+//! The private conversations (#1234 parts 2 and 3; game-core's `chat.ts`, `messaging-encryption.md` 5 and 7): a sealed
+//! envelope the service cannot read. The checks, in this order (the first that fails is the answer): the form (a
 //! private conversation of the session's account, a 24-byte nonce and a 1,040-byte ciphertext that give the signed
 //! `sealed`, a time within 5 minutes, a counter and key versions from 1), the sender's signature over `Message`, then
-//! game-core's rules in their order (a block either way, a reader with no key), the two key versions the directory's,
-//! the interval, the counter above the sender's last there, and a reply's target. The requests, the page and the
-//! retention are part 3; the overview, the read marks and the socket's events a later part.
+//! game-core's rules in their order (a block either way, a declined request, a reader with no key), the two key versions
+//! the directory's, the interval, the counter above the sender's last there, and a reply's target.
+//! Friends talk directly; a stranger's first message waits in the other's Requests until they write or accept, and a
+//! declined request refuses the next (part 3). Guildmates talk directly too once the indexer serves the guilds (#1230),
+//! with the guilds' conversations. The messages are kept a year. The overview, the read marks and the socket's events of
+//! these conversations are a later part.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
+use axum::http::StatusCode;
 use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use paved_protocol::e2e::player_key;
 use paved_protocol::franking::check_envelope;
-use paved_protocol::wire::chat::{ChatAuthor, ChatBody, ChatRow, SealedEnvelope, SealedPost};
+use paved_protocol::wire::chat::{
+    AnswerRequest, ChatAuthor, ChatBody, ChatKind, ChatRow, ConversationPage, ConversationSummary, PrivateStanding,
+    SealedEnvelope, SealedPost,
+};
 use paved_protocol::wire::social::ErrorCode;
 use paved_protocol::{Felt, TypedMessage};
+use rusqlite::types::Type;
 use rusqlite::{Connection, params};
 
+use crate::profiles::public;
 use crate::refusal::Refusal;
-use crate::rules::CHAT_INTERVAL_S;
+use crate::rules::{CHAT_INTERVAL_S, CHAT_PAGE_SIZE, CHAT_RETENTION_PRIVATE_S};
 use crate::store::{hex, sql, time};
 use crate::world::{SKEW_S, answer};
 use crate::{Player, Social};
@@ -49,14 +58,25 @@ fn other_player(id: &str, me: Felt) -> Result<Felt, Refusal> {
 /// A private conversation as one of its players sees it (game-core's `PrivatePair`), with their last message's time and
 /// counter there.
 struct Pair {
+    related: bool,
+    mine: (bool, bool),
+    theirs: (bool, bool),
+    they_wrote: bool,
     blocking: bool,
     blocked: bool,
     last: Option<(u64, i64)>,
     keyed: bool,
 }
 
-/// `?1` the player, `?2` the other, `?3` the conversation.
+/// `?1` the player, `?2` the other, `?3` the conversation, `?4` the time before which messages are no longer kept.
 const PAIR: &str = "SELECT \
+    EXISTS (SELECT 1 FROM follows WHERE follower = ?1 AND followed = ?2) \
+      AND EXISTS (SELECT 1 FROM follows WHERE follower = ?2 AND followed = ?1), \
+    coalesce((SELECT accepted FROM sides WHERE player = ?1 AND conversation = ?3), 0), \
+    coalesce((SELECT declined FROM sides WHERE player = ?1 AND conversation = ?3), 0), \
+    coalesce((SELECT accepted FROM sides WHERE player = ?2 AND conversation = ?3), 0), \
+    coalesce((SELECT declined FROM sides WHERE player = ?2 AND conversation = ?3), 0), \
+    EXISTS (SELECT 1 FROM envelopes WHERE conversation = ?3 AND author = ?2 AND at > ?4), \
     EXISTS (SELECT 1 FROM blocks WHERE blocker = ?1 AND blocked = ?2), \
     EXISTS (SELECT 1 FROM blocks WHERE blocker = ?2 AND blocked = ?1), \
     (SELECT max(at) FROM envelopes WHERE conversation = ?3 AND author = ?1), \
@@ -64,23 +84,40 @@ const PAIR: &str = "SELECT \
     EXISTS (SELECT 1 FROM keys WHERE account = ?2)";
 
 impl Pair {
-    fn read(db: &Connection, me: &str, other: &str, id: &str) -> rusqlite::Result<Pair> {
-        db.prepare_cached(PAIR)?.query_row([me, other, id], |r| {
-            let last: (Option<i64>, Option<i64>) = (r.get(2)?, r.get(3)?);
-            Ok(Pair {
-                blocking: r.get(0)?,
-                blocked: r.get(1)?,
-                last: last.0.zip(last.1).map(|(at, counter)| (time(at), counter)),
-                keyed: r.get(4)?,
+    /// The pair at `now`: a request whose messages are no longer kept has lapsed.
+    fn read(db: &Connection, (me, other): (&str, &str), id: &str, now: u64) -> rusqlite::Result<Pair> {
+        db.prepare_cached(PAIR)?
+            .query_row(params![me, other, id, kept_since(now)], |r| {
+                let last: (Option<i64>, Option<i64>) = (r.get(8)?, r.get(9)?);
+                Ok(Pair {
+                    related: r.get(0)?,
+                    mine: (r.get(1)?, r.get(2)?),
+                    theirs: (r.get(3)?, r.get(4)?),
+                    they_wrote: r.get(5)?,
+                    blocking: r.get(6)?,
+                    blocked: r.get(7)?,
+                    last: last.0.zip(last.1).map(|(at, counter)| (time(at), counter)),
+                    keyed: r.get(10)?,
+                })
             })
-        })
     }
 
-    /// `privateRefusal`'s block, then a player with no messaging key (`messaging-encryption.md` 5).
+    /// `privateStanding`.
+    fn standing(&self) -> PrivateStanding {
+        match self {
+            p if p.related || p.mine.0 => PrivateStanding::Open,
+            p if p.mine.1 => PrivateStanding::Declined,
+            p if p.they_wrote => PrivateStanding::Request,
+            _ => PrivateStanding::None,
+        }
+    }
+
+    /// `privateRefusal`, then a player with no messaging key (`messaging-encryption.md` 5).
     fn refusal(&self) -> Option<ErrorCode> {
         match self {
             p if p.blocking => Some(ErrorCode::Blocking),
             p if p.blocked => Some(ErrorCode::Blocked),
+            p if !p.related && !p.theirs.0 && p.theirs.1 => Some(ErrorCode::Declined),
             p if !p.keyed => Some(ErrorCode::NoKey),
             _ => None,
         }
@@ -91,6 +128,25 @@ impl Pair {
         self.last
             .map_or(now, |(at, _)| now.max(at + u64::from(CHAT_INTERVAL_S)))
     }
+}
+
+/// The messages kept: those of the last year.
+fn kept_since(now: u64) -> i64 {
+    sql(now.saturating_sub(u64::from(CHAT_RETENTION_PRIVATE_S)))
+}
+
+/// `id`'s messages as `me` is served them, the latest `limit` before `before`, the latest first: none of an author `me`
+/// blocks (`hiddenFrom`; a mute leaves private messages be).
+fn rows(db: &Connection, (id, me): (&str, &str), before: i64, limit: u32, now: u64) -> rusqlite::Result<Vec<ChatRow>> {
+    let sql = "SELECT id, author, at, envelope FROM envelopes WHERE conversation = ?1 AND id < ?2 AND at > ?3 AND \
+        author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?4) ORDER BY id DESC LIMIT ?5";
+    let mut query = db.prepare_cached(sql)?;
+    let rows = query.query_map(params![id, before, kept_since(now), me, limit], |r| {
+        let envelope = serde_json::from_str(&r.get::<_, String>(3)?)
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(3, Type::Text, e.into()))?;
+        Ok(row(id, r.get(0)?, r.get(1)?, time(r.get(2)?), envelope))
+    })?;
+    rows.collect()
 }
 
 fn row(conversation: &str, id: i64, address: String, at: u64, envelope: Box<SealedEnvelope>) -> ChatRow {
@@ -152,7 +208,8 @@ impl Social {
             .db(move |store| {
                 store.write(|db| {
                     let tx = db.transaction()?;
-                    let pair = Pair::read(&tx, &me, &hex(other), &id)?;
+                    tx.execute("DELETE FROM envelopes WHERE at <= ?1", [kept_since(now)])?;
+                    let pair = Pair::read(&tx, (&me, &hex(other)), &id, now)?;
                     if let Some(code) = pair.refusal() {
                         return Ok(Err(Refusal::new(code, "the conversation refuses it")));
                     }
@@ -179,6 +236,7 @@ impl Social {
                         params![id, me, sql(now), counter, json],
                     )?;
                     let row = tx.last_insert_rowid();
+                    side(&tx, &me, &id, true)?;
                     tx.commit()?;
                     Ok(Ok(row))
                 })
@@ -186,6 +244,98 @@ impl Social {
             .await??;
         Ok(row(&row_id, stored, address, now, Box::new(envelope)))
     }
+
+    /// `player` accepts or declines the other's request in `id` (`answerRequestRefusal`).
+    pub async fn answer_private(&self, player: Player, id: &str, accept: bool) -> Result<(), Refusal> {
+        let other = other_player(id, player.account)?;
+        let (now, id, me) = (self.now(), id.to_owned(), hex(player.account));
+        self.db(move |store| {
+            store.write(|db| {
+                let tx = db.transaction()?;
+                if Pair::read(&tx, (&me, &hex(other)), &id, now)?.standing() != PrivateStanding::Request {
+                    return Ok(Err(Refusal::new(ErrorCode::NotARequest, "no request waits here")));
+                }
+                side(&tx, &me, &id, accept)?;
+                tx.commit()?;
+                Ok(Ok(()))
+            })
+        })
+        .await?
+    }
+
+    /// A page of the private conversation `id` for `player`: the latest `CHAT_PAGE_SIZE` before the message `before`,
+    /// oldest first, with the conversation's standing for them.
+    pub async fn private_page(
+        &self,
+        player: Player,
+        id: &str,
+        before: Option<i64>,
+    ) -> Result<ConversationPage, Refusal> {
+        let other = other_player(id, player.account)?;
+        let (now, conversation, me) = (self.now(), id.to_owned(), hex(player.account));
+        let (mut messages, last, pair) = self
+            .db(move |store| {
+                store.read(|db| {
+                    let key = (conversation.as_str(), me.as_str());
+                    let messages = rows(db, key, before.unwrap_or(i64::MAX), CHAT_PAGE_SIZE + 1, now)?;
+                    let last = rows(db, key, i64::MAX, 1, now)?.pop();
+                    Ok((messages, last, Pair::read(db, (&me, &hex(other)), &conversation, now)?))
+                })
+            })
+            .await?;
+        let facts = self.facts(other).await.unwrap_or_default();
+        let last_seen = self
+            .db(move |store| store.last_seen(Some(player.account), other))
+            .await?;
+        let older = messages.len() > CHAT_PAGE_SIZE as usize;
+        messages.truncate(CHAT_PAGE_SIZE as usize);
+        messages.reverse();
+        Ok(ConversationPage {
+            conversation: ConversationSummary {
+                id: id.into(),
+                kind: ChatKind::Private,
+                guild: None,
+                other: Some(public(other, facts, last_seen)),
+                last,
+                // The read marks of the private conversations are a later part.
+                unread: 0,
+            },
+            before: messages.first().filter(|_| older).map(|m| m.id.clone()),
+            messages,
+            standing: Some(pair.standing()),
+            awaits_reply: !pair.related && !pair.theirs.0,
+            write_refusal: pair.refusal(),
+            next_send_at: pair.next_send_at(now),
+        })
+    }
+}
+
+/// Writes `me`'s side of `id`: accepted (they wrote or accepted, which clears a decline), or declined.
+fn side(db: &Connection, me: &str, id: &str, accepted: bool) -> rusqlite::Result<()> {
+    db.prepare_cached(
+        "INSERT INTO sides (player, conversation, accepted, declined) VALUES (?1, ?2, ?3, NOT ?3) \
+         ON CONFLICT (player, conversation) DO UPDATE SET accepted = excluded.accepted OR accepted, \
+         declined = excluded.declined",
+    )?
+    .execute(params![me, id, accepted])
+    .map(drop)
+}
+
+/// `GET /v1/conversations/{id}?before=<id>` of a private conversation.
+pub async fn page(
+    State(social): State<Social>,
+    player: Player,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, Refusal> {
+    let mut before = None;
+    for (key, value) in form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        match (key.as_ref(), value.parse::<i64>()) {
+            ("before", Ok(id)) if before.is_none() => before = Some(id),
+            _ => return Err(invalid("the one parameter is before, a message's id")),
+        }
+    }
+    answer(serde_json::to_string(&social.private_page(player, &id, before).await?))
 }
 
 /// `POST /v1/conversations/{id}`: a `SealedPost`, answered with the `ChatRow` kept.
@@ -199,4 +349,16 @@ pub async fn post(
     answer(serde_json::to_string(
         &social.post_private(player, &id, envelope).await?,
     ))
+}
+
+/// `POST /v1/conversations/{id}/answer`: an `AnswerRequest`.
+pub async fn answer_request(
+    State(social): State<Social>,
+    player: Player,
+    Path(id): Path<String>,
+    body: String,
+) -> Result<StatusCode, Refusal> {
+    let AnswerRequest { accept } = serde_json::from_str(&body).map_err(|_| invalid("not an answer"))?;
+    social.answer_private(player, &id, accept).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
