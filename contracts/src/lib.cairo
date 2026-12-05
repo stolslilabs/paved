@@ -145,6 +145,11 @@ pub mod guild {
     pub mod rules;
 }
 
+pub mod joust {
+    pub mod packing;
+    pub mod rules;
+}
+
 pub mod missions {
     pub mod milestones;
     pub mod packing;
@@ -198,6 +203,7 @@ pub mod components {
     pub mod guild;
     pub mod hall;
     pub mod hostable;
+    pub mod joust;
     pub mod layout;
     pub mod leagueable;
     pub mod level;
@@ -299,6 +305,7 @@ pub mod tests {
     pub mod estate;
     pub mod golden;
     pub mod guild;
+    pub mod joust;
     pub mod leagues;
     pub mod ledger;
     pub mod legacy;

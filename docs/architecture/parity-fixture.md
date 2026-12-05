@@ -141,5 +141,6 @@ contract's tests replay it, and a game-core test checks that the committed file 
 |---|---|---|---|
 | `contracts/fixtures/tournament.json` (#1194) | `packages/game-core/scripts/tournament-fixture.ts` | `paved::tests::tournament` | `__tests__/tournament-parity.test.ts` |
 | `contracts/fixtures/guild.json` (#1195): `guild.ts`'s refusals and names, and the table of reasons to errors | `packages/game-core/scripts/guild-fixture.ts` | `paved::tests::guild` (against `paved::guild::rules`) | `__tests__/guild-parity.test.ts` |
+| `contracts/fixtures/joust.json` (#1196): the bands, the rating's changes, the scores, the outcomes, pairings and two whole weeks | `packages/game-core/scripts/joust-fixture.ts` | `paved::tests::joust` (the rules, and the weeks through `Guild`) | `__tests__/joust-parity.test.ts` |
 
 The other fixtures of `contracts/fixtures/` follow the same manner; their notes name them.

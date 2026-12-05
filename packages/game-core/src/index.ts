@@ -172,6 +172,7 @@ export type { PuzzleResult } from "./puzzle";
 // The Joust (the weekly allegiance event): the calendar, the score, the rating, the pairing and the rewards
 export {
   JOUST_BAND,
+  JOUST_BANDS,
   JOUST_GAMES,
   JOUST_K,
   JOUST_LOSS_COBBLES,
@@ -182,10 +183,12 @@ export {
   JOUST_WEEK_S,
   JOUST_WIN_COBBLES,
   joustBandOf,
+  joustBandSeed,
   joustBoostOf,
   joustEndsAt,
   joustExpected,
   joustOpensAt,
+  joustDraw,
   joustOutcome,
   joustPairs,
   joustPhaseOf,
