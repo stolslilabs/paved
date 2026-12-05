@@ -3467,30 +3467,30 @@ fn test_gas_v6_tournament_claim() {
 // C3 (#1195, `Guild`): one figure per entry point, the scenarios of `social.md` section 3.4. The
 // level and the crowns are read from stand-ins (`LevelMock`, `StandingMock`), so a figure is the
 // Guild's own plus its calls; the players are `SignerMock` accounts, so a signature check is one
-// call and one ECDSA. Measured on the Guild's modules built alone with this file's guild tests
-// (test profile, snforge 0.64.0, 2026-12-05; the whole crate's test build does not fit the build
-// machine's memory rule); + 5 %, rounded up. The figures are in `social.md` 3.4 (as built).
-pub const CEILING_GUILD_CREATE_FIRST: u128 = 1450797;
-pub const CEILING_GUILD_CREATE_AGAIN: u128 = 1485038;
-pub const CEILING_GUILD_SETTINGS: u128 = 628743;
-pub const CEILING_GUILD_DISBAND: u128 = 1172170;
-pub const CEILING_GUILD_JOIN: u128 = 794370;
-pub const CEILING_GUILD_JOIN_REQUIREMENTS: u128 = 1307946;
-pub const CEILING_GUILD_ACCEPT_REQUEST: u128 = 1839723;
-pub const CEILING_GUILD_ACCEPT_INVITATION: u128 = 1420888;
-pub const CEILING_GUILD_ACCEPT_INVITATION_SWITCH: u128 = 1756563;
-pub const CEILING_GUILD_ACCEPT_INVITATION_DISBAND: u128 = 2226344;
-pub const CEILING_GUILD_KICK_OFFICER: u128 = 959317;
-pub const CEILING_GUILD_KICK_LEADER: u128 = 858444;
-pub const CEILING_GUILD_PROMOTE: u128 = 836866;
-pub const CEILING_GUILD_DEMOTE: u128 = 826975;
-pub const CEILING_GUILD_MAKE_LEADER: u128 = 963087;
-pub const CEILING_GUILD_LEAVE: u128 = 691093;
-pub const CEILING_GUILD_CHECK_IN: u128 = 548009;
-pub const CEILING_GUILD_CLAIM_ROTATION: u128 = 742566;
-pub const CEILING_GUILD_CONTEST_ROTATION: u128 = 865832;
-pub const CEILING_GUILD_FINISH_ROTATION: u128 = 1086170;
-pub const CEILING_GUILD_CANCEL_SIGNED: u128 = 383830;
+// call and one ECDSA. Measured by CI's Test game job on the whole crate (test profile, snforge
+// 0.64.0, run 47499940155, 2026-12-05); + 5 %, rounded up. The Guild's modules built alone measure
+// 3 to 7 % less (`social.md` 11.5), so a ceiling is never set from that build.
+pub const CEILING_GUILD_CREATE_FIRST: u128 = 1541937;
+pub const CEILING_GUILD_CREATE_AGAIN: u128 = 1576178;
+pub const CEILING_GUILD_SETTINGS: u128 = 653943;
+pub const CEILING_GUILD_DISBAND: u128 = 1236640;
+pub const CEILING_GUILD_JOIN: u128 = 835320;
+pub const CEILING_GUILD_JOIN_REQUIREMENTS: u128 = 1379976;
+pub const CEILING_GUILD_ACCEPT_REQUEST: u128 = 1916583;
+pub const CEILING_GUILD_ACCEPT_INVITATION: u128 = 1466668;
+pub const CEILING_GUILD_ACCEPT_INVITATION_SWITCH: u128 = 1824393;
+pub const CEILING_GUILD_ACCEPT_INVITATION_DISBAND: u128 = 2316224;
+pub const CEILING_GUILD_KICK_OFFICER: u128 = 1022317;
+pub const CEILING_GUILD_KICK_LEADER: u128 = 904224;
+pub const CEILING_GUILD_PROMOTE: u128 = 884116;
+pub const CEILING_GUILD_DEMOTE: u128 = 874225;
+pub const CEILING_GUILD_MAKE_LEADER: u128 = 1026087;
+pub const CEILING_GUILD_LEAVE: u128 = 733513;
+pub const CEILING_GUILD_CHECK_IN: u128 = 571739;
+pub const CEILING_GUILD_CLAIM_ROTATION: u128 = 789816;
+pub const CEILING_GUILD_CONTEST_ROTATION: u128 = 922532;
+pub const CEILING_GUILD_FINISH_ROTATION: u128 = 1163240;
+pub const CEILING_GUILD_CANCEL_SIGNED: u128 = 404200;
 
 const GUILD_T0: u64 = 1_800_000_000;
 const GUILD_DAY: u64 = 86_400;

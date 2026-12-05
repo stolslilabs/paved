@@ -612,37 +612,45 @@ and the delay when it is given the contract's limits (`GuildCreateLimits`); the 
 
 ### 11.5 Gas, measured
 
-L2 gas of the one call, test profile and release (`contracts/tests/gas.cairo`, C3; snforge 0.64.0; the Guild's modules built
-alone, as the whole crate's test build does not fit the build machine's memory rule). The level and the crowns are read
-from stand-ins and the players are accounts that check one Stark signature, so a figure is the Guild's own plus its calls. The
-estimate is section 3.4's execution.
+L2 gas of the one call (`contracts/tests/gas.cairo`, C3; snforge 0.64.0). The level and the crowns are read from stand-ins
+and the players are accounts that check one Stark signature, so a figure is the Guild's own plus its calls. Two builds:
 
-| Entry point | Test | Release | Estimate (execution) |
-|---|---:|---:|---:|
-| `create`, a player's first guild | 1,381,711 | 720,151 | 790,000 |
-| `create`, after a guild disbanded | 1,414,321 | 729,851 | 790,000 |
-| `update_settings` | 598,802 | 324,432 | 360,000 |
-| `disband` | 1,116,352 | 533,982 | 670,000 |
-| `join`, no requirement | 756,542 | 397,642 | 470,000 |
-| `join`, a level and crowns (two calls) | 1,245,662 | 726,902 | 990,000 |
-| `accept_request`, with requirements (three calls) | 1,752,117 | 1,007,949 | 1,420,000 |
-| `accept_invitation` | 1,353,226 | 700,927 | 900,000 |
-| `accept_invitation`, leaving another guild | 1,672,917 | 848,958 | 1,130,000 |
-| `accept_invitation`, disbanding the invitee's guild | 2,120,327 | 1,019,368 | 1,330,000 |
-| `kick` by an Officer | 913,635 | 495,955 | 670,000 |
-| `kick` by the Leader | 817,565 | 446,355 | 550,000 |
-| `promote` | 797,015 | 429,525 | 550,000 |
-| `demote` | 787,595 | 428,265 | 550,000 |
-| `make_leader` | 917,225 | 496,255 | 670,000 |
-| `leave` | 658,183 | 362,013 | 470,000 |
-| `check_in` (a new day) | 521,913 | 306,433 | 320,000 |
-| `claim_rotation` | 707,205 | 406,835 | 630,000 |
-| `contest_rotation` | 824,601 | 479,931 | 510,000 |
-| `finish_rotation` | 1,034,447 | 549,597 | 790,000 |
-| `cancel_signed` | 365,552 | 226,782 | 280,000 |
+- **The whole crate, test profile**: CI's Test game job (run 47499940155, 2026-12-05). These figures are the reference; the
+  committed ceilings are them + 5 %.
+- **The Guild's modules built alone** (a scratch package with stub `Account` and `Matchmaker` interfaces, as the whole crate's
+  test build does not fit the build machine's memory rule), test profile and release. It measures 3 to 7 % less than the
+  whole crate in the test profile, every entry point; its release figures were not measured on the whole crate.
 
-In release every entry point is at or under its estimate, the signature checks included (an `is_valid_signature` call and
-one ECDSA came under the 350,000 assumed). `create` and `disband` walk the name's bytes: the
-cheaper of two versions measured (the first, with `u256` arithmetic, cost 2.1M and 1.8M in the test profile). The class:
-**`Guild` 26,321 CASM felts, 10,755 Sierra felts** (32.1 % of 81,920; 47,407 under the 73,728 line), release, scarb 2.20.1.
+The estimate is section 3.4's execution.
+
+| Entry point | Whole crate, test (CI) | Alone, test | Alone, release | Estimate (execution) |
+|---|---:|---:|---:|---:|
+| `create`, a player's first guild | 1,468,511 | 1,381,711 | 720,151 | 790,000 |
+| `create`, after a guild disbanded | 1,501,121 | 1,414,321 | 729,851 | 790,000 |
+| `update_settings` | 622,802 | 598,802 | 324,432 | 360,000 |
+| `disband` | 1,177,752 | 1,116,352 | 533,982 | 670,000 |
+| `join`, no requirement | 795,542 | 756,542 | 397,642 | 470,000 |
+| `join`, a level and crowns (two calls) | 1,314,262 | 1,245,662 | 726,902 | 990,000 |
+| `accept_request`, with requirements (three calls) | 1,825,317 | 1,752,117 | 1,007,949 | 1,420,000 |
+| `accept_invitation` | 1,396,826 | 1,353,226 | 700,927 | 900,000 |
+| `accept_invitation`, leaving another guild | 1,737,517 | 1,672,917 | 848,958 | 1,130,000 |
+| `accept_invitation`, disbanding the invitee's guild | 2,205,927 | 2,120,327 | 1,019,368 | 1,330,000 |
+| `kick` by an Officer | 973,635 | 913,635 | 495,955 | 670,000 |
+| `kick` by the Leader | 861,165 | 817,565 | 446,355 | 550,000 |
+| `promote` | 842,015 | 797,015 | 429,525 | 550,000 |
+| `demote` | 832,595 | 787,595 | 428,265 | 550,000 |
+| `make_leader` | 977,225 | 917,225 | 496,255 | 670,000 |
+| `leave` | 698,583 | 658,183 | 362,013 | 470,000 |
+| `check_in` (a new day) | 544,513 | 521,913 | 306,433 | 320,000 |
+| `claim_rotation` | 752,205 | 707,205 | 406,835 | 630,000 |
+| `contest_rotation` | 878,601 | 824,601 | 479,931 | 510,000 |
+| `finish_rotation` | 1,107,847 | 1,034,447 | 549,597 | 790,000 |
+| `cancel_signed` | 384,952 | 365,552 | 226,782 | 280,000 |
+
+In release, built alone, every entry point is at or under its estimate, the signature checks included (an
+`is_valid_signature` call and one ECDSA came under the 350,000 assumed); `check_in` is within 4 % of its estimate, so the
+whole crate's few per cent more may pass it there (not measured). `create` and `disband` walk the name's bytes: the
+cheaper of two versions measured (the first, with `u256` arithmetic, cost 2.1M and 1.8M built alone, test profile). The class:
+**`Guild` 26,321 CASM felts, 10,755 Sierra felts** (32.1 % of 81,920; 47,407 under the 73,728 line), release, scarb 2.20.1: the same built alone and in
+the whole crate (CI's Build game job, run 47499940155).
 
