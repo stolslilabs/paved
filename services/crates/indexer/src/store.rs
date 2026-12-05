@@ -8,7 +8,7 @@
 //! Pruning forgets the headers below the kept history; the rows stay (they are the state, not a history).
 //!
 //! Each indexed event then fills the read tables of its family (games and podium; quests, achievements and progress;
-//! economy and purchases; cobbles, packs, skins, vault, renames, attacks) after its checks (`apply.rs`).
+//! economy and purchases; cobbles, packs, skins, vault, renames, attacks; guilds) after its checks (`apply.rs`, `guilds.rs`).
 
 use std::fmt;
 use std::path::Path;
@@ -23,11 +23,15 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r4";
+pub const SCHEMA_VERSION: &str = "r5";
 
 const SCHEMA: &str = include_str!("schema.sql");
-/// The tables only this indexer has (#1228), beside the TypeScript store's.
-const RUST_SCHEMA: [&str; 2] = [include_str!("estate.sql"), include_str!("chests.sql")];
+/// The tables only this indexer has (#1228: the estates, the chests, the shop; #1230: the guilds), beside the TypeScript store's.
+const RUST_SCHEMA: [&str; 3] = [
+    include_str!("estate.sql"),
+    include_str!("chests.sql"),
+    include_str!("guilds.sql"),
+];
 const DAY_SECONDS: u64 = 86_400;
 
 /// Every table but `meta` and the `names` cache, as `Store.dump` of the TypeScript store lists them, with its order.
@@ -60,7 +64,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("blocks", "number"),
 ];
 
-/// The tables only this indexer has (`estate.sql`, `chests.sql`, #1228), dumped after `TABLES`.
+/// The tables only this indexer has (`estate.sql`, `chests.sql`, #1228; `guilds.sql`, #1230), dumped after `TABLES`.
 pub const RUST_TABLES: &[(&str, &str)] = &[
     ("estates", "player_id"),
     ("estate_upgrades", "block, tx, idx"),
@@ -68,6 +72,9 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("chests", "block, tx, idx"),
     ("chest_drops", "block, tx, idx"),
     ("shop_purchases", "block, tx, idx"),
+    ("guilds", "guild_id"),
+    ("guild_settings", "block, tx, idx"),
+    ("guild_members", "player_id, block, tx, idx"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -110,6 +117,10 @@ const REWIND: &[&str] = &[
     "DELETE FROM estates WHERE founded_block > ?1",
     "DELETE FROM estate_upgrades WHERE block > ?1",
     "DELETE FROM inventory_adds WHERE block > ?1",
+    "DELETE FROM guilds WHERE created_block > ?1",
+    "UPDATE guilds SET disbanded_block = NULL, disbanded_time = NULL WHERE disbanded_block > ?1",
+    "DELETE FROM guild_settings WHERE block > ?1",
+    "DELETE FROM guild_members WHERE block > ?1",
     "DELETE FROM chests WHERE block > ?1",
     "UPDATE chests SET claimed_block = NULL, claimed_tx = NULL, claimed_idx = NULL, plan = NULL, claimed_time = NULL \
      WHERE claimed_block > ?1",

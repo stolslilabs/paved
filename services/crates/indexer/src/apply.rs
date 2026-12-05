@@ -415,8 +415,7 @@ pub(crate) fn event(tx: &Transaction<'_>, block: &Header, raw: &RawEvent, event:
         AttackOpened | AttackFinished | AttackSkipped => attack(tx, &f, event, at, time, &place),
         GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
         | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => {
-            // Kept in `events` only: the guilds' tables and their checks come in #1230's part 1a'.
-            Ok(())
+            crate::guilds::apply(tx, &f, event, [at, t, i, time], &place)
         }
         XpGained => {
             let id = f.padded("player_id");
