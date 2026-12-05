@@ -42,6 +42,17 @@ pub const INDEXED: &[&str] = &[
     "Founded",
     "TownHallUpgraded",
     "LayoutSlotBought",
+    // The guilds (#1230): Guild's events, read by the Rust indexer only (`Source::rust_only`).
+    "GuildCreated",
+    "GuildSettingsChanged",
+    "GuildDisbanded",
+    "MemberJoined",
+    "MemberLeft",
+    "MemberKicked",
+    "RankChanged",
+    "LeaderChanged",
+    "RotationClaimed",
+    "RotationCancelled",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,

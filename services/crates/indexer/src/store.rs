@@ -182,7 +182,12 @@ impl Config {
             json!(felt(&a.economy)),
             json!(a.collection.as_deref().map(felt)),
         );
-        for (name, address) in [("arena", &a.arena), ("vault", &a.vault), ("avatar", &a.avatar)] {
+        for (name, address) in [
+            ("arena", &a.arena),
+            ("vault", &a.vault),
+            ("avatar", &a.avatar),
+            ("guild", &a.guild),
+        ] {
             if let Some(address) = address {
                 addresses.push_str(&format!(r#","{name}":{}"#, json!(felt(address))));
             }

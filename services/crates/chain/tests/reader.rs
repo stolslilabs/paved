@@ -25,6 +25,7 @@ fn addresses(vault: Option<&str>) -> Addresses {
         arena: None,
         vault: vault.map(Into::into),
         avatar: None,
+        guild: None,
     }
 }
 

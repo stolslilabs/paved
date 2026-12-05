@@ -64,6 +64,7 @@ async fn replaying() -> (FakeNode, Chain) {
         arena: None,
         vault: None,
         avatar: None,
+        guild: None,
     };
     let rpc = HttpRpc::new(node.url(), Duration::from_secs(5)).unwrap();
     let chain = Chain::new(rpc, &addresses, Throttle::new(Options::new(8)));
