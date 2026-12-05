@@ -9,6 +9,7 @@
 
 #[starknet::component]
 pub mod PurseComponent {
+    use paved::level::curve::level_of;
     use paved::ports::access::AccessPort;
     use paved::purse::errors;
     use paved::purse::packing::PursePacking;
@@ -128,6 +129,19 @@ pub mod PurseComponent {
             ref self: ComponentState<TContractState>, player_id: felt252, cobbles: u32,
         ) -> u64 {
             let mut account = self.accounts.read(player_id);
+            account.cobbles += cobbles.into();
+            self.accounts.write(player_id, account);
+            account.cobbles
+        }
+
+        /// Credits `player_id` `cobbles` if the level of its XP (`level::curve::level_of`, the
+        /// same slot) is at least `level` (#1197): one read, one write. Its caller checked by the
+        /// host. Returns the cobbles after it.
+        fn credit_at_level(
+            ref self: ComponentState<TContractState>, player_id: felt252, cobbles: u32, level: u16,
+        ) -> u64 {
+            let mut account = self.accounts.read(player_id);
+            assert(level_of(account.xp) >= level, errors::LEVEL_TOO_LOW);
             account.cobbles += cobbles.into();
             self.accounts.write(player_id, account);
             account.cobbles

@@ -200,7 +200,7 @@ pub mod Account {
     use paved::ports::estate::{Estate, IEstate};
     use paved::ports::facts::IFacts;
     use paved::ports::ledger::LedgerPort;
-    use paved::ports::purse::{IPurse, PursePort};
+    use paved::ports::purse::{IPurse, IPurseClaim, PursePort};
     use paved::ports::spoils::{ISpoils, SpoilsTrait};
     use paved::ports::stock::StockPort;
     pub use paved::purse::errors;
@@ -370,6 +370,17 @@ pub mod Account {
             ref self: ContractState, player_id: felt252, cobbles: u32, reason: felt252,
         ) -> u64 {
             self.purse.spend_cobbles(player_id, cobbles, reason)
+        }
+    }
+
+    /// The `PurseClaim` port's remote side (#1197): an event's tier, paid at a minimum level.
+    #[abi(embed_v0)]
+    impl IPurseClaimImpl of IPurseClaim<ContractState> {
+        fn credit_at_level(
+            ref self: ContractState, player_id: felt252, cobbles: u32, level: u16,
+        ) -> u64 {
+            self.purse.assert_reporter(get_caller_address());
+            self.purse.credit_at_level(player_id, cobbles, level)
         }
     }
 
