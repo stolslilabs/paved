@@ -42,6 +42,11 @@ pub const INDEXED: &[&str] = &[
     "Founded",
     "TownHallUpgraded",
     "LayoutSlotBought",
+    // The chests (#1228, part 2): read by the Rust indexer only (`RUST_ONLY`).
+    "ChestGranted",
+    "ChestDropped",
+    "ChestOpened",
+    "ChestClaimed",
     // The guilds (#1230): Guild's events, read by the Rust indexer only (`Source::rust_only`).
     "GuildCreated",
     "GuildSettingsChanged",
@@ -95,10 +100,6 @@ pub const IGNORED: &[&str] = &[
     "AttackPlayed",
     "WiringSet",
     "NpcLevelSet",
-    "ChestGranted",
-    "ChestDropped",
-    "ChestOpened",
-    "ChestClaimed",
     "TileBought",
     // Missions without the Challenge (#1191): known by name, read by no table yet.
     "QuestListed",

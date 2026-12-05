@@ -3,6 +3,7 @@
 
 pub mod api;
 mod apply;
+pub mod chests;
 pub mod decode;
 pub mod estate;
 pub mod fields;
