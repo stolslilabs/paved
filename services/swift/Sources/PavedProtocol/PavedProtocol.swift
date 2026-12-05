@@ -848,6 +848,63 @@ public func FfiConverterTypeTypedHashes_lift(_ buf: RustBuffer) throws -> TypedH
 
 
 /**
+ * An epoch's key wrapped for a member: HPKE's `enc` (32 bytes) and the ciphertext.
+ */
+public struct WrappedKey: Equatable, Hashable {
+    public var enc: Data
+    public var ciphertext: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(enc: Data, ciphertext: Data) {
+        self.enc = enc
+        self.ciphertext = ciphertext
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension WrappedKey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWrappedKey: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WrappedKey {
+        return
+            try WrappedKey(
+                enc: FfiConverterData.read(from: &buf), 
+                ciphertext: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: WrappedKey, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.enc, into: &buf)
+        FfiConverterData.write(value.ciphertext, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWrappedKey_lift(_ buf: RustBuffer) throws -> WrappedKey {
+    return try FfiConverterTypeWrappedKey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeWrappedKey_lower(_ value: WrappedKey) -> RustBuffer {
+    return FfiConverterTypeWrappedKey.lower(value)
+}
+
+
+/**
  * Why an operation is refused.
  */
 public 
@@ -867,6 +924,10 @@ enum ProtocolError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError 
      * A player's address that is not a felt in hexadecimal.
      */
     case Player
+    /**
+     * A conversation that is not a guild's (`guild:<id>`).
+     */
+    case Guild
     /**
      * A hash, a key or a signature's part that is not a felt, or a chain id that is not a short string.
      */
@@ -913,8 +974,9 @@ public struct FfiConverterTypeProtocolError: FfiConverterRustBuffer {
         case 7: return .Commitment
         case 8: return .Epoch
         case 9: return .Player
-        case 10: return .Felt
-        case 11: return .MessageType
+        case 10: return .Guild
+        case 11: return .Felt
+        case 12: return .MessageType
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -963,12 +1025,16 @@ public struct FfiConverterTypeProtocolError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(9))
         
         
-        case .Felt:
+        case .Guild:
             writeInt(&buf, Int32(10))
         
         
-        case .MessageType:
+        case .Felt:
             writeInt(&buf, Int32(11))
+        
+        
+        case .MessageType:
+            writeInt(&buf, Int32(12))
         
         }
     }
@@ -1129,6 +1195,36 @@ public func conversationKey(conversation: String, me: String, secret: Data, vers
 })
 }
 /**
+ * An epoch's key commitment (32 bytes).
+ */
+public func epochKeyCommitment(epochKey: Data, conversation: String, epoch: UInt64)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+        FfiConverterByRefBytes.lower(epochKey) { epochKeyFb in
+    uniffi_paved_protocol_swift_fn_func_epoch_key_commitment(
+        epochKeyFb,
+        FfiConverterString.lower(conversation),
+        FfiConverterUInt64.lower(epoch),uniffiCallStatus
+    )
+        }
+})
+}
+/**
+ * The key a guild's messages are sealed with in an epoch, from the epoch's key.
+ */
+public func guildMessageKey(epochKey: Data, conversation: String, epoch: UInt64)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+        FfiConverterByRefBytes.lower(epochKey) { epochKeyFb in
+    uniffi_paved_protocol_swift_fn_func_guild_message_key(
+        epochKeyFb,
+        FfiConverterString.lower(conversation),
+        FfiConverterUInt64.lower(epoch),uniffiCallStatus
+    )
+        }
+})
+}
+/**
  * The secret key of a labelled pair (`KeyPair::labelled`): for a fixture or a test only.
  */
 public func labelledSecret(label: String, version: UInt64)throws  -> Data  {
@@ -1164,6 +1260,28 @@ public func `open`(key: Data, header: Header, sealed: SealedMessage)throws  -> O
         FfiConverterTypeHeader_lower(header),
         FfiConverterTypeSealedMessage_lower(sealed),uniffiCallStatus
     )
+        }
+})
+}
+/**
+ * An epoch's key as a member opens it with their key pair of the wrap's version, checked against the epoch's key
+ * commitment; `Unreadable` or `Commitment` when it does not open.
+ */
+public func openEpochKey(wrapped: WrappedKey, conversation: String, epoch: UInt64, member: String, secret: Data, version: UInt64, commitment: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+        FfiConverterByRefBytes.lower(secret) { secretFb in
+        FfiConverterByRefBytes.lower(commitment) { commitmentFb in
+    uniffi_paved_protocol_swift_fn_func_open_epoch_key(
+        FfiConverterTypeWrappedKey_lower(wrapped),
+        FfiConverterString.lower(conversation),
+        FfiConverterUInt64.lower(epoch),
+        FfiConverterString.lower(member),
+        secretFb,
+        FfiConverterUInt64.lower(version),
+        commitmentFb,uniffiCallStatus
+    )
+        }
         }
 })
 }
@@ -1243,6 +1361,29 @@ public func verify(publicKey: String, hash: String, r: String, s: String)throws 
     )
 })
 }
+/**
+ * An epoch's key wrapped for a member's public key of `version`, with 32 random bytes.
+ */
+public func wrapKey(epochKey: Data, conversation: String, epoch: UInt64, member: String, recipient: Data, version: UInt64, random: Data)throws  -> WrappedKey  {
+    return try  FfiConverterTypeWrappedKey_lift(try rustCallWithError(FfiConverterTypeProtocolError_lift) {
+        uniffiCallStatus in
+        FfiConverterByRefBytes.lower(epochKey) { epochKeyFb in
+        FfiConverterByRefBytes.lower(recipient) { recipientFb in
+        FfiConverterByRefBytes.lower(random) { randomFb in
+    uniffi_paved_protocol_swift_fn_func_wrap_key(
+        epochKeyFb,
+        FfiConverterString.lower(conversation),
+        FfiConverterUInt64.lower(epoch),
+        FfiConverterString.lower(member),
+        recipientFb,
+        FfiConverterUInt64.lower(version),
+        randomFb,uniffiCallStatus
+    )
+        }
+        }
+        }
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -1265,6 +1406,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_paved_protocol_swift_checksum_func_conversation_key() != 15302) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_paved_protocol_swift_checksum_func_epoch_key_commitment() != 41134) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_paved_protocol_swift_checksum_func_guild_message_key() != 20980) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_paved_protocol_swift_checksum_func_labelled_secret() != 48470) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -1272,6 +1419,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_paved_protocol_swift_checksum_func_open() != 38732) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_paved_protocol_swift_checksum_func_open_epoch_key() != 31613) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_paved_protocol_swift_checksum_func_public_key() != 23719) {
@@ -1287,6 +1437,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_paved_protocol_swift_checksum_func_verify() != 21155) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_paved_protocol_swift_checksum_func_wrap_key() != 32323) {
         return InitializationResult.apiChecksumMismatch
     }
 
