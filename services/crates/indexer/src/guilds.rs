@@ -1,5 +1,6 @@
 //! The guilds (#1230, part 1; `social.md` 5.1): Guild's events applied to the tables of `guilds.sql`, each after the
 //! checks the contract made (`components/guild.cairo`): one that fails is a halt, a contract the indexer does not know.
+//! The Matchmaker's Crowns events keep the villages' counts (`crowns.sql`) a guild's requirements read.
 //! Every row is kept at its event's position, so a read as of a block (the routes, part 1b) sees the guilds then.
 
 use paved_chain::events::Indexed;
@@ -17,6 +18,26 @@ const RIGHT_INVITE: i64 = 1;
 /// The first column of `sql`'s first row for `key`, if any.
 fn one(db: &Connection, sql: &str, key: impl rusqlite::ToSql) -> rusqlite::Result<Option<i64>> {
     db.prepare_cached(sql)?.query_row([key], |r| r.get(0)).optional()
+}
+
+/// Whether the deployment names the Matchmaker, whose Crowns events fill `crowns` (`crowns.sql`).
+fn matchmaker(db: &Connection) -> rusqlite::Result<bool> {
+    db.prepare_cached("SELECT 1 FROM meta WHERE key = 'addresses' AND json_extract(value, '$.matchmaker') IS NOT NULL")?
+        .exists([])
+}
+
+/// Writes the count each village of one of the Matchmaker's Crowns events is left with (both of a settlement's), at
+/// `[block, tx, idx]`.
+pub(crate) fn crowns(tx: &Transaction, f: &Fields, event: Indexed, [at, t, i]: [i64; 3]) -> Result<()> {
+    let counts: &[(&str, &str)] = match event {
+        Indexed::CrownsSettled => &[("attacker", "attacker_crowns"), ("defender", "defender_crowns")],
+        _ => &[("village", "crowns")],
+    };
+    for (village, count) in counts {
+        tx.prepare_cached("INSERT OR REPLACE INTO crowns VALUES (?1, ?2, ?3, ?4, ?5)")?
+            .execute(params![at, t, i, f.padded(village), f.int(count)])?;
+    }
+    Ok(())
 }
 
 /// `player`'s guild now (0: none), their last row's.
@@ -115,20 +136,32 @@ pub(crate) fn apply(
             }
             let via = f.int("via");
             // An open join only into an open guild (`join_refusal`: BY_REQUEST, INVITE_ONLY otherwise).
-            let (join_type, min_level): (i64, i64) = tx
+            let (join_type, min_level, min_crowns): (i64, i64, i64) = tx
                 .prepare_cached(
-                    "SELECT join_type, min_level FROM guild_settings WHERE guild_id = ?1
+                    "SELECT join_type, min_level, min_crowns FROM guild_settings WHERE guild_id = ?1
                      ORDER BY block DESC, tx DESC, idx DESC",
                 )?
-                .query_row([guild], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                .query_row([guild], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             // An open join or an accepted request meets the guild's level (`check_requirements`): the player's level is
-            // their last XpGained's (1 with no XP, `level_of(0)`). The crowns, the Matchmaker's, come in part 1a''.
+            // their last XpGained's (1 with no XP, `level_of(0)`).
             if via != 3 && min_level > 1 {
                 let last =
                     "SELECT level FROM xp_gains WHERE player_id = ?1 ORDER BY block DESC, tx DESC, idx DESC LIMIT 1";
                 let level = one(tx, last, &player)?.unwrap_or(1);
                 if level < min_level {
                     return halt(format!("{player} is level {level}, under the guild's {min_level}"));
+                }
+            }
+            // And its crowns, the Matchmaker's view (`league(player).crowns`), when the deployment names the Matchmaker
+            // (without it, the indexer cannot tell). Read as the village's count (`crowns_of`, 0 before its first
+            // event): the view is never above it, as a season's lazy reset (the season clock, not read) only lowers
+            // it. So a join under the count halts, and one only a reset not yet written would refuse passes.
+            if via != 3 && min_crowns > 0 && matchmaker(tx)? {
+                let last =
+                    "SELECT crowns FROM crowns WHERE player_id = ?1 ORDER BY block DESC, tx DESC, idx DESC LIMIT 1";
+                let crowns = one(tx, last, &player)?.unwrap_or(0);
+                if crowns < min_crowns {
+                    return halt(format!("{player} has {crowns} crowns, under the guild's {min_crowns}"));
                 }
             }
             let allowed = match via {

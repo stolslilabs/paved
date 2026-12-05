@@ -207,8 +207,8 @@ into one line; a rejoin delay is left for later if it is seen.
 
 ### 5.1 The indexer gains the guilds
 
-It stays display only, holds no key, and is rebuilt from the chain's events (`indexer.md`). One new source, `Guild` (optional
-in the deployment file, as `Arena` is), and these tables:
+It stays display only, holds no key, and is rebuilt from the chain's events (`indexer.md`). Two new sources, `Guild` and
+the `Matchmaker`'s Crowns events (each optional in the deployment file, as `Arena` is), and these tables:
 
 - `guilds (guild_id, name, name_key, created_block, created_time, disbanded_block, disbanded_time)`, from the creation
   and the disband events (`services/crates/indexer/src/guilds.sql`, #1230 part 1a');
@@ -219,8 +219,9 @@ in the deployment file, as `Arena` is), and these tables:
   block;
 - the guild's **log** has no table of its own: Guild's events are kept in `events` like every source's (part 1b serves it);
 - the **search** by name or tag (a `LIKE` on the lowercased name; the tag is the id);
-- the **ranking**: a guild's score is the sum of its members' crowns, the Matchmaker's (read from #1230 part 1a'', with
-  the join's minimum-crowns check);
+- `crowns (block, tx, idx, player_id, crowns)`, from the Matchmaker's Crowns events (a second source, #1230 part 1a''):
+  one row per count a village is left with, read by the join's minimum-crowns check;
+- the **ranking**: a guild's score is the sum of its members' crowns, the Matchmaker's (from `crowns`);
 - the **suggestions** of #953: guilds the player may join (requirements, not full, not Invite only), the most active first
   (their events of the last week).
 

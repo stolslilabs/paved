@@ -133,6 +133,8 @@ impl Indexed {
             // The guilds (#1230).
             GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
             | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => &[Guild],
+            // The crowns a guild's requirements read (#1230).
+            CrownsSettled | CrownsSet | CrownsHeld | CrownsReleased => &[Matchmaker],
         }
     }
 
@@ -240,6 +242,13 @@ impl Indexed {
             RankChanged => "k guild_id u32, d player ContractAddress, d rank u8, d by ContractAddress",
             LeaderChanged => "k guild_id u32, d from ContractAddress, d to ContractAddress, d cause u8",
             RotationClaimed => "k guild_id u32, d heir ContractAddress, d by ContractAddress",
+            CrownsSettled => concat!(
+                "k attacker ContractAddress, k defender ContractAddress, d stars u8, d offer u8, d cost u8, ",
+                "d gained u32, d lost u32, d attacker_crowns u32, d defender_crowns u32"
+            ),
+            CrownsSet => "k village ContractAddress, d crowns u32",
+            CrownsHeld => "k village ContractAddress, d held u32, d crowns u32",
+            CrownsReleased => "k village ContractAddress, d released u32, d crowns u32",
         }
     }
 }
