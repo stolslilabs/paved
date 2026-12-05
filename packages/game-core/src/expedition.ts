@@ -1,5 +1,5 @@
 import { DECKS, DISCARD_POINTS, EngineGame, PREPLACED_ID, type ClosedStructure, type Placement as EnginePlacement, type Scored as EngineScored } from "./engine";
-import { poseidon } from "./engine/draw";
+import { bit, drawFromBitmap, popcount, poseidon, withdrawExtra } from "./engine/draw";
 import type { Cell } from "./engine/village";
 import { CategoryType } from "./types/category";
 import { OrientationType } from "./types/orientation";
@@ -222,6 +222,63 @@ export function expeditionBag(week: number): PlanType[] {
 /** The order a board draws the week's bag in, from its own seed (on chain a day at a time by the VRF; here, the whole week's at once). */
 export function expeditionOrder(week: number, seed: bigint): PlanType[] {
   return shuffled(expeditionBag(week), generator(ORDER_SALT, seed));
+}
+
+/** The schedule kind of the Expedition (`schedule::clock::KIND_EXPEDITION`): its bags' seeds take it. */
+export const EXPEDITION_KIND = 3;
+
+/**
+ * The seed of a week's bag on chain (`RationComponent::bag_of`): `Poseidon(kind, week, word)`, `word` the VRF word of the week's
+ * first draw (#1197).
+ */
+export const expeditionBagSeed = (week: number, word: bigint): bigint => poseidon(EXPEDITION_KIND, week, word);
+
+/**
+ * A week's bag as the contracts draw it (`ration::rules::bag`, #1197): the 42 cards every explorer draws, public, in plan code
+ * order (a card is its place there). The cards the map's objectives need (each the lowest deck bit of its plan, after the
+ * starter's), then cards of the simple deck (its 72 less the starter and the needs) kept from `seed` by the engine's selection
+ * sampling (`withdrawExtra`, the contracts' `sample`). On chain the seed is `expeditionBagSeed` of the week's first VRF word.
+ * The mock keeps its own bag and order (`expeditionBag`, `expeditionOrder`), so the boards it saved replay as they were.
+ */
+export function expeditionChainBag(week: number, seed: bigint): PlanType[] {
+  const map = EXPEDITION_MAPS[expeditionSeasonOf(week)];
+  const rules = DECKS.simple;
+  const counts = new Map<number, number>();
+  const add = (plan: PlanType) => {
+    const code = PLAN_ORDER.indexOf(plan);
+    counts.set(code, (counts.get(code) ?? 0) + 1);
+  };
+  let tiles = bit(rules.starter);
+  for (const plan of map.needs) {
+    for (let index = 0; index < rules.total; index++) {
+      if (rules.plan(index + 1) === plan && (tiles & bit(index)) === 0n) {
+        tiles |= bit(index);
+        break;
+      }
+    }
+    add(plan);
+  }
+  const keep = EXPEDITION_BAG - map.needs.length;
+  tiles = withdrawExtra(tiles, seed, rules.total, keep + popcount(tiles));
+  for (let index = 0; index < rules.total; index++) if ((tiles & bit(index)) === 0n) add(rules.plan(index + 1));
+  const bag: PlanType[] = [];
+  for (let code = 1; code < PLAN_ORDER.length; code++) for (let n = counts.get(code) ?? 0; n > 0; n--) bag.push(PLAN_ORDER[code]!);
+  return bag;
+}
+
+/**
+ * The cards of a bag of `size` a draw picks from `word`, in order: each with the engine's `drawFromBitmap(word, size, gone)`
+ * among the cards not `gone` (bit `c` for card `c`), which then goes. The contracts' `ration::rules::draw`: the first picks fill
+ * the hand, the others are lost.
+ */
+export function rationPicks(gone: bigint, count: number, word: bigint, size = EXPEDITION_BAG): number[] {
+  const picks: number[] = [];
+  for (let n = 0; n < count; n++) {
+    const { card } = drawFromBitmap(word, size, gone);
+    gone |= bit(card - 1);
+    picks.push(card - 1);
+  }
+  return picks;
 }
 
 /** A tile of the hand: `card` is its place in the board's draw order, its name in a move. */

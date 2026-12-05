@@ -55,3 +55,6 @@ pub const VILLAGE_SET: felt252 = 'Missions: village already set';
 pub const ZERO_VILLAGE: felt252 = 'Missions: village is zero';
 pub const NO_VILLAGE: felt252 = 'Missions: village not set';
 /// `Account`'s wiring: the `Missions` that holds the XP, set once.
+/// `Account`'s credit at a level (`IPurseClaim::credit_at_level`, #1197): the player's level is
+/// under the one asked.
+pub const LEVEL_TOO_LOW: felt252 = 'Purse: level too low';

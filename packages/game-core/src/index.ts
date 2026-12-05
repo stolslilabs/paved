@@ -205,6 +205,7 @@ export {
   EXPEDITION_DAYS,
   EXPEDITION_DAY_S,
   EXPEDITION_HAND,
+  EXPEDITION_KIND,
   EXPEDITION_LEVEL,
   EXPEDITION_MAPS,
   EXPEDITION_RATION,
@@ -212,7 +213,9 @@ export {
   EXPEDITION_WEEK_S,
   Expedition,
   expeditionBag,
+  expeditionBagSeed,
   expeditionCells,
+  expeditionChainBag,
   expeditionDayOf,
   expeditionEndsAt,
   expeditionNextTier,
@@ -221,6 +224,7 @@ export {
   expeditionTierOf,
   expeditionWeekOf,
   expeditionWeekStart,
+  rationPicks,
 } from "./expedition";
 export type {
   ExpeditionCard,
