@@ -704,6 +704,22 @@ or a claim needs it.
 - **Size**: `Tournament` 26,630 CASM (32.5 %), against the map's estimate of 15,000 (section 5).
 - **Gas**: `contracts/tests/gas.cairo` v1 to v6; each figure in `tournament.md`, "Constant cost".
 
+## 19. The Joust in `Guild` (C4, #1196)
+
+The design and its figures are `joust.md`, "On chain". In short: `JoustComponent` (`components/joust.cairo`, with
+`SchedulableComponent` and `DrawableComponent`) is in `Guild`, `Trial`'s organiser of kind 2; it reads `Roster` locally. Nothing
+walks the guilds or the members: a guild's opponent is computed from its index in its band (the Tournament's affine shuffle, its
+inverse and the carry between the 32 bands, fixed by one pairing transaction), and a guild's top ten is kept sorted in two felts as
+its games end. The Elo is integer: a table of 32 thresholds of the rating difference.
+
+- **Ports**: `Roster` local (no call), `Purse` remote (`Account`, `Guild` a reporter: the claim), `Draw` local (the pairing),
+  `Organiser` served to `Trial`.
+- **Calls** (the row "start a Joust or Tournament game; end one" of section 5, for the Joust): register 0, a start 1 and an end 1
+  (`Trial` to `Guild`), settle 0, claim 1 (`Account`); the week's pairing is the VRF's only.
+- **Size**: `Guild` 58,964 CASM (72.0 %), against the map's estimate of 48,700 (section 5): under the 73,728 line, so the Joust
+  stays in `Guild`.
+- **Gas**: `contracts/tests/gas.cairo` j1 to j6; each figure in `joust.md`, "Constant cost".
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its

@@ -1,6 +1,8 @@
 import type { ScoreBoost } from "./engine/game";
 import { CLOCK_DAY_S, CLOCK_WEEK_S, DEFAULT_SCHEDULES, type Schedule, endsAt, periodAt, phaseAt, startsAt, variantOf } from "./clock";
+import { poseidon } from "./engine/draw";
 import { PUZZLE_TILES } from "./puzzle";
+import { tournamentPosition, tournamentShuffle } from "./tournament";
 
 // The Joust (the weekly allegiance event, the design proposal of 2026-11-09): an allegiance against an allegiance over a weekend.
 // Registration from Monday to Thursday by an Officer or the Leader, the draw on Friday 00:00 UTC inside bands of rating, then until
@@ -27,6 +29,8 @@ export const JOUST_START_RATING = 1_000;
 export const JOUST_K = 32;
 /** The width of a pairing band, in rating points. */
 export const JOUST_BAND = 100;
+/** The pairing bands: under 100 to 3,100 and above (the contracts store a band's count and draw per band, so the bands are bounded). */
+export const JOUST_BANDS = 32;
 /** The Cobbles each jouster who played claims: the winners' (a bye pays as a win) and the losers'. No XP, no chest. */
 export const JOUST_WIN_COBBLES = 50;
 export const JOUST_LOSS_COBBLES = 15;
@@ -50,8 +54,12 @@ export const joustPhaseOf = (seconds: number, schedule: Schedule = DEFAULT_SCHED
 /** The structure a week's joust doubles: roads and cities in turn. */
 export const joustBoostOf = (week: number): ScoreBoost => (variantOf(week, 2) === 0 ? "roads" : "cities");
 
-/** The band of a rating: its floor, a multiple of `JOUST_BAND` (1,184 is in the band 1,100 to 1,199). */
-export const joustBandOf = (rating: number): number => Math.floor(rating / JOUST_BAND) * JOUST_BAND;
+/**
+ * The band of a rating: its floor, a multiple of `JOUST_BAND` (1,184 is in the band 1,100 to 1,199), clamped to the `JOUST_BANDS`
+ * bands: a rating under 0 plays in the band 0 to 99, one of 3,100 or more in the band from 3,100 (the contracts' `rules::band_of`).
+ */
+export const joustBandOf = (rating: number): number =>
+  Math.min(JOUST_BANDS - 1, Math.max(0, Math.floor(rating / JOUST_BAND))) * JOUST_BAND;
 
 /** The share of a joust an allegiance is expected to win against another, from their ratings (the Elo's, on 400). */
 export const joustExpected = (own: number, theirs: number): number => 1 / (1 + 10 ** ((theirs - own) / 400));
@@ -93,16 +101,40 @@ export function joustOutcome(own: JoustScore, theirs: JoustScore): JoustOutcome 
  * and paired two by two; the odd one out joins the band below, and the very last one gets a bye. Nobody chooses their opponent.
  */
 export function joustPairs<T extends { rating: number }>(entries: readonly T[], random: () => number): { pairs: [T, T][]; bye: T | null } {
+  return pairInBands(entries, (_, pool) => {
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j]!, pool[i]!];
+    }
+    return pool;
+  });
+}
+
+/** The seed of a band's shuffle: Poseidon of the week's word (Friday's VRF draw on chain) and the band's number (its rating / 100). */
+export const joustBandSeed = (word: bigint, band: number): bigint => poseidon(word, BigInt(band / JOUST_BAND));
+
+/**
+ * Friday's draw as the contracts make it (`rules::draw_bands`): `joustPairs`, each band's allegiances in their registration order
+ * (`entries`' order) dealt by the Tournament's affine shuffle (`tournamentShuffle` from `joustBandSeed`): the allegiance registered
+ * `i`-th in its band takes the place `tournamentPosition(i)`. The bands, the carry and the bye are `joustPairs`'.
+ */
+export function joustDraw<T extends { rating: number }>(entries: readonly T[], word: bigint): { pairs: [T, T][]; bye: T | null } {
+  return pairInBands(entries, (band, pool) => {
+    const shuffle = tournamentShuffle(pool.length, joustBandSeed(word, band));
+    const dealt: T[] = new Array(pool.length);
+    pool.forEach((e, i) => (dealt[tournamentPosition(i, pool.length, shuffle)] = e));
+    return dealt;
+  });
+}
+
+/** The pairing of `joustPairs`, each band's order given by `order` (its band and its allegiances in their order of `entries`). */
+function pairInBands<T extends { rating: number }>(entries: readonly T[], order: (band: number, pool: T[]) => T[]): { pairs: [T, T][]; bye: T | null } {
   const bands = new Map<number, T[]>();
   for (const e of entries) bands.set(joustBandOf(e.rating), [...(bands.get(joustBandOf(e.rating)) ?? []), e]);
   const pairs: [T, T][] = [];
   let carried: T | null = null;
   for (const band of [...bands.keys()].sort((a, b) => b - a)) {
-    const pool = bands.get(band)!;
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j]!, pool[i]!];
-    }
+    const pool = order(band, bands.get(band)!);
     // The one carried from the band above meets one of this band first.
     if (carried) pool.unshift(carried);
     carried = pool.length % 2 === 1 ? pool.pop()! : null;

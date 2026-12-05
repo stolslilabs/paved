@@ -53,6 +53,511 @@
           }
         ],
         "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_trial",
+        "inputs": [
+          {
+            "name": "trial",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "trial",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_vrf_provider",
+        "inputs": [
+          {
+            "name": "provider",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "JoustImpl",
+    "interface_name": "paved::components::joust::IJoust"
+  },
+  {
+    "type": "enum",
+    "name": "core::bool",
+    "variants": [
+      {
+        "name": "False",
+        "type": "()"
+      },
+      {
+        "name": "True",
+        "type": "()"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::joust::packing::Week",
+    "members": [
+      {
+        "name": "bands",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "paired",
+        "type": "core::bool"
+      },
+      {
+        "name": "start",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "opens",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "ends",
+        "type": "core::integer::u64"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::joust::rules::BandDraw",
+    "members": [
+      {
+        "name": "players",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "a",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "inverse",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "c",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "carried",
+        "type": "core::bool"
+      },
+      {
+        "name": "from_band",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "from_index",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "down",
+        "type": "core::bool"
+      },
+      {
+        "name": "down_band",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "down_index",
+        "type": "core::integer::u32"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::joust::packing::Team",
+    "members": [
+      {
+        "name": "registered",
+        "type": "core::bool"
+      },
+      {
+        "name": "band",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "index",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "entrants",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "played",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "eleventh",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "outcome",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "total",
+        "type": "core::integer::u64"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::joust::rules::Place",
+    "members": [
+      {
+        "name": "score",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "member",
+        "type": "core::integer::u8"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::joust::packing::Jouster",
+    "members": [
+      {
+        "name": "guild",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "games",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "open",
+        "type": "core::bool"
+      },
+      {
+        "name": "game_id",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "best",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "scored",
+        "type": "core::bool"
+      },
+      {
+        "name": "member",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "claimed",
+        "type": "core::bool"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::joust::IJoust",
+    "items": [
+      {
+        "type": "function",
+        "name": "register",
+        "inputs": [
+          {
+            "name": "guild_id",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "pair",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "settle",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "guild_id",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u8"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "claim",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "pair_salt",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "joust_week",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::joust::packing::Week"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "band_count",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "band",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "band_draw",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "band",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::joust::rules::BandDraw"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "team",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "guild_id",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::joust::packing::Team"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "top",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "guild_id",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::array::Array::<paved::joust::rules::Place>"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "jouster",
+        "inputs": [
+          {
+            "name": "player",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::joust::packing::Jouster"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "rating",
+        "inputs": [
+          {
+            "name": "guild_id",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::i32"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "opponent_of",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "guild_id",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "OrganiserImpl",
+    "interface_name": "paved::ports::organiser::IOrganiser"
+  },
+  {
+    "type": "interface",
+    "name": "paved::ports::organiser::IOrganiser",
+    "items": [
+      {
+        "type": "function",
+        "name": "enter",
+        "inputs": [
+          {
+            "name": "player",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "entry",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u64"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "record",
+        "inputs": [
+          {
+            "name": "player",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "result",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
       }
     ]
   },
@@ -191,20 +696,6 @@
       {
         "name": "expiry",
         "type": "core::integer::u64"
-      }
-    ]
-  },
-  {
-    "type": "enum",
-    "name": "core::bool",
-    "variants": [
-      {
-        "name": "False",
-        "type": "()"
-      },
-      {
-        "name": "True",
-        "type": "()"
       }
     ]
   },
@@ -630,6 +1121,148 @@
     ]
   },
   {
+    "type": "impl",
+    "name": "DrawableImpl",
+    "interface_name": "paved::components::drawable::IDrawable"
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::drawable::IDrawable",
+    "items": [
+      {
+        "type": "function",
+        "name": "vrf_provider",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "SchedulableImpl",
+    "interface_name": "paved::components::schedulable::ISchedulable"
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::schedulable::ISchedulable",
+    "items": [
+      {
+        "type": "function",
+        "name": "schedule",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "clock_at",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "now",
+            "type": "core::integer::u64"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "(core::integer::u32, core::integer::u8, core::integer::u32, core::bool)"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "SchedulableAdminImpl",
+    "interface_name": "paved::components::schedulable::ISchedulableAdmin"
+  },
+  {
+    "type": "struct",
+    "name": "paved::schedule::clock::Schedule",
+    "members": [
+      {
+        "name": "origin",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "since",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "window_days",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_1",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_2",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_3",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_4",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "every",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_of_cycle",
+        "type": "core::integer::u8"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::schedulable::ISchedulableAdmin",
+    "items": [
+      {
+        "type": "function",
+        "name": "set_schedule",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "schedule",
+            "type": "paved::schedule::clock::Schedule"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
     "type": "constructor",
     "name": "constructor",
     "inputs": [
@@ -1041,6 +1674,310 @@
   },
   {
     "type": "event",
+    "name": "paved::components::drawable::DrawableComponent::VrfProviderSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "provider",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::drawable::DrawableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "VrfProviderSet",
+        "type": "paved::components::drawable::DrawableComponent::VrfProviderSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::schedulable::SchedulableComponent::ScheduleSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "slot",
+        "type": "core::felt252",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::schedulable::SchedulableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "ScheduleSet",
+        "type": "paved::components::schedulable::SchedulableComponent::ScheduleSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::joust::JoustComponent::JoustRegistered",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "guild_id",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "by",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      },
+      {
+        "name": "rating",
+        "type": "core::integer::i32",
+        "kind": "data"
+      },
+      {
+        "name": "band",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "index",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::joust::JoustComponent::JoustPaired",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "word",
+        "type": "core::felt252",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::joust::JoustComponent::JoustEntered",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "guild_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "game",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::joust::JoustComponent::JoustRecorded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "guild_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "score",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "best",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "total",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::joust::JoustComponent::JoustSettled",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "guild_id",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "opponent",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "total",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "outcome",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "before",
+        "type": "core::integer::i32",
+        "kind": "data"
+      },
+      {
+        "name": "after",
+        "type": "core::integer::i32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::joust::JoustComponent::JoustClaimed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "guild_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "cobbles",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::joust::JoustComponent::JoustTrialSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "trial",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::joust::JoustComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "JoustRegistered",
+        "type": "paved::components::joust::JoustComponent::JoustRegistered",
+        "kind": "nested"
+      },
+      {
+        "name": "JoustPaired",
+        "type": "paved::components::joust::JoustComponent::JoustPaired",
+        "kind": "nested"
+      },
+      {
+        "name": "JoustEntered",
+        "type": "paved::components::joust::JoustComponent::JoustEntered",
+        "kind": "nested"
+      },
+      {
+        "name": "JoustRecorded",
+        "type": "paved::components::joust::JoustComponent::JoustRecorded",
+        "kind": "nested"
+      },
+      {
+        "name": "JoustSettled",
+        "type": "paved::components::joust::JoustComponent::JoustSettled",
+        "kind": "nested"
+      },
+      {
+        "name": "JoustClaimed",
+        "type": "paved::components::joust::JoustComponent::JoustClaimed",
+        "kind": "nested"
+      },
+      {
+        "name": "JoustTrialSet",
+        "type": "paved::components::joust::JoustComponent::JoustTrialSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::systems::guild::Guild::Event",
     "kind": "enum",
     "variants": [
@@ -1062,6 +1999,21 @@
       {
         "name": "GuildEvent",
         "type": "paved::components::guild::GuildComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "DrawableEvent",
+        "type": "paved::components::drawable::DrawableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "SchedulableEvent",
+        "type": "paved::components::schedulable::SchedulableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "JoustEvent",
+        "type": "paved::components::joust::JoustComponent::Event",
         "kind": "flat"
       }
     ]
