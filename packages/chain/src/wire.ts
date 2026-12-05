@@ -257,6 +257,17 @@ export type OpenChest = { rank: number, origin: number, plans: Array<number>, co
 export type PlayerChestsAnswer = { player_id: string, today: number, opened: number, pending: Array<PendingChest>, open: OpenChest | null, dropped: number, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A purchase of the daily shop: its offer's slot (0 to 2), the plan, its price in Cobbles, its block and time.
+ */
+export type ShopPurchase = { slot: number, plan: number, price: number, block: number, time: number, };
+
+/**
+ * `GET /v1/players/{id}/shop?day` (#1228, Rust indexer only): the player's purchases of `day` (today's by default) by
+ * slot, and their bitmap `bought` (bit `i` slot `i`), at the served block.
+ */
+export type PlayerShopAnswer = { player_id: string, day: number, bought: number, purchases: Array<ShopPurchase>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */
