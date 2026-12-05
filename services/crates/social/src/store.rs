@@ -2,9 +2,10 @@
 //! cannot be rebuilt from the chain, so its schema moves by numbered migrations applied at start, never by a drop. One
 //! writer connection; the reads take a connection of a small pool.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
 use paved_protocol::Felt;
@@ -23,6 +24,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0007_events.sql"),
     include_str!("migrations/0008_mutes.sql"),
     include_str!("migrations/0009_facts.sql"),
+    include_str!("migrations/0010_reads.sql"),
 ];
 
 /// The version a file has once every migration is applied.
@@ -138,6 +140,9 @@ pub struct Store {
     readers: Mutex<Vec<Connection>>,
     /// Counts the blocks and unblocks written, so that an open socket knows to read its player's again.
     pub(crate) blocks_changed: AtomicU64,
+    /// Counts each player's writes of their mutes and read marks, by player, so that their open sockets read them again
+    /// (one player's, not every socket's as for a block: a read mark is frequent).
+    marks: RwLock<HashMap<String, u64>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
@@ -160,12 +165,25 @@ impl Store {
             writer: Mutex::new(db),
             readers: Mutex::new(Vec::new()),
             blocks_changed: AtomicU64::new(0),
+            marks: RwLock::default(),
         })
     }
 
     /// Runs `f` on the writer.
     pub fn write<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
         f(&mut *lock(&self.writer)?)
+    }
+
+    /// Counts a write of `player`'s mutes or read marks; call it under the writer, as a block's count.
+    pub(crate) fn marked(&self, player: &str) {
+        let mut marks = self.marks.write().unwrap_or_else(PoisonError::into_inner);
+        *marks.entry(player.to_owned()).or_default() += 1;
+    }
+
+    /// The writes of `player`'s mutes and read marks counted so far.
+    pub(crate) fn marks_of(&self, player: &str) -> u64 {
+        let marks = self.marks.read().unwrap_or_else(PoisonError::into_inner);
+        marks.get(player).copied().unwrap_or(0)
     }
 
     /// Runs `f` on a read-only connection of the pool (opened when none is idle).
