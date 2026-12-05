@@ -56,7 +56,7 @@ impl std::error::Error for DecodeError {}
 #[rustfmt::skip]
 pub const RUST_ONLY: &[Indexed] = &[
     Indexed::Founded, Indexed::TownHallUpgraded, Indexed::LayoutSlotBought,
-    Indexed::ChestGranted, Indexed::ChestDropped, Indexed::ChestOpened, Indexed::ChestClaimed,
+    Indexed::ChestGranted, Indexed::ChestDropped, Indexed::ChestOpened, Indexed::ChestClaimed, Indexed::TileBought,
 ];
 
 /// The field prime, 2^251 + 17 * 2^192 + 1, as 64 hex digits.
@@ -127,9 +127,9 @@ impl Indexed {
             // The Vault's claims (D-31) and the players' names (PLAYER-RENAME).
             Claimed | Collected => &[Vault],
             Renamed => &[Avatar],
-            // The estate (#1228): Account's Hall component, then its chests.
+            // The estate (#1228): Account's Hall component, then its chests and its shop.
             Founded | TownHallUpgraded | LayoutSlotBought => &[Account],
-            ChestGranted | ChestDropped | ChestOpened | ChestClaimed => &[Account],
+            ChestGranted | ChestDropped | ChestOpened | ChestClaimed | TileBought => &[Account],
             // The guilds (#1230).
             GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
             | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => &[Guild],
@@ -259,6 +259,7 @@ impl Indexed {
                 "d reset u32"
             ),
             SeasonClockSet => "d start u64",
+            TileBought => "k player_id felt252, d day u32, d slot u8, d plan u8, d price u32",
         }
     }
 }

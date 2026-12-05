@@ -178,6 +178,7 @@ fn rules(event: Indexed, keys: &[String], data: &[String]) -> Result<(), String>
         Renamed => renamed(data),
         Founded | TownHallUpgraded | LayoutSlotBought => crate::estate::decode(event, datum),
         ChestGranted | ChestDropped | ChestOpened | ChestClaimed => crate::chests::decode(event, datum),
+        TileBought => crate::shop::decode(datum),
         _ => Ok(()),
     }
 }
