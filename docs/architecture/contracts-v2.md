@@ -720,6 +720,21 @@ its games end. The Elo is integer: a table of 32 thresholds of the rating differ
   stays in `Guild`.
 - **Gas**: `contracts/tests/gas.cairo` j1 to j6; each figure in `joust.md`, "Constant cost".
 
+## 20. `Voyage`: the Expedition (C5, #1197)
+
+The design and its figures are `expedition.md`, "On chain". In short: `Voyage` (`ExpeditionComponent`, `RationComponent`,
+`SchedulableComponent`, `DrawableComponent`, `EngineHostComponent`) keeps one engine game per `(kind, player, week)`, its
+landmarks written at the board's first open, each move one replayed move on the `Engine` class (the tile given from the
+hand, the map's bounds and the trail checked by the component), the objectives tested on the move just made, one felt a board.
+
+- **Ports**: `Replay` and `Draw` local; `PurseClaim` (`ports/purse.cairo`, new), remote, `Account.credit_at_level`: the
+  section 3 table's `Purse` order with its minimum level, as one call that reads the level from the slot it credits.
+- **Calls** (the row "a move of the Expedition or the Masterpiece; a claim" of section 5): an open 0 (the VRF apart; one
+  library call to `Engine` when it makes the board), a move 0 (one library call), a claim 1 (`Account`).
+- **Size**: `Voyage` 43,214 CASM (52.8 %), against the map's estimate of 62,000 (with the engine compiled in); `Account`
+  26,364. **Gas**: `contracts/tests/gas.cairo` x1 to x6; a move 6,229,411 against `Challenge`'s same move 5,792,000 (+7.6 %);
+  each figure in `expedition.md`, "Measures".
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its

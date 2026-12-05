@@ -56,9 +56,102 @@ engine itself is unchanged.
 - The board's whole order is drawn at its first visit from its seed; on chain each day's ration is drawn at that day's first call.
 - The result's shares ("78 % reached the crossroads") and its count of explorers are drawn from the week: no other explorer plays.
 
+## On chain (`Voyage`, #1197)
+
+The class of the week-long boards fed day by day (#1178's map): `Voyage` holds the Expedition (`ExpeditionComponent`), the
+bags (`RationComponent`) and the calendar (`SchedulableComponent`, kind `KIND_EXPEDITION`), on the `Engine` class; the
+Masterpiece (#1198) joins it. The pure rules are `contracts/src/expedition/` (the maps, the score, the tiers, the board's felt)
+and `contracts/src/ration/rules.cairo` (the bag, the daily draw). Its ports: `Replay` and `Draw` local; `PurseClaim` remote
+(`Account.credit_at_level`, `Voyage` a reporter of `Account`).
+
+### The board
+
+- **An engine game** keyed by `(kind, player, period)`. Its first open writes the camp and the week's landmarks with one replay
+  of no move (`engine::replay`, `Board.placed`: the ids from `PLACED_ID`, as the client's `write`), the game kept. Each move is
+  then one replayed move on that game: the tile is the card's plan (given, not drawn), the engine checks the cell (free, its
+  neighbours in `u32`) and the edges, places, assesses and keeps the game. The engine is unchanged (`ENGINE_VERSION` stays 2).
+- **One felt** (`expedition::packing::Board`, read once and written once by an open and by a move): the game, the hand (the
+  last day drawn, the cards held, the cards gone from the bag, 42 bits each), the engine's score after the last move, the
+  week's total, the sites reached, the objectives done, the surround rings (8 bits each), the forests the engine scored (read
+  on a map whose objective closes a forest) and the claim.
+- **The cells bounded**: the map's 11 x 12 is a check of the coordinates (`expedition::rules::on_map`), no territory stored.
+  **The trail**: a side neighbour that is the camp or a landmark of a site reached is known without a read (the map's
+  constants and the board's bits); a laid tile costs one read of its position, made only when no known neighbour is on the
+  trail.
+
+### The ration (open point 1: each day, the default)
+
+- **`open(period)`**, the current week only: the first call of a day draws, once (`'Expedition: day drawn'`). One VRF word
+  (`DrawableComponent`, salt `draw_salt('EXPEDITION', Poseidon(period, player), day)`, the view `draw_salt`): the rations due
+  since the last day drawn, each card picked among the bag's cards still to come by the engine's `draw_from_bitmap` on the
+  word, the first picks into the hand up to 12, the others lost. A move needs today drawn (`'Expedition: draw first'`).
+- **The bag**: the week's first draw also seeds the bag, `Poseidon(kind, week, word)`: the map's needs first (each the lowest
+  deck index of its plan after the starter), then the rest kept from the simple deck by the engine's selection sampling
+  (`types::deck::sample`), in plan code order, one felt of 5 bits a card (`bags`, event `BagDrawn`). A card is its place in the
+  bag; a move names it.
+- game-core now computes the same (`expeditionBag(week, seed)`, `rationPicks`); the mock keeps its stand-in seed (Poseidon on
+  the week) and draws its week's order with one word (`expeditionOrder`), so its boards changed order, not rules. The client's
+  former shuffle (mulberry32) is gone.
+
+### The objectives (constant cost on the move just made)
+
+- **Reach**: the sites at the move's sides set their bits (no read: the landmarks are constants).
+- **Surround**: the move's cell sets its bit in the ring of the site's tile; done at 8 bits.
+- **Close**: tested only when the move scored (a road or a city scores on the move that closes it, in a game of one player) or,
+  for a forest, when the engine's forest count rose (`Game.counts`, one read on the autumn map until done): the closed roots of
+  the laid tile's areas of the category, then each site tile's roots against them (`structure::state`). A structure closes on
+  the move that lays one of its tiles, so a closing through the site's tiles is found on that move, as the client's closings.
+- **The landmarks' tiles written at the first open** (proposal 4): chosen without the second strategy's prototype. Reading the
+  map's storage at a neighbour look-up would put a branch in every neighbourhood read of the `Engine` class, which every playing
+  contract shares, against a one-time write of 5 to 8 tiles a board (in x1 and x2 below).
+
+### The claim
+
+`claim(period)` once the period is over (`'Expedition: week not over'`): the highest tier of the stored total, once
+(`'Expedition: already claimed'`), none under 4,000 (`'Expedition: no tier reached'`); one call, `Account.credit_at_level(player,
+cobbles, 3)`, which reads the level from the slot it credits (`'Purse: level too low'`).
+
+### Calls (the plan's row "a move of the Expedition; a claim": 0; 1)
+
+An open calls nothing but the VRF (and the `Engine` class by library call when it makes a board), a move only the `Engine`
+class, a claim `Account` once. `tests::voyage` opens and plays with no `Account` set, and its claim then reverts on the missing
+`Account`.
+
+### Parity
+
+`contracts/fixtures/expedition.json`, written by `packages/game-core/scripts/expedition-fixture.ts`, read by
+`paved::tests::voyage` and `__tests__/expedition-parity.test.ts`: four weeks' bags from their first word; a week of each season
+replayed from given words (every draw with its losses and hand, every move's total and objectives, two discards, cells refused
+off the map, off the trail and on an edge); scripted boards completing each season's landmark, the villages and the ruin; the
+tiers round each threshold.
+
+### Measures
+
+- **Size** (release CASM, counted as `scripts/class-sizes.sh` counts, 2026-12-05): `Voyage` 43,214 (52.8 % of the cap, 30,514
+  under the 73,728 line, for the Masterpiece); `Account` 26,364 (`credit_at_level` added); `Engine` 65,973, unchanged.
+- **Gas** (`contracts/tests/gas.cairo`, x1 to x6, test profile, L2 gas; each ceiling the figure + 5 %):
+
+  | Test | Entry point | L2 gas |
+  |---|---|---:|
+  | x1 | `open`, the week's first: its bag drawn, a board made (the camp and six landmark tiles written), six cards | 35,328,729 |
+  | x2 | `open`, a new board in a week with its bag | 21,659,674 |
+  | x3 | `open`, a board's next day: the draw only | 2,964,932 |
+  | x4 | `play`, a build: a0's move (a straight road east of the camp) | 6,229,411 |
+  | x4 | the same move on `Challenge` (a0, #1275's run) | 5,792,000 |
+  | x5 | `play`, a discard | 1,980,508 |
+  | x6 | `claim`, one call to `Account` (the level read with the credit) | 1,132,373 |
+
+  A move costs 437,411 (7.6 %) more than `Challenge`'s: the board's felt read and written, the bag's read, the map's
+  constants, the trail's check, and a replay in place of the engine's `build`. The bag costs about 13.7 M once a week
+  (x1 against x2), a board 18.7 M once (x2 against x3).
+- **The cost of a week** (the proposal's 6): 42 cards at a move's 6.2 M is about 262 M, with seven draws of about 3.0 M and a
+  board's first open of 21.7 M (35.3 M for the week's first explorer): about 304 M of L2 gas a board and week, test profile.
+- The figures are measured on `Voyage`'s modules built alone with their tests (the whole crate's test build passes the build
+  machine's 8 GB memory cap; the scratch build peaked at 4.9 to 6.0 GB RSS), release not measured.
+
 ## Not done
 
-- Contracts and indexer: none.
+- Contracts: done (`Voyage`, above). Indexer: none.
 - The season's calendar: week 1 of each season, the holidays' weeks, the Conquest.
 - The week's map shown as a picture before the first visit (its landmarks are listed), and the landmarks marked on the board (the
   strip names them and what is done).
