@@ -40,7 +40,7 @@ use paved::systems::trial::{
 };
 use paved::tests::ledger::wire;
 use paved::tests::setup::setup::{engine_class, next_tx, set_mock_vrf};
-use paved::tournament::rules::{groups, shuffle};
+use paved::tournament::rules::{beats, groups, shuffle};
 use paved::trial::context::{Context, KIND_TOURNAMENT, pack};
 use snforge_std::fs::{FileParser, FileTrait};
 use snforge_std::{
@@ -639,12 +639,25 @@ fn test_a_week_through_trial_and_matchmaker() {
     // Gold's two are carried down to Wood (under 16, nobody below): the group played in is 0
     let (into, bracket, seat, _) = tournament(world).place_of(player(0), WEEK);
     assert_eq!(into, 0);
-    let duel = tournament(world).duel(WEEK, into, bracket, 6, seat / 32);
-    assert(duel.time != 0, 'recorded');
-    // The next Monday: the earlier game (player 0's) wins the tie of 0 against 0, whatever its
-    // side; the champion's and the finalist's Cobbles on `Account`
+    // Both games recorded by `Trial`'s surrender, each on its side of the final
+    let side = seat / 32;
+    let mine = tournament(world).duel(WEEK, into, bracket, 6, side);
+    let theirs = tournament(world).duel(WEEK, into, bracket, 6, side ^ 1);
+    assert(mine.time == on_day(6, 100), 'player 0 recorded');
+    assert(theirs.time == on_day(6, 200), 'player 1 recorded');
+    // The next Monday: the final's winner (`rules::beats`: the higher score, then the earlier
+    // game, player 0's) is the champion, 300 on `Account`, the other the finalist, 150
     start_cheat_block_timestamp_global(on_day(7, 10));
-    assert_eq!(claim(world, player(0)), 300);
-    assert_eq!(claim(world, player(1)), 150);
-    assert_eq!(cobbles_of(world, player(0)), 300);
+    let (first, second) = if beats(mine, theirs, side == 0) {
+        (player(0), player(1))
+    } else {
+        (player(1), player(0))
+    };
+    if mine.score == theirs.score {
+        assert(first == player(0), 'the earlier game');
+    }
+    assert_eq!(claim(world, first), 300);
+    assert_eq!(claim(world, second), 150);
+    assert_eq!(cobbles_of(world, first), 300);
+    assert_eq!(cobbles_of(world, second), 150);
 }
