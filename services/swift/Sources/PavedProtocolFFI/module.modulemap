@@ -1,0 +1,5 @@
+module PavedProtocolFFI {
+    header "PavedProtocolFFI.h"
+    link "paved_protocol_swift"
+    export *
+}
