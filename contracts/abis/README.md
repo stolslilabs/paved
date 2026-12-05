@@ -57,7 +57,11 @@ Since #1195 (Contracts v2 C3) `Guild.json` is the allegiances (`IGuild`: `create
 `accept_request` and `accept_invitation` with their signed `JoinRequest` and `Invitation`, `cancel_signed`, `kick`, `promote`,
 `demote`, `make_leader`, `leave`, the rotation's `check_in`, `claim_rotation`, `contest_rotation`, `finish_rotation`, and the
 views; `IRoster::member`; the wiring `set_account`, `set_matchmaker`), `docs/architecture/social.md` as built; no deployment
-and no client reads it yet.
+and no client reads it yet. Since #1196 (C4) it is the Joust too (`IJoust`: `register`, `pair`, `settle`, `claim`, the views
+`pair_salt`, `joust_week`, `band_count`, `band_draw`, `team`, `top`, `jouster`, `rating`, `opponent_of`; `IOrganiser`'s `enter` and
+`record` for `Trial`; the wiring `set_trial`, `set_vrf_provider`; the calendar's `schedule`, `clock_at`, `set_schedule`;
+`JoustRegistered`, `JoustPaired`, `JoustEntered`, `JoustRecorded`, `JoustSettled`, `JoustClaimed`, `JoustTrialSet`),
+`docs/architecture/joust.md`, "On chain".
 
 The script builds `contracts/` with the toolchain of `.tool-versions` (scarb on the `PATH`) and
 rewrites the nine files. CI runs it and fails on `git diff --exit-code contracts/abis` when the
