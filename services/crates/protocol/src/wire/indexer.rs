@@ -520,19 +520,14 @@ wire! {
         pub purchases: Vec<ShopPurchase>,
     }
 
-    /// A tile of a village layout, the Town Hall left out: its plan, orientation (1 North to 4 West) and cell relative
-    /// to the Town Hall's south-west cell (x east, y north; the Town Hall holds (0, 0) to (1, 1)).
-    pub struct VillageTile { pub plan: u64, pub orientation: u64, pub x: i64, pub y: i64 }
-
     /// The layout saved last in a slot, as `Village.layout` gives it (its tiles' count, the Town Hall's slots when it
-    /// was saved, its score, its felts `packed` as sent), its tiles read from the packing, its block and time.
+    /// was saved, its score, its tiles `packed` as sent, `village/packing.cairo`), its block and time.
     pub struct VillageLayout {
         pub slot: u64,
         pub tiles: u64,
         pub slots: u64,
         pub score: u64,
         pub packed: Vec<String>,
-        pub placed: Vec<VillageTile>,
         pub block: u64,
         pub time: u64,
     }

@@ -268,16 +268,10 @@ export type ShopPurchase = { slot: number, plan: number, price: number, block: n
 export type PlayerShopAnswer = { player_id: string, day: number, bought: number, purchases: Array<ShopPurchase>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
- * A tile of a village layout, the Town Hall left out: its plan, orientation (1 North to 4 West) and cell relative
- * to the Town Hall's south-west cell (x east, y north; the Town Hall holds (0, 0) to (1, 1)).
- */
-export type VillageTile = { plan: number, orientation: number, x: number, y: number, };
-
-/**
  * The layout saved last in a slot, as `Village.layout` gives it (its tiles' count, the Town Hall's slots when it
- * was saved, its score, its felts `packed` as sent), its tiles read from the packing, its block and time.
+ * was saved, its score, its tiles `packed` as sent, `village/packing.cairo`), its block and time.
  */
-export type VillageLayout = { slot: number, tiles: number, slots: number, score: number, packed: Array<string>, placed: Array<VillageTile>, block: number, time: number, };
+export type VillageLayout = { slot: number, tiles: number, slots: number, score: number, packed: Array<string>, block: number, time: number, };
 
 /**
  * `GET /v1/players/{id}/village` (#1228, Rust indexer only): the active slot (the layout attackers face; 0 until

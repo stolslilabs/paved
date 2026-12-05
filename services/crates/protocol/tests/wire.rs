@@ -45,7 +45,7 @@ fn declaration() -> String {
         CobbleClaim, CreditClaim, PlayerClaimsAnswer, VaultClaimKind, VaultClaim, PlayerVaultClaimsAnswer, NameSource,
         NameHolderAnswer, EstateFounding, InventoryCount, PlayerEstateAnswer,
         PendingChest, OpenChest, PlayerChestsAnswer, ShopPurchase, PlayerShopAnswer,
-        VillageTile, VillageLayout, PlayerVillageAnswer,
+        VillageLayout, PlayerVillageAnswer,
         // The social service's.
         // The social service's: its frame, then the signed messages its requests carry, then its routes'.
         ErrorCode, SocialError, LoginChallenge, LoginRequest, Session, GuildRights, SocialConfig, WordList,
