@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use paved_chain::events::{DecodeError, IGNORED, IGNORED_SELECTORS, INDEXED, Indexed, STRUCTS, felt, route};
+use paved_chain::events::{DecodeError, IGNORED, IGNORED_SELECTORS, INDEXED, Indexed, RUST_ONLY, STRUCTS, felt, route};
 use paved_chain::{Source, selector};
 use serde_json::Value;
 
@@ -391,21 +391,22 @@ fn sources(list: &[Source]) -> Vec<String> {
 #[test]
 fn the_lists_are_those_of_the_typescript_indexer() {
     let ts = repo("packages/indexer/src/events.ts");
-    assert_eq!(
-        quoted(&block(&ts, "const INDEXED").join(" ")),
-        names(INDEXED),
-        "INDEXED"
-    );
-    assert_eq!(
-        quoted(&block(&ts, "export const IGNORED").join(" ")),
-        names(IGNORED),
-        "IGNORED"
-    );
+    // The events only this indexer reads (#1228) are ignored there.
+    let rust_only = |name: &String| RUST_ONLY.iter().any(|e| e.name() == name);
+    let ours = names(INDEXED).into_iter().filter(|n| !rust_only(n)).collect::<Vec<_>>();
+    assert_eq!(quoted(&block(&ts, "const INDEXED").join(" ")), ours, "INDEXED");
+    let (skipped, theirs): (Vec<_>, Vec<_>) = quoted(&block(&ts, "export const IGNORED").join(" "))
+        .into_iter()
+        .partition(rust_only);
+    assert_eq!(theirs, names(IGNORED), "IGNORED");
+    assert_eq!(skipped.len(), RUST_ONLY.len(), "RUST_ONLY is IGNORED there");
 
     let emitters = record(&block(&ts, "export const EMITTERS"));
     let ours: BTreeMap<_, _> = Indexed::ALL
+        .into_iter()
+        .filter(|e| !RUST_ONLY.contains(e))
         .map(|e| (e.name().to_owned(), sources(e.emitters())))
-        .into();
+        .collect();
     assert_eq!(emitters, ours, "EMITTERS");
 
     let filtered = record(&block(&ts, "export const FILTERED"));
