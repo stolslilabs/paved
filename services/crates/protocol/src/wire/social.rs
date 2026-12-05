@@ -22,7 +22,7 @@ wire! {
         InGuild, MemberAlready, NameLength, NameChars, NameTaken, DescriptionLength, Emblem, JoinType, Requirements,
         Full, CrownsLow, Open, ByRequest, InviteOnly, RequestPending, NoRequest, MessageLength, Rank, KickCooldown,
         ReasonLength, TopRank, BottomRank, LeaderMustTransfer, AnnouncementEmpty, AnnouncementLength, InvitedAlready,
-        InviteExpired,
+        InviteExpired, CreateTooSoon,
         // The service's: no or an expired session, a bad signature; the indexer behind the client's block or down;
         // a request that does not parse; a rate limit outside the chat's (follows, invitations); a private message to a
         // player with no messaging key (`messaging-encryption.md` 5); an epoch another client published first (6.2).

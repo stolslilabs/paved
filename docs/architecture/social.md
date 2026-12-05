@@ -115,7 +115,8 @@ days as `u32` day numbers.
 
 - **The ranks are not settled** (added 2026-12-03, #1217): this table has three, game-core and the validated client have
   five since GUILD-PAGE (2026-11-05). Both tables and the default (five, this section corrected in #1195) are in
-  `services.md`, section 11, for the owner before `Guild` is built.
+  `services.md`, section 11, for the owner before `Guild` is built. **Built with five** (#1195, the default): the layout as
+  built is in section 11.
 - **Ranks as numbers** in that order, with room between them, so #953's fourth rank (open point 1 of #953) comes in without
   a layout change.
 - **The member count and the officer count** live in the guild's felt: "is the guild full" and "is there an officer to
@@ -335,6 +336,9 @@ members, over TLS, and its database stays encrypted at rest.
 
 ## 6. The contract's outline
 
+**As built** (#1195, 2026-12-05): section 11 gives what the contract does where it differs from this outline (five ranks, the
+slots' layouts, the reads, the rotation's arguments, the errors), and the measured gas.
+
 A new contract, `Guild` (`systems/guild.cairo`), Paved's own, native Starknet like the others (`native-storage.md`).
 Ownable and upgradeable as they are. It reads `Setup` (the level) and `Matchmaker` (the crowns), and, if a price is ever set,
 spends Cobbles through `Setup.spend_cobbles` as an allowed spender. **The player is always the caller**
@@ -525,3 +529,120 @@ Not taken, as #956's reading of them found (read, not run), and how `Guild` avoi
 **To check, not the owner's**: whether Katana (or the L3's sequencer) has a rate limit per account, or the L3 sponsors fees
 through a paymaster with quotas (section 4); the L3's settlement price per slot (section 3.2); the SNIP-12 check's real cost
 (section 3.2, an estimate).
+
+## 11. As built (#1195, Contracts v2 C3, 2026-12-05)
+
+`Guild` follows sections 3 and 6 with the corrections below. The code: `contracts/src/systems/guild.cairo` (the assembly, the
+ports' wiring), `components/guild.cairo` (`GuildComponent`), `components/signed.cairo` (`SignedComponent`, the SNIP-12
+check), `guild/rules.cairo` (game-core's rules, each check a reason code), `guild/packing.cairo` (the two felts),
+`guild/messages.cairo` (the two signed messages), `ports/roster.cairo`, and `PurseLevelPort` in `ports/purse.cairo`.
+
+### 11.1 Ranks and rights: game-core's five
+
+| Rank (`members.rank`) | Rights |
+|---|---|
+| 0 Recruit | join, leave, accept an invitation |
+| 1 Member | invite (its invitation is redeemable) |
+| 2 Veteran | accept a request |
+| 3 Officer | kick and promote or demote a member ranked strictly below; promote up to Veteran; one kick per 20 minutes |
+| 4 Leader | all: the settings, the Officers' ranks, `make_leader`, `disband`; no kick delay |
+
+"No guild" is the member felt's `guild = 0` alone. The rotation's heir is a member of the highest rank present under Leader
+(Officer, else Veteran, Member, Recruit); the former Leader becomes an Officer.
+
+### 11.2 The slots
+
+| Storage | Key | Packing (low bits first) |
+|---|---|---|
+| `guild_guilds` | `guild_id: u32` | low half: the counts of Recruits, Members, Veterans and Officers (a byte each, the Leader not counted), `join_type u8`, `min_level u16`, `min_crowns u32`, `emblem u32` (icon, primary, secondary, charge: a byte each), `live u8`; high half: `created_at u48`, `leader_seen u32` (a day), `rotation_at u48` (0: no claim open) |
+| `guild_members` | `player` | low half: `guild u32` (0: none), `rank u8`, `nonce u32`, `joined_at u48`; high half: `last_kick_at u48`, `last_created_at u48` |
+| `guild_names` | the lowercased name | `guild_id u32` (0: free) |
+| `guild_count` | | the last id given |
+| `guild_heirs` | `guild_id` | the claimed heir; the claim's time is the guild felt's `rotation_at` |
+
+- **Counts by rank** replace the member and officer counts: "is the guild full" is their sum, and the highest rank present (the
+  rotation's heir) is read from the same felt.
+- **The leader's day** (`leader_seen`) is marked by `check_in` and by every write of the leader (the settings, a kick, a rank,
+  an acceptance), which also closes a rotation claimed against them; `check_in` writes nothing when the day is marked already.
+- **The name** must be sent in its normal form (`normalGuildName`: no space at either end, none doubled), ASCII letters,
+  digits and spaces, 3 to 20 bytes; another form is refused (`'Guild: name not normal'`). Its key is the name in small
+  letters; `guild_of_name` answers whatever the case. The check walks the name's bytes once (at most 20 turns).
+
+### 11.3 What differs from section 6
+
+- **The reads.** The level is `Account`'s view `player_level` (`PurseLevelPort`, its own trait so that hosts that never read a
+  level implement nothing), the crowns `Matchmaker`'s view `league` (`StandingPort::crowns`, added). Both views check no
+  caller. `create` reads the level (open point 8); `join` and `accept_request` read the level only when the guild asks more
+  than level 1, the crowns only when it asks any, after every check that needs no call. A guild with no requirement makes no
+  call (tested on a `Guild` with no `Matchmaker`).
+- **`accept_request` checks the requirements** at the acceptance (this note's 6.1); game-core's `acceptRequestRefusal` checks
+  them at the request only, in the service. It does not check the join type: game-core does not either.
+- **`accept_invitation` checks the inviter's rank at the redemption** (Member or above, in that guild), and takes the invitee
+  from the invitation, who must be the caller (`'Guild: not the invitee'`).
+- **`finish_rotation(guild_id, leader)`** takes the Leader's address (the indexer has it; no slot does) and checks its rank. A
+  heir who left or changed rank since the claim closes it: `finish_rotation` returns false, `RotationCancelled`, so a new claim
+  can open. `contest_rotation` after the window reverts `'Guild: window closed'`. The heir's activity is not checked (game-core's
+  `rotatedLeader` takes the longest-serving *active* member): the chain has no last-played day (open point 9); a claim for an
+  inactive heir is contested by any member.
+- **Events**: those of 6.2, plus `RotationCancelled { guild_id }` (a check-in or a leader's write during a claim, or a heir
+  that no longer qualifies). `NonceRaised` is emitted by `cancel_signed` only: a change of membership raises the nonce in the
+  same write and its own event says so. `GuildCreated` names the leader; there is no `MemberJoined` for the creator.
+- **Signed messages** (`SignedComponent`, reusable by any feature): checks, in this order, `now < expiry`, `expiry <= now + 7
+  days` (`'Signed: expiry too far'`), the nonce (`'Signed: bad nonce'`), then, after the guild's rules, the signature
+  (`'Signed: bad signature'`: the signer's `is_valid_signature` answers `VALID` or 1). An expired message reverts
+  `'Signed: expired'`. The nonce stays in the member felt (no slot of the component's own). The hashes and signatures pass
+  the `protocol` crate's vectors (`services/fixtures/typed-data.json`).
+- **Roster**: `IRoster::member(player)` packs `guild u32`, `rank u8`, `joined_at u48` (seconds; `contracts-v2.md`'s table had
+  the week joined), 0 for a player in no guild. The Joust (#1196) reads it locally.
+
+### 11.4 Errors and the fixture
+
+`contracts/fixtures/guild.json`, generated by `packages/game-core/scripts/guild-fixture.ts`, holds 619 cases of `guild.ts`'s
+refusals (the settings, creating, joining, accepting a request, inviting, accepting an invitation, kicking, promoting,
+demoting, making leader, leaving, the settings' right, the requirements; every pair of ranks), 18 names with their reason and
+key, and the table of reasons to errors (`reasons[i]`, `errors[i]`: code `i + 1`). `paved::tests::guild` replays it against
+`paved::guild::rules`; `__tests__/guild-parity.test.ts` checks that it is game-core's. The contract's own errors, which
+game-core has no function for: `'Guild: name not normal'`, `'Guild: disband instead'`, `'Guild: not the name'`,
+`'Guild: leader active'`, `'Guild: not the heir'`, `'Guild: rotation open'`, `'Guild: no rotation'`, `'Guild: not the
+leader'`, `'Guild: not the invitee'`, `'Guild: window closed'`, and the `'Signed: ...'` ones.
+
+New rules in game-core first (section 7): `GUILD_CREATE_MIN_LEVEL` (2), `GUILD_CREATE_COOLDOWN_S` (a day, the refusal
+`create-too-soon`, added to the service's error codes), `GUILD_REQUEST_TTL_S` (7 days). `createGuildRefusal` checks the level
+and the delay when it is given them; the mock does not give them yet.
+
+### 11.5 Gas, measured
+
+L2 gas of the one call, test profile and release (`contracts/tests/gas.cairo`, C3; snforge 0.64.0; the Guild's modules built
+alone, as the whole crate's test build does not fit the build machine's memory rule). The level and the crowns are read
+from stand-ins and the players are accounts that check one Stark signature, so a figure is the Guild's own plus its calls. The
+estimate is section 3.4's execution.
+
+| Entry point | Test | Release | Estimate (execution) |
+|---|---:|---:|---:|
+| `create`, a player's first guild | 1,381,711 | 720,151 | 790,000 |
+| `create`, after a guild disbanded | 1,414,321 | 729,851 | 790,000 |
+| `update_settings` | 598,802 | 324,432 | 360,000 |
+| `disband` | 1,116,352 | 533,982 | 670,000 |
+| `join`, no requirement | 756,542 | 397,642 | 470,000 |
+| `join`, a level and crowns (two calls) | 1,245,662 | 726,902 | 990,000 |
+| `accept_request`, with requirements (three calls) | 1,752,117 | 1,007,949 | 1,420,000 |
+| `accept_invitation` | 1,353,226 | 700,927 | 900,000 |
+| `accept_invitation`, leaving another guild | 1,672,917 | 848,958 | 1,130,000 |
+| `accept_invitation`, disbanding the invitee's guild | 2,120,327 | 1,019,368 | 1,330,000 |
+| `kick` by an Officer | 913,635 | 495,955 | 670,000 |
+| `kick` by the Leader | 817,565 | 446,355 | 550,000 |
+| `promote` | 797,015 | 429,525 | 550,000 |
+| `demote` | 787,595 | 428,265 | 550,000 |
+| `make_leader` | 917,225 | 496,255 | 670,000 |
+| `leave` | 658,183 | 362,013 | 470,000 |
+| `check_in` (a new day) | 521,913 | 306,433 | 320,000 |
+| `claim_rotation` | 707,205 | 406,835 | 630,000 |
+| `contest_rotation` | 824,601 | 479,931 | 510,000 |
+| `finish_rotation` | 1,034,447 | 549,597 | 790,000 |
+| `cancel_signed` | 365,552 | 226,782 | 280,000 |
+
+In release every entry point is at or under its estimate, the signature checks included (an `is_valid_signature` call and
+one ECDSA came under the 350,000 assumed). `create` and `disband` walk the name's bytes: the
+cheaper of two versions measured (the first, with `u256` arithmetic, cost 2.1M and 1.8M in the test profile). The class:
+**`Guild` 26,321 CASM felts, 10,755 Sierra felts** (32.1 % of 81,920; 47,407 under the 73,728 line), release, scarb 2.20.1.
+

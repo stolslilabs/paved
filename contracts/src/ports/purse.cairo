@@ -29,3 +29,13 @@ pub trait IPurse<TContractState> {
         ref self: TContractState, player_id: felt252, cobbles: u32, reason: felt252,
     ) -> u64;
 }
+
+/// The purse's level read (#1195, C3): the level a player's XP gives (`paved::level::curve::
+/// level_of`), which a guild's requirements and its creation check. A trait of its own, so a host
+/// that never reads a level implements nothing. Its remote side is `Account`'s view
+/// `IAccountLevel::player_level` (a view checks no caller): one call, made only when a rule needs
+/// it.
+pub trait PurseLevelPort<TContractState> {
+    /// The level of `player`, 1 at 0 XP.
+    fn level(self: @TContractState, player: starknet::ContractAddress) -> u16;
+}

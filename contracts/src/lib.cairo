@@ -139,6 +139,12 @@ pub mod tournament {
     pub mod rules;
 }
 
+pub mod guild {
+    pub mod messages;
+    pub mod packing;
+    pub mod rules;
+}
+
 pub mod missions {
     pub mod milestones;
     pub mod packing;
@@ -171,6 +177,7 @@ pub mod ports {
     pub mod purchase;
     pub mod purse;
     pub mod replay;
+    pub mod roster;
     pub mod snapshot;
     pub mod spoils;
     pub mod standing;
@@ -188,6 +195,7 @@ pub mod components {
     pub mod deckable;
     pub mod drawable;
     pub mod engine_host;
+    pub mod guild;
     pub mod hall;
     pub mod hostable;
     pub mod layout;
@@ -206,6 +214,7 @@ pub mod components {
     pub mod seeded;
     pub mod shieldable;
     pub mod shop;
+    pub mod signed;
     pub mod skin;
     pub mod stock;
     pub mod tournament;
@@ -221,6 +230,7 @@ pub mod systems {
     pub mod economy;
     pub mod engine;
     pub mod faucet;
+    pub mod guild;
     pub mod matchmaker;
     pub mod missions;
     pub mod story;
@@ -252,11 +262,13 @@ pub mod mocks {
     pub mod facts;
     pub mod fixed_vrf;
     pub mod layout_host;
+    pub mod level;
     pub mod organiser;
     pub mod purse;
     pub mod reentrant_token;
     pub mod router;
     pub mod schedule_host;
+    pub mod signer;
     pub mod standing;
     pub mod stock_host;
     pub mod token;
@@ -285,6 +297,7 @@ pub mod tests {
     pub mod engine;
     pub mod estate;
     pub mod golden;
+    pub mod guild;
     pub mod leagues;
     pub mod ledger;
     pub mod legacy;

@@ -282,6 +282,12 @@ pub mod Tournament {
             assert(matchmaker.is_non_zero(), errors::NO_MATCHMAKER);
             IMatchmakerDispatcher { contract_address: matchmaker }.league(player).league
         }
+
+        fn crowns(self: @ContractState, player: ContractAddress) -> u32 {
+            let matchmaker = self.matchmaker.read();
+            assert(matchmaker.is_non_zero(), errors::NO_MATCHMAKER);
+            IMatchmakerDispatcher { contract_address: matchmaker }.league(player).crowns
+        }
     }
 
     /// The `Account` of the wiring: one call for a claim.

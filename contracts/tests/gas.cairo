@@ -34,6 +34,7 @@ use paved::attack::packing::pack as pack_attack;
 use paved::avatar::look::look_of;
 use paved::chests::packing::{Chests, ChestsPacking};
 use paved::components::bucketable::{IBucketableDispatcher, IBucketableDispatcherTrait};
+use paved::components::guild::IGuildDispatcherTrait;
 use paved::components::leagueable::{
     ILeagueableDispatcher, ILeagueableDispatcherTrait, LeagueRecord, LeagueRecordPacking,
 };
@@ -3461,4 +3462,448 @@ fn test_gas_v6_tournament_claim() {
     stop_cheat_caller_address(tournament);
     assert(cobbles == 10, 'Gas: round 2 reached');
     report("v6_tournament_claim", gas, CEILING_TOURNAMENT_CLAIM);
+}
+
+// C3 (#1195, `Guild`): one figure per entry point, the scenarios of `social.md` section 3.4. The
+// level and the crowns are read from stand-ins (`LevelMock`, `StandingMock`), so a figure is the
+// Guild's own plus its calls; the players are `SignerMock` accounts, so a signature check is one
+// call and one ECDSA. Measured on the Guild's modules built alone with this file's guild tests
+// (test profile, snforge 0.64.0, 2026-12-05; the whole crate's test build does not fit the build
+// machine's memory rule); + 5 %, rounded up. The figures are in `social.md` 3.4 (as built).
+pub const CEILING_GUILD_CREATE_FIRST: u128 = 1450797;
+pub const CEILING_GUILD_CREATE_AGAIN: u128 = 1485038;
+pub const CEILING_GUILD_SETTINGS: u128 = 628743;
+pub const CEILING_GUILD_DISBAND: u128 = 1172170;
+pub const CEILING_GUILD_JOIN: u128 = 794370;
+pub const CEILING_GUILD_JOIN_REQUIREMENTS: u128 = 1307946;
+pub const CEILING_GUILD_ACCEPT_REQUEST: u128 = 1839723;
+pub const CEILING_GUILD_ACCEPT_INVITATION: u128 = 1420888;
+pub const CEILING_GUILD_ACCEPT_INVITATION_SWITCH: u128 = 1756563;
+pub const CEILING_GUILD_ACCEPT_INVITATION_DISBAND: u128 = 2226344;
+pub const CEILING_GUILD_KICK_OFFICER: u128 = 959317;
+pub const CEILING_GUILD_KICK_LEADER: u128 = 858444;
+pub const CEILING_GUILD_PROMOTE: u128 = 836866;
+pub const CEILING_GUILD_DEMOTE: u128 = 826975;
+pub const CEILING_GUILD_MAKE_LEADER: u128 = 963087;
+pub const CEILING_GUILD_LEAVE: u128 = 691093;
+pub const CEILING_GUILD_CHECK_IN: u128 = 548009;
+pub const CEILING_GUILD_CLAIM_ROTATION: u128 = 742566;
+pub const CEILING_GUILD_CONTEST_ROTATION: u128 = 865832;
+pub const CEILING_GUILD_FINISH_ROTATION: u128 = 1086170;
+pub const CEILING_GUILD_CANCEL_SIGNED: u128 = 383830;
+
+const GUILD_T0: u64 = 1_800_000_000;
+const GUILD_DAY: u64 = 86_400;
+
+#[derive(Copy, Drop)]
+struct GuildWorld {
+    guild: ContractAddress,
+    level: ContractAddress,
+    standing: ContractAddress,
+}
+
+fn guild_deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
+    let declared = snforge_std::declare(name).unwrap();
+    let class = snforge_std::DeclareResultTrait::contract_class(@declared);
+    let (address, _) = snforge_std::ContractClassTrait::deploy(class, @calldata).unwrap();
+    address
+}
+
+/// `Guild` wired to its stand-ins, at `GUILD_T0`.
+fn guild_world() -> GuildWorld {
+    start_cheat_block_timestamp_global(GUILD_T0);
+    let level = guild_deploy("LevelMock", array![]);
+    let standing = guild_deploy("StandingMock", array![]);
+    let guild = guild_deploy("Guild", array![OWNER().into()]);
+    let wiring = paved::systems::guild::IGuildWiringDispatcher { contract_address: guild };
+    start_cheat_caller_address(guild, OWNER());
+    paved::systems::guild::IGuildWiringDispatcherTrait::set_account(wiring, level);
+    paved::systems::guild::IGuildWiringDispatcherTrait::set_matchmaker(wiring, standing);
+    stop_cheat_caller_address(guild);
+    GuildWorld { guild, level, standing }
+}
+
+fn guild_of(w: GuildWorld) -> paved::components::guild::IGuildDispatcher {
+    paved::components::guild::IGuildDispatcher { contract_address: w.guild }
+}
+
+fn guild_secret(k: u32) -> felt252 {
+    0x5eed0000 + k.into()
+}
+
+/// The `k`-th player: an account of their own key, at level 20 with 10,000 crowns.
+fn guild_player(w: GuildWorld, k: u32) -> ContractAddress {
+    let key = snforge_std::signature::stark_curve::StarkCurveKeyPairImpl::from_secret_key(
+        guild_secret(k),
+    );
+    let declared = snforge_std::declare("SignerMock").unwrap();
+    let class = snforge_std::DeclareResultTrait::contract_class(@declared);
+    let at: ContractAddress = (0x7e55 + k.into()).try_into().unwrap();
+    let (address, _) = snforge_std::ContractClassTrait::deploy_at(
+        class, @array![key.public_key], at,
+    )
+        .unwrap();
+    paved::mocks::level::ILevelMockDispatcherTrait::set_level(
+        paved::mocks::level::ILevelMockDispatcher { contract_address: w.level }, address.into(), 20,
+    );
+    paved::mocks::standing::IStandingMockDispatcherTrait::set_crowns(
+        paved::mocks::standing::IStandingMockDispatcher { contract_address: w.standing },
+        address,
+        10_000,
+    );
+    address
+}
+
+fn guild_sign(k: u32, signer: ContractAddress, struct_hash: felt252) -> Array<felt252> {
+    let key = snforge_std::signature::stark_curve::StarkCurveKeyPairImpl::from_secret_key(
+        guild_secret(k),
+    );
+    let hash = paved::components::signed::message_hash(
+        paved::guild::messages::DOMAIN,
+        starknet::get_tx_info().unbox().chain_id,
+        signer,
+        struct_hash,
+    );
+    let (r, s) = snforge_std::signature::stark_curve::StarkCurveSignerImpl::sign(key, hash)
+        .unwrap();
+    array![r, s]
+}
+
+fn guild_as(w: GuildWorld, who: ContractAddress) {
+    start_cheat_caller_address(w.guild, who);
+}
+
+/// `leader` creates an Open guild named `name`, no requirement.
+fn guild_found(w: GuildWorld, leader: ContractAddress, name: felt252) -> u32 {
+    guild_as(w, leader);
+    guild_of(w).create(name, 0x08000000, 1, 0, 0)
+}
+
+fn guild_enter(w: GuildWorld, who: ContractAddress, guild_id: u32) {
+    guild_as(w, who);
+    guild_of(w).join(guild_id);
+}
+
+/// A guild of a leader (1), an Officer (2), a Veteran (3) and Recruits (4, 5).
+fn guild_ranked(w: GuildWorld) -> u32 {
+    let id = guild_found(w, guild_player(w, 1), 'Iron Quay');
+    for k in 2..6_u32 {
+        guild_enter(w, guild_player(w, k), id);
+    }
+    let leader = guild_player_at(1);
+    guild_as(w, leader);
+    for _ in 0..3_u8 {
+        guild_of(w).promote(guild_player_at(2));
+    }
+    for _ in 0..2_u8 {
+        guild_of(w).promote(guild_player_at(3));
+    }
+    id
+}
+
+/// The address of the `k`-th player, once deployed.
+fn guild_player_at(k: u32) -> ContractAddress {
+    (0x7e55 + k.into()).try_into().unwrap()
+}
+
+fn guild_invitation(
+    w: GuildWorld, k: u32, inviter: ContractAddress, invitee: ContractAddress, guild_id: u32,
+) -> (paved::guild::messages::Invitation, Array<felt252>) {
+    let nonce = guild_of(w).membership(invitee).nonce;
+    let i = paved::guild::messages::Invitation {
+        guild_id, inviter, invitee, nonce, expiry: GUILD_T0 + 7 * GUILD_DAY,
+    };
+    let signature = guild_sign(k, inviter, paved::guild::messages::invitation_hash(w.guild, @i));
+    (i, signature)
+}
+
+/// A player's first guild ever: the guild, the name and the member slots new, the count rewritten;
+/// the level read (one call).
+#[test]
+fn test_gas_guild_create_first() {
+    let w = guild_world();
+    let leader = guild_player(w, 1);
+    guild_as(w, leader);
+    let before = get_available_gas();
+    guild_of(w).create('Iron Quay', 0x08010203, 2, 5, 300);
+    let gas = before - get_available_gas();
+    report("guild_create_first", gas, CEILING_GUILD_CREATE_FIRST);
+}
+
+/// A player who led a guild before and disbanded it creates another, a day later.
+#[test]
+fn test_gas_guild_create_again() {
+    let w = guild_world();
+    let leader = guild_player(w, 1);
+    guild_found(w, leader, 'Iron Quay');
+    guild_of(w).disband('Iron Quay');
+    start_cheat_block_timestamp_global(GUILD_T0 + GUILD_DAY);
+    let before = get_available_gas();
+    guild_of(w).create('Stone Ward', 0x08010203, 2, 5, 300);
+    let gas = before - get_available_gas();
+    report("guild_create_again", gas, CEILING_GUILD_CREATE_AGAIN);
+}
+
+#[test]
+fn test_gas_guild_update_settings() {
+    let w = guild_world();
+    guild_found(w, guild_player(w, 1), 'Iron Quay');
+    let before = get_available_gas();
+    guild_of(w).update_settings(0x08010203, 2, 5, 300);
+    let gas = before - get_available_gas();
+    report("guild_update_settings", gas, CEILING_GUILD_SETTINGS);
+}
+
+/// The leader alone disbands: the name and the guild freed, their slot rewritten.
+#[test]
+fn test_gas_guild_disband() {
+    let w = guild_world();
+    guild_found(w, guild_player(w, 1), 'Iron Quay');
+    let before = get_available_gas();
+    guild_of(w).disband('Iron Quay');
+    let gas = before - get_available_gas();
+    report("guild_disband", gas, CEILING_GUILD_DISBAND);
+}
+
+/// An Open guild with no requirement, a player whose slot exists (they left a guild before).
+#[test]
+fn test_gas_guild_join() {
+    let w = guild_world();
+    let id = guild_found(w, guild_player(w, 1), 'Iron Quay');
+    let a = guild_player(w, 2);
+    guild_as(w, a);
+    guild_of(w).cancel_signed();
+    let before = get_available_gas();
+    guild_of(w).join(id);
+    let gas = before - get_available_gas();
+    report("guild_join", gas, CEILING_GUILD_JOIN);
+}
+
+/// An Open guild asking a level and crowns: two calls.
+#[test]
+fn test_gas_guild_join_requirements() {
+    let w = guild_world();
+    let id = guild_found(w, guild_player(w, 1), 'Iron Quay');
+    guild_of(w).update_settings(0x08000000, 1, 5, 300);
+    let a = guild_player(w, 2);
+    guild_as(w, a);
+    guild_of(w).cancel_signed();
+    let before = get_available_gas();
+    guild_of(w).join(id);
+    let gas = before - get_available_gas();
+    report("guild_join_requirements", gas, CEILING_GUILD_JOIN_REQUIREMENTS);
+}
+
+/// A Veteran accepts a request to a By-request guild with requirements: the signature checked (one
+/// call), the level and the crowns read (two calls).
+#[test]
+fn test_gas_guild_accept_request() {
+    let w = guild_world();
+    let id = guild_ranked(w);
+    guild_as(w, guild_player_at(1));
+    guild_of(w).update_settings(0x08000000, 2, 5, 300);
+    let applicant = guild_player(w, 6);
+    guild_as(w, applicant);
+    guild_of(w).cancel_signed();
+    let r = paved::guild::messages::JoinRequest {
+        guild_id: id, player: applicant, nonce: 1, expiry: GUILD_T0 + 7 * GUILD_DAY,
+    };
+    let signature = guild_sign(6, applicant, paved::guild::messages::request_hash(w.guild, @r));
+    guild_as(w, guild_player_at(3));
+    let before = get_available_gas();
+    guild_of(w).accept_request(r, signature.span());
+    let gas = before - get_available_gas();
+    report("guild_accept_request", gas, CEILING_GUILD_ACCEPT_REQUEST);
+}
+
+/// A guildless invitee accepts a Member's invitation.
+#[test]
+fn test_gas_guild_accept_invitation() {
+    let w = guild_world();
+    let id = guild_ranked(w);
+    let invitee = guild_player(w, 6);
+    guild_as(w, invitee);
+    guild_of(w).cancel_signed();
+    let (i, signature) = guild_invitation(w, 3, guild_player_at(3), invitee, id);
+    guild_as(w, invitee);
+    let before = get_available_gas();
+    guild_of(w).accept_invitation(i, signature.span(), 0);
+    let gas = before - get_available_gas();
+    report("guild_accept_invitation", gas, CEILING_GUILD_ACCEPT_INVITATION);
+}
+
+/// The invitee leaves another guild in the same call.
+#[test]
+fn test_gas_guild_accept_invitation_switch() {
+    let w = guild_world();
+    let id = guild_ranked(w);
+    start_cheat_block_timestamp_global(GUILD_T0 + 1);
+    let other = guild_found(w, guild_player(w, 6), 'Stone Ward');
+    let invitee = guild_player(w, 7);
+    guild_enter(w, invitee, other);
+    let (i, signature) = guild_invitation(w, 3, guild_player_at(3), invitee, id);
+    guild_as(w, invitee);
+    let before = get_available_gas();
+    guild_of(w).accept_invitation(i, signature.span(), 0);
+    let gas = before - get_available_gas();
+    report("guild_accept_invitation_switch", gas, CEILING_GUILD_ACCEPT_INVITATION_SWITCH);
+}
+
+/// The invitee leads a guild alone and disbands it in the same call.
+#[test]
+fn test_gas_guild_accept_invitation_disband() {
+    let w = guild_world();
+    let id = guild_ranked(w);
+    start_cheat_block_timestamp_global(GUILD_T0 + 1);
+    let invitee = guild_player(w, 6);
+    guild_found(w, invitee, 'Stone Ward');
+    let (i, signature) = guild_invitation(w, 3, guild_player_at(3), invitee, id);
+    guild_as(w, invitee);
+    let before = get_available_gas();
+    guild_of(w).accept_invitation(i, signature.span(), 'Stone Ward');
+    let gas = before - get_available_gas();
+    report("guild_accept_invitation_disband", gas, CEILING_GUILD_ACCEPT_INVITATION_DISBAND);
+}
+
+/// An Officer kicks a Recruit: their kick time written.
+#[test]
+fn test_gas_guild_kick_by_officer() {
+    let w = guild_world();
+    guild_ranked(w);
+    guild_as(w, guild_player_at(2));
+    let before = get_available_gas();
+    guild_of(w).kick(guild_player_at(4));
+    let gas = before - get_available_gas();
+    report("guild_kick_officer", gas, CEILING_GUILD_KICK_OFFICER);
+}
+
+/// The leader kicks: no kick time.
+#[test]
+fn test_gas_guild_kick_by_leader() {
+    let w = guild_world();
+    guild_ranked(w);
+    guild_as(w, guild_player_at(1));
+    let before = get_available_gas();
+    guild_of(w).kick(guild_player_at(4));
+    let gas = before - get_available_gas();
+    report("guild_kick_leader", gas, CEILING_GUILD_KICK_LEADER);
+}
+
+/// An Officer promotes a Recruit.
+#[test]
+fn test_gas_guild_promote() {
+    let w = guild_world();
+    guild_ranked(w);
+    guild_as(w, guild_player_at(2));
+    let before = get_available_gas();
+    guild_of(w).promote(guild_player_at(4));
+    let gas = before - get_available_gas();
+    report("guild_promote", gas, CEILING_GUILD_PROMOTE);
+}
+
+/// An Officer demotes a Veteran.
+#[test]
+fn test_gas_guild_demote() {
+    let w = guild_world();
+    guild_ranked(w);
+    guild_as(w, guild_player_at(2));
+    let before = get_available_gas();
+    guild_of(w).demote(guild_player_at(3));
+    let gas = before - get_available_gas();
+    report("guild_demote", gas, CEILING_GUILD_DEMOTE);
+}
+
+#[test]
+fn test_gas_guild_make_leader() {
+    let w = guild_world();
+    guild_ranked(w);
+    guild_as(w, guild_player_at(1));
+    let before = get_available_gas();
+    guild_of(w).make_leader(guild_player_at(2));
+    let gas = before - get_available_gas();
+    report("guild_make_leader", gas, CEILING_GUILD_MAKE_LEADER);
+}
+
+#[test]
+fn test_gas_guild_leave() {
+    let w = guild_world();
+    guild_ranked(w);
+    guild_as(w, guild_player_at(4));
+    let before = get_available_gas();
+    guild_of(w).leave();
+    let gas = before - get_available_gas();
+    report("guild_leave", gas, CEILING_GUILD_LEAVE);
+}
+
+/// The leader's check-in of a new day.
+#[test]
+fn test_gas_guild_check_in() {
+    let w = guild_world();
+    guild_ranked(w);
+    start_cheat_block_timestamp_global(GUILD_T0 + GUILD_DAY);
+    guild_as(w, guild_player_at(1));
+    let before = get_available_gas();
+    guild_of(w).check_in();
+    let gas = before - get_available_gas();
+    report("guild_check_in", gas, CEILING_GUILD_CHECK_IN);
+}
+
+/// A Recruit claims the rotation for the Officer, the first claim of the guild (its heir slot new).
+#[test]
+fn test_gas_guild_claim_rotation() {
+    let w = guild_world();
+    let id = guild_ranked(w);
+    start_cheat_block_timestamp_global(GUILD_T0 + 35 * GUILD_DAY);
+    guild_as(w, guild_player_at(4));
+    let before = get_available_gas();
+    guild_of(w).claim_rotation(id, guild_player_at(2));
+    let gas = before - get_available_gas();
+    report("guild_claim_rotation", gas, CEILING_GUILD_CLAIM_ROTATION);
+}
+
+/// The Officer who joined first replaces a later-joined Officer as the heir.
+#[test]
+fn test_gas_guild_contest_rotation() {
+    let w = guild_world();
+    let id = guild_ranked(w);
+    start_cheat_block_timestamp_global(GUILD_T0 + 10);
+    let late = guild_player(w, 6);
+    guild_enter(w, late, id);
+    guild_as(w, guild_player_at(1));
+    for _ in 0..3_u8 {
+        guild_of(w).promote(late);
+    }
+    start_cheat_block_timestamp_global(GUILD_T0 + 35 * GUILD_DAY);
+    guild_as(w, guild_player_at(4));
+    guild_of(w).claim_rotation(id, late);
+    let before = get_available_gas();
+    guild_of(w).contest_rotation(id, guild_player_at(2));
+    let gas = before - get_available_gas();
+    report("guild_contest_rotation", gas, CEILING_GUILD_CONTEST_ROTATION);
+}
+
+#[test]
+fn test_gas_guild_finish_rotation() {
+    let w = guild_world();
+    let id = guild_ranked(w);
+    start_cheat_block_timestamp_global(GUILD_T0 + 35 * GUILD_DAY);
+    guild_as(w, guild_player_at(4));
+    guild_of(w).claim_rotation(id, guild_player_at(2));
+    start_cheat_block_timestamp_global(GUILD_T0 + 36 * GUILD_DAY);
+    let before = get_available_gas();
+    let done = guild_of(w).finish_rotation(id, guild_player_at(1));
+    let gas = before - get_available_gas();
+    assert(done, 'Gas: rotation finished');
+    report("guild_finish_rotation", gas, CEILING_GUILD_FINISH_ROTATION);
+}
+
+#[test]
+fn test_gas_guild_cancel_signed() {
+    let w = guild_world();
+    guild_ranked(w);
+    guild_as(w, guild_player_at(4));
+    let before = get_available_gas();
+    guild_of(w).cancel_signed();
+    let gas = before - get_available_gas();
+    report("guild_cancel_signed", gas, CEILING_GUILD_CANCEL_SIGNED);
 }
