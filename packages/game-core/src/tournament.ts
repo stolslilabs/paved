@@ -172,13 +172,15 @@ export interface TournamentGame {
 export const TOURNAMENT_UNFINISHED_AT = Number.MAX_SAFE_INTEGER;
 
 /**
- * How a game counts in its duel once its round is over (the contracts' reading, `tournament.md`, "On chain"): a finished game with its
- * score and the second of its last move; a game unfinished at the round's end as played, with a score of 0, after every finished game
- * (`Trial` records only a game that ends in its round). It still beats not playing; two unfinished games tie, the lower side going
- * through. By the Overseer's interim default (#1194), the owner deciding later.
+ * How a game counts in its duel once its round is over (the contracts' reading, `tournament.md`, "On chain"): a game that ended
+ * (`end`, the second of its end; null: it never did) before its round's end (`roundEnd`) with its score and the second of its last
+ * move; any other game, unfinished at the round's end or ended after it (a late surrender), as played, with a score of 0, after every
+ * finished game (`Trial` records only a game that ends in its round, and nothing after). It still beats not playing; two unfinished
+ * games tie, the lower side going through. So a settled duel never changes. By the Overseer's interim default (#1194), the owner
+ * deciding later.
  */
-export const tournamentGameOf = (game: { score: number; at: number; over: boolean }): TournamentGame =>
-  game.over ? { score: game.score, at: game.at } : { score: 0, at: TOURNAMENT_UNFINISHED_AT };
+export const tournamentGameOf = (game: { score: number; at: number; end: number | null }, roundEnd: number): TournamentGame =>
+  game.end !== null && game.end < roundEnd ? { score: game.score, at: game.at } : { score: 0, at: TOURNAMENT_UNFINISHED_AT };
 
 /**
  * Who a duel sends through, from both games (null: not played): the higher score; at an equal score the earlier game (the one who

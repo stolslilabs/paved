@@ -26,7 +26,8 @@ when one ends.
 - A duel is one game each of the round's 38 cards (every player's cards the same that round, each game in an order of its own), with no
   seasonal bonus. The higher score goes through; at an equal score, the earlier game; not playing loses to any game
   (`tournamentWinner`). A move past the round's end is refused; an unfinished game counts as played with a score of 0, after
-  every finished game (`tournamentGameOf`, the contracts' reading, "On chain"), and only the game of the round still to decide resumes
+  every finished game (`tournamentGameOf`, the contracts' reading, "On chain"); a surrender after the round's end changes nothing (the
+  game ended after its round: on chain `Trial` records nothing then), so a settled duel never changes; only the game of the round still to decide resumes
   (Play then starts the next round's).
 - A seat left empty by the draw is a bye: the player opposite skips the round. A seat left empty by a match nobody played is not: the
   player opposite goes through only by playing the round's game (`tournamentDuel`).

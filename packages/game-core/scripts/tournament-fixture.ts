@@ -108,7 +108,8 @@ export function playWeek(s: number, counts: readonly number[]): number[][] {
           if (p < 0 || seats[seat ^ 1] === TOURNAMENT_BYE || !playsOf(p, round)) return;
           const over = !unfinishedOf(p, round);
           unfinished[p]![round] = !over;
-          games[p]![round] = tournamentGameOf({ score: scoreOf(p, round), at: round * 86_400 + offsetOf(p), over });
+          const at = round * 86_400 + offsetOf(p);
+          games[p]![round] = tournamentGameOf({ score: scoreOf(p, round), at, end: over ? at : null }, (round + 1) * 86_400);
         });
         seats = tournamentNextRound(seats, (p) => games[p]![round] ?? null);
         rounds.push(seats);

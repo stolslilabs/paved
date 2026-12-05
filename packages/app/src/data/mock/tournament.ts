@@ -143,7 +143,8 @@ const countsOf = (entrants: readonly Entrant[]): number[] => TOURNAMENT_LEAGUES.
 function playedOf(t: StoredTournament, entrant: Entrant, week: number, round: number, upTo: number): TournamentPlayed | null {
   if (entrant.strength === null) {
     const game = Object.values(t.games).find((g) => g.week === week && g.round === round && g.player === entrant.address);
-    return game ? { score: game.score, at: game.last, over: game.over } : null;
+    // Over: ended in its round, as `Trial` records it; a surrender past the round's end leaves it unfinished in its duel
+    return game ? { score: game.score, at: game.last, over: game.over && game.end < tournamentRoundEnd(week, round) } : null;
   }
   const who = numberOf(entrant.address);
   if (draw(5, who, week, round) >= 0.94) return null;
@@ -190,15 +191,16 @@ function bracketOf(t: StoredTournament, week: number, player: string, now: numbe
   const rounds = [seats];
   for (let round = 1; round <= TOURNAMENT_ROUNDS && now >= tournamentRoundEnd(week, round); round++) {
     const ends = tournamentRoundEnd(week, round);
-    rounds.push(tournamentNextRound(rounds[round - 1]!, (p) => countedOf(playedOf(t, players[p]!, week, round, ends))));
+    rounds.push(tournamentNextRound(rounds[round - 1]!, (p) => countedOf(playedOf(t, players[p]!, week, round, ends), ends)));
   }
   return { bracket: { week, group, index, count: tournamentBracketCount(members.length), players, rounds }, me: players.indexOf(own) };
 }
 
 /** A game as the duel shows it while its round is played: its score now. */
 const gameOf = (played: TournamentPlayed | null): TournamentGame | null => played && { score: played.score, at: played.at };
-/** A game as its duel counts it once the round is over (`tournamentGameOf`: unfinished, it counts 0). */
-const countedOf = (played: TournamentPlayed | null): TournamentGame | null => played && tournamentGameOf(played);
+/** A game as its duel counts it once its round (ending at `roundEnd`) is over (`tournamentGameOf`: unfinished in it, it counts 0). */
+const countedOf = (played: TournamentPlayed | null, roundEnd: number): TournamentGame | null =>
+  played && tournamentGameOf({ score: played.score, at: played.at, end: played.over ? played.at : null }, roundEnd);
 const shown = (e: Entrant): TournamentPlayer => ({ address: e.address, name: e.name, profile: e.profile });
 
 /** A player's path through `bracket` at `now`: each round they were in, with its duel as far as it is known. */

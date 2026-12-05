@@ -148,7 +148,7 @@ describe("the mock's Tournament: a week on the client", () => {
     expect((await tournament.state(ME)).registered).toBe(true);
   });
 
-  it("refuses a move past the round's end but a surrender, and counts the unfinished game at its last move", async () => {
+  it("refuses a move past the round's end but a surrender, which leaves the settled duel as it was", async () => {
     const { tournament, clock } = world();
     await tournament.register(ME);
     // The player's first duel: the first round they are not waiting in.
@@ -167,10 +167,15 @@ describe("the mock's Tournament: a week on the client", () => {
     clock.now = tournamentRoundEnd(WEEK, round) + 1;
     await expect(tournament.play(ME, record.id, { kind: "discard" })).rejects.toThrow("Tournament: the round is over");
     // Left unfinished: it counted with its score at its last move.
-    const run = round < TOURNAMENT_ROUNDS ? (await tournament.state(ME)).run! : (await tournament.state(ME)).last!;
+    const runAt = async () => (round < TOURNAMENT_ROUNDS ? (await tournament.state(ME)).run! : (await tournament.state(ME)).last!);
+    const run = await runAt();
     expect(run.path.find((s) => s.round === round)!.own).toEqual({ score: engine.score, at: lastMove, over: false });
     await tournament.play(ME, record.id, { kind: "surrender" });
     expect((await tournament.game(record.id)).over).toBe(true);
+    // The surrender came after the round's end: on chain `Trial` records nothing then, so the duel, the run and its Cobbles stay
+    const after = await runAt();
+    expect(after.path.find((s) => s.round === round)).toEqual(run.path.find((s) => s.round === round));
+    expect({ status: after.status, reached: after.reached, cobbles: after.cobbles }).toEqual({ status: run.status, reached: run.reached, cobbles: run.cobbles });
   });
 });
 
