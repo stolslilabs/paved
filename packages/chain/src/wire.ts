@@ -35,9 +35,9 @@ export type ErrorAnswer = { version: 1, status: ErrorStatus, error: string, stat
 export type UnavailableAnswer = { version: 1, status: Unavailable, reason?: string, head: ApiHead | null, };
 
 /**
- * `arena`, `vault`, `avatar` and `guild` are absent for a deployment without them.
+ * `arena`, `vault`, `avatar`, `guild` and `matchmaker` are absent for a deployment without them.
  */
-export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, };
+export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, };
 
 export type HeadChecks = { definitions_excluded: number, };
 

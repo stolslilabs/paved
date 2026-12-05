@@ -26,6 +26,7 @@ fn addresses() -> Addresses {
         vault: None,
         avatar: None,
         guild: None,
+        matchmaker: None,
     }
 }
 
