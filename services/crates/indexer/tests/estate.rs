@@ -10,6 +10,7 @@ use paved_chain::events::Indexed;
 use paved_chain::fake::{FakeEvent, FakeNode, event};
 use paved_indexer::follow::{Indexer, Status};
 use paved_indexer::store::Store;
+use paved_protocol::wire::indexer::PlayerEstateAnswer;
 use serde_json::{Value, json};
 
 const ID: &str = "0x00000000000000000000000000000000000000000000000000000000000000a1";
@@ -49,6 +50,12 @@ fn estate(indexer: &Indexer, file: &File, player: &str) -> (Value, Value) {
     let db = rusqlite::Connection::open(&file.0).unwrap();
     let a: Value = serde_json::from_str(&read(&db, indexer.served.as_ref().unwrap(), None).unwrap()).unwrap();
     assert_eq!(a["player_id"], player);
+    // The answer is its generated wire type's (packages/chain/src/wire.ts), field for field, beside an envelope.
+    let mut whole =
+        json!({"version": 1, "status": "ok", "head": {"number": 1, "hash": "0x1", "timestamp": 1}, "behind": 0});
+    whole.as_object_mut().unwrap().extend(a.as_object().unwrap().clone());
+    let typed: PlayerEstateAnswer = serde_json::from_value(whole.clone()).unwrap();
+    assert_eq!(serde_json::to_value(typed).unwrap(), whole);
     (
         json!([a["level"], a["slots"], a["bought"], a["inventory"]]),
         a["founded"]["starter"].clone(),
