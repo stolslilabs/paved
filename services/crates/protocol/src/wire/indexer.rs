@@ -481,4 +481,29 @@ wire! {
         pub bought: u64,
         pub inventory: Vec<InventoryCount>,
     }
+
+    /// A pending chest (#1228): `rank` 1 basic, 2 rare, 3 epic; `league` the holder's when granted (0 to 22); `origin` 0 PvP,
+    /// 1 Story; its grant's block and time.
+    pub struct PendingChest { pub rank: u64, pub league: u64, pub origin: u64, pub block: u64, pub time: u64 }
+
+    /// The open chest: the plans it shows (`rank` of them, one to claim), the Cobbles it credited, its opening's block and
+    /// time.
+    pub struct OpenChest { pub rank: u64, pub origin: u64, pub plans: Vec<u64>, pub cobbles: u64, pub block: u64, pub time: u64 }
+
+    /// A chest claimed: the plan taken into the inventory, the Cobbles it credited, the claim's block and time.
+    pub struct ClaimedChest { pub rank: u64, pub origin: u64, pub plan: u64, pub cobbles: u64, pub block: u64, pub time: u64 }
+
+    /// `GET /v1/players/{id}/chests?limit` (#1228, Rust indexer only): `Account.chests` at the served block (`today` the PvP
+    /// chests granted on its day, `opened` the chests opened, `pending` oldest first, `open` or null), then the chests
+    /// claimed, newest first, at most `limit`, and the count dropped.
+    pub struct PlayerChestsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub today: u64,
+        pub opened: u64,
+        pub pending: Vec<PendingChest>,
+        pub open: Option<OpenChest>,
+        pub claimed: Vec<ClaimedChest>,
+        pub dropped: u64,
+    }
 }
