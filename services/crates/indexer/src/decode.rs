@@ -159,6 +159,7 @@ fn rules(event: Indexed, keys: &[String], data: &[String]) -> Result<(), String>
         Collected if datum(1) == 0 && datum(2) == 0 => Err("amount 0".into()),
         Renamed => renamed(data),
         Founded | TownHallUpgraded | LayoutSlotBought => crate::estate::decode(event, datum),
+        ChestGranted | ChestDropped | ChestOpened | ChestClaimed => crate::chests::decode(event, datum),
         _ => Ok(()),
     }
 }

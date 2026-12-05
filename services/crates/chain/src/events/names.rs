@@ -42,6 +42,11 @@ pub const INDEXED: &[&str] = &[
     "Founded",
     "TownHallUpgraded",
     "LayoutSlotBought",
+    // The chests (#1228, part 2): read by the Rust indexer only (`RUST_ONLY`).
+    "ChestGranted",
+    "ChestDropped",
+    "ChestOpened",
+    "ChestClaimed",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,
@@ -84,10 +89,6 @@ pub const IGNORED: &[&str] = &[
     "AttackPlayed",
     "WiringSet",
     "NpcLevelSet",
-    "ChestGranted",
-    "ChestDropped",
-    "ChestOpened",
-    "ChestClaimed",
     "TileBought",
     // Missions without the Challenge (#1191): known by name, read by no table yet.
     "QuestListed",
