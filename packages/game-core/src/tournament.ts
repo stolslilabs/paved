@@ -1,4 +1,5 @@
 import { CLOCK_DAY_S, CLOCK_WEEK_S, DEFAULT_SCHEDULES, type Schedule, dayInPeriod, periodAt, phaseAt, startsAt } from "./clock";
+import { poseidon } from "./engine/draw";
 import { PUZZLE_TILES } from "./puzzle";
 
 // The Tournament (the weekly individual event, the design proposal of 2026-11-09): knockout duels on the same cards. Registration on
@@ -91,24 +92,69 @@ export function tournamentSeatOf(position: number): number {
   return seat;
 }
 
+/** The tries of the search for a multiplier prime to a group's count (the contracts' `UNIT_TRIES`): Jacobsthal's h(9) = 40 bounds it for
+ * every count below 2^32; past it the multiplier is 1. */
+export const TOURNAMENT_UNIT_TRIES = 64;
+
+/** A group's shuffle: the affine map `i -> (a * i + c) % players`, `a` prime to `players`. */
+export interface TournamentShuffle {
+  a: number;
+  c: number;
+}
+
+const gcd = (a: bigint, b: bigint): bigint => {
+  while (b !== 0n) [a, b] = [b, a % b];
+  return a;
+};
+
+const MASK_64 = (1n << 64n) - 1n;
+const MASK_128 = (1n << 128n) - 1n;
+
+/** The seed of a group's shuffle: Poseidon of the week's word (Tuesday's VRF draw on chain) and the group played in. */
+export const tournamentGroupSeed = (word: bigint, group: number): bigint => poseidon(word, group);
+
 /**
- * Tuesday's draw of a group of `players` (each named by their registration number, 0 first): they are shuffled (`random`, in [0, 1),
- * from a seed nobody knew on Monday), dealt in turn to the group's brackets (balanced: 150 players make 3 brackets of 50, 65 one of
- * 33 and one of 32), and seated by their turn in their bracket (`tournamentSeatOf`). The answer is each player's bracket and seat.
- * No seeding: a random draw within the group.
+ * The shuffle of a group of `players` from its seed (the contracts' `rules::shuffle`): of the seed's low 128 bits, `c` is the high 64
+ * mod the count, and `a` the first integer prime to the count from `1 + (the low 64 mod (count - 1))`, taken mod the count. A group
+ * of 0 or 1: (0, 0). On chain the bracket is never stored: a player's place is this map of their index, computed when they play.
  */
-export function tournamentDraw(players: number, random: () => number): { bracket: number; seat: number }[] {
-  const order = Array.from({ length: players }, (_, i) => i);
-  for (let i = order.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [order[i], order[j]] = [order[j]!, order[i]!];
-  }
+export function tournamentShuffle(players: number, seed: bigint): TournamentShuffle {
+  if (players <= 1) return { a: 0, c: 0 };
+  const low = seed & MASK_128;
+  const n = BigInt(players);
+  const c = Number((low >> 64n) % n);
+  const first = 1n + (low & MASK_64) % (n - 1n);
+  for (let t = 0n; t < BigInt(TOURNAMENT_UNIT_TRIES); t++) if (gcd(first + t, n) === 1n) return { a: Number((first + t) % n), c };
+  return { a: 1, c };
+}
+
+/** The place in its group's deal of the player of index `index` (the contracts' `rules::position`). */
+export const tournamentPosition = (index: number, players: number, { a, c }: TournamentShuffle): number =>
+  players <= 1 ? 0 : Number((BigInt(a) * BigInt(index) + BigInt(c)) % BigInt(players));
+
+/**
+ * The index in the group played in of a player of `group` registered `index`-th in it: the groups of a block follow each other, the
+ * lowest first (`tournamentGroups`'s answer is `into`).
+ */
+export function tournamentMergedIndex(counts: readonly number[], into: readonly number[], group: number, index: number): number {
+  let offset = 0;
+  for (let g = into[group]!; g < group; g++) offset += counts[g]!;
+  return offset + index;
+}
+
+/**
+ * Tuesday's draw of a group of `players` (each named by their index in it, 0 first): dealt in the order of the group's shuffle (from
+ * `seed`, `tournamentGroupSeed` of a word nobody knew on Monday) to the group's brackets in turn (balanced: 150 players make 3
+ * brackets of 50, 65 one of 33 and one of 32), and seated by their turn in their bracket (`tournamentSeatOf`). The answer is each
+ * player's bracket and seat. No seeding: a random draw within the group, the contracts' (`rules::place`).
+ */
+export function tournamentDraw(players: number, seed: bigint): { bracket: number; seat: number }[] {
   const brackets = tournamentBracketCount(players);
-  const placed: { bracket: number; seat: number }[] = new Array(players);
-  order.forEach((player, k) => {
-    placed[player] = { bracket: k % brackets, seat: tournamentSeatOf(Math.floor(k / brackets)) };
+  const shuffle = tournamentShuffle(players, seed);
+  return Array.from({ length: players }, (_, i) => {
+    const k = tournamentPosition(i, players, shuffle);
+    return { bracket: k % brackets, seat: tournamentSeatOf(Math.floor(k / brackets)) };
   });
-  return placed;
 }
 
 /** A seat nobody was drawn into: the player opposite skips the round. */
@@ -121,6 +167,20 @@ export interface TournamentGame {
   score: number;
   at: number;
 }
+
+/** The second an unfinished game counts at: after every finished game of its round (the contracts' latest time). */
+export const TOURNAMENT_UNFINISHED_AT = Number.MAX_SAFE_INTEGER;
+
+/**
+ * How a game counts in its duel once its round is over (the contracts' reading, `tournament.md`, "On chain"): a game that ended
+ * (`end`, the second of its end; null: it never did) before its round's end (`roundEnd`) with its score and the second of its last
+ * move; any other game, unfinished at the round's end or ended after it (a late surrender), as played, with a score of 0, after every
+ * finished game (`Trial` records only a game that ends in its round, and nothing after). It still beats not playing; two unfinished
+ * games tie, the lower side going through. So a settled duel never changes. By the Overseer's interim default (#1194), the owner
+ * deciding later.
+ */
+export const tournamentGameOf = (game: { score: number; at: number; end: number | null }, roundEnd: number): TournamentGame =>
+  game.end !== null && game.end < roundEnd ? { score: game.score, at: game.at } : { score: 0, at: TOURNAMENT_UNFINISHED_AT };
 
 /**
  * Who a duel sends through, from both games (null: not played): the higher score; at an equal score the earlier game (the one who

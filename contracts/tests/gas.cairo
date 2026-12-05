@@ -53,12 +53,14 @@ use paved::mocks::drawer::{IDrawHarnessDispatcher, IDrawHarnessDispatcherTrait};
 use paved::mocks::engine_host::{IEngineHostMockDispatcher, IEngineHostMockDispatcherTrait};
 use paved::mocks::facts::{IFactsMockDispatcher, IFactsMockDispatcherTrait};
 use paved::mocks::schedule_host::{IScheduleProbeDispatcher, IScheduleProbeDispatcherTrait};
+use paved::mocks::standing::IStandingMockDispatcherTrait;
 use paved::models::game::{GameImpl, GameTrait};
 use paved::ports::estate::{IEstateDispatcher, IEstateDispatcherTrait};
 use paved::ports::facts::{IFactsDispatcher, IFactsDispatcherTrait};
 use paved::ports::herald::{
     IHeraldDispatcher, IHeraldDispatcherTrait, MODE_CHALLENGE, Outcome, OutcomeTrait,
 };
+use paved::ports::organiser::IOrganiserDispatcherTrait;
 use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait};
 use paved::ports::spoils::{ISpoilsDispatcher, ISpoilsDispatcherTrait, Spoils, SpoilsTrait};
 use paved::schedule::clock::{
@@ -98,6 +100,7 @@ use paved::systems::story::{
     IStoryAccountDispatcher, IStoryAccountDispatcherTrait, IStoryDispatcher, IStoryDispatcherTrait,
     StoryMove, StoryTile,
 };
+use paved::systems::tournament::{ITournamentDispatcherTrait, ITournamentWiringDispatcherTrait};
 use paved::systems::trial::{
     IPuzzleDispatcherTrait, ITrialDispatcherTrait, ITrialWiringDispatcherTrait,
 };
@@ -3226,4 +3229,236 @@ fn test_gas_t6_trial_discard() {
     let gas = before - get_available_gas();
     stop_cheat_caller_address(trial);
     report("t6_trial_discard", gas, CEILING_TRIAL_DISCARD);
+}
+
+// C2 (#1194, `Tournament`): v1 a registration (the league read once, the group's counter), v2 the
+// draw of a week of nine groups of 16 (nine blocks: nine shuffles, nine group slots), v3 an
+// entry in round 1 (the seat from the index, no match to resolve), v4 an entry in round 2 (the
+// round-1 match resolved from its two games), v5 a record, v6 a claim (the last match resolved,
+// one credit). Each remote call is to a stand-in (`StandingMock`, `PurseMock`, `FixedVrfProvider`),
+// so a figure is the Tournament's own and one call; `Matchmaker.league`, `Account.credit` and a VRF
+// draw are measured by their own tests (m-league, the claims, CHALLENGE-VRF). Measured on the
+// Tournament's modules built alone with this file's tests (test profile, snforge 0.64.0,
+// 2026-12-05; the whole crate's test build does not fit the build machine's memory rule): v1
+// 1,065,920, v2 4,894,892, v3 1,442,973, v4 1,945,659, v5 674,720, v6 1,277,223 (release: 610,080,
+// 2,303,901, 599,163, 758,129, 368,770, 720,593); + 5 %, rounded up.
+pub const CEILING_TOURNAMENT_REGISTER: u128 = 1119216;
+pub const CEILING_TOURNAMENT_DRAW: u128 = 5139637;
+pub const CEILING_TOURNAMENT_ENTER_FIRST: u128 = 1515122;
+pub const CEILING_TOURNAMENT_ENTER_RESOLVE: u128 = 2042942;
+pub const CEILING_TOURNAMENT_RECORD: u128 = 708456;
+pub const CEILING_TOURNAMENT_CLAIM: u128 = 1341085;
+
+/// The Tournament's week in the gas tests and its first second (the default calendar's Monday).
+const TOURNAMENT_WEEK: u32 = 3_000;
+
+fn tournament_day(day: u8, second: u64) -> u64 {
+    paved::schedule::clock::FIRST_MONDAY_S
+        + TOURNAMENT_WEEK.into() * paved::schedule::clock::WEEK_S.into()
+        + day.into() * paved::schedule::clock::DAY_S
+        + second
+}
+
+fn tournament_player(k: u32) -> ContractAddress {
+    ('PLAYER' + k.into()).try_into().unwrap()
+}
+
+fn tournament_trial() -> ContractAddress {
+    'TRIAL'.try_into().unwrap()
+}
+
+/// `Tournament` wired to its stand-ins, `TRIAL` its `Trial`, on the week's day 0.
+fn tournament_world() -> (ContractAddress, ContractAddress) {
+    start_cheat_block_timestamp_global(tournament_day(0, 100));
+    let standing = setup::deploy("StandingMock", array![]);
+    let purse = setup::deploy("PurseMock", array![]);
+    let vrf = setup::deploy("FixedVrfProvider", array!['WORD']);
+    let tournament = setup::deploy("Tournament", array![OWNER().into()]);
+    let wiring = paved::systems::tournament::ITournamentWiringDispatcher {
+        contract_address: tournament,
+    };
+    start_cheat_caller_address(tournament, OWNER());
+    wiring.set_trial(tournament_trial());
+    wiring.set_matchmaker(standing);
+    wiring.set_account(purse);
+    wiring.set_vrf_provider(vrf);
+    stop_cheat_caller_address(tournament);
+    (tournament, standing)
+}
+
+fn tournament_of(tournament: ContractAddress) -> paved::systems::tournament::ITournamentDispatcher {
+    paved::systems::tournament::ITournamentDispatcher { contract_address: tournament }
+}
+
+/// Players `from` to `to - 1` register in `group`.
+fn tournament_register(
+    tournament: ContractAddress, standing: ContractAddress, group: u8, from: u32, to: u32,
+) {
+    let league = if group == 0 {
+        0
+    } else {
+        3 * group - 2
+    };
+    let mut k = from;
+    while k < to {
+        paved::mocks::standing::IStandingMockDispatcher { contract_address: standing }
+            .set_league(tournament_player(k), league);
+        start_cheat_caller_address(tournament, tournament_player(k));
+        tournament_of(tournament).register();
+        k += 1;
+    }
+    stop_cheat_caller_address(tournament);
+}
+
+fn tournament_draw(tournament: ContractAddress) {
+    start_cheat_block_timestamp_global(tournament_day(1, 10));
+    next_tx();
+    tournament_of(tournament).draw(TOURNAMENT_WEEK);
+    next_tx();
+}
+
+fn tournament_context(round: u8) -> u64 {
+    paved::trial::context::pack(
+        paved::trial::context::Context {
+            kind: paved::trial::context::KIND_TOURNAMENT, period: TOURNAMENT_WEEK, sub: round,
+        },
+    )
+}
+
+/// `Trial` admits `who` to `game_id` of `round`; the gas of the call.
+fn tournament_enter(
+    tournament: ContractAddress, who: ContractAddress, round: u8, game_id: u32,
+) -> u128 {
+    let organiser = paved::ports::organiser::IOrganiserDispatcher { contract_address: tournament };
+    let entry = paved::ports::organiser::pack_entry(tournament_context(round), game_id);
+    start_cheat_caller_address(tournament, tournament_trial());
+    let before = get_available_gas();
+    organiser.enter(who, entry);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(tournament);
+    gas
+}
+
+/// `Trial` records `game_id` of `who`'s `round` with `score`; the gas of the call.
+fn tournament_record(
+    tournament: ContractAddress, who: ContractAddress, round: u8, game_id: u32, score: u32,
+) -> u128 {
+    let organiser = paved::ports::organiser::IOrganiserDispatcher { contract_address: tournament };
+    let result = paved::ports::organiser::pack_result(
+        tournament_context(round), game_id, score, tournament_day(round, 500),
+    );
+    start_cheat_caller_address(tournament, tournament_trial());
+    let before = get_available_gas();
+    organiser.record(who, result);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(tournament);
+    gas
+}
+
+/// The player of `seat` among the first `count` players.
+fn tournament_at_seat(tournament: ContractAddress, count: u32, seat: u8) -> ContractAddress {
+    let mut k = 0;
+    loop {
+        assert(k < count, 'Gas: no player in the seat');
+        let (_, _, s, _) = tournament_of(tournament)
+            .place_of(tournament_player(k), TOURNAMENT_WEEK);
+        if s == seat {
+            break tournament_player(k);
+        }
+        k += 1;
+    }
+}
+
+/// A Wood of 33 drawn: seats 0 and 1 (turns 0 and 32) meet in round 1, their winner meets seat
+/// 2's (turn 16) in round 2.
+fn tournament_of_33() -> ContractAddress {
+    let (tournament, standing) = tournament_world();
+    tournament_register(tournament, standing, 0, 0, 33);
+    tournament_draw(tournament);
+    tournament
+}
+
+#[test]
+fn test_gas_v1_tournament_register() {
+    let (tournament, standing) = tournament_world();
+    paved::mocks::standing::IStandingMockDispatcher { contract_address: standing }
+        .set_league(tournament_player(0), 10);
+    start_cheat_caller_address(tournament, tournament_player(0));
+    let before = get_available_gas();
+    tournament_of(tournament).register();
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(tournament);
+    report("v1_tournament_register", gas, CEILING_TOURNAMENT_REGISTER);
+}
+
+#[test]
+fn test_gas_v2_tournament_draw_nine_groups() {
+    let (tournament, standing) = tournament_world();
+    let mut group: u8 = 0;
+    while group < 9 {
+        let from: u32 = 16 * group.into();
+        tournament_register(tournament, standing, group, from, from + 16);
+        group += 1;
+    }
+    start_cheat_block_timestamp_global(tournament_day(1, 10));
+    next_tx();
+    let before = get_available_gas();
+    tournament_of(tournament).draw(TOURNAMENT_WEEK);
+    let gas = before - get_available_gas();
+    report("v2_tournament_draw_nine_groups", gas, CEILING_TOURNAMENT_DRAW);
+}
+
+#[test]
+fn test_gas_v3_tournament_enter_round_1() {
+    let tournament = tournament_of_33();
+    start_cheat_block_timestamp_global(tournament_day(1, 100));
+    let who = tournament_at_seat(tournament, 33, 0);
+    let gas = tournament_enter(tournament, who, 1, 1);
+    report("v3_tournament_enter_round_1", gas, CEILING_TOURNAMENT_ENTER_FIRST);
+}
+
+#[test]
+fn test_gas_v4_tournament_enter_round_2_resolving_round_1() {
+    let tournament = tournament_of_33();
+    let (a, b) = (tournament_at_seat(tournament, 33, 0), tournament_at_seat(tournament, 33, 1));
+    start_cheat_block_timestamp_global(tournament_day(1, 100));
+    tournament_enter(tournament, a, 1, 1);
+    tournament_record(tournament, a, 1, 1, 500);
+    tournament_enter(tournament, b, 1, 2);
+    tournament_record(tournament, b, 1, 2, 400);
+    start_cheat_block_timestamp_global(tournament_day(2, 100));
+    let gas = tournament_enter(tournament, a, 2, 3);
+    report("v4_tournament_enter_round_2", gas, CEILING_TOURNAMENT_ENTER_RESOLVE);
+}
+
+#[test]
+fn test_gas_v5_tournament_record() {
+    let tournament = tournament_of_33();
+    let who = tournament_at_seat(tournament, 33, 0);
+    start_cheat_block_timestamp_global(tournament_day(1, 100));
+    tournament_enter(tournament, who, 1, 1);
+    let gas = tournament_record(tournament, who, 1, 1, 500);
+    report("v5_tournament_record", gas, CEILING_TOURNAMENT_RECORD);
+}
+
+/// v6. The loser of round 2 claims on the next Monday: round 2 resolved (two reads), one credit.
+#[test]
+fn test_gas_v6_tournament_claim() {
+    let tournament = tournament_of_33();
+    let (a, b) = (tournament_at_seat(tournament, 33, 0), tournament_at_seat(tournament, 33, 2));
+    start_cheat_block_timestamp_global(tournament_day(1, 100));
+    tournament_enter(tournament, a, 1, 1);
+    start_cheat_block_timestamp_global(tournament_day(2, 100));
+    tournament_enter(tournament, a, 2, 2);
+    tournament_record(tournament, a, 2, 2, 100);
+    tournament_enter(tournament, b, 2, 3);
+    tournament_record(tournament, b, 2, 3, 200);
+    start_cheat_block_timestamp_global(tournament_day(7, 100));
+    start_cheat_caller_address(tournament, a);
+    let before = get_available_gas();
+    let cobbles = tournament_of(tournament).claim(TOURNAMENT_WEEK);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(tournament);
+    assert(cobbles == 10, 'Gas: round 2 reached');
+    report("v6_tournament_claim", gas, CEILING_TOURNAMENT_CLAIM);
 }

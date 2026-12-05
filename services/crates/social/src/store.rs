@@ -394,7 +394,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(new(&store), [true]);
-        store.see_followers(a, now).unwrap();
+        // Seen by the service's clock after the migration stored the follow (by SQLite's `now`, which a second
+        // boundary may have put past `now` above under load): a second read after `Store::open`.
+        let seen = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        store.see_followers(a, seen).unwrap();
         assert_eq!(new(&store), [false]);
     }
 

@@ -688,6 +688,22 @@ no organiser set, and shows each call with a mock organiser.
   class of `Engine`, a change of the engine moved its VRF draws and their cost (e3 2,458,542 -> 2,728,102 with no change to a
   discard); at the fixed address e3 measures 2,469,705, under its ceiling.
 
+## 18. `Tournament`: the lazy bracket (C2, #1194)
+
+The design and its figures are `tournament.md`, "On chain". In short: `Tournament` (`TournamentComponent`, `SchedulableComponent`,
+`DrawableComponent`) is `Trial`'s organiser of kind 3; no bracket is stored, a seat is an affine shuffle of the player's index in their
+block (`contracts/src/tournament/rules.cairo`, game-core's `tournamentShuffle`), a match is resolved from its two games when an entry
+or a claim needs it.
+
+- **Ports**: `Standing` (`ports/standing.cairo`), remote, built on `Matchmaker`'s `league` view: the section 3 table's
+  `standing(player) -> felt252` is not built, the Tournament needs the league only and a view checks no caller, so `Matchmaker` does
+  not change. `Purse`, remote (`Account`, `Tournament` a reporter). `Organiser`, served to `Trial` (`IOrganiser`, `enter` and `record`
+  from the `Trial` of its wiring only).
+- **Calls** (the row "start a Joust or Tournament game; end one" of section 5, for the Tournament): register 1 (`Matchmaker`), a start
+  1 and an end 1 (`Trial` to `Tournament`), a claim 1 (`Account`); the week's draw is the VRF's only.
+- **Size**: `Tournament` 26,630 CASM (32.5 %), against the map's estimate of 15,000 (section 5).
+- **Gas**: `contracts/tests/gas.cairo` v1 to v6; each figure in `tournament.md`, "Constant cost".
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its

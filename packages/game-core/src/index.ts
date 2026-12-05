@@ -276,6 +276,8 @@ export {
   TOURNAMENT_ROUNDS,
   TOURNAMENT_SEATS,
   TOURNAMENT_TILES,
+  TOURNAMENT_UNFINISHED_AT,
+  TOURNAMENT_UNIT_TRIES,
   TOURNAMENT_VACANT,
   TOURNAMENT_WEEK_S,
   tournamentBracketCount,
@@ -283,23 +285,28 @@ export {
   tournamentDraw,
   tournamentDuel,
   tournamentFirstRound,
+  tournamentGameOf,
+  tournamentGroupSeed,
   tournamentGroups,
   tournamentLeagueGroup,
+  tournamentMergedIndex,
   tournamentNextRound,
   tournamentPhaseOf,
   tournamentPlayersIn,
   tournamentPlaysIn,
+  tournamentPosition,
   tournamentRoundDay,
   tournamentRoundEnd,
   tournamentRoundName,
   tournamentRoundOf,
   tournamentRoundStart,
   tournamentSeatOf,
+  tournamentShuffle,
   tournamentWeekOf,
   tournamentWeekStart,
   tournamentWinner,
 } from "./tournament";
-export type { TournamentGame, TournamentPhase } from "./tournament";
+export type { TournamentGame, TournamentPhase, TournamentShuffle } from "./tournament";
 
 // Story mode (#546): campaigns, levels, runs and the device progress
 export * from "./story";

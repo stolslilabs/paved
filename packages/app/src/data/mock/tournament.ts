@@ -14,6 +14,8 @@ import {
   tournamentCobbles,
   tournamentDraw,
   tournamentFirstRound,
+  tournamentGameOf,
+  tournamentGroupSeed,
   tournamentGroups,
   tournamentLeagueGroup,
   tournamentNextRound,
@@ -141,7 +143,8 @@ const countsOf = (entrants: readonly Entrant[]): number[] => TOURNAMENT_LEAGUES.
 function playedOf(t: StoredTournament, entrant: Entrant, week: number, round: number, upTo: number): TournamentPlayed | null {
   if (entrant.strength === null) {
     const game = Object.values(t.games).find((g) => g.week === week && g.round === round && g.player === entrant.address);
-    return game ? { score: game.score, at: game.last, over: game.over } : null;
+    // Over: ended in its round, as `Trial` records it; a surrender past the round's end leaves it unfinished in its duel
+    return game ? { score: game.score, at: game.last, over: game.over && game.end < tournamentRoundEnd(week, round) } : null;
   }
   const who = numberOf(entrant.address);
   if (draw(5, who, week, round) >= 0.94) return null;
@@ -164,7 +167,7 @@ interface Bracket {
 
 /**
  * The bracket of `player` in `week` at `now`, with their number in it; null: they are not registered, or the draw is not made.
- * The groups are carried (`tournamentGroups`), the group is drawn (`tournamentDraw`, a shuffle drawn for the week and the group),
+ * The groups are carried (`tournamentGroups`), the group is drawn (`tournamentDraw`, the contracts' shuffle of a word of the week),
  * and each round whose day is over sends its winners on (`tournamentNextRound`).
  */
 function bracketOf(t: StoredTournament, week: number, player: string, now: number, names: TournamentNames): { bracket: Bracket; me: number } | null {
@@ -174,9 +177,9 @@ function bracketOf(t: StoredTournament, week: number, player: string, now: numbe
   if (!own) return null;
   const into = tournamentGroups(countsOf(entrants));
   const group = into[own.group]!;
-  const members = entrants.filter((e) => into[e.group] === group);
-  let k = 0;
-  const placed = tournamentDraw(members.length, () => draw(4, week, group, k++));
+  // In the contracts' order: the block's groups from the lowest, each in its registration order (`tournamentMergedIndex`)
+  const members = entrants.filter((e) => into[e.group] === group).sort((a, b) => a.group - b.group);
+  const placed = tournamentDraw(members.length, tournamentGroupSeed(poseidon(4, week), group));
   const index = placed[members.indexOf(own)]!.bracket;
   const players: Entrant[] = [];
   const seats = new Array<number>(TOURNAMENT_SEATS).fill(TOURNAMENT_BYE);
@@ -188,12 +191,16 @@ function bracketOf(t: StoredTournament, week: number, player: string, now: numbe
   const rounds = [seats];
   for (let round = 1; round <= TOURNAMENT_ROUNDS && now >= tournamentRoundEnd(week, round); round++) {
     const ends = tournamentRoundEnd(week, round);
-    rounds.push(tournamentNextRound(rounds[round - 1]!, (p) => gameOf(playedOf(t, players[p]!, week, round, ends))));
+    rounds.push(tournamentNextRound(rounds[round - 1]!, (p) => countedOf(playedOf(t, players[p]!, week, round, ends), ends)));
   }
   return { bracket: { week, group, index, count: tournamentBracketCount(members.length), players, rounds }, me: players.indexOf(own) };
 }
 
+/** A game as the duel shows it while its round is played: its score now. */
 const gameOf = (played: TournamentPlayed | null): TournamentGame | null => played && { score: played.score, at: played.at };
+/** A game as its duel counts it once its round (ending at `roundEnd`) is over (`tournamentGameOf`: unfinished in it, it counts 0). */
+const countedOf = (played: TournamentPlayed | null, roundEnd: number): TournamentGame | null =>
+  played && tournamentGameOf({ score: played.score, at: played.at, end: played.over ? played.at : null }, roundEnd);
 const shown = (e: Entrant): TournamentPlayer => ({ address: e.address, name: e.name, profile: e.profile });
 
 /** A player's path through `bracket` at `now`: each round they were in, with its duel as far as it is known. */
@@ -251,7 +258,7 @@ export function runOf(t: StoredTournament, week: number, player: string, now: nu
   const last = path[path.length - 1]!;
   const champion = bracket.rounds.length > TOURNAMENT_ROUNDS && bracket.rounds[TOURNAMENT_ROUNDS]![0] === me;
   const status: TournamentStatus = champion ? "champion" : last.outcome !== "pending" ? "out" : last.kind === "bye" ? "waiting" : !last.own ? "to-play" : last.own.over ? "played" : "playing";
-  // Only the game of the round still to decide resumes: an unfinished game of a day that is over has counted at its last move.
+  // Only the game of the round still to decide resumes: an unfinished game of a day that is over has counted as played, with 0.
   const open = status === "playing" ? (gamesOf(t, key, week).find((g) => g.round === last.round && !g.over) ?? null) : null;
   const cobbles = tournamentCobbles(last.round, champion, path.some((s) => s.own !== null));
   const over = status === "out" || status === "champion";

@@ -134,6 +134,11 @@ pub mod trial {
     pub mod puzzle;
 }
 
+pub mod tournament {
+    pub mod packing;
+    pub mod rules;
+}
+
 pub mod missions {
     pub mod milestones;
     pub mod packing;
@@ -168,6 +173,7 @@ pub mod ports {
     pub mod replay;
     pub mod snapshot;
     pub mod spoils;
+    pub mod standing;
     pub mod stock;
     pub mod tutorial;
 }
@@ -202,6 +208,7 @@ pub mod components {
     pub mod shop;
     pub mod skin;
     pub mod stock;
+    pub mod tournament;
     pub mod tutorial;
 }
 
@@ -218,6 +225,7 @@ pub mod systems {
     pub mod missions;
     pub mod story;
     pub mod token;
+    pub mod tournament;
     pub mod trial;
     pub mod vault;
     pub mod village;
@@ -242,11 +250,14 @@ pub mod mocks {
     pub mod drawer;
     pub mod engine_host;
     pub mod facts;
+    pub mod fixed_vrf;
     pub mod layout_host;
     pub mod organiser;
+    pub mod purse;
     pub mod reentrant_token;
     pub mod router;
     pub mod schedule_host;
+    pub mod standing;
     pub mod stock_host;
     pub mod token;
     pub mod vrf;
@@ -292,6 +303,7 @@ pub mod tests {
     pub mod setup;
     pub mod shop;
     pub mod story;
+    pub mod tournament;
     pub mod trial;
     pub mod village;
     pub mod vrf;

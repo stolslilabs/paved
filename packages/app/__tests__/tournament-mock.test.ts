@@ -148,7 +148,7 @@ describe("the mock's Tournament: a week on the client", () => {
     expect((await tournament.state(ME)).registered).toBe(true);
   });
 
-  it("refuses a move past the round's end but a surrender, and counts the unfinished game at its last move", async () => {
+  it("refuses a move past the round's end but a surrender, which leaves the settled duel as it was", async () => {
     const { tournament, clock } = world();
     await tournament.register(ME);
     // The player's first duel: the first round they are not waiting in.
@@ -167,10 +167,15 @@ describe("the mock's Tournament: a week on the client", () => {
     clock.now = tournamentRoundEnd(WEEK, round) + 1;
     await expect(tournament.play(ME, record.id, { kind: "discard" })).rejects.toThrow("Tournament: the round is over");
     // Left unfinished: it counted with its score at its last move.
-    const run = round < TOURNAMENT_ROUNDS ? (await tournament.state(ME)).run! : (await tournament.state(ME)).last!;
+    const runAt = async () => (round < TOURNAMENT_ROUNDS ? (await tournament.state(ME)).run! : (await tournament.state(ME)).last!);
+    const run = await runAt();
     expect(run.path.find((s) => s.round === round)!.own).toEqual({ score: engine.score, at: lastMove, over: false });
     await tournament.play(ME, record.id, { kind: "surrender" });
     expect((await tournament.game(record.id)).over).toBe(true);
+    // The surrender came after the round's end: on chain `Trial` records nothing then, so the duel, the run and its Cobbles stay
+    const after = await runAt();
+    expect(after.path.find((s) => s.round === round)).toEqual(run.path.find((s) => s.round === round));
+    expect({ status: after.status, reached: after.reached, cobbles: after.cobbles }).toEqual({ status: run.status, reached: run.reached, cobbles: run.cobbles });
   });
 });
 
@@ -201,20 +206,21 @@ describe("the mock's Tournament: a run from its stored games", () => {
     expect(runOf(stored(0, [1, 2, 3], 99_999), WEEK, ME, tournamentRoundStart(WEEK, 3) + 3_600, names)).toMatchObject({ status: "played", reached: 3, claimable: false });
   });
 
-  it("resumes only the game of today's round: an unfinished game that won at midnight leaves today's to play", () => {
+  it("resumes only the game of today's round: an unfinished game counts 0 at midnight, whatever its score (the chain's reading)", () => {
     const first = runOf(stored(0, [], 0), WEEK, ME, tournamentRoundStart(WEEK, 1) + 60, names)!.firstDuel!;
     expect(first).toBeLessThan(TOURNAMENT_ROUNDS);
-    // Left unfinished on its last move, with a score that wins the duel.
+    // Left unfinished on its last move, with a score that would win the duel had it ended.
     const t = stored(0, [first], 99_999);
     t.games[first]!.over = false;
     const during = runOf(t, WEEK, ME, tournamentRoundStart(WEEK, first) + 3_600, names)!;
     expect(during).toMatchObject({ status: "playing", open: { id: first, score: 99_999 } });
+    // At midnight it counts as played with 0 (`tournamentGameOf`): the opponent's finished game goes through, and it never resumes.
     const now = tournamentRoundStart(WEEK, first + 1) + 3_600;
     const run = runOf(t, WEEK, ME, now, names)!;
-    expect(run.path.find((s) => s.round === first)).toMatchObject({ outcome: "won", own: { over: false } });
-    expect(run).toMatchObject({ status: "to-play", open: null });
-    expect(newGame(t, ME, now, names)).toMatchObject({ round: first + 1, over: false });
-    expect(runOf(t, WEEK, ME, now, names)).toMatchObject({ status: "playing", open: { id: 10 } });
+    const step = run.path.find((s) => s.round === first)!;
+    expect(step.theirs).toMatchObject({ over: true });
+    expect(step).toMatchObject({ outcome: "lost", own: { over: false } });
+    expect(run).toMatchObject({ status: "out", open: null });
   });
 
   it("shows no open game once an unfinished game lost its duel at midnight", () => {
