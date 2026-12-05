@@ -89,7 +89,8 @@ type MockApp = Awaited<ReturnType<typeof mockApp>>;
 /**
  * A part of the mock's sources whose reads load it on the first call, as `lazyChain` loads the chain's. `nested` names the
  * parts it holds as objects (the social source's `follows`, #954, and `chat`, #955), each lazy the same way. A `subscribe`
- * (the chat's, #955) answers its stop at once, as a socket's would: it subscribes once the mock is loaded, unless stopped before.
+ * or `subscribeBadge` (the chat's, #955, #1221) answers its stop at once, as a socket's would: it subscribes once the mock is
+ * loaded, unless stopped before.
  */
 function lazyMock<T extends object>(part: (app: MockApp) => object, nested: Record<string, (app: MockApp) => object> = {}): T {
   const inner = Object.fromEntries(Object.entries(nested).map(([key, pick]) => [key, lazyMock(pick)]));
@@ -100,7 +101,7 @@ function lazyMock<T extends object>(part: (app: MockApp) => object, nested: Reco
         ? undefined
         : typeof key === "string" && key in inner
           ? inner[key]
-          : key === "subscribe"
+          : key === "subscribe" || key === "subscribeBadge"
             ? (...args: unknown[]) => {
                 let stop: (() => void) | null = null;
                 let stopped = false;

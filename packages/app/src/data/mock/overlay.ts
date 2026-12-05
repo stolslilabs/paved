@@ -243,7 +243,7 @@ export function mockSocial(ledger: MockLedger): SocialSource {
 export const MOCKED_GUILD_CALLS = ["playerGuild", "guild", "guildOf", "searchGuilds", "suggestedGuilds", "guildRanking", "guildPlace", "createGuild", "editGuild", "joinGuild", "requestToJoin", "cancelRequest", "answerRequest", "invite", "answerInvitation", "kick", "promote", "demote", "makeLeader", "leaveGuild", "postAnnouncement", "editAnnouncement", "deleteAnnouncement", "readAnnouncements", "visitGuildTab"] as const satisfies readonly (keyof GuildSource)[];
 
 /** Every read and write of `ChatSource` (#955), each the ledger's. */
-export const MOCKED_CHAT_CALLS = ["overview", "conversation", "subscribe", "send", "deleteMessage", "report", "mute", "unmute", "mutes", "answerRequest", "markRead", "seeNotice", "visitChat"] as const satisfies readonly (keyof ChatSource)[];
+export const MOCKED_CHAT_CALLS = ["overview", "badge", "subscribeBadge", "conversation", "subscribe", "send", "deleteMessage", "report", "mute", "unmute", "mutes", "answerRequest", "markRead", "seeNotice", "visitChat"] as const satisfies readonly (keyof ChatSource)[];
 
 /** The guilds of the ledger (#953): every read and write of `GuildSource`, on game-core's rules (`mock/guilds.ts`). */
 export function mockGuilds(ledger: MockLedger): GuildSource {

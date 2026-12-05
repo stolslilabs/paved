@@ -14,7 +14,8 @@
  * - `css`: the stylesheets of `dist/assets`.
  * - `fontAwesome`: the three scripts of `dist/fontawesome/js` (the subset: the owner's whole files must stay out of `dist/`).
  * - `encryption`: the chat's end-to-end encryption (#1221), `@paved/protocol`: its chunk `protocol-<hash>.js`, loaded with
- *   `import()` and never in the first load of `/`, and its WebAssembly `protocol_bg-<hash>.wasm`.
+ *   `import()` only (no chunk imports it statically) and never in the first load of `/`, and its WebAssembly
+ *   `protocol_bg-<hash>.wasm`.
  *
  * A mock build (#927) must also carry no starknet.js (`starknetInMock`): its chunks cannot fetch it, nor reach a node.
  */
@@ -111,6 +112,10 @@ export function measureDist(dist: string, firstLoadRoute: string): Sizes & { rou
   const wasm = assets.filter((f) => /^protocol_bg-[A-Za-z0-9_-]{8}\.wasm$/.test(f)).map((f) => `assets/${f}`);
   if (files.has(protocol)) throw new Error(`the encryption's chunk ${protocol} is in the first load of /: it must be fetched with the chat only (src/data/encryption.ts)`);
   if (wasm.length !== 1) throw new Error(`the encryption must have exactly one protocol_bg-<hash>.wasm, found ${wasm.length}`);
+  // Reached by `import()` alone (`loadEncryption`, at the chat's first read): a static import would put it in the graph of
+  // whatever page loads the importer, the home's included (#1221).
+  const importers = assets.filter((f) => f.endsWith(".js") && staticImports(readFileSync(join(dist, "assets", f), "utf8")).includes(protocol.slice("assets/".length)));
+  if (importers.length > 0) throw new Error(`the encryption's chunk ${protocol} is imported statically by ${importers.join(", ")}: only loadEncryption's import() may fetch it (src/data/encryption.ts)`);
 
   const stylesheets = new Set([...css, ...assets.filter((f) => f.endsWith(".css")).map((f) => `assets/${f}`)]);
   const fa = existsSync(join(dist, "fontawesome/js")) ? readdirSync(join(dist, "fontawesome/js")).filter((f) => f.endsWith(".js")) : [];

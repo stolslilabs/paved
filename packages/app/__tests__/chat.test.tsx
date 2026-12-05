@@ -44,6 +44,17 @@ function world(start = T0, now?: () => number) {
   const clock = { now: start };
   const ledger = new MockLedger({ store: () => store, seller: "0x3", latencyMs: 0, now: now ?? (() => clock.now) });
   const social = mockSocial(ledger) as Social;
+  // The keyless badge (#1221) is the overview's in every flow of this file: read first, before the overview settles what is due.
+  const chat = social.chat;
+  social.chat = {
+    ...chat,
+    overview: async (player) => {
+      const badge = await chat.badge(player);
+      const overview = await chat.overview(player);
+      expect(badge, "the keyless badge").toBe(overview.badge);
+      return overview;
+    },
+  };
   return { ledger, store, clock, social, chat: social.chat };
 }
 

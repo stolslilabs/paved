@@ -546,6 +546,13 @@ interface ChatSubscriber {
   dormant?: boolean;
 }
 
+/** A listener of a player's chat badge (`subscribeBadge`), with the timer to the next line due for them. */
+interface BadgeSubscriber {
+  player: string;
+  listener: () => void;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
 const fresh = (): StoredState => ({ version: 1, players: {}, vault: { assets: MOCK_VAULT.assets.toString(), supply: MOCK_VAULT.supply.toString() }, transactions: 0 });
 
 /** What a new player's draw reads of the catalogue (#926): the parts in use, their items, what the player owns. */
@@ -1885,6 +1892,8 @@ export class MockLedger {
   // --- The messages (#955, `chat.ts`) ---------------------------------------------------------------------------------
 
   private readonly chatSubscribers = new Set<ChatSubscriber>();
+  /** The badge's listeners (`subscribeBadge`): keyless, each with its timer to what comes next. */
+  private readonly badgeSubscribers = new Set<BadgeSubscriber>();
 
   /** What the chat reads at `now`: anyone's profile, the follows' graph and the guilds, settled; the players the mock knows. */
   private chatWorld(now: number): chat.ChatWorld {
@@ -1909,6 +1918,34 @@ export class MockLedger {
       this.save();
     }
     return read(settled.chat, w);
+  }
+
+  /**
+   * A keyless read of the chat (the home's badge, #1221): the stored chat as it is, with what is due added in clear
+   * (`dueInClear`). Nothing is settled, sealed nor stored, and the encryption is not loaded.
+   */
+  private chatPeek<T>(player: string, read: (stored: chat.StoredChat, w: chat.ChatWorld, player: string) => T): T {
+    this.sync();
+    const w = this.chatWorld(this.second());
+    return read(chat.dueInClear(chat.parseChat(this.state.chat) ?? chat.freshChat(), w), w, addressKey(player));
+  }
+
+  /** Sets a badge listener's timer to the next line due for its player (`nextDue`), read with no key; tells it then. */
+  private wakeBadge(sub: BadgeSubscriber): void {
+    if (sub.timer) clearTimeout(sub.timer);
+    sub.timer = null;
+    if (!this.badgeSubscribers.has(sub)) return;
+    const due = this.chatPeek(sub.player, (stored, w, player) => chat.nextDue(stored, w, player, null));
+    if (due === null) return;
+    sub.timer = setTimeout(
+      () => {
+        sub.timer = null;
+        if (!this.badgeSubscribers.has(sub)) return;
+        sub.listener();
+        this.wakeBadge(sub);
+      },
+      Math.max(0, due - this.now()) * 1000 + 20,
+    );
   }
 
   /**
@@ -1940,6 +1977,11 @@ export class MockLedger {
         if (sub.timer) clearTimeout(sub.timer);
         sub.timer = null;
         this.wakeChat(sub);
+      }
+      // A write may change any device player's badge (a read, a message to another of them): each listener is told.
+      for (const sub of this.badgeSubscribers) {
+        sub.listener();
+        this.wakeBadge(sub);
       }
     });
   }
@@ -1995,7 +2037,8 @@ export class MockLedger {
   /**
    * The chat source of the ledger (#955): every read and write of `ChatSource`, on game-core's rules (`chat.ts`), sealed end
    * to end (#997); and `rotateKeys`, the mock's own, for the tests and the stories (no page calls it). Each read and write
-   * loads the encryption first (`chatReady`): the chat's first call fetches its chunk.
+   * loads the encryption first (`chatReady`): the chat's first call fetches its chunk. The badge's two (`badge`,
+   * `subscribeBadge`) need no key: they never load it (#1221).
    */
   chatSource(): MockChatSource {
     const read = async <T>(player: string, run: (stored: chat.StoredChat, w: chat.ChatWorld) => T): Promise<T> => {
@@ -2004,6 +2047,16 @@ export class MockLedger {
     };
     return {
       overview: (player) => read(player, (stored, w) => chat.overviewOf(stored, w, player)),
+      badge: async (player) => this.chatPeek(player, (stored, w, me) => chat.badgeOf(stored, w, me)),
+      subscribeBadge: (player, listener) => {
+        const sub: BadgeSubscriber = { player: addressKey(player), listener, timer: null };
+        this.badgeSubscribers.add(sub);
+        this.wakeBadge(sub);
+        return () => {
+          if (sub.timer) clearTimeout(sub.timer);
+          this.badgeSubscribers.delete(sub);
+        };
+      },
       conversation: (player, id, before = null) => read(player, (stored, w) => chat.pageOf(stored, w, player, id, before)),
       subscribe: (player, conversation, listener) => {
         const sub: ChatSubscriber = { player: addressKey(player), conversation, listener, since: this.second(), heard: new Set(), timer: null };
