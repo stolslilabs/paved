@@ -246,6 +246,12 @@ pub impl StoreImpl of StoreTrait {
         TilePosition { game_id: game.id, x, y, tile_id: value % POSITION_WONDER }
     }
 
+    /// The id of the tile at a position, 0 when it is empty: one read (#1197, the Expedition's
+    /// trail).
+    fn tile_id_at(game_id: u32, x: u32, y: u32) -> u32 {
+        storage().tile_positions.entry((game_id, x, y)).read() % POSITION_WONDER
+    }
+
     /// The tile at a position and its refs, the zero tile (and no refs) when the position is
     /// empty.
     fn tile_at(game_id: u32, x: u32, y: u32) -> (Tile, u128) {

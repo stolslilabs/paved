@@ -134,6 +134,16 @@ pub mod trial {
     pub mod puzzle;
 }
 
+pub mod ration {
+    pub mod rules;
+}
+
+pub mod expedition {
+    pub mod maps;
+    pub mod packing;
+    pub mod rules;
+}
+
 pub mod tournament {
     pub mod packing;
     pub mod rules;
@@ -200,6 +210,7 @@ pub mod components {
     pub mod deckable;
     pub mod drawable;
     pub mod engine_host;
+    pub mod expedition;
     pub mod guild;
     pub mod hall;
     pub mod hostable;
@@ -215,6 +226,7 @@ pub mod components {
     pub mod playable;
     pub mod purse;
     pub mod puzzle;
+    pub mod ration;
     pub mod schedulable;
     pub mod seasonable;
     pub mod seeded;
@@ -245,6 +257,7 @@ pub mod systems {
     pub mod trial;
     pub mod vault;
     pub mod village;
+    pub mod voyage;
 }
 
 pub mod structure {
@@ -327,6 +340,7 @@ pub mod tests {
     pub mod tournament;
     pub mod trial;
     pub mod village;
+    pub mod voyage;
     pub mod vrf;
     pub mod walk_cost;
     pub mod xp_level;
