@@ -130,6 +130,9 @@ impl Indexed {
             // The estate (#1228): Account's Hall component, then its chests.
             Founded | TownHallUpgraded | LayoutSlotBought => &[Account],
             ChestGranted | ChestDropped | ChestOpened | ChestClaimed => &[Account],
+            // The guilds (#1230).
+            GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
+            | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => &[Guild],
         }
     }
 
@@ -225,6 +228,18 @@ impl Indexed {
             ChestDropped => "k player_id felt252, d rank u8, d origin u8, d reason u8",
             ChestOpened => "k player_id felt252, d rank u8, d origin u8, d plans u32, d cobbles u8",
             ChestClaimed => "k player_id felt252, d plan u8, d copies u16",
+            GuildCreated => concat!(
+                "k guild_id u32, d leader ContractAddress, d name felt252, d emblem u32, d join_type u8, ",
+                "d min_level u16, d min_crowns u32"
+            ),
+            GuildSettingsChanged => "k guild_id u32, d emblem u32, d join_type u8, d min_level u16, d min_crowns u32",
+            GuildDisbanded | RotationCancelled => "k guild_id u32",
+            MemberJoined => "k guild_id u32, d player ContractAddress, d via u8, d by ContractAddress",
+            MemberLeft => "k guild_id u32, d player ContractAddress",
+            MemberKicked => "k guild_id u32, d player ContractAddress, d by ContractAddress",
+            RankChanged => "k guild_id u32, d player ContractAddress, d rank u8, d by ContractAddress",
+            LeaderChanged => "k guild_id u32, d from ContractAddress, d to ContractAddress, d cause u8",
+            RotationClaimed => "k guild_id u32, d heir ContractAddress, d by ContractAddress",
         }
     }
 }

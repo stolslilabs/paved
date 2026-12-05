@@ -81,6 +81,8 @@ export interface HeadAnswer extends Envelope {
     vault?: string;
     /** Absent for a deployment without an Avatar (PLAYER-RENAME): no name set on chain is read. Appended in schema 21, only with one. */
     avatar?: string;
+    /** The Guild (#1230): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
+    guild?: string;
   };
   checks: {
     /** Quest and achievement definitions left out of every answer: a task total of 0 or a task id repeated (P-30). */

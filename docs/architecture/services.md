@@ -307,6 +307,10 @@ inventory), from tables only the Rust indexer has (`services/crates/indexer/src/
 `GET /v1/players/{id}/chests` (`Account.chests`: the pending queue, the open chest, the PvP chests of the day, and the
 count dropped), from `chests.sql`.
 
+I8 (#1230, part 1a) reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
+each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
+kept in `events`. Their tables come in part 1a', their routes in part 1b.
+
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.
 

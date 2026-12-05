@@ -17,7 +17,7 @@ fn repo(path: &str) -> String {
 }
 
 /// The committed ABIs of the contracts the indexer reads, with their source.
-const CONTRACTS: [(&str, Source); 8] = [
+const CONTRACTS: [(&str, Source); 9] = [
     ("Challenge", Source::Challenge),
     ("Account", Source::Account),
     ("Missions", Source::Missions),
@@ -26,6 +26,7 @@ const CONTRACTS: [(&str, Source); 8] = [
     ("Arena", Source::Arena),
     ("Vault", Source::Vault),
     ("Avatar", Source::Avatar),
+    ("Guild", Source::Guild),
 ];
 
 fn abi(contract: &str) -> Value {
@@ -391,10 +392,17 @@ fn sources(list: &[Source]) -> Vec<String> {
 #[test]
 fn the_lists_are_those_of_the_typescript_indexer() {
     let ts = repo("packages/indexer/src/events.ts");
-    // The events only this indexer reads (#1228) are ignored there.
+    // The events only this indexer reads are not indexed there: the estate's (#1228, `RUST_ONLY`) are ignored there, the
+    // guilds' (#1230, of a source only this indexer reads, `Source::rust_only`) are not known at all.
+    let ours = |e: &Indexed| !RUST_ONLY.contains(e) && !e.emitters().iter().all(|s| s.rust_only());
+    let all = Indexed::ALL.into_iter().filter(ours);
+    let sources_ts = Source::ALL.into_iter().filter(|s| !s.rust_only());
+    assert_eq!(
+        quoted(&block(&ts, "const INDEXED").join(" ")),
+        all.clone().map(|e| e.name().to_owned()).collect::<Vec<_>>(),
+        "INDEXED"
+    );
     let rust_only = |name: &String| RUST_ONLY.iter().any(|e| e.name() == name);
-    let ours = names(INDEXED).into_iter().filter(|n| !rust_only(n)).collect::<Vec<_>>();
-    assert_eq!(quoted(&block(&ts, "const INDEXED").join(" ")), ours, "INDEXED");
     let (skipped, theirs): (Vec<_>, Vec<_>) = quoted(&block(&ts, "export const IGNORED").join(" "))
         .into_iter()
         .partition(rust_only);
@@ -402,23 +410,19 @@ fn the_lists_are_those_of_the_typescript_indexer() {
     assert_eq!(skipped.len(), RUST_ONLY.len(), "RUST_ONLY is IGNORED there");
 
     let emitters = record(&block(&ts, "export const EMITTERS"));
-    let ours: BTreeMap<_, _> = Indexed::ALL
-        .into_iter()
-        .filter(|e| !RUST_ONLY.contains(e))
-        .map(|e| (e.name().to_owned(), sources(e.emitters())))
-        .collect();
+    let ours: BTreeMap<_, _> = all.map(|e| (e.name().to_owned(), sources(e.emitters()))).collect();
     assert_eq!(emitters, ours, "EMITTERS");
 
     let filtered = record(&block(&ts, "export const FILTERED"));
-    let ours: BTreeMap<_, _> = Source::ALL
-        .into_iter()
+    let ours: BTreeMap<_, _> = sources_ts
+        .clone()
         .filter_map(|s| s.filtered().map(|list| (s.name().to_owned(), names(list))))
         .collect();
     assert_eq!(filtered, ours, "FILTERED");
 
     let past = record(&block(&ts, "const PAST_FROM"));
-    let ours: BTreeMap<_, _> = Source::ALL
-        .into_iter()
+    let ours: BTreeMap<_, _> = sources_ts
+        .clone()
         .map(|s| {
             (
                 s.name().to_owned(),
@@ -448,7 +452,7 @@ fn the_lists_are_those_of_the_typescript_indexer() {
         .lines()
         .find(|line| line.starts_with("export const SOURCES"))
         .unwrap();
-    assert_eq!(quoted(ts_sources), sources(&Source::ALL), "SOURCES");
+    assert_eq!(quoted(ts_sources), sources(&sources_ts.collect::<Vec<_>>()), "SOURCES");
 }
 
 fn names(list: &[&str]) -> Vec<String> {

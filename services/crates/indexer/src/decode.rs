@@ -10,6 +10,9 @@
 //! a skin word of 19 bytes, a claim of some amount, a rename's count other than 0 and its text a player name. `Transfer`
 //! is Collection's mint only, and decides what enters the block log: from 0, a token id below `TOKEN_LIMIT`, not 0; a
 //! past Tutorial game's token (at or above `TUTORIAL_OFFSET`) is skipped.
+//!
+//! The guilds' (#1230, `guild/rules.cairo`): a guild id other than 0, a name in its normal form, settings in their ranges,
+//! a join's way, a rank under Leader and a leader change's cause known.
 
 use std::fmt;
 
@@ -114,6 +117,21 @@ fn rules(event: Indexed, keys: &[String], data: &[String]) -> Result<(), String>
         Ok(at + 1 + 2 * count as usize)
     };
     match event {
+        GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
+        | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled
+            if key(1) == 0 =>
+        {
+            Err("guild id 0".into())
+        }
+        GuildCreated => {
+            let name = data.get(1).map_or("0x0", String::as_str);
+            guild_name(name).ok_or_else(|| format!("name {name} is not a guild name"))?;
+            guild_settings([datum(2), datum(3), datum(4), datum(5)])
+        }
+        GuildSettingsChanged => guild_settings([datum(0), datum(1), datum(2), datum(3)]),
+        MemberJoined => within(datum(1), 1..=3, "via"),
+        RankChanged => within(datum(1), 0..=GUILD_OFFICER, "rank"),
+        LeaderChanged => within(datum(2), 1..=2, "cause"),
         QuestProgressed | AchievementProgressed if key(2) == 0 => Err("task id 0".into()),
         QuestDefined => {
             let next = tasks(4)?;
@@ -162,6 +180,39 @@ fn rules(event: Indexed, keys: &[String], data: &[String]) -> Result<(), String>
         ChestGranted | ChestDropped | ChestOpened | ChestClaimed => crate::chests::decode(event, datum),
         _ => Ok(()),
     }
+}
+
+/// The rank of a guild's officers, the highest under its leader's (`GUILD_LEADER`).
+pub const GUILD_OFFICER: u64 = 3;
+pub const GUILD_LEADER: u64 = 4;
+
+/// A guild's name from its felt (a short string): 3 to 20 ASCII letters and digits, single spaces between words.
+pub fn guild_name(value: &str) -> Option<String> {
+    let bytes = number_bytes(value);
+    let text: String = bytes.iter().skip_while(|b| **b == 0).map(|b| char::from(*b)).collect();
+    let normal = (3..=20).contains(&text.len())
+        && text
+            .split(' ')
+            .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_alphanumeric()));
+    normal.then_some(text)
+}
+
+/// A guild's settings (`settings_refusal`): an emblem of 24 icons and 18 colours, Open, Request or Invite, a level
+/// required up to 20, crowns up to 10,000.
+fn guild_settings([emblem, join_type, min_level, min_crowns]: [u64; 4]) -> Result<(), String> {
+    let byte = |n: u32| (emblem >> (8 * n)) & 0xff;
+    if byte(0) >= 24 || (1..4).any(|n| byte(n) >= 18) {
+        return Err(format!("emblem {emblem:#x} outside the icons and colours"));
+    }
+    if !(1..=3).contains(&join_type) {
+        return Err(format!("join type {join_type}, expected 1 to 3"));
+    }
+    if min_level > 20 || min_crowns > 10_000 {
+        return Err(format!(
+            "requirements level {min_level}, crowns {min_crowns}, above 20 and 10000"
+        ));
+    }
+    Ok(())
 }
 
 /// A skin: a theme other than 0 (the default, which has no skin) and a plan of 1 to `SKIN_PLANS`.

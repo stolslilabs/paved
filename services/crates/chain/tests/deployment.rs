@@ -90,6 +90,7 @@ fn the_addresses_are_canonical_and_the_other_contracts_of_the_file_are_not_read(
                 arena: None,
                 vault: None,
                 avatar: None,
+                guild: None,
             },
         }
     );
