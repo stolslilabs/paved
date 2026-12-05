@@ -268,6 +268,49 @@ export type ShopPurchase = { slot: number, plan: number, price: number, block: n
 export type PlayerShopAnswer = { player_id: string, day: number, bought: number, purchases: Array<ShopPurchase>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A live guild at the served block (#1230, Rust indexer only), as `Guild.guild` and its creation's event give it: the
+ * settings in force (`join_type` 1 Open, 2 By request, 3 Invite only; `emblem` its four bytes), the leader (the member
+ * of rank 4), the member count and the creation time.
+ */
+export type GuildRow = { guild_id: number, name: string, emblem: number, join_type: number, min_level: number, min_crowns: number, leader: string, members: number, created_at: number, };
+
+/**
+ * A member: `rank` 0 Recruit to 4 Leader, `joined_at` their joining time (seconds).
+ */
+export type GuildMemberRow = { player_id: string, rank: number, joined_at: number, };
+
+/**
+ * `GET /v1/guilds/{id}`: the members by rank, then the earliest joined first; 404 for no live guild.
+ */
+export type GuildAnswer = { guild: GuildRow, members: Array<GuildMemberRow>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+export type GuildLogKind = "created" | "settings" | "disbanded" | "joined" | "left" | "kicked" | "promoted" | "demoted" | "leader" | "rotation_claimed" | "rotation_cancelled";
+
+/**
+ * A line of a guild's log, one of Guild's events: `actor` who did it (joined, left: the player; leader: the one
+ * before), `target` on whom (joined: who let them in; kicked, promoted, demoted; leader: the new one; a rotation's
+ * heir); `rank` a promotion's or demotion's new rank; `detail` a join's way (1 open, 2 request, 3 invitation) or a
+ * leader change's cause (1 transfer, 2 rotation).
+ */
+export type GuildLogRow = { kind: GuildLogKind, at: number, block: number, actor: string | null, target: string | null, rank: number | null, detail: number | null, };
+
+/**
+ * `GET /v1/guilds/{id}/log`: the latest 100 lines, oldest first; 404 for a guild not created.
+ */
+export type GuildLogAnswer = { guild_id: number, log: Array<GuildLogRow>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A player's membership: their guild's name and emblem, their rank and joining time, the block of its last change.
+ */
+export type Membership = { guild_id: number, name: string, emblem: number, rank: number, joined_at: number, since_block: number, };
+
+/**
+ * `GET /v1/players/{id}/guild`: `membership` null in no guild. The head is the block the social service authorises a
+ * write against.
+ */
+export type PlayerGuildAnswer = { player_id: string, membership: Membership | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * The layout saved last in a slot, as `Village.layout` gives it (its tiles' count, the Town Hall's slots when it
  * was saved, its score, its tiles `packed` as sent, `village/packing.cairo`), its block and time.
  */

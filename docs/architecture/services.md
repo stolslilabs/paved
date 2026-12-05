@@ -318,7 +318,11 @@ into a season (`OpponentDrawn`, `SeasonClosed`) and the season clock (`SeasonClo
 hold and last roll go to `crowns.sql`. An open join or an accepted request halts when the contract's view at the join,
 `league(player).crowns` (the count reset to 5,000 if a season ended since its last roll, `seasons.rs` with the contract's
 own table of seasons), is under the guild's minimum. With no Matchmaker in the file the crowns are not checked.
-Their routes come in part 1b.
+Part 1b serves them (`guild_routes.rs`, their wire types in `packages/chain/src/wire.ts`): `GET /v1/guilds/{id}` (the guild
+live at the served block, its settings in force, its members by rank; 404 otherwise), `GET /v1/guilds/{id}/log` (its latest
+100 events, oldest first, read from the `events` table: no table of its own) and `GET /v1/players/{id}/guild` (the
+membership and rank at the served head, which the social service authorises a write against). Part 1b-c
+compares them on a devnet against `Guild.guild` and `Guild.membership`.
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.
