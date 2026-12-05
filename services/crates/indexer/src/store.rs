@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r3";
+pub const SCHEMA_VERSION: &str = "r4";
 
 const SCHEMA: &str = include_str!("schema.sql");
 /// The tables only this indexer has (#1228), beside the TypeScript store's.
@@ -67,6 +67,7 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("inventory_adds", "block, tx, idx, plan"),
     ("chests", "block, tx, idx"),
     ("chest_drops", "block, tx, idx"),
+    ("shop_purchases", "block, tx, idx"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -115,6 +116,7 @@ const REWIND: &[&str] = &[
     "UPDATE chests SET opened_block = NULL, opened_tx = NULL, opened_idx = NULL, plans = NULL, cobbles = NULL, \
      opened_time = NULL WHERE opened_block > ?1",
     "DELETE FROM chest_drops WHERE block > ?1",
+    "DELETE FROM shop_purchases WHERE block > ?1",
     "DELETE FROM events WHERE block > ?1",
     "DELETE FROM blocks WHERE number > ?1",
 ];

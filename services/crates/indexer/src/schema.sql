@@ -1,6 +1,6 @@
 -- The indexer's tables (#1225), table for table and column for column those of `@paved/indexer` (`store.ts`'s SCHEMA,
 -- schema 22), so that the two indexers' databases can be compared (tests/differential.rs). The schema version is the
--- store's `SCHEMA_VERSION` (a new series, `r1`, `r2` and `r3` since #1228): each indexer refuses the other's database.
+-- store's `SCHEMA_VERSION` (a new series, `r1`, `r2` to `r4` since #1228): each indexer refuses the other's database.
 --
 -- Bounded integers (game id, score, mode, day id, every time: all below 2^53) are INTEGER; felts (player id, price,
 -- referrer) are fixed-width lowercase hex text, 66 characters; Economy's amounts (u256, u128) are decimal text.

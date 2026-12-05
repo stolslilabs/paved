@@ -130,11 +130,7 @@ pub(crate) fn apply(tx: &Transaction<'_>, f: &Fields, event: Indexed, pos: [i64;
                  WHERE block = ?1 AND tx = ?2 AND idx = ?3",
                 params![b, ct, ci, at, t, i, plan, time],
             )?;
-            run(
-                "INSERT INTO inventory_adds (block, tx, idx, plan, player_id, copies, origin, time)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 1, 'chest', ?6)",
-                params![at, t, i, plan, id, time],
-            )
+            crate::shop::add(tx, &id, pos, plan, "chest")
         }
     }
 }
