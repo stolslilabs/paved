@@ -1,5 +1,6 @@
 //! The guilds (#1230, part 1a): Guild's events through the fake node into the tables of `guilds.sql` (the guilds, their
-//! settings, the memberships), a kick undone by a reorg, the store's checks (each a halt) and the decoder's ranges.
+//! settings, the memberships), a kick undone by a reorg, the store's checks (each a halt) and the decoder's ranges; the
+//! Matchmaker's crowns (`crowns.sql`, part 1a'') and the joins they gate.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -37,8 +38,17 @@ fn created(leader: u64, name: u64) -> FakeEvent {
     guild("GuildCreated", &[leader, name, EMBLEM, 1, 0, 0])
 }
 
+/// A Matchmaker event of `village` (`CrownsSet`: its count; `CrownsHeld`: the hold, then the count after it).
+fn crowns(name: &str, village: u64, data: &[u64]) -> FakeEvent {
+    event(Source::Matchmaker, name, &[village], data)
+}
+
 async fn followed(node: &FakeNode) -> Indexer {
-    let scenario = json!({"options": {"depth": 1000, "contracts": ["guild"]}});
+    followed_with(node, &["guild", "matchmaker"]).await
+}
+
+async fn followed_with(node: &FakeNode, contracts: &[&str]) -> Indexer {
+    let scenario = json!({"options": {"depth": 1000, "contracts": contracts}});
     let (chain, options) = (common::chain(node, &scenario), common::options(&scenario));
     let store = Store::open(":memory:", false).unwrap();
     let mut indexer = Indexer::new(chain, store, &common::config(&scenario), options).unwrap();
@@ -143,11 +153,98 @@ async fn a_leader_alone_disbands_on_an_invitation_and_the_name_is_free_again() {
     assert_eq!(guilds, ["1 The Mill 2", "2 Other -", "3 The Mill -"]);
 }
 
+#[tokio::test]
+async fn the_crowns_are_each_village_s_count_and_gate_an_open_join_or_an_accepted_request() {
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        // Bob beats Carol (120 and 30 after it), then 20 of his are held by his next attack: his count is 100.
+        let settled = event(
+            Source::Matchmaker,
+            "CrownsSettled",
+            &[BOB, CAROL],
+            &[3, 25, 5, 25, 25, 120, 30],
+        );
+        n.mine(vec![vec![
+            guild("GuildCreated", &[ALICE, NAME, EMBLEM, 1, 0, 100]),
+            settled,
+        ]]);
+        n.mine(vec![vec![crowns("CrownsHeld", BOB, &[20, 100])]]);
+        // Bob joins at 100; Carol, at 30, is invited (no requirement).
+        n.mine(vec![
+            vec![guild("MemberJoined", &[BOB, 1, BOB])],
+            vec![guild("MemberJoined", &[CAROL, 3, ALICE])],
+        ]);
+    });
+    let mut indexer = followed(&node).await;
+    assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    assert_eq!(roster(&indexer, "1"), ["a1 4", "b0b 0", "ca 0"]);
+    let counts = rows(&indexer, "crowns", &["player_id", "block", "crowns"]);
+    assert_eq!(counts, ["ca 1 30", "b0b 1 120", "b0b 2 100"]);
+
+    // The hold's block and the joins' are replaced by a count set to 120, then Bob's join alone.
+    node.with(|n| {
+        n.reorg(2, vec![vec![vec![crowns("CrownsSet", BOB, &[120])]]], false);
+        n.mine(vec![vec![guild("MemberJoined", &[BOB, 1, BOB])]]);
+    });
+    indexer.settle().await.unwrap();
+    assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    let counts = rows(&indexer, "crowns", &["player_id", "block", "crowns"]);
+    assert_eq!(counts, ["ca 1 30", "b0b 1 120", "b0b 2 120"]);
+    assert_eq!(roster(&indexer, "1"), ["a1 4", "b0b 0"]);
+
+    // A deployment without the Matchmaker cannot tell a joiner's crowns: they are not checked.
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        n.mine(vec![vec![guild("GuildCreated", &[ALICE, NAME, EMBLEM, 1, 0, 100])]]);
+        n.mine(vec![vec![guild("MemberJoined", &[BOB, 1, BOB])]]);
+    });
+    let indexer = followed_with(&node, &["guild"]).await;
+    assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    assert_eq!(roster(&indexer, "1"), ["a1 4", "b0b 0"]);
+}
+
+#[tokio::test]
+async fn a_season_s_end_resets_the_crowns_a_join_reads() {
+    // Season 1 from spring 2027 (`leagues.cairo`'s table), season 2 from its summer.
+    const SPRING: u64 = 1_805_574_281;
+    const SUMMER: u64 = 1_813_587_050;
+    const DAVE: u64 = 0xd;
+    let set = |village, count| crowns("CrownsSet", village, &[count]);
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        n.time = SPRING - 1000;
+        n.mine(vec![vec![event(Source::Matchmaker, "SeasonClockSet", &[], &[SPRING])]]);
+        n.time = SPRING + 10;
+        let guild_6000 = guild("GuildCreated", &[ALICE, NAME, EMBLEM, 1, 0, 6000]);
+        n.mine(vec![vec![
+            guild_6000,
+            set(BOB, 7000),
+            set(CAROL, 7000),
+            set(DAVE, 7000),
+        ]]);
+        n.mine(vec![vec![guild("MemberJoined", &[BOB, 1, BOB])]]);
+        // In season 2, Carol is rolled by a set (to 6500) and joins; Dave, not rolled since season 1, is not.
+        n.time = SUMMER + 10;
+        n.mine(vec![vec![set(CAROL, 6500), guild("MemberJoined", &[CAROL, 1, CAROL])]]);
+    });
+    let mut indexer = followed(&node).await;
+    assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    assert_eq!(roster(&indexer, "1"), ["a1 4", "b0b 0", "ca 0"]);
+    node.with(|n| n.mine(vec![vec![guild("MemberJoined", &[DAVE, 1, DAVE])]]));
+    indexer.settle().await.unwrap();
+    assert_eq!(indexer.status, Status::Halted);
+    assert!(
+        indexer.reason.contains("has 5000 crowns, under the guild's 6000"),
+        "{}",
+        indexer.reason
+    );
+}
+
 /// Each event the contract would refuse halts the indexer, with its reason.
 #[tokio::test]
 async fn an_event_the_contract_refuses_halts() {
     let join = |player, via, by| guild("MemberJoined", &[player, via, by]);
-    let set = |join_type, level| guild("GuildSettingsChanged", &[EMBLEM, join_type, level, 0]);
+    let set = |join_type, level, crowns| guild("GuildSettingsChanged", &[EMBLEM, join_type, level, crowns]);
     let cases: Vec<(&str, Vec<FakeEvent>, &str)> = vec![
         (
             "member",
@@ -173,10 +270,25 @@ async fn an_event_the_contract_refuses_halts() {
         ("missing", vec![of(7, "MemberJoined", &[BOB, 1, BOB])], "no such guild"),
         (
             "level",
-            vec![set(1, 2), join(BOB, 1, BOB)],
+            vec![set(1, 2, 0), join(BOB, 1, BOB)],
             "is level 1, under the guild's 2",
         ),
-        ("invite only", vec![set(3, 0), join(BOB, 1, BOB)], "may not let"),
+        ("invite only", vec![set(3, 0, 0), join(BOB, 1, BOB)], "may not let"),
+        (
+            "no crowns",
+            vec![set(1, 0, 100), join(BOB, 1, BOB)],
+            "has 0 crowns, under the guild's 100",
+        ),
+        (
+            "crowns held",
+            vec![
+                crowns("CrownsSet", BOB, &[120]),
+                crowns("CrownsHeld", BOB, &[30, 90]),
+                set(2, 0, 100),
+                join(BOB, 2, ALICE),
+            ],
+            "has 90 crowns, under the guild's 100",
+        ),
     ];
     for (name, events, reason) in cases {
         let node = FakeNode::start(1).await;

@@ -59,6 +59,15 @@ pub const INDEXED: &[&str] = &[
     "LeaderChanged",
     "RotationClaimed",
     "RotationCancelled",
+    // The crowns (#1230): the Matchmaker's counts, read by the Rust indexer only (`Source::rust_only`).
+    "CrownsSettled",
+    "CrownsSet",
+    "CrownsHeld",
+    "CrownsReleased",
+    // And the calls that roll a village into a season, and the seasons' clock (#644).
+    "OpponentDrawn",
+    "SeasonClosed",
+    "SeasonClockSet",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,
