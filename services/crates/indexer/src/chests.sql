@@ -1,8 +1,5 @@
--- The chests (#1228, part 2; `chests.rs`): this indexer's own tables, as `estate.sql`'s. A rewind
--- deletes the rows written above its block and empties the steps (opened, claimed) taken above it.
-
--- One row per chest granted; its opening, then its claim, fill the rest. Rows per player and day: at most 3 PvP chests
--- (`PVP_CHESTS_PER_DAY`) and the Story chests of the levels first won with 3 stars that day.
+-- The chests (#1228, part 2; `chests.rs`), as `estate.sql`'s tables. One row per chest granted, filled by its opening and
+-- its claim (a rewind empties the steps above its block); per player and day, 3 PvP chests and that day's Story chests.
 CREATE TABLE IF NOT EXISTS chests (
   block INTEGER NOT NULL, tx INTEGER NOT NULL, idx INTEGER NOT NULL, player_id TEXT NOT NULL,
   rank INTEGER NOT NULL, league INTEGER NOT NULL, origin INTEGER NOT NULL, day INTEGER NOT NULL, time INTEGER NOT NULL,

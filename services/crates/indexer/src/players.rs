@@ -164,9 +164,9 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
         }
         (5, Some("chests"), _) => {
             let player = player_id(a)?;
-            let limit = limit_of(parameters(query, none, &["limit"])?.get("limit").map(String::as_str))?;
+            parameters(query, none, none)?;
             read(
-                move |db, head, player, now, _| crate::chests::answer(db, head, player, now, limit),
+                |db, head, player, now, _| crate::chests::answer(db, head, player, now),
                 player,
             )
         }

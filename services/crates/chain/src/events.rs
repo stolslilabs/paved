@@ -53,14 +53,10 @@ impl std::error::Error for DecodeError {}
 
 /// The indexed events `@paved/indexer` (`events.ts`) does not read: the v2 families of #1228, which only the Rust
 /// indexer keeps, as `IGNORED` there. `tests/events.rs` compares the lists with `events.ts` without them.
+#[rustfmt::skip]
 pub const RUST_ONLY: &[Indexed] = &[
-    Indexed::Founded,
-    Indexed::TownHallUpgraded,
-    Indexed::LayoutSlotBought,
-    Indexed::ChestGranted,
-    Indexed::ChestDropped,
-    Indexed::ChestOpened,
-    Indexed::ChestClaimed,
+    Indexed::Founded, Indexed::TownHallUpgraded, Indexed::LayoutSlotBought,
+    Indexed::ChestGranted, Indexed::ChestDropped, Indexed::ChestOpened, Indexed::ChestClaimed,
 ];
 
 /// The field prime, 2^251 + 17 * 2^192 + 1, as 64 hex digits.

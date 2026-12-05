@@ -250,16 +250,11 @@ export type PendingChest = { rank: number, league: number, origin: number, block
 export type OpenChest = { rank: number, origin: number, plans: Array<number>, cobbles: number, block: number, time: number, };
 
 /**
- * A chest claimed: the plan taken into the inventory, the Cobbles it credited, the claim's block and time.
+ * `GET /v1/players/{id}/chests` (#1228, Rust indexer only): `Account.chests` at the served block (`today` the PvP
+ * chests granted on its day, `opened` the chests opened, `pending` oldest first, `open` or null) and the count of
+ * chests dropped.
  */
-export type ClaimedChest = { rank: number, origin: number, plan: number, cobbles: number, block: number, time: number, };
-
-/**
- * `GET /v1/players/{id}/chests?limit` (#1228, Rust indexer only): `Account.chests` at the served block (`today` the PvP
- * chests granted on its day, `opened` the chests opened, `pending` oldest first, `open` or null), then the chests
- * claimed, newest first, at most `limit`, and the count dropped.
- */
-export type PlayerChestsAnswer = { player_id: string, today: number, opened: number, pending: Array<PendingChest>, open: OpenChest | null, claimed: Array<ClaimedChest>, dropped: number, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+export type PlayerChestsAnswer = { player_id: string, today: number, opened: number, pending: Array<PendingChest>, open: OpenChest | null, dropped: number, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
