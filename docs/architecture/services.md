@@ -310,10 +310,11 @@ count dropped), from `chests.sql`.
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
 applied to the tables of `services/crates/indexer/src/guilds.sql` after the contract's checks (one that fails is a halt).
-Part 1a'' adds the `Matchmaker` (optional too, Rust only), of which only the four Crowns events are fetched: each village's
-count goes to `crowns.sql`, and an open join or an accepted request under the guild's minimum crowns halts. The count is
-`crowns_of`, never below the contract's view (`league(player).crowns`, which a season's lazy reset lowers; the season clock
-is not read), so the check never halts a join the contract took. With no Matchmaker in the file the crowns are not checked.
+Part 1a'' adds the `Matchmaker` (optional too, Rust only), of which only the Crowns events, the calls that roll a village
+into a season (`OpponentDrawn`, `SeasonClosed`) and the season clock (`SeasonClockSet`) are fetched: each village's count,
+hold and last roll go to `crowns.sql`. An open join or an accepted request halts when the contract's view at the join,
+`league(player).crowns` (the count reset to 5,000 if a season ended since its last roll, `seasons.rs` with the contract's
+own table of seasons), is under the guild's minimum. With no Matchmaker in the file the crowns are not checked.
 Their routes come in part 1b.
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to

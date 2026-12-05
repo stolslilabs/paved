@@ -79,6 +79,7 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("guild_settings", "block, tx, idx"),
     ("guild_members", "player_id, block, tx, idx"),
     ("crowns", "player_id, block, tx, idx"),
+    ("season_clocks", "block, tx, idx"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -126,6 +127,7 @@ const REWIND: &[&str] = &[
     "DELETE FROM guild_settings WHERE block > ?1",
     "DELETE FROM guild_members WHERE block > ?1",
     "DELETE FROM crowns WHERE block > ?1",
+    "DELETE FROM season_clocks WHERE block > ?1",
     "DELETE FROM chests WHERE block > ?1",
     "UPDATE chests SET claimed_block = NULL, claimed_tx = NULL, claimed_idx = NULL, plan = NULL, claimed_time = NULL \
      WHERE claimed_block > ?1",

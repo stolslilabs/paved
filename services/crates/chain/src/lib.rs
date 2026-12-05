@@ -158,8 +158,17 @@ impl Source {
                 "RotationClaimed",
                 "RotationCancelled",
             ]),
-            // The villages' crowns, not the draws, the shields, the leagues or the seasons.
-            Source::Matchmaker => Some(&["CrownsSettled", "CrownsSet", "CrownsHeld", "CrownsReleased"]),
+            // The villages' crowns, the calls that roll them into a season (a draw, a season's close) and the seasons'
+            // clock: not the shields, the leagues reached or the wiring.
+            Source::Matchmaker => Some(&[
+                "CrownsSettled",
+                "CrownsSet",
+                "CrownsHeld",
+                "CrownsReleased",
+                "OpponentDrawn",
+                "SeasonClosed",
+                "SeasonClockSet",
+            ]),
             _ => None,
         }
     }

@@ -203,6 +203,43 @@ async fn the_crowns_are_each_village_s_count_and_gate_an_open_join_or_an_accepte
     assert_eq!(roster(&indexer, "1"), ["a1 4", "b0b 0"]);
 }
 
+#[tokio::test]
+async fn a_season_s_end_resets_the_crowns_a_join_reads() {
+    // Season 1 from spring 2027 (`leagues.cairo`'s table), season 2 from its summer.
+    const SPRING: u64 = 1_805_574_281;
+    const SUMMER: u64 = 1_813_587_050;
+    const DAVE: u64 = 0xd;
+    let set = |village, count| crowns("CrownsSet", village, &[count]);
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        n.time = SPRING - 1000;
+        n.mine(vec![vec![event(Source::Matchmaker, "SeasonClockSet", &[], &[SPRING])]]);
+        n.time = SPRING + 10;
+        let guild_6000 = guild("GuildCreated", &[ALICE, NAME, EMBLEM, 1, 0, 6000]);
+        n.mine(vec![vec![
+            guild_6000,
+            set(BOB, 7000),
+            set(CAROL, 7000),
+            set(DAVE, 7000),
+        ]]);
+        n.mine(vec![vec![guild("MemberJoined", &[BOB, 1, BOB])]]);
+        // In season 2, Carol is rolled by a set (to 6500) and joins; Dave, not rolled since season 1, is not.
+        n.time = SUMMER + 10;
+        n.mine(vec![vec![set(CAROL, 6500), guild("MemberJoined", &[CAROL, 1, CAROL])]]);
+    });
+    let mut indexer = followed(&node).await;
+    assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    assert_eq!(roster(&indexer, "1"), ["a1 4", "b0b 0", "ca 0"]);
+    node.with(|n| n.mine(vec![vec![guild("MemberJoined", &[DAVE, 1, DAVE])]]));
+    indexer.settle().await.unwrap();
+    assert_eq!(indexer.status, Status::Halted);
+    assert!(
+        indexer.reason.contains("has 5000 crowns, under the guild's 6000"),
+        "{}",
+        indexer.reason
+    );
+}
+
 /// Each event the contract would refuse halts the indexer, with its reason.
 #[tokio::test]
 async fn an_event_the_contract_refuses_halts() {

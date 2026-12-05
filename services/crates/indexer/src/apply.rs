@@ -417,7 +417,9 @@ pub(crate) fn event(tx: &Transaction<'_>, block: &Header, raw: &RawEvent, event:
         | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => {
             crate::guilds::apply(tx, &f, event, [at, t, i, time], &place)
         }
-        CrownsSettled | CrownsSet | CrownsHeld | CrownsReleased => crate::guilds::crowns(tx, &f, event, [at, t, i]),
+        CrownsSettled | CrownsSet | CrownsHeld | CrownsReleased | OpponentDrawn | SeasonClosed | SeasonClockSet => {
+            crate::guilds::crowns(tx, &f, event, [at, t, i, time])
+        }
         XpGained => {
             let id = f.padded("player_id");
             let total = f.int("total");

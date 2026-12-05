@@ -134,7 +134,9 @@ impl Indexed {
             GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
             | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => &[Guild],
             // The crowns a guild's requirements read (#1230).
-            CrownsSettled | CrownsSet | CrownsHeld | CrownsReleased => &[Matchmaker],
+            CrownsSettled | CrownsSet | CrownsHeld | CrownsReleased | OpponentDrawn | SeasonClosed | SeasonClockSet => {
+                &[Matchmaker]
+            }
         }
     }
 
@@ -249,6 +251,14 @@ impl Indexed {
             CrownsSet => "k village ContractAddress, d crowns u32",
             CrownsHeld => "k village ContractAddress, d held u32, d crowns u32",
             CrownsReleased => "k village ContractAddress, d released u32, d crowns u32",
+            OpponentDrawn => {
+                "k attacker ContractAddress, d opponent ContractAddress, d offer u8, d cost u8, d draw_index u32, d paid bool"
+            }
+            SeasonClosed => concat!(
+                "k village ContractAddress, d season u32, d league u8, d attacks u16, d reward u8, d crowns u32, ",
+                "d reset u32"
+            ),
+            SeasonClockSet => "d start u64",
         }
     }
 }

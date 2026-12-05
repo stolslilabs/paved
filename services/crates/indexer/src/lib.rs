@@ -18,6 +18,7 @@ pub mod queries;
 pub mod quests;
 pub mod ratelimit;
 pub mod routes;
+pub mod seasons;
 pub mod service;
 pub mod store;
 

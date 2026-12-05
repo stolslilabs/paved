@@ -1,6 +1,6 @@
 //! The guilds (#1230, part 1; `social.md` 5.1): Guild's events applied to the tables of `guilds.sql`, each after the
 //! checks the contract made (`components/guild.cairo`): one that fails is a halt, a contract the indexer does not know.
-//! The Matchmaker's Crowns events keep the villages' counts (`crowns.sql`) a guild's requirements read.
+//! The Matchmaker's events keep the villages' crowns and the seasons' clock (`crowns.sql`) a guild's requirements read.
 //! Every row is kept at its event's position, so a read as of a block (the routes, part 1b) sees the guilds then.
 
 use paved_chain::events::Indexed;
@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::decode::{GUILD_LEADER, GUILD_OFFICER, guild_name};
 use crate::fields::Fields;
+use crate::seasons;
 use crate::store::{Error, Result};
 
 /// A guild's members at most (`guild/rules.cairo`'s `MAX_MEMBERS`).
@@ -26,16 +27,52 @@ fn matchmaker(db: &Connection) -> rusqlite::Result<bool> {
         .exists([])
 }
 
-/// Writes the count each village of one of the Matchmaker's Crowns events is left with (both of a settlement's), at
-/// `[block, tx, idx]`.
-pub(crate) fn crowns(tx: &Transaction, f: &Fields, event: Indexed, [at, t, i]: [i64; 3]) -> Result<()> {
-    let counts: &[(&str, &str)] = match event {
-        Indexed::CrownsSettled => &[("attacker", "attacker_crowns"), ("defender", "defender_crowns")],
-        _ => &[("village", "crowns")],
+/// A village's last `crowns` row: its count, its hold and when it was last rolled (all 0 before its first).
+fn village(db: &Connection, player: &str) -> rusqlite::Result<(i64, i64, i64)> {
+    let last =
+        "SELECT crowns, held, rolled_time FROM crowns WHERE player_id = ?1 ORDER BY block DESC, tx DESC, idx DESC";
+    let row = db
+        .prepare_cached(last)?
+        .query_row([player], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)));
+    Ok(row.optional()?.unwrap_or_default())
+}
+
+/// Applies one of the Matchmaker's events at `[block, tx, idx, time]`: the clock, or each village's count and hold after
+/// it, and its time when its call rolled the village into the season (`roll_village`: a draw, a settlement, a set, a
+/// release, a season's close; not an attack's start, whose hold rolls nothing).
+pub(crate) fn crowns(tx: &Transaction, f: &Fields, event: Indexed, [at, t, i, time]: [i64; 4]) -> Result<()> {
+    use Indexed::*;
+    if event == SeasonClockSet {
+        tx.prepare_cached("INSERT INTO season_clocks VALUES (?1, ?2, ?3, ?4)")?
+            .execute(params![at, t, i, f.int("start")])?;
+        return Ok(());
+    }
+    // Each village, its new count and its new hold (None: unchanged).
+    let changes = match event {
+        CrownsSettled => vec![
+            ("attacker", Some(f.int("attacker_crowns")), None),
+            ("defender", Some(f.int("defender_crowns")), None),
+        ],
+        OpponentDrawn => vec![("attacker", None, None), ("opponent", None, None)],
+        CrownsSet => vec![("village", Some(f.int("crowns")), None)],
+        CrownsHeld => vec![("village", Some(f.int("crowns")), Some(f.int("held")))],
+        CrownsReleased => vec![("village", Some(f.int("crowns")), Some(0))],
+        _ => vec![("village", None, None)],
     };
-    for (village, count) in counts {
-        tx.prepare_cached("INSERT OR REPLACE INTO crowns VALUES (?1, ?2, ?3, ?4, ?5)")?
-            .execute(params![at, t, i, f.padded(village), f.int(count)])?;
+    for (name, count, held) in changes {
+        let player = f.padded(name);
+        let (was, hold, rolled) = village(tx, &player)?;
+        let rolled = if event == CrownsHeld { rolled } else { time };
+        tx.prepare_cached("INSERT OR REPLACE INTO crowns VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?
+            .execute(params![
+                at,
+                t,
+                i,
+                player,
+                count.unwrap_or(was),
+                held.unwrap_or(hold),
+                rolled
+            ])?;
     }
     Ok(())
 }
@@ -152,14 +189,15 @@ pub(crate) fn apply(
                     return halt(format!("{player} is level {level}, under the guild's {min_level}"));
                 }
             }
-            // And its crowns, the Matchmaker's view (`league(player).crowns`), when the deployment names the Matchmaker
-            // (without it, the indexer cannot tell). Read as the village's count (`crowns_of`, 0 before its first
-            // event): the view is never above it, as a season's lazy reset (the season clock, not read) only lowers
-            // it. So a join under the count halts, and one only a reset not yet written would refuse passes.
+            // And its crowns, the Matchmaker's view at the join (`league(player).crowns`: the count rolled into the
+            // season now, so reset if a season ended since its last roll), when the deployment names the Matchmaker
+            // (without it, the indexer cannot tell).
             if via != 3 && min_crowns > 0 && matchmaker(tx)? {
-                let last =
-                    "SELECT crowns FROM crowns WHERE player_id = ?1 ORDER BY block DESC, tx DESC, idx DESC LIMIT 1";
-                let crowns = one(tx, last, &player)?.unwrap_or(0);
+                let (count, held, rolled) = village(tx, &player)?;
+                let clock = "SELECT start FROM season_clocks ORDER BY block DESC, tx DESC, idx DESC LIMIT 1";
+                let start: i64 = tx.query_row(clock, [], |r| r.get(0)).optional()?.unwrap_or(0);
+                let unsigned = |n: i64| u64::try_from(n).unwrap_or_default();
+                let crowns = seasons::crowns_at(count, held, unsigned(rolled), unsigned(start), unsigned(time));
                 if crowns < min_crowns {
                     return halt(format!("{player} has {crowns} crowns, under the guild's {min_crowns}"));
                 }

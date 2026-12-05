@@ -63,6 +63,10 @@ pub const INDEXED: &[&str] = &[
     "CrownsSet",
     "CrownsHeld",
     "CrownsReleased",
+    // And the calls that roll a village into a season, and the seasons' clock (#644).
+    "OpponentDrawn",
+    "SeasonClosed",
+    "SeasonClockSet",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,
