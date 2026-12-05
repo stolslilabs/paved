@@ -41,6 +41,11 @@ Since #1193 (Contracts v2 C1) `Trial.json` is the seeded games and the Puzzle (`
 `TrialStarted`, `TrialOver`, `PuzzleRecorded`, `PuzzlePrizeClaimed`); no deployment and no client reads it yet (#1200,
 D1).
 
+Since #1197 (Contracts v2 C5) `Voyage.json` is the Expedition's week-long boards (`open(period)`, `play`, `claim`; the views
+`board`, `bag`, `draw_salt`, the game views; the wiring `set_vrf_provider`, `set_account`, `set_engine_class`; the calendar's
+`schedule`, `clock_at`, `set_schedule`; `BagDrawn`, `ExpeditionDrawn`, `ExpeditionPlayed`, `ExpeditionClaimed`), and
+`Account.json` gains `credit_at_level` (`IPurseClaim`); no deployment and no client reads it yet (#1200, D1).
+
 Since #1194 (Contracts v2 C2) `Tournament.json` is the weekly Tournament (`register`, `draw`, `claim`; the views `entrant`,
 `place_of`, `count`, `word`, `group_draw`, `duel`, `draw_salt`; `IOrganiser`'s `enter` and `record` for `Trial`; the wiring
 `set_trial`, `set_matchmaker`, `set_account`, `set_vrf_provider`; the calendar's `schedule`, `clock_at`, `set_schedule`;

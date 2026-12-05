@@ -2297,11 +2297,20 @@ fn test_gas_z93_story_set_account() {
 }
 
 // The chests (#1187, B3, `docs/architecture/village-rewards.md`): `Account` alone with the VRF
-// mock, `PLAYER`'s chests granted before the window by `REPORTER`.
+// mock, `PLAYER`'s chests granted before the window by `REPORTER`. `Account` is deployed at a
+// fixed address (`CHEST_ACCOUNT_ADDRESS`, #1197): the mock's word is salted with its caller, so at
+// a deployed address, which hashes `Account`'s class, any change to `Account` moved the chests'
+// draws and their cost (z53 1,659,870 -> 1,840,631 in CI when `credit_at_level` was added). At the
+// fixed address, measured on `Account`'s modules built alone (2026-12-05, test profile, z52 equal
+// to CI's 886,309): z53 1,659,870, z54 1,781,422, z55 2,397,113, under their ceilings.
+
+const CHEST_ACCOUNT_ADDRESS: felt252 = 'CHEST_ACCOUNT';
 
 fn chest_account() -> ContractAddress {
     let class = declare("Account").unwrap().contract_class();
-    let (account, _) = class.deploy(@array![OWNER().into()]).unwrap();
+    let (account, _) = class
+        .deploy_at(@array![OWNER().into()], CHEST_ACCOUNT_ADDRESS.try_into().unwrap())
+        .unwrap();
     let (provider, _) = declare("MockVrfProvider")
         .unwrap()
         .contract_class()
@@ -3231,6 +3240,181 @@ fn test_gas_t6_trial_discard() {
     let gas = before - get_available_gas();
     stop_cheat_caller_address(trial);
     report("t6_trial_discard", gas, CEILING_TRIAL_DISCARD);
+}
+
+// C5 (#1197, `Voyage`): x1 the week's first open (its bag drawn, a board made: the camp and the
+// winter's six landmark tiles written by one replay, the day's six cards), x2 a new board's open in
+// a week with its bag, x3 a board's next day (the draw only), x4 a move (a0's: a straight road east
+// of the camp, the same move as `Challenge`'s, measured in the same test), x5 a discard, x6 a claim
+// (one call, `Account`, the level read with the credit). Measured on `Voyage`'s modules built alone
+// with these tests (test profile, snforge 0.64.0, 2026-12-05; the whole crate's test build does not
+// fit the build machine's memory rule): x1 35,307,486, x2 21,638,431, x3 2,943,689, x4 6,202,718
+// (`Challenge`'s same move, a0, 5,792,000 in #1275's run), x5 1,959,155, x6 1,111,230; + 5 %,
+// rounded up.
+use paved::systems::voyage::{IVoyageAdminDispatcherTrait, IVoyageDispatcherTrait};
+
+pub const CEILING_VOYAGE_OPEN_FIRST: u128 = 37072861;
+pub const CEILING_VOYAGE_OPEN_BOARD: u128 = 22720353;
+pub const CEILING_VOYAGE_OPEN_DAY: u128 = 3090874;
+pub const CEILING_VOYAGE_MOVE: u128 = 6512854;
+pub const CEILING_VOYAGE_DISCARD: u128 = 2057113;
+pub const CEILING_VOYAGE_CLAIM: u128 = 1166792;
+
+/// The Expedition's week of the gas tests (a winter) and the second `second` of its day `day`.
+const VOYAGE_WEEK: u32 = 2_976;
+
+fn voyage_time(day: u32) -> u64 {
+    paved::schedule::clock::FIRST_MONDAY_S
+        + VOYAGE_WEEK.into() * paved::schedule::clock::WEEK_S.into()
+        + day.into() * paved::schedule::clock::DAY_S
+        + 100
+}
+
+/// `Voyage` on `Engine` and a VRF provider of one word, its `Account` set (a reporter of it), at
+/// the week's first day.
+fn voyage_world() -> (ContractAddress, ContractAddress) {
+    start_cheat_block_timestamp_global(voyage_time(0));
+    let account = voyage_deploy("Account", array![OWNER().into()]);
+    let engine = (*declare("Engine").unwrap().contract_class().class_hash).into();
+    let voyage = voyage_deploy("Voyage", array![OWNER().into(), engine]);
+    let vrf = voyage_deploy("FixedVrfProvider", array!['VOYAGE WORD']);
+    start_cheat_caller_address(voyage, OWNER());
+    let admin = paved::systems::voyage::IVoyageAdminDispatcher { contract_address: voyage };
+    admin.set_vrf_provider(vrf);
+    admin.set_account(account);
+    stop_cheat_caller_address(voyage);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(voyage, true);
+    stop_cheat_caller_address(account);
+    (voyage, account)
+}
+
+fn voyage_deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
+    let (address, _) = declare(name).unwrap().contract_class().deploy(@calldata).unwrap();
+    address
+}
+
+fn voyage_of(voyage: ContractAddress) -> paved::systems::voyage::IVoyageDispatcher {
+    paved::systems::voyage::IVoyageDispatcher { contract_address: voyage }
+}
+
+/// `who` opens its board of the week, in a transaction of its own; the gas of the call.
+fn voyage_open(voyage: ContractAddress, who: ContractAddress) -> u128 {
+    next_tx();
+    start_cheat_caller_address(voyage, who);
+    let before = get_available_gas();
+    voyage_of(voyage).open(VOYAGE_WEEK);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(voyage);
+    next_tx();
+    gas
+}
+
+/// The lowest card of `who`'s hand.
+fn voyage_held(voyage: ContractAddress, who: ContractAddress) -> u8 {
+    let hand = voyage_of(voyage).board(who, VOYAGE_WEEK).hand.hand;
+    let mut card: u8 = 0;
+    let mut bit: u64 = 1;
+    while hand & bit == 0 {
+        card += 1;
+        bit *= 2;
+    }
+    card
+}
+
+/// Writes the week's bag: every card `RFFFRFFFR` (before its first draw, so the open keeps it).
+fn voyage_straights(voyage: ContractAddress) {
+    let mut codes: Array<u8> = array![];
+    let mut n: u32 = 0;
+    while n != 42 {
+        codes.append(10);
+        n += 1;
+    }
+    let slot = map_entry_address(
+        selector!("bags"),
+        array![paved::schedule::clock::KIND_EXPEDITION.into(), VOYAGE_WEEK.into()].span(),
+    );
+    store_felts(voyage, slot, array![paved::ration::rules::pack(codes.span())].span());
+}
+
+#[test]
+fn test_gas_x1_voyage_open_first_of_week() {
+    let (voyage, _) = voyage_world();
+    report(
+        "x1_voyage_open_first_of_week", voyage_open(voyage, PLAYER()), CEILING_VOYAGE_OPEN_FIRST,
+    );
+}
+
+#[test]
+fn test_gas_x2_voyage_open_board() {
+    let (voyage, _) = voyage_world();
+    voyage_open(voyage, 'OTHER'.try_into().unwrap());
+    report("x2_voyage_open_board", voyage_open(voyage, PLAYER()), CEILING_VOYAGE_OPEN_BOARD);
+}
+
+#[test]
+fn test_gas_x3_voyage_open_day() {
+    let (voyage, _) = voyage_world();
+    voyage_open(voyage, PLAYER());
+    start_cheat_block_timestamp_global(voyage_time(1));
+    report("x3_voyage_open_day", voyage_open(voyage, PLAYER()), CEILING_VOYAGE_OPEN_DAY);
+}
+
+/// x4. a0's move on a board (a straight road east of the camp, closing nothing), and the same move
+/// on `Challenge` measured in this test for the comparison.
+#[test]
+fn test_gas_x4_voyage_move_against_challenge() {
+    let (voyage, _) = voyage_world();
+    voyage_straights(voyage);
+    voyage_open(voyage, PLAYER());
+    let card = voyage_held(voyage, PLAYER());
+    start_cheat_caller_address(voyage, PLAYER());
+    let before = get_available_gas();
+    voyage_of(voyage).play(card, 1, CENTER + 1, CENTER);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(voyage);
+    let s = ScenarioTrait::new();
+    let challenge = s.build(Plan::RFFFRFFFR, Orientation::North, CENTER + 1, CENTER);
+    println!("GAS x4_challenge_same_move: {}", challenge);
+    report("x4_voyage_move", gas, CEILING_VOYAGE_MOVE);
+}
+
+#[test]
+fn test_gas_x5_voyage_discard() {
+    let (voyage, _) = voyage_world();
+    voyage_open(voyage, PLAYER());
+    let card = voyage_held(voyage, PLAYER());
+    start_cheat_caller_address(voyage, PLAYER());
+    let before = get_available_gas();
+    voyage_of(voyage).play(card, 0, 0, 0);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(voyage);
+    report("x5_voyage_discard", gas, CEILING_VOYAGE_DISCARD);
+}
+
+/// x6. A Cartographer's claim the next week, at level 3: one call to `Account`.
+#[test]
+fn test_gas_x6_voyage_claim() {
+    let (voyage, account) = voyage_world();
+    voyage_open(voyage, PLAYER());
+    let mut board = voyage_of(voyage).board(PLAYER(), VOYAGE_WEEK);
+    board.total = 10_000;
+    let slot = map_entry_address(
+        selector!("boards"),
+        array![paved::schedule::clock::KIND_EXPEDITION.into(), PLAYER().into(), VOYAGE_WEEK.into()]
+            .span(),
+    );
+    store_felts(voyage, slot, array![paved::expedition::packing::BoardPacking::pack(board)].span());
+    let purse = paved::systems::account::Purse { cobbles: 0, xp: 300, estate: 0, shop: 0 };
+    let slot = map_entry_address(selector!("accounts"), array![PLAYER().into()].span());
+    store_felts(account, slot, array![paved::purse::packing::PursePacking::pack(purse)].span());
+    start_cheat_block_timestamp_global(voyage_time(7));
+    start_cheat_caller_address(voyage, PLAYER());
+    let before = get_available_gas();
+    voyage_of(voyage).claim(VOYAGE_WEEK);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(voyage);
+    report("x6_voyage_claim", gas, CEILING_VOYAGE_CLAIM);
 }
 
 // C2 (#1194, `Tournament`): v1 a registration (the league read once, the group's counter), v2 the
