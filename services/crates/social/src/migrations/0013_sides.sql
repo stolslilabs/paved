@@ -9,3 +9,6 @@ CREATE TABLE sides (
   PRIMARY KEY (player, conversation)
 ) WITHOUT ROWID;
 CREATE INDEX envelopes_by_time ON envelopes (at);
+-- A player who wrote in a conversation before this migration has accepted it, as one who writes after it.
+INSERT INTO sides (player, conversation, accepted, declined)
+  SELECT DISTINCT author, conversation, 1, 0 FROM envelopes;

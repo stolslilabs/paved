@@ -222,7 +222,8 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   or accept it (`POST /v1/conversations/dm:<a>:<b>/answer`, `not-a-request` for anything else), and once declined it
   refuses the stranger's next (`declined`). `GET /v1/conversations/dm:<a>:<b>?before=` serves one of the two players a
   page of 50, oldest first, without the authors they block, with the standing, `awaits_reply`, the `write_refusal` and
-  `next_send_at`. The envelopes are kept a year, then dropped; an unanswered request lapses with them.
+  `next_send_at`. The envelopes are kept a year, then dropped; an unanswered request lapses with them. Migration 13
+  counts a message kept from before it as its author's acceptance.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
