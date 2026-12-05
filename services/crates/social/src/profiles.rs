@@ -199,7 +199,7 @@ fn public(account: Felt, facts: Facts, last_seen: Option<u64>) -> PublicProfile 
 }
 
 /// An address of a path: `0x` and hexadecimal digits.
-fn address(text: &str) -> Result<Felt, Refusal> {
+pub(crate) fn address(text: &str) -> Result<Felt, Refusal> {
     let invalid = || Refusal::new(ErrorCode::Invalid, "not an address");
     text.strip_prefix("0x")
         .and_then(|_| Felt::from_hex(text).ok())
