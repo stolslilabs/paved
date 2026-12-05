@@ -15,7 +15,7 @@ private let fixtures = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
     .appendingPathComponent("fixtures")
 
-private func load(_ name: String) throws -> Object {
+private func fixture(_ name: String) throws -> Object {
     let data = try Data(contentsOf: fixtures.appendingPathComponent(name))
     return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? Object)
 }
@@ -55,7 +55,7 @@ private func sealed(_ value: Any?) -> SealedMessage {
 
 final class VectorsTests: XCTestCase {
     func testEveryTypedDataVectorHashesAndVerifies() throws {
-        let f = try load("typed-data.json")
+        let f = try fixture("typed-data.json")
         let keys = list(f["keys"])
         let vectors = list(f["vectors"])
         XCTAssertEqual(vectors.count, 18)
@@ -88,7 +88,7 @@ final class VectorsTests: XCTestCase {
     }
 
     func testEveryKeyAndConversationKey() throws {
-        let f = try load("e2e.json")
+        let f = try fixture("e2e.json")
         let keys = object(f["keys"])
         for value in keys.values {
             let k = object(value)
@@ -113,7 +113,7 @@ final class VectorsTests: XCTestCase {
     }
 
     func testEveryEnvelopeOpensAndSealsAgain() throws {
-        let f = try load("e2e.json")
+        let f = try fixture("e2e.json")
         let key = bytes(object(list(f["conversations"])[0])["key"])
         for value in list(f["envelopes"]) {
             let e = object(value)
@@ -139,7 +139,7 @@ final class VectorsTests: XCTestCase {
     }
 
     func testEveryEpochOpensForEachMember() throws {
-        let f = try load("e2e.json")
+        let f = try fixture("e2e.json")
         let keys = object(f["keys"])
         for value in list(f["epochs"]) {
             let e = object(value)
