@@ -22,6 +22,10 @@
     "fontAwesome": {
       "raw": 105728,
       "gzip": 37440
+    },
+    "encryption": {
+      "raw": 122880,
+      "gzip": 50176
     }
   }
 }
