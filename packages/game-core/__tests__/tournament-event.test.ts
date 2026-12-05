@@ -14,6 +14,7 @@ import {
   tournamentDraw,
   tournamentDuel,
   tournamentFirstRound,
+  tournamentGroupSeed,
   tournamentGroups,
   tournamentLeagueGroup,
   tournamentNextRound,
@@ -34,14 +35,8 @@ import {
 
 const at = (iso: string) => Date.parse(iso) / 1000;
 
-/** A draw's random, the same at each run. */
-function seeded(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (Math.imul(s, 1_664_525) + 1_013_904_223) >>> 0;
-    return s / 4_294_967_296;
-  };
-}
+/** A group's seed, the same at each run (on chain, `tournamentGroupSeed` of the week's VRF word). */
+const seeded = (seed: number): bigint => tournamentGroupSeed(BigInt(seed), 0);
 
 /** Round 1's seats of bracket `bracket` of a draw: each seat's player, or a bye. */
 function seatsOf(draw: { bracket: number; seat: number }[], bracket = 0): number[] {

@@ -1,0 +1,1026 @@
+[
+  {
+    "type": "impl",
+    "name": "TournamentImpl",
+    "interface_name": "paved::systems::tournament::ITournament"
+  },
+  {
+    "type": "enum",
+    "name": "core::bool",
+    "variants": [
+      {
+        "name": "False",
+        "type": "()"
+      },
+      {
+        "name": "True",
+        "type": "()"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::tournament::packing::Entrant",
+    "members": [
+      {
+        "name": "registered",
+        "type": "core::bool"
+      },
+      {
+        "name": "group",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "index",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "last",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "claimed",
+        "type": "core::bool"
+      },
+      {
+        "name": "into",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "seat",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "bracket",
+        "type": "core::integer::u32"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::tournament::packing::GroupDraw",
+    "members": [
+      {
+        "name": "into",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "offset",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "players",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "a",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "c",
+        "type": "core::integer::u32"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::tournament::rules::Duel",
+    "members": [
+      {
+        "name": "game_id",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "score",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "time",
+        "type": "core::integer::u64"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "paved::systems::tournament::ITournament",
+    "items": [
+      {
+        "type": "function",
+        "name": "register",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "draw",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "claim",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "draw_salt",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "entrant",
+        "inputs": [
+          {
+            "name": "player",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::tournament::packing::Entrant"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "place_of",
+        "inputs": [
+          {
+            "name": "player",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "(core::integer::u8, core::integer::u32, core::integer::u8, core::integer::u32)"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "count",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "group",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "word",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "group_draw",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "group",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::tournament::packing::GroupDraw"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "duel",
+        "inputs": [
+          {
+            "name": "week",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "into",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "bracket",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "round",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "side",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::tournament::rules::Duel"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "OrganiserImpl",
+    "interface_name": "paved::ports::organiser::IOrganiser"
+  },
+  {
+    "type": "interface",
+    "name": "paved::ports::organiser::IOrganiser",
+    "items": [
+      {
+        "type": "function",
+        "name": "enter",
+        "inputs": [
+          {
+            "name": "player",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "entry",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u64"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "record",
+        "inputs": [
+          {
+            "name": "player",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "result",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "TournamentWiringImpl",
+    "interface_name": "paved::systems::tournament::ITournamentWiring"
+  },
+  {
+    "type": "interface",
+    "name": "paved::systems::tournament::ITournamentWiring",
+    "items": [
+      {
+        "type": "function",
+        "name": "set_trial",
+        "inputs": [
+          {
+            "name": "trial",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "trial",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_matchmaker",
+        "inputs": [
+          {
+            "name": "matchmaker",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "matchmaker",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_account",
+        "inputs": [
+          {
+            "name": "account",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "account",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_vrf_provider",
+        "inputs": [
+          {
+            "name": "provider",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "UpgradeableImpl",
+    "interface_name": "openzeppelin_interfaces::upgrades::IUpgradeable"
+  },
+  {
+    "type": "interface",
+    "name": "openzeppelin_interfaces::upgrades::IUpgradeable",
+    "items": [
+      {
+        "type": "function",
+        "name": "upgrade",
+        "inputs": [
+          {
+            "name": "new_class_hash",
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "OwnableImpl",
+    "interface_name": "paved::components::ownable::IOwnable"
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::ownable::IOwnable",
+    "items": [
+      {
+        "type": "function",
+        "name": "owner",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "pending_owner",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "transfer_ownership",
+        "inputs": [
+          {
+            "name": "new_owner",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "accept_ownership",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "DrawableImpl",
+    "interface_name": "paved::components::drawable::IDrawable"
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::drawable::IDrawable",
+    "items": [
+      {
+        "type": "function",
+        "name": "vrf_provider",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "SchedulableImpl",
+    "interface_name": "paved::components::schedulable::ISchedulable"
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::schedulable::ISchedulable",
+    "items": [
+      {
+        "type": "function",
+        "name": "schedule",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "clock_at",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "now",
+            "type": "core::integer::u64"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "(core::integer::u32, core::integer::u8, core::integer::u32, core::bool)"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "SchedulableAdminImpl",
+    "interface_name": "paved::components::schedulable::ISchedulableAdmin"
+  },
+  {
+    "type": "struct",
+    "name": "paved::schedule::clock::Schedule",
+    "members": [
+      {
+        "name": "origin",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "since",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "window_days",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_1",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_2",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_3",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_4",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "every",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_of_cycle",
+        "type": "core::integer::u8"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::schedulable::ISchedulableAdmin",
+    "items": [
+      {
+        "type": "function",
+        "name": "set_schedule",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "schedule",
+            "type": "paved::schedule::clock::Schedule"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "constructor",
+    "name": "constructor",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "core::starknet::contract_address::ContractAddress"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::ownable::OwnableComponent::OwnershipTransferStarted",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "previous_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      },
+      {
+        "name": "new_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::ownable::OwnableComponent::OwnershipTransferred",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "previous_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      },
+      {
+        "name": "new_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::ownable::OwnableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "OwnershipTransferStarted",
+        "type": "paved::components::ownable::OwnableComponent::OwnershipTransferStarted",
+        "kind": "nested"
+      },
+      {
+        "name": "OwnershipTransferred",
+        "type": "paved::components::ownable::OwnableComponent::OwnershipTransferred",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_upgrades::upgradeable::UpgradeableComponent::Upgraded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "class_hash",
+        "type": "core::starknet::class_hash::ClassHash",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_upgrades::upgradeable::UpgradeableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "Upgraded",
+        "type": "openzeppelin_upgrades::upgradeable::UpgradeableComponent::Upgraded",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::drawable::DrawableComponent::VrfProviderSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "provider",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::drawable::DrawableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "VrfProviderSet",
+        "type": "paved::components::drawable::DrawableComponent::VrfProviderSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::schedulable::SchedulableComponent::ScheduleSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "slot",
+        "type": "core::felt252",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::schedulable::SchedulableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "ScheduleSet",
+        "type": "paved::components::schedulable::SchedulableComponent::ScheduleSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::tournament::TournamentComponent::TournamentRegistered",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "group",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "index",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::tournament::TournamentComponent::TournamentDrawn",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "word",
+        "type": "core::felt252",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::tournament::TournamentComponent::TournamentEntered",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "round",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "into",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "bracket",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "seat",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::tournament::TournamentComponent::TournamentRecorded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "round",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "score",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "time",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::tournament::TournamentComponent::TournamentClaimed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "week",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "reached",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "champion",
+        "type": "core::bool",
+        "kind": "data"
+      },
+      {
+        "name": "cobbles",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::tournament::TournamentComponent::TournamentTrialSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "trial",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::tournament::TournamentComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "TournamentRegistered",
+        "type": "paved::components::tournament::TournamentComponent::TournamentRegistered",
+        "kind": "nested"
+      },
+      {
+        "name": "TournamentDrawn",
+        "type": "paved::components::tournament::TournamentComponent::TournamentDrawn",
+        "kind": "nested"
+      },
+      {
+        "name": "TournamentEntered",
+        "type": "paved::components::tournament::TournamentComponent::TournamentEntered",
+        "kind": "nested"
+      },
+      {
+        "name": "TournamentRecorded",
+        "type": "paved::components::tournament::TournamentComponent::TournamentRecorded",
+        "kind": "nested"
+      },
+      {
+        "name": "TournamentClaimed",
+        "type": "paved::components::tournament::TournamentComponent::TournamentClaimed",
+        "kind": "nested"
+      },
+      {
+        "name": "TournamentTrialSet",
+        "type": "paved::components::tournament::TournamentComponent::TournamentTrialSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::systems::tournament::Tournament::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "OwnableEvent",
+        "type": "paved::components::ownable::OwnableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "UpgradeableEvent",
+        "type": "openzeppelin_upgrades::upgradeable::UpgradeableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "DrawableEvent",
+        "type": "paved::components::drawable::DrawableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "SchedulableEvent",
+        "type": "paved::components::schedulable::SchedulableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "TournamentEvent",
+        "type": "paved::components::tournament::TournamentComponent::Event",
+        "kind": "flat"
+      }
+    ]
+  }
+]

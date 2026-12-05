@@ -14,6 +14,7 @@ import {
   tournamentCobbles,
   tournamentDraw,
   tournamentFirstRound,
+  tournamentGroupSeed,
   tournamentGroups,
   tournamentLeagueGroup,
   tournamentNextRound,
@@ -164,7 +165,7 @@ interface Bracket {
 
 /**
  * The bracket of `player` in `week` at `now`, with their number in it; null: they are not registered, or the draw is not made.
- * The groups are carried (`tournamentGroups`), the group is drawn (`tournamentDraw`, a shuffle drawn for the week and the group),
+ * The groups are carried (`tournamentGroups`), the group is drawn (`tournamentDraw`, the contracts' shuffle of a word of the week),
  * and each round whose day is over sends its winners on (`tournamentNextRound`).
  */
 function bracketOf(t: StoredTournament, week: number, player: string, now: number, names: TournamentNames): { bracket: Bracket; me: number } | null {
@@ -174,9 +175,9 @@ function bracketOf(t: StoredTournament, week: number, player: string, now: numbe
   if (!own) return null;
   const into = tournamentGroups(countsOf(entrants));
   const group = into[own.group]!;
-  const members = entrants.filter((e) => into[e.group] === group);
-  let k = 0;
-  const placed = tournamentDraw(members.length, () => draw(4, week, group, k++));
+  // In the contracts' order: the block's groups from the lowest, each in its registration order (`tournamentMergedIndex`)
+  const members = entrants.filter((e) => into[e.group] === group).sort((a, b) => a.group - b.group);
+  const placed = tournamentDraw(members.length, tournamentGroupSeed(poseidon(4, week), group));
   const index = placed[members.indexOf(own)]!.bracket;
   const players: Entrant[] = [];
   const seats = new Array<number>(TOURNAMENT_SEATS).fill(TOURNAMENT_BYE);
