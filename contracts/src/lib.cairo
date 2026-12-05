@@ -265,6 +265,7 @@ pub mod mocks {
     pub mod level;
     pub mod organiser;
     pub mod purse;
+    pub mod reentrant_signer;
     pub mod reentrant_token;
     pub mod router;
     pub mod schedule_host;

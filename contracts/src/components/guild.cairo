@@ -405,13 +405,6 @@ pub mod GuildComponent {
             signed.check_terms(request.nonce, member.nonce, request.expiry, SIGNED_TTL_S);
             check(accept_request_refusal(actor.rank, guild.members(), member.guild != 0));
             self.check_requirements(request.player, @guild);
-            signed
-                .check_signature(
-                    DOMAIN,
-                    request.player,
-                    request_hash(get_contract_address(), @request),
-                    signature,
-                );
             guild.add(RECRUIT);
             if actor.rank == LEADER {
                 self.seen(guild_id, ref guild);
@@ -421,6 +414,15 @@ pub mod GuildComponent {
             self
                 .emit(
                     MemberJoined { guild_id, player: request.player, via: VIA_REQUEST, by: caller },
+                );
+            // Last: the signer's account is called once every slot is written, so a call back
+            // into the Guild reads the new state and nothing stale is written after it
+            get_dep_component!(@self, Signed)
+                .check_signature(
+                    DOMAIN,
+                    request.player,
+                    request_hash(get_contract_address(), @request),
+                    signature,
                 );
         }
 
@@ -452,13 +454,6 @@ pub mod GuildComponent {
                     false, guild.members(), old != 0, member.rank, own.members(),
                 ),
             );
-            signed
-                .check_signature(
-                    DOMAIN,
-                    invitation.inviter,
-                    invitation_hash(get_contract_address(), @invitation),
-                    signature,
-                );
             // Out of the old guild: a leader there is alone (checked above), and disbands it
             if old != 0 {
                 if member.rank == LEADER {
@@ -477,6 +472,14 @@ pub mod GuildComponent {
                     MemberJoined {
                         guild_id, player: caller, via: VIA_INVITATION, by: invitation.inviter,
                     },
+                );
+            // Last, as in `accept_request`
+            get_dep_component!(@self, Signed)
+                .check_signature(
+                    DOMAIN,
+                    invitation.inviter,
+                    invitation_hash(get_contract_address(), @invitation),
+                    signature,
                 );
         }
 
@@ -591,7 +594,7 @@ pub mod GuildComponent {
             if day_of(now) < guild.leader_seen + LEADER_IDLE_DAYS {
                 check(LEADER_ACTIVE);
             }
-            if !self.is_heir(guild_id, @guild, heir) {
+            if !is_heir(guild_id, @guild, @self.guild_members.read(heir)) {
                 check(NOT_THE_HEIR);
             }
             guild.rotation_at = now;
@@ -613,15 +616,13 @@ pub mod GuildComponent {
                 get_block_timestamp() < guild.rotation_at + ROTATION_WINDOW_S,
                 errors::WINDOW_CLOSED,
             );
-            if !self.is_heir(guild_id, @guild, heir) {
+            let proposed = self.guild_members.read(heir);
+            if !is_heir(guild_id, @guild, @proposed) {
                 check(NOT_THE_HEIR);
             }
-            let claimed = self.guild_heirs.read(guild_id);
-            if self.is_heir(guild_id, @guild, claimed) {
-                let earlier = self.guild_members.read(heir).joined_at;
-                if earlier >= self.guild_members.read(claimed).joined_at {
-                    check(NOT_THE_HEIR);
-                }
+            let claimed = self.guild_members.read(self.guild_heirs.read(guild_id));
+            if is_heir(guild_id, @guild, @claimed) && proposed.joined_at >= claimed.joined_at {
+                check(NOT_THE_HEIR);
             }
             self.guild_heirs.write(guild_id, heir);
             self.emit(RotationClaimed { guild_id, heir, by: caller });
@@ -644,12 +645,12 @@ pub mod GuildComponent {
             }
             let heir = self.guild_heirs.read(guild_id);
             guild.rotation_at = 0;
-            if !self.is_heir(guild_id, @guild, heir) {
+            let mut next = self.guild_members.read(heir);
+            if !is_heir(guild_id, @guild, @next) {
                 self.guild_guilds.write(guild_id, guild);
                 self.emit(RotationCancelled { guild_id });
                 return false;
             }
-            let mut next = self.guild_members.read(heir);
             guild.remove(next.rank);
             guild.add(OFFICER);
             guild.leader_seen = day_of(now);
@@ -833,18 +834,13 @@ pub mod GuildComponent {
                 check(NOT_IN_GUILD);
             }
         }
+    }
 
-        /// Whether `heir` may inherit `guild`: a member of the highest rank present under Leader.
-        fn is_heir(
-            self: @ComponentState<TContractState>,
-            guild_id: u32,
-            guild: @Guild,
-            heir: ContractAddress,
-        ) -> bool {
-            let member = self.guild_members.read(heir);
-            let top = guild.top_rank();
-            member.guild == guild_id && top < LEADER && member.rank == top
-        }
+    /// Whether a member (`member`, their felt) may inherit `guild`: of the highest rank present
+    /// under Leader.
+    fn is_heir(guild_id: u32, guild: @Guild, member: @Member) -> bool {
+        let top = guild.top_rank();
+        *member.guild == guild_id && top < LEADER && *member.rank == top
     }
 
     /// A day number.

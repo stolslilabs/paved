@@ -39,8 +39,9 @@ use snforge_std::fs::{FileParser, FileTrait};
 use snforge_std::signature::SignerTrait;
 use snforge_std::signature::stark_curve::{StarkCurveKeyPairImpl, StarkCurveSignerImpl};
 use snforge_std::{
-    ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait, declare, spy_events,
-    start_cheat_block_timestamp_global, start_cheat_caller_address, stop_cheat_caller_address,
+    CheatSpan, ContractClassTrait, DeclareResultTrait, EventSpyAssertionsTrait,
+    cheat_caller_address, declare, spy_events, start_cheat_block_timestamp_global,
+    start_cheat_caller_address, stop_cheat_caller_address,
 };
 use starknet::ContractAddress;
 
@@ -946,4 +947,74 @@ fn test_a_rotation_whose_heir_left_closes() {
     assert!(!guilds(w).finish_rotation(id, leader));
     assert_eq!(guilds(w).membership(leader).rank, LEADER);
     assert_eq!(guilds(w).rotation(id), (Zero::zero(), 0));
+}
+
+/// A signer whose `is_valid_signature` calls back into the Guild (`ReentrantSignerMock`): it joins
+/// guild `target` and creates a guild during the acceptance. The signature is checked after every
+/// write, so the callback finds the player in their new guild and is refused; no count moves.
+/// The next call to the Guild only is `who`'s.
+fn once(w: World, who: ContractAddress) {
+    stop_cheat_caller_address(w.guild);
+    cheat_caller_address(w.guild, who, CheatSpan::TargetCalls(1));
+}
+
+fn reentrant_player(w: World, k: u32, target: u32) -> ContractAddress {
+    let key = StarkCurveKeyPairImpl::from_secret_key(secret(k));
+    let class = declare("ReentrantSignerMock").unwrap().contract_class();
+    let (address, _) = class
+        .deploy_at(
+            @array![key.public_key, w.guild.into(), target.into()], felt_address(0x7e55 + k.into()),
+        )
+        .unwrap();
+    set_level(w, address, 20);
+    address
+}
+
+#[test]
+fn test_a_signer_calling_back_during_a_request_changes_nothing_else() {
+    let w = world();
+    let leader = player(1);
+    let first = found(w, leader, IRON);
+    let veteran = player(2);
+    enter(w, veteran, first);
+    raise(w, leader, veteran, VETERAN);
+    as_(w, leader);
+    guilds(w).update_settings(0, 2, 0, 0);
+    start_cheat_block_timestamp_global(T0 + 1);
+    let other_leader = player(3);
+    let second = found(w, other_leader, 'Stone Ward');
+    let applicant = reentrant_player(w, 4, second);
+    let (r, signature) = request(w, 4, applicant, first);
+    // The acceptance alone is the Veteran's: the callback comes from the applicant's own address
+    once(w, veteran);
+    guilds(w).accept_request(r, signature.span());
+    let m = guilds(w).membership(applicant);
+    assert_eq!((m.guild, m.rank, m.last_created_at), (first, RECRUIT, 0));
+    assert_eq!(guilds(w).guild(first).members(), 3);
+    assert_eq!(guilds(w).guild(second).members(), 1);
+    assert_eq!(guilds(w).guild_count(), 2);
+    assert_eq!(guilds(w).guild_of_name('Ghost One'), 0);
+    // The other guild's leader is alone, and disbands it
+    as_(w, other_leader);
+    guilds(w).disband('Stone Ward');
+}
+
+/// The inviter's account leaves the guild during the invitee's acceptance: its leave counts, and
+/// the acceptance's own writes, made before, are not written again over it.
+#[test]
+fn test_an_inviter_leaving_during_an_invitation_is_counted() {
+    let w = world();
+    let leader = player(1);
+    let first = found(w, leader, IRON);
+    let inviter = reentrant_player(w, 3, 0);
+    enter(w, inviter, first);
+    raise(w, leader, inviter, MEMBER);
+    let invitee = player(4);
+    let (i, signature) = invitation(w, 3, inviter, invitee, first);
+    once(w, invitee);
+    guilds(w).accept_invitation(i, signature.span(), 0);
+    assert_eq!(guilds(w).membership(invitee).guild, first);
+    assert_eq!(guilds(w).membership(inviter).guild, 0);
+    let g = guilds(w).guild(first);
+    assert_eq!((g.members(), g.count(MEMBER), g.count(RECRUIT)), (2, 0, 1));
 }

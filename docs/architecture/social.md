@@ -583,13 +583,17 @@ check), `guild/rules.cairo` (game-core's rules, each check a reason code), `guil
   heir who left or changed rank since the claim closes it: `finish_rotation` returns false, `RotationCancelled`, so a new claim
   can open. `contest_rotation` after the window reverts `'Guild: window closed'`. The heir's activity is not checked (game-core's
   `rotatedLeader` takes the longest-serving *active* member): the chain has no last-played day (open point 9); a claim for an
-  inactive heir is contested by any member.
+  inactive heir is contested by any member. The leader's idleness counts in day numbers (`leader_seen` is a day, section 3.3): a
+  leader last seen late in a day can be claimed against after 34 days and some hours, not game-core's 35 x 86,400 seconds.
 - **Events**: those of 6.2, plus `RotationCancelled { guild_id }` (a check-in or a leader's write during a claim, or a heir
   that no longer qualifies). `NonceRaised` is emitted by `cancel_signed` only: a change of membership raises the nonce in the
   same write and its own event says so. `GuildCreated` names the leader; there is no `MemberJoined` for the creator.
 - **Signed messages** (`SignedComponent`, reusable by any feature): checks, in this order, `now < expiry`, `expiry <= now + 7
-  days` (`'Signed: expiry too far'`), the nonce (`'Signed: bad nonce'`), then, after the guild's rules, the signature
-  (`'Signed: bad signature'`: the signer's `is_valid_signature` answers `VALID` or 1). An expired message reverts
+  days` (`'Signed: expiry too far'`), the nonce (`'Signed: bad nonce'`), then, last, after every write of the call, the signature
+  (`'Signed: bad signature'`: the signer's `is_valid_signature` answers `VALID` or 1). The signer's account is a contract
+  the player chooses and may call back into the Guild: it then reads the new state, and the call writes nothing after it
+  (review of #1289; `test_a_signer_calling_back_during_a_request_changes_nothing_else`, `test_an_inviter_leaving_during_an_
+  invitation_is_counted`). A refused signature reverts every write before it. An expired message reverts
   `'Signed: expired'`. The nonce stays in the member felt (no slot of the component's own). The hashes and signatures pass
   the `protocol` crate's vectors (`services/fixtures/typed-data.json`).
 - **Roster**: `IRoster::member(player)` packs `guild u32`, `rank u8`, `joined_at u48` (seconds; `contracts-v2.md`'s table had
@@ -621,7 +625,10 @@ and the players are accounts that check one Stark signature, so a figure is the 
   test build does not fit the build machine's memory rule), test profile and release. It measures 3 to 7 % less than the
   whole crate in the test profile, every entry point; its release figures were not measured on the whole crate.
 
-The estimate is section 3.4's execution.
+The estimate is section 3.4's execution. Since the review's fixes (the signature checked after the writes; the rotation
+reading each member felt once), built alone, test profile: `accept_request` 1,720,547, `accept_invitation` 1,353,826
+(switching 1,673,517, disbanding 2,120,927), `claim_rotation` 706,505, `contest_rotation` 668,677, `finish_rotation` 956,635;
+the table's figures are those of before them, and the ceilings (CI's figures + 5 %) hold above every new one.
 
 | Entry point | Whole crate, test (CI) | Alone, test | Alone, release | Estimate (execution) |
 |---|---:|---:|---:|---:|
