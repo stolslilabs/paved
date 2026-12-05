@@ -42,7 +42,10 @@ export {
   GUILD_EMBLEM_COLOURS,
   GUILD_EMBLEM_ICONS,
   GUILD_EMBLEM_SILVER,
+  GUILD_CREATE_COOLDOWN_S,
+  GUILD_CREATE_MIN_LEVEL,
   GUILD_INVITE_TTL_S,
+  GUILD_REQUEST_TTL_S,
   GUILD_JOIN_TYPES,
   GUILD_KICK_COOLDOWN_S,
   GUILD_KICK_REASON_MAX,
@@ -104,7 +107,7 @@ export {
   validEmblem,
   validRequirements,
 } from "./guild";
-export type { GuildActor, GuildCandidate, GuildDraft, GuildEmblem, GuildFilters, GuildJoinType, GuildListing, GuildOpening, GuildRank, GuildRefusal, GuildRequirements, GuildRosterEntry, GuildSettings } from "./guild";
+export type { GuildActor, GuildCandidate, GuildCreateLimits, GuildDraft, GuildEmblem, GuildFilters, GuildJoinType, GuildListing, GuildOpening, GuildRank, GuildRefusal, GuildRequirements, GuildRosterEntry, GuildSettings } from "./guild";
 export {
   CHAT_FILTER_MASK,
   CHAT_INTERVAL_S,
