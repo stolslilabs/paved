@@ -76,7 +76,7 @@ impl Social {
                 }
                 tx.execute(
                     "INSERT INTO keys (account, version, binding, accepted_at) VALUES (?1, ?2, ?3, ?4) \
-                     ON CONFLICT (account, version) DO UPDATE SET binding = excluded.binding",
+                     ON CONFLICT (account, version) DO UPDATE SET binding = excluded.binding, accepted_at = excluded.accepted_at",
                     params![account, version, json, sql(now)],
                 )?;
                 tx.commit()?;

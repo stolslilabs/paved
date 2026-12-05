@@ -209,7 +209,7 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   session's account, signed by its key (the session's, or the account's contract for one that tells no key) within 5
   minutes of the service's clock, when its version rises, or for the same version and public key signed again (a login
   added, 4.2), which replaces that version's signature; a version never goes back. `GET /v1/keys/{address}` serves every
-  version, oldest first, each with when the service took it, to anyone (none for an account that published none).
+  version, oldest first, each with when the service took it (a re-signing anew), to anyone (none for an account that published none).
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in

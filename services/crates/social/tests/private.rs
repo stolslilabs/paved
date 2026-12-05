@@ -58,6 +58,7 @@ fn the_directory_takes_a_rising_version_or_the_same_key_signed_again() {
         KeyPair::labelled("alice", 2).unwrap(),
     );
     assert_eq!(publish(&server, &alice, &v1), 204);
+    server.at(START + 5);
     assert_eq!(publish(&server, &alice, &v1), 204, "the same key signed again");
     let post = |w: &Writer, body: &str| refused(server.send("POST", "/v1/keys", Some(&w.token), body));
     assert_eq!(
@@ -66,7 +67,7 @@ fn the_directory_takes_a_rising_version_or_the_same_key_signed_again() {
         "another key, same version"
     );
     assert_eq!(
-        post(&alice, &binding(&alice, &v2, START + 301)),
+        post(&alice, &binding(&alice, &v2, START + 400)),
         (400, ErrorCode::Invalid),
         "outside 5 minutes"
     );
@@ -91,9 +92,14 @@ fn the_directory_takes_a_rising_version_or_the_same_key_signed_again() {
     let versions: Vec<_> = read
         .bindings
         .iter()
-        .map(|b| (b.binding.key_version, b.accepted_at))
+        .map(|b| (b.binding.key_version, b.binding.time, b.accepted_at))
         .collect();
-    assert_eq!(versions, [(1, Some(START)), (2, Some(START + 10))]);
+    let resigned = (1, START + 5, Some(START + 5));
+    assert_eq!(
+        versions,
+        [resigned, (2, START + 10, Some(START + 10))],
+        "a re-signing is taken anew"
+    );
     let (_, body) = server.request("GET", &format!("/v1/keys/{:#x}", bob.account), None);
     assert!(serde_json::from_str::<KeyBindings>(&body).unwrap().bindings.is_empty());
 }
