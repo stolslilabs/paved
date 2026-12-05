@@ -3470,26 +3470,47 @@ fn test_gas_v6_tournament_claim() {
 // call and one ECDSA. Measured by CI's Test game job on the whole crate (test profile, snforge
 // 0.64.0, run 47499940155, 2026-12-05); + 5 %, rounded up. The Guild's modules built alone measure
 // 3 to 7 % less (`social.md` 11.5), so a ceiling is never set from that build.
+// Measured 1,468,511 (CI, whole crate, test profile).
 pub const CEILING_GUILD_CREATE_FIRST: u128 = 1541937;
+// Measured 1,501,121 (CI, whole crate, test profile).
 pub const CEILING_GUILD_CREATE_AGAIN: u128 = 1576178;
+// Measured 622,802 (CI, whole crate, test profile).
 pub const CEILING_GUILD_SETTINGS: u128 = 653943;
+// Measured 1,177,752 (CI, whole crate, test profile).
 pub const CEILING_GUILD_DISBAND: u128 = 1236640;
+// Measured 795,542 (CI, whole crate, test profile).
 pub const CEILING_GUILD_JOIN: u128 = 835320;
+// Measured 1,314,262 (CI, whole crate, test profile).
 pub const CEILING_GUILD_JOIN_REQUIREMENTS: u128 = 1379976;
+// Measured 1,825,317 (CI, whole crate, test profile).
 pub const CEILING_GUILD_ACCEPT_REQUEST: u128 = 1916583;
+// Measured 1,396,826 (CI, whole crate, test profile).
 pub const CEILING_GUILD_ACCEPT_INVITATION: u128 = 1466668;
+// Measured 1,737,517 (CI, whole crate, test profile).
 pub const CEILING_GUILD_ACCEPT_INVITATION_SWITCH: u128 = 1824393;
+// Measured 2,205,927 (CI, whole crate, test profile).
 pub const CEILING_GUILD_ACCEPT_INVITATION_DISBAND: u128 = 2316224;
+// Measured 973,635 (CI, whole crate, test profile).
 pub const CEILING_GUILD_KICK_OFFICER: u128 = 1022317;
+// Measured 861,165 (CI, whole crate, test profile).
 pub const CEILING_GUILD_KICK_LEADER: u128 = 904224;
+// Measured 842,015 (CI, whole crate, test profile).
 pub const CEILING_GUILD_PROMOTE: u128 = 884116;
+// Measured 832,595 (CI, whole crate, test profile).
 pub const CEILING_GUILD_DEMOTE: u128 = 874225;
+// Measured 977,225 (CI, whole crate, test profile).
 pub const CEILING_GUILD_MAKE_LEADER: u128 = 1026087;
+// Measured 698,583 (CI, whole crate, test profile).
 pub const CEILING_GUILD_LEAVE: u128 = 733513;
+// Measured 544,513 (CI, whole crate, test profile).
 pub const CEILING_GUILD_CHECK_IN: u128 = 571739;
+// Measured 752,205 (CI, whole crate, test profile).
 pub const CEILING_GUILD_CLAIM_ROTATION: u128 = 789816;
+// Measured 878,601 (CI, whole crate, test profile).
 pub const CEILING_GUILD_CONTEST_ROTATION: u128 = 922532;
+// Measured 1,107,847 (CI, whole crate, test profile).
 pub const CEILING_GUILD_FINISH_ROTATION: u128 = 1163240;
+// Measured 384,952 (CI, whole crate, test profile).
 pub const CEILING_GUILD_CANCEL_SIGNED: u128 = 404200;
 
 const GUILD_T0: u64 = 1_800_000_000;
