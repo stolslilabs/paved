@@ -6,8 +6,8 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# The protocol crate's bindings for Swift (#1222): UniFFI's scaffolding, built as a static library for the Swift package
-# of services/swift. The Swift side (services/swift/Sources) is generated from this crate by
+# The protocol crate's bindings for Swift (#1222): UniFFI's scaffolding, built as a static library that the Swift package
+# of services/swift links. The Swift side (services/swift/Sources) is generated from this crate by
 # scripts/services/swift-bindings.sh and committed; the CI's services job fails when it differs from the crate.
 [lib]
 name = "paved_protocol_swift"

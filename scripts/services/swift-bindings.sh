@@ -1,8 +1,8 @@
 #!/bin/sh
 # The protocol crate's Swift bindings (#1222): services/crates/protocol-swift built as a static library, then UniFFI's
 # generator (the crate's `uniffi-bindgen`, at the crate's UniFFI version) reads it and writes the Swift module and its C
-# header. They are committed as the Swift package's sources (services/swift/Sources); the package (its module map, which
-# links the library, and its test on the shared vectors) and its macOS job come in part 2 of #1222.
+# header. They are committed in the Swift package (services/swift/Sources); the macOS job (.github/workflows/swift.yaml)
+# links the library and runs the package's test on the shared vectors.
 #
 #   sh scripts/services/swift-bindings.sh           rewrites the generated files
 #   sh scripts/services/swift-bindings.sh --check   generates into a temporary folder and fails on any byte that differs
@@ -21,7 +21,7 @@ trap 'rm -rf "$out"' EXIT
 (cd "$services" && cargo run -q -p paved-protocol-swift --features cli --bin uniffi-bindgen --locked -- \
   generate --library target/debug/libpaved_protocol_swift.a --language swift --no-format --out-dir "$out")
 
-# UniFFI's module map is not taken: the package writes its own, which links the library.
+# The module map is the package's own (services/swift/Sources/PavedProtocolFFI/module.modulemap: it links the library).
 set -- "PavedProtocol/PavedProtocol.swift" "PavedProtocolFFI/PavedProtocolFFI.h"
 mkdir -p "$out/PavedProtocol" "$out/PavedProtocolFFI"
 mv "$out/PavedProtocol.swift" "$out/PavedProtocol/"
