@@ -13,6 +13,7 @@
 //!   a game's start and end each make one call to the Tournament, a claim one to `Account`.
 
 use core::poseidon::poseidon_hash_span;
+use paved::components::schedulable::{ISchedulableAdminDispatcher, ISchedulableAdminDispatcherTrait};
 use paved::components::tournament::TournamentComponent::{
     Event as TournamentEvent, TournamentRecorded,
 };
@@ -21,7 +22,9 @@ use paved::mocks::standing::{IStandingMockDispatcher, IStandingMockDispatcherTra
 use paved::ports::organiser::{
     IOrganiserDispatcher, IOrganiserDispatcherTrait, pack_entry, pack_result,
 };
-use paved::schedule::clock::{DAY_S, FIRST_MONDAY_S, WEEK_S};
+use paved::schedule::clock::{
+    DAY_S, FIRST_MONDAY_S, KIND_TOURNAMENT as SCHEDULE_TOURNAMENT, Schedule, WEEK_S,
+};
 use paved::systems::account::{IAccountDispatcher, IAccountDispatcherTrait};
 use paved::systems::matchmaker::{
     IMatchmakerAdminDispatcher, IMatchmakerAdminDispatcherTrait, IMatchmakerDispatcher,
@@ -272,8 +275,12 @@ fn play_week(case: u32) {
                 game_id += 1;
                 let ends = enter(world, player(k), round, game_id);
                 assert_eq!(ends, on_day(round + 1, 0));
-                let time = on_day(round, (*rows.at(ROW * k + column + 1)).into());
-                record(world, player(k), round, game_id, score - 1, time);
+                // An offset of 0: unfinished at the round's end, never recorded (it counts 0)
+                let offset = *rows.at(ROW * k + column + 1);
+                if offset != 0 {
+                    let time = on_day(round, offset.into());
+                    record(world, player(k), round, game_id, score - 1, time);
+                }
             }
             k += 1;
         }
@@ -490,6 +497,41 @@ fn test_an_unrecorded_game_counts_zero() {
     assert_eq!(claim(world, c), 80);
 }
 
+/// A weekly schedule of the Tournament from week `since`, as the default one numbers it.
+fn weekly_from(since: u32) -> Schedule {
+    Schedule {
+        origin: FIRST_MONDAY_S + since.into() * WEEK_S.into(),
+        since,
+        period: WEEK_S,
+        window_days: 0,
+        phase_day_1: 1,
+        phase_day_2: 0,
+        phase_day_3: 0,
+        phase_day_4: 0,
+        every: 1,
+        phase_of_cycle: 0,
+    }
+}
+
+/// The owner changes the calendar twice after a week: the stored felt keeps no schedule that
+/// numbers that week any more, and its run is still claimed (from the start its draw kept).
+#[test]
+fn test_a_claim_outlives_two_calendar_changes() {
+    let world = four_players();
+    let a = at_seat(world, 0);
+    start_cheat_block_timestamp_global(on_day(5, 10));
+    enter(world, a, 5, 1);
+    let admin = ISchedulableAdminDispatcher { contract_address: world.tournament };
+    start_cheat_caller_address(world.tournament, OWNER());
+    start_cheat_block_timestamp_global(on_day(7, 10));
+    admin.set_schedule(SCHEDULE_TOURNAMENT, weekly_from(WEEK + 2));
+    start_cheat_block_timestamp_global(on_day(14, 10));
+    admin.set_schedule(SCHEDULE_TOURNAMENT, weekly_from(WEEK + 3));
+    stop_cheat_caller_address(world.tournament);
+    // a won round 5 against an empty seat and did not play the final: 150
+    assert_eq!(claim(world, a), 150);
+}
+
 #[test]
 #[should_panic(expected: 'Tournament: run not over')]
 fn test_claim_after_the_run() {
@@ -594,8 +636,10 @@ fn test_a_week_through_trial_and_matchmaker() {
         k += 1;
     }
     assert_eq!(tournament(world).entrant(player(1), WEEK).last, 6);
-    let (_, bracket, seat, _) = tournament(world).place_of(player(0), WEEK);
-    let duel = tournament(world).duel(WEEK, 4, bracket, 6, seat / 32);
+    // Gold's two are carried down to Wood (under 16, nobody below): the group played in is 0
+    let (into, bracket, seat, _) = tournament(world).place_of(player(0), WEEK);
+    assert_eq!(into, 0);
+    let duel = tournament(world).duel(WEEK, into, bracket, 6, seat / 32);
     assert(duel.time != 0, 'recorded');
     // The next Monday: the earlier game (player 0's) wins the tie of 0 against 0, whatever its
     // side; the champion's and the finalist's Cobbles on `Account`

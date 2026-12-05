@@ -25,7 +25,9 @@ when one ends.
   are spread out. No seeding. The shuffle is the contracts' (`tournamentShuffle`, "On chain" below).
 - A duel is one game each of the round's 38 cards (every player's cards the same that round, each game in an order of its own), with no
   seasonal bonus. The higher score goes through; at an equal score, the earlier game; not playing loses to any game
-  (`tournamentWinner`). A move past the round's end is refused; an unfinished game counts with its score at its last move, and only the game of the round still to decide resumes (Play then starts the next round's).
+  (`tournamentWinner`). A move past the round's end is refused; an unfinished game counts as played with a score of 0, after
+  every finished game (`tournamentGameOf`, the contracts' reading, "On chain"), and only the game of the round still to decide resumes
+  (Play then starts the next round's).
 - A seat left empty by the draw is a bye: the player opposite skips the round. A seat left empty by a match nobody played is not: the
   player opposite goes through only by playing the round's game (`tournamentDuel`).
 - Rewards: the Cobbles of the last round reached (5, 10, 20, 40, 80, 150; the champion 300), for a player who played at least one
@@ -85,7 +87,9 @@ when someone needs its result.
 2. **`draw(week)`** (from day 1, anyone, once): the week's VRF word, then the nine counters, the carry (`groups`, the client's
    `tournamentGroups`: a group under 16 with what it carries joins the group below; the groups of a block are numbered from the
    lowest, each in its registration order, `tournamentMergedIndex`), and for each block its shuffle from `Poseidon(word, block)`.
-   One felt per group with a player (`GroupDraw`: the block, the group's first index in it, the block's count, the shuffle). The draw
+   One felt per group with a player (`GroupDraw`: the block, the group's first index in it, the block's count, the shuffle), and the
+   week's first second: the rounds and the claims read it, never the calendar, whose later changes may drop the schedule that
+   numbered an old week (two changes after it would make `starts_at` revert, and its runs unclaimable). The draw
    is a transaction of its own: `DrawableComponent` takes only the first VRF consume of a transaction, and a start's is `Trial`'s. The
    client sends it (with `request_random(Tournament, Source::Salt(draw_salt(week)))` first) when `word(week)` is 0.
 3. **The seat** (`position`, `place`): the player's index `i` in their block of `n` goes to `k = (a * i + c) mod n`, `a` prime to `n`,
@@ -123,18 +127,18 @@ the six rounds, the six bits of a seat or the 64 tries of the shuffle.
 
 | Entry point | Reads | Writes | Calls | L2 gas, test (release) |
 |---|---|---|---|---:|
-| `register` | the calendar, the player's slot, the group's counter | 2 | 1 (`Matchmaker.league`) | 1,065,520 (610,080) |
-| `draw` | the calendar, the word, 9 counters | the word, 1 per group with a player (at most 9) | the VRF | 4,813,362 (2,237,271) with 9 blocks |
-| `enter`, a first match | the calendar, the player's slot, the group's draw | 2 | none | 1,474,573 (609,333) |
-| `enter`, a later match | + the two games of the previous match | 2 | none | 1,977,059 (768,299) |
-| `record` | the player's slot, the side's game | 1 | none | 674,320 (368,770) |
-| `claim` | the player's slot, the group's draw, the two games, the calendar | 1 | 1 (`Account.credit`) | 1,313,123 (730,963) |
+| `register` | the calendar, the player's slot, the group's counter | 2 | 1 (`Matchmaker.league`) | 1,065,920 (610,080) |
+| `draw` | the calendar, the word, 9 counters | the word, the week's start, 1 per group with a player (at most 9) | the VRF | 4,894,892 (2,303,901) with 9 blocks |
+| `enter`, a first match | the week's start, the player's slot, the group's draw | 2 | none | 1,442,973 (599,163) |
+| `enter`, a later match | + the two games of the previous match | 2 | none | 1,945,659 (758,129) |
+| `record` | the player's slot, the side's game | 1 | none | 674,720 (368,770) |
+| `claim` | the player's slot, the group's draw, the two games, the week's start | 1 | 1 (`Account.credit`) | 1,277,223 (720,593) |
 
 Measured by `contracts/tests/gas.cairo` v1 to v6, each remote call to a stand-in (`StandingMock`, `PurseMock`, `FixedVrfProvider`):
 the figure is the Tournament's own and one call. `Matchmaker.league`, `Account.credit` and a VRF draw have their own gas tests. Calls
 (the plan's budget): register 1, a game's start 1 and its end 1 (`Trial` to the Tournament), a claim 1.
 
-**Size** (release CASM, `scripts/class-sizes.sh`): `Tournament` 26,352 felts (32.2 % of the cap, the line 73,728). The plan's map
+**Size** (release CASM, `scripts/class-sizes.sh`): `Tournament` 26,630 felts (32.5 % of the cap, the line 73,728). The plan's map
 estimated 15,000; about 10,000 of it is the calendar (`SchedulableComponent`, its ABI and the admin's change), the drawable, the
 owner and the upgrade. No other class changes.
 
@@ -149,11 +153,11 @@ player's Cobbles agree. Scores and seconds repeat on purpose, so ties of score a
 
 ### Differences from the client, reported
 
-- **An unfinished game.** The client counts a game unfinished at the round's end with its score at its last move. On chain `Trial`
-  records a game only when it ends before its context's end (#1193), so the Tournament sees an entered game with no result: it counts
-  as played, with a score of 0 at the latest time (it beats a player who did not play, loses to any recorded game, and at a tie of two
-  unrecorded games the lower side goes through). The client is not changed: either `Trial` records a game's score at the round's end,
-  or the client takes this reading. Left to the owner.
+- **An unfinished game** (settled by the Overseer's interim default, the owner deciding later). The client counted a game unfinished
+  at the round's end with its score at its last move. On chain `Trial` records a game only when it ends before its context's end
+  (#1193), so the Tournament sees an entered game with no result: it counts as played, with a score of 0 at the latest time (it beats
+  a player who did not play, loses to any finished game, and at a tie of two unfinished games the lower side goes through). One
+  reading for both: game-core's `tournamentGameOf` and the mock now count it so; the fixture's weeks hold unfinished games.
 - **The draw's order** is the contract's shuffle (above): game-core and the mock changed, the rules of the draw did not.
 - **The order of a block's players**: the lowest group's first, each group in its registration order (the mock listed a block's
   players in their registration order across groups). game-core's `tournamentMergedIndex`; the mock follows it.
@@ -167,4 +171,4 @@ follows the client's rule, `tournamentGroups`, the lowest keeping whoever it has
 Tests: the rules' and the slots' unit tests, the parity, each refusal, and a week through the real `Trial` and `Matchmaker`
 (`test_a_week_through_trial_and_matchmaker`: the league read, a start and an end each one call, the claim on `Account`). The
 Tournament's modules and tests were also built and run alone (the whole crate's test build does not fit the build machine's memory
-rule): 34 tests passed, the gas figures above are that run's; the week through `Trial` and `Matchmaker` runs in CI.
+rule): 41 tests passed, the gas figures above are that run's; the week through `Trial` and `Matchmaker` runs in CI.

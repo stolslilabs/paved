@@ -3239,15 +3239,15 @@ fn test_gas_t6_trial_discard() {
 // so a figure is the Tournament's own and one call; `Matchmaker.league`, `Account.credit` and a VRF
 // draw are measured by their own tests (m-league, the claims, CHALLENGE-VRF). Measured on the
 // Tournament's modules built alone with this file's tests (test profile, snforge 0.64.0,
-// 2026-12-04; the whole crate's test build does not fit the build machine's memory rule): v1
-// 1,065,520, v2 4,813,362, v3 1,474,573, v4 1,977,059, v5 674,320, v6 1,313,123 (release: 610,080,
-// 2,237,271, 609,333, 768,299, 368,770, 730,963); + 5 %, rounded up.
-pub const CEILING_TOURNAMENT_REGISTER: u128 = 1118796;
-pub const CEILING_TOURNAMENT_DRAW: u128 = 5054031;
-pub const CEILING_TOURNAMENT_ENTER_FIRST: u128 = 1548302;
-pub const CEILING_TOURNAMENT_ENTER_RESOLVE: u128 = 2075912;
-pub const CEILING_TOURNAMENT_RECORD: u128 = 708036;
-pub const CEILING_TOURNAMENT_CLAIM: u128 = 1378780;
+// 2026-12-05; the whole crate's test build does not fit the build machine's memory rule): v1
+// 1,065,920, v2 4,894,892, v3 1,442,973, v4 1,945,659, v5 674,720, v6 1,277,223 (release: 610,080,
+// 2,303,901, 599,163, 758,129, 368,770, 720,593); + 5 %, rounded up.
+pub const CEILING_TOURNAMENT_REGISTER: u128 = 1119216;
+pub const CEILING_TOURNAMENT_DRAW: u128 = 5139637;
+pub const CEILING_TOURNAMENT_ENTER_FIRST: u128 = 1515122;
+pub const CEILING_TOURNAMENT_ENTER_RESOLVE: u128 = 2042942;
+pub const CEILING_TOURNAMENT_RECORD: u128 = 708456;
+pub const CEILING_TOURNAMENT_CLAIM: u128 = 1341085;
 
 /// The Tournament's week in the gas tests and its first second (the default calendar's Monday).
 const TOURNAMENT_WEEK: u32 = 3_000;

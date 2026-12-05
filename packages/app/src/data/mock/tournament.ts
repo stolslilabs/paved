@@ -14,6 +14,7 @@ import {
   tournamentCobbles,
   tournamentDraw,
   tournamentFirstRound,
+  tournamentGameOf,
   tournamentGroupSeed,
   tournamentGroups,
   tournamentLeagueGroup,
@@ -189,12 +190,15 @@ function bracketOf(t: StoredTournament, week: number, player: string, now: numbe
   const rounds = [seats];
   for (let round = 1; round <= TOURNAMENT_ROUNDS && now >= tournamentRoundEnd(week, round); round++) {
     const ends = tournamentRoundEnd(week, round);
-    rounds.push(tournamentNextRound(rounds[round - 1]!, (p) => gameOf(playedOf(t, players[p]!, week, round, ends))));
+    rounds.push(tournamentNextRound(rounds[round - 1]!, (p) => countedOf(playedOf(t, players[p]!, week, round, ends))));
   }
   return { bracket: { week, group, index, count: tournamentBracketCount(members.length), players, rounds }, me: players.indexOf(own) };
 }
 
+/** A game as the duel shows it while its round is played: its score now. */
 const gameOf = (played: TournamentPlayed | null): TournamentGame | null => played && { score: played.score, at: played.at };
+/** A game as its duel counts it once the round is over (`tournamentGameOf`: unfinished, it counts 0). */
+const countedOf = (played: TournamentPlayed | null): TournamentGame | null => played && tournamentGameOf(played);
 const shown = (e: Entrant): TournamentPlayer => ({ address: e.address, name: e.name, profile: e.profile });
 
 /** A player's path through `bracket` at `now`: each round they were in, with its duel as far as it is known. */
@@ -252,7 +256,7 @@ export function runOf(t: StoredTournament, week: number, player: string, now: nu
   const last = path[path.length - 1]!;
   const champion = bracket.rounds.length > TOURNAMENT_ROUNDS && bracket.rounds[TOURNAMENT_ROUNDS]![0] === me;
   const status: TournamentStatus = champion ? "champion" : last.outcome !== "pending" ? "out" : last.kind === "bye" ? "waiting" : !last.own ? "to-play" : last.own.over ? "played" : "playing";
-  // Only the game of the round still to decide resumes: an unfinished game of a day that is over has counted at its last move.
+  // Only the game of the round still to decide resumes: an unfinished game of a day that is over has counted as played, with 0.
   const open = status === "playing" ? (gamesOf(t, key, week).find((g) => g.round === last.round && !g.over) ?? null) : null;
   const cobbles = tournamentCobbles(last.round, champion, path.some((s) => s.own !== null));
   const over = status === "out" || status === "champion";

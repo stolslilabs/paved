@@ -201,20 +201,21 @@ describe("the mock's Tournament: a run from its stored games", () => {
     expect(runOf(stored(0, [1, 2, 3], 99_999), WEEK, ME, tournamentRoundStart(WEEK, 3) + 3_600, names)).toMatchObject({ status: "played", reached: 3, claimable: false });
   });
 
-  it("resumes only the game of today's round: an unfinished game that won at midnight leaves today's to play", () => {
+  it("resumes only the game of today's round: an unfinished game counts 0 at midnight, whatever its score (the chain's reading)", () => {
     const first = runOf(stored(0, [], 0), WEEK, ME, tournamentRoundStart(WEEK, 1) + 60, names)!.firstDuel!;
     expect(first).toBeLessThan(TOURNAMENT_ROUNDS);
-    // Left unfinished on its last move, with a score that wins the duel.
+    // Left unfinished on its last move, with a score that would win the duel had it ended.
     const t = stored(0, [first], 99_999);
     t.games[first]!.over = false;
     const during = runOf(t, WEEK, ME, tournamentRoundStart(WEEK, first) + 3_600, names)!;
     expect(during).toMatchObject({ status: "playing", open: { id: first, score: 99_999 } });
+    // At midnight it counts as played with 0 (`tournamentGameOf`): the opponent's finished game goes through, and it never resumes.
     const now = tournamentRoundStart(WEEK, first + 1) + 3_600;
     const run = runOf(t, WEEK, ME, now, names)!;
-    expect(run.path.find((s) => s.round === first)).toMatchObject({ outcome: "won", own: { over: false } });
-    expect(run).toMatchObject({ status: "to-play", open: null });
-    expect(newGame(t, ME, now, names)).toMatchObject({ round: first + 1, over: false });
-    expect(runOf(t, WEEK, ME, now, names)).toMatchObject({ status: "playing", open: { id: 10 } });
+    const step = run.path.find((s) => s.round === first)!;
+    expect(step.theirs).toMatchObject({ over: true });
+    expect(step).toMatchObject({ outcome: "lost", own: { over: false } });
+    expect(run).toMatchObject({ status: "out", open: null });
   });
 
   it("shows no open game once an unfinished game lost its duel at midnight", () => {

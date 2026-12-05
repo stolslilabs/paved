@@ -18,7 +18,8 @@
 //!
 //! Every entry point reads and writes a fixed number of slots, whatever the number of players.
 //! The calendar is `SchedulableComponent`'s, embedded in the same contract: the week is its period,
-//! registration its day 0, round `r` its day `r`.
+//! registration its day 0, round `r` its day `r`. The draw keeps the week's start, which its rounds
+//! and claims read: a later change of the calendar never blocks them.
 
 pub mod errors {
     pub const NOT_OPEN: felt252 = 'Tournament: not open';
@@ -83,6 +84,9 @@ pub mod TournamentComponent {
         pub tournament_entrants: Map<(ContractAddress, u32), Entrant>,
         /// The week's VRF word (0: not drawn).
         pub tournament_words: Map<u32, felt252>,
+        /// The week's first second, kept by its draw: its rounds and its claims read it, never the
+        /// calendar, whose later changes may drop the schedule that numbered it (0: not drawn).
+        pub tournament_starts: Map<u32, u64>,
         /// Each group's draw of each week (`group_key`, `GroupDraw`).
         pub tournament_draws: Map<u64, GroupDraw>,
         /// Each side's game of each round (`duel_key`, `Duel`).
@@ -213,6 +217,7 @@ pub mod TournamentComponent {
                 word = 1;
             }
             self.tournament_words.write(week, word);
+            self.tournament_starts.write(week, start);
             // [Effect] Each block of groups: its players, its shuffle, each group's offset in it
             let mut counts: Array<u32> = array![];
             let mut g: u8 = 0;
@@ -264,7 +269,8 @@ pub mod TournamentComponent {
             assert(fields.kind == CONTEXT_KIND, errors::WRONG_KIND);
             let (week, round) = (fields.period, fields.sub);
             assert(round >= 1 && round <= ROUNDS, errors::NO_ROUND);
-            let start = get_dep_component!(@self, Calendar).starts_at(SCHEDULE_KIND, week);
+            let start = self.tournament_starts.read(week);
+            assert(start != 0, errors::NOT_DRAWN);
             let opens = start + Into::<u8, u64>::into(round) * DAY_S;
             let now = get_block_timestamp();
             assert(now >= opens && now < opens + DAY_S, errors::NOT_ROUND_DAY);
@@ -350,8 +356,9 @@ pub mod TournamentComponent {
             } else {
                 (last, false)
             };
-            // [Check] The run over: the end of the last round reached (the champion's, the final's)
-            let start = get_dep_component!(@self, Calendar).starts_at(SCHEDULE_KIND, week);
+            // [Check] The run over: the end of the last round reached (the champion's, the
+            // final's), from the week's start its draw kept
+            let start = self.tournament_starts.read(week);
             let over = start + (Into::<u8, u64>::into(reached) + 1) * DAY_S;
             assert(get_block_timestamp() >= over, errors::NOT_OVER);
             // [Effect] Claimed

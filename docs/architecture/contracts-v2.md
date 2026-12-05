@@ -701,7 +701,7 @@ or a claim needs it.
   from the `Trial` of its wiring only).
 - **Calls** (the row "start a Joust or Tournament game; end one" of section 5, for the Tournament): register 1 (`Matchmaker`), a start
   1 and an end 1 (`Trial` to `Tournament`), a claim 1 (`Account`); the week's draw is the VRF's only.
-- **Size**: `Tournament` 26,352 CASM (32.2 %), against the map's estimate of 15,000 (section 5).
+- **Size**: `Tournament` 26,630 CASM (32.5 %), against the map's estimate of 15,000 (section 5).
 - **Gas**: `contracts/tests/gas.cairo` v1 to v6; each figure in `tournament.md`, "Constant cost".
 
 ## How it was measured

@@ -6,9 +6,10 @@
 // - `shuffles`: `[players, s, a, c]`, the shuffle of a group of `players` from the seed `Poseidon(s)` (`tournamentShuffle`);
 // - `weeks`: whole weeks, each `[s, players, counts x 9]` (the week's word `Poseidon(s)`, the players registered in each group, Wood
 //   first), then for each player in the order of the groups and of their registration: `[group, index, into, bracket, seat, (score + 1
-//   or 0 when not played, second of the round's day) x 6 rounds, reached, champion, cobbles]`. A player plays a round's game when they
-//   are in the round, the seat opposite is not a bye, and the week's pattern has them play (`playsOf`); the score and the second
-//   repeat often, so ties of score and of time are decided (the earlier game, then the lower side).
+//   or 0 when not played, second of the round's day or 0 when unfinished) x 6 rounds, reached, champion, cobbles]`. A player plays a
+//   round's game when they are in the round, the seat opposite is not a bye, and the week's pattern has them play (`playsOf`); some
+//   games are left unfinished at the round's end (`unfinishedOf`: they count 0, `tournamentGameOf`); the score and the second repeat
+//   often, so ties of score and of time are decided (the earlier game, then the lower side).
 // Deterministic: run it again and the file is the same.
 //
 //   cd packages/game-core && bun scripts/tournament-fixture.ts
@@ -25,6 +26,7 @@ import {
   tournamentBracketCount,
   tournamentCobbles,
   tournamentDraw,
+  tournamentGameOf,
   tournamentGroupSeed,
   tournamentGroups,
   tournamentMergedIndex,
@@ -65,6 +67,8 @@ const WEEK_CASES: { s: number; counts: number[] }[] = [
 
 /** Whether the week's `p`-th player plays round `round`'s game when they have one: about one in eleven does not. */
 export const playsOf = (p: number, round: number): boolean => (p * 7 + round * 3) % 11 !== 0;
+/** Whether that game is left unfinished at the round's end: about one in thirteen. */
+export const unfinishedOf = (p: number, round: number): boolean => (p * 5 + round * 7) % 13 === 0;
 /** The score of that game: few values, so that scores tie. */
 export const scoreOf = (p: number, round: number): number => ((p * 37 + round * 101) % 23) * 10;
 /** The second of the round's day it ended: few values, so that times tie too. */
@@ -80,6 +84,7 @@ export function playWeek(s: number, counts: readonly number[]): number[][] {
   });
   const rows: number[][] = players.map(({ group, index }) => [group, index, into[group]!]);
   const games: (TournamentGame | null)[][] = players.map(() => new Array<TournamentGame | null>(TOURNAMENT_ROUNDS + 1).fill(null));
+  const unfinished: boolean[][] = players.map(() => new Array<boolean>(TOURNAMENT_ROUNDS + 1).fill(false));
   for (const block of new Set(into)) {
     // The block's players in their merged order
     const members = players.map((_, p) => p).filter((p) => into[players[p]!.group] === block);
@@ -101,7 +106,9 @@ export function playWeek(s: number, counts: readonly number[]): number[][] {
       for (let round = 1; round <= TOURNAMENT_ROUNDS; round++) {
         seats.forEach((p, seat) => {
           if (p < 0 || seats[seat ^ 1] === TOURNAMENT_BYE || !playsOf(p, round)) return;
-          games[p]![round] = { score: scoreOf(p, round), at: round * 86_400 + offsetOf(p) };
+          const over = !unfinishedOf(p, round);
+          unfinished[p]![round] = !over;
+          games[p]![round] = tournamentGameOf({ score: scoreOf(p, round), at: round * 86_400 + offsetOf(p), over });
         });
         seats = tournamentNextRound(seats, (p) => games[p]![round] ?? null);
         rounds.push(seats);
@@ -114,7 +121,7 @@ export function playWeek(s: number, counts: readonly number[]): number[][] {
         const played = games[p]!.some((g) => g !== null);
         for (let round = 1; round <= TOURNAMENT_ROUNDS; round++) {
           const game = games[p]![round];
-          rows[p]!.push(game ? game.score + 1 : 0, game ? offsetOf(p) : 0);
+          rows[p]!.push(game ? scoreOf(p, round) + 1 : 0, game && !unfinished[p]![round] ? offsetOf(p) : 0);
         }
         rows[p]!.push(reached, champion ? 1 : 0, tournamentCobbles(reached, champion, played));
       });

@@ -168,6 +168,18 @@ export interface TournamentGame {
   at: number;
 }
 
+/** The second an unfinished game counts at: after every finished game of its round (the contracts' latest time). */
+export const TOURNAMENT_UNFINISHED_AT = Number.MAX_SAFE_INTEGER;
+
+/**
+ * How a game counts in its duel once its round is over (the contracts' reading, `tournament.md`, "On chain"): a finished game with its
+ * score and the second of its last move; a game unfinished at the round's end as played, with a score of 0, after every finished game
+ * (`Trial` records only a game that ends in its round). It still beats not playing; two unfinished games tie, the lower side going
+ * through. By the Overseer's interim default (#1194), the owner deciding later.
+ */
+export const tournamentGameOf = (game: { score: number; at: number; over: boolean }): TournamentGame =>
+  game.over ? { score: game.score, at: game.at } : { score: 0, at: TOURNAMENT_UNFINISHED_AT };
+
 /**
  * Who a duel sends through, from both games (null: not played): the higher score; at an equal score the earlier game (the one who
  * played first gave the other a target, and keeps the tie); not playing loses to any game; null when nobody played.
