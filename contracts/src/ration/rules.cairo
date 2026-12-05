@@ -1,8 +1,8 @@
 //! The ration's pure rules (#1197, C5; `docs/architecture/expedition.md`, "On chain"): a week's
 //! bag, the same for every board of the week, and a board's daily draw into its hand. Shared by
 //! the boards of `Voyage` (the Expedition; the Masterpiece, #1198, with its own figures). game-core
-//! holds the same functions (`expeditionBag`, `rationDraw` of `expedition.ts`), checked by the
-//! parity fixture (`contracts/fixtures/expedition.json`).
+//! holds the same functions (`expeditionChainBag`, `rationPicks` of `expedition.ts`), checked by
+//! the parity fixture (`contracts/fixtures/expedition.json`).
 //!
 //! - **The bag**: the cards a board's objectives need, then cards of the simple deck (its 72 less
 //!   the starter and the needs) kept by the selection sampling of the engine's deck
