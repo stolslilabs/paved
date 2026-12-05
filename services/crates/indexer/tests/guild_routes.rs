@@ -59,6 +59,16 @@ async fn followed(node: &FakeNode, name: &str) -> (Indexer, File) {
     (indexer, file)
 }
 
+/// The envelope the API writes before a route's rows.
+fn envelope() -> Value {
+    json!({"version": 1, "status": "ok", "head": {"number": 1, "hash": "0x1", "timestamp": 1}, "behind": 0})
+}
+
+/// A player as its last hex digits.
+fn short(v: &Value) -> &str {
+    v.as_str().unwrap().trim_start_matches("0x").trim_start_matches('0')
+}
+
 /// `path`'s answer at the served block (Err: its status), with its envelope, after the check `typed`.
 fn get(indexer: &Indexer, file: &File, path: &str, typed: fn(&Value)) -> Result<Value, u16> {
     let parts: Vec<&str> = path.split('/').collect();
@@ -69,29 +79,15 @@ fn get(indexer: &Indexer, file: &File, path: &str, typed: fn(&Value)) -> Result<
     let read = read.map_err(|_| 400u16)?.ok_or(404u16)?;
     let db = rusqlite::Connection::open(&file.0).unwrap();
     let rows = read(&db, indexer.served.as_ref().unwrap(), None).map_err(|_| 404u16)?;
-    let mut whole =
-        json!({"version": 1, "status": "ok", "head": {"number": 1, "hash": "0x1", "timestamp": 1}, "behind": 0});
-    whole.as_object_mut().unwrap().extend(
-        serde_json::from_str::<Value>(&rows)
-            .unwrap()
-            .as_object()
-            .unwrap()
-            .clone(),
-    );
+    let (mut whole, rows) = (envelope(), serde_json::from_str::<Value>(&rows).unwrap());
+    whole.as_object_mut().unwrap().extend(rows.as_object().unwrap().clone());
     typed(&whole);
     Ok(whole)
 }
 
-/// The guild's members, `player rank` (a player as its last hex digits), and its card's leader and member count.
+/// The guild's members, `player rank`, and its card's leader and member count.
 fn roster(indexer: &Indexer, file: &File) -> (Vec<String>, String) {
     let a = get(indexer, file, "/v1/guilds/1", typed!(GuildAnswer)).unwrap();
-    let short = |v: &Value| {
-        v.as_str()
-            .unwrap()
-            .trim_start_matches("0x")
-            .trim_start_matches('0')
-            .to_owned()
-    };
     let members = a["members"].as_array().unwrap();
     let rows = members
         .iter()
