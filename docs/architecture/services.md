@@ -305,11 +305,10 @@ indexer process, answer for answer (I4, #1226), from the tables of I3 (#1225):
 I6 (#1228) adds `GET /v1/players/{id}/estate` (`Account.estate`: the Town Hall, the slots bought, the founding, the
 inventory), from tables only the Rust indexer has (`services/crates/indexer/src/estate.sql`).
 
-I8 (#1230, part 1) adds `GET /v1/guilds/{id}` (the guild, its settings in force, its members by rank), `GET
-/v1/guilds/{id}/log` (its latest 100 lines) and `GET /v1/players/{id}/guild` (a membership and its rank at the served head,
-which the social service authorises a write against), from `Guild`'s events (`Guild`, optional in the deployment file) into
-tables only the Rust indexer has (`services/crates/indexer/src/guilds.sql`): each row is written at its event's position, so
-every read is as of the served block and a rewind is a delete by block.
+I8 (#1230, part 1a) reads `Guild`'s events (`Guild`, optional in the deployment file) into tables only the Rust indexer has
+(`services/crates/indexer/src/guilds.sql`: the guilds, their settings, the memberships and the guild's log), each event after
+the contract's checks (one that fails is a halt). Each row is written at its event's position, so a read can be made as of the
+served block and a rewind is a delete by block. Their routes come in part 1b.
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.

@@ -26,15 +26,3 @@ CREATE TABLE IF NOT EXISTS guild_members (
   PRIMARY KEY (player_id, block, tx, idx)
 );
 CREATE INDEX IF NOT EXISTS guild_members_guild ON guild_members (guild_id, block);
--- The guild's log: one row per event of a guild. kind: created, settings, disbanded, joined, left, kicked, promoted,
--- demoted, leader, rotation_claimed, rotation_cancelled; player the member the line is about (the new leader, the heir),
--- actor who did it (the leader for the settings and the disband, the old leader for a leader change); rank a rank
--- change's new rank; detail a join's way (1 open, 2 request, 3 invitation) or a leader change's cause (1 transfer, 2
--- rotation).
-CREATE TABLE IF NOT EXISTS guild_log (
-  block INTEGER NOT NULL, tx INTEGER NOT NULL, idx INTEGER NOT NULL,
-  guild_id INTEGER NOT NULL, kind TEXT NOT NULL, player TEXT, actor TEXT, rank INTEGER, detail INTEGER,
-  time INTEGER NOT NULL,
-  PRIMARY KEY (block, tx, idx)
-);
-CREATE INDEX IF NOT EXISTS guild_log_guild ON guild_log (guild_id, block, tx, idx);

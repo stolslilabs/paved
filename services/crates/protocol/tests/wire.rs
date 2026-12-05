@@ -43,8 +43,7 @@ fn declaration() -> String {
         PackPurchase, PlayerPacksAnswer, SkinPrice, SkinsAnswer, OwnedSkins, PlayerSkinsAnswer, ReferralTotal,
         PlayerReferralsAnswer, PvpAttack, AttackSide, PlayerAttacksAnswer, PlayerAttackAnswer, CobbleClaimKind,
         CobbleClaim, CreditClaim, PlayerClaimsAnswer, VaultClaimKind, VaultClaim, PlayerVaultClaimsAnswer, NameSource,
-        NameHolderAnswer, GuildRow, GuildMemberRow, GuildAnswer, GuildLogKind, GuildLogRow, GuildLogAnswer, Membership,
-        PlayerGuildAnswer, EstateFounding, InventoryCount, PlayerEstateAnswer,
+        NameHolderAnswer, EstateFounding, InventoryCount, PlayerEstateAnswer,
         // The social service's.
         // The social service's: its frame, then the signed messages its requests carry, then its routes'.
         ErrorCode, SocialError, LoginChallenge, LoginRequest, Session, GuildRights, SocialConfig, WordList,
