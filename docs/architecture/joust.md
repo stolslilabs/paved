@@ -61,18 +61,21 @@ stored that is ever walked, a guild's score is kept as its games end, and a guil
 1. **`register(guild)`** (the registration phase of an open week; an Officer or the Leader of that guild, read from `Roster`): the
    guild's band, its rating's hundreds clamped to the 32 bands (`band_of`), and its index there (a counter per week and band, and
    the band's bit in the week's felt when it is the band's first); the registration's guild under `(week, band, index)`, the
-   guild's week (`Team`), the guild's last registration (`Standing`). Refused while the guild's last joust is not settled
-   (`'Joust: last joust not settled'`): a rating moves only by a settlement of the guild's own joust, so the band read at
-   registration is the rating's when the pairing uses it. The client sends `settle(last week, guild)` first when it is not.
-2. **`pair(week)`** (from the joust's opening, anyone, once, in a transaction of its own, as the Tournament's draw: `Drawable`
+   guild's week (`Team`), the guild's last registration (`Standing`). Refused once the week is paired (a calendar with no phase
+   would keep registration open all week), and while the guild's last joust is paired and not settled (`'Joust: last joust not
+   settled'`): a rating moves only by a settlement of the guild's own joust, so the band read at registration is the rating's
+   when the pairing uses it. The client sends `settle(last week, guild)` first when it is not.
+2. **`pair(week)`** (from the joust's opening to the week's end, anyone, once, in a transaction of its own, as the Tournament's draw: `Drawable`
    takes only the first VRF consume of a transaction): the week's VRF word, then the week's felt (its bands with a guild, and the
    week's start, opening and end, which the games, the settlements and the claims read, never the calendar), and for each band with
    a guild its draw (`draw_bands`), one felt (`BandDraw`): its count; its shuffle, the Tournament's (`tournament::rules::shuffle`,
    seeded by Poseidon(word, band)), and the shuffle's inverse mod the count (`inverse`, the extended Euclid: at most 48 steps for a
    `u32`); whether a guild was carried into it and which (band, index); and the opponent of the guild it carries out, found in the
    next band below with a guild (none: a bye). The client sends it (with `request_random(Guild, Source::Salt(pair_salt(week)))`
-   first) before the week's first game when `joust_week(week).paired` is false. A week nobody paired can be paired later, so that
-   its jousts can be settled.
+   first) before the week's first game when `joust_week(week).paired` is false. A week nobody paired before its end never
+   happened: no game could start in it (4), it can no longer be paired, nothing of it is settled, and its guilds register again
+   with their ratings unmoved (1). So a later change of the calendar, which may drop the schedule that numbered an old week,
+   never blocks a guild.
 3. **The opponent** (`opponent`): a band's pool is the guild carried from above, if any, then the band's guilds in the shuffle's
    order: the guild of index `i` stands at `carried + (a * i + c) mod n`. The pool is paired two by two; an odd pool's last is
    carried down, where it meets that band's first; the last one carried gets a bye. So a guild's opponent is its neighbour in the
@@ -119,8 +122,8 @@ six steps of the table's search, the 48 steps of an inverse or the 64 tries of a
 
 | Entry point | Reads | Writes | Calls | L2 gas, test |
 |---|---|---|---|---:|
-| `register`, the band's first | the calendar, the member (`Roster`), the guild's standing, its last week (when any), the band's counter, the week | 5 | none | 1,388,911 |
-| `pair`, 32 bands of 3 | the calendar, the week, 32 counters | the week, 32 draws | the VRF | 18,775,621 |
+| `register`, the band's first | the calendar, the member (`Roster`), the guild's standing, its last week and that week's felt (when any), the week, the band's counter | 5 | none | 1,396,781 |
+| `pair`, 32 bands of 3 | the calendar, the week, 32 counters | the week, 32 draws | the VRF | 18,780,601 |
 | `enter`, a member's first game | the week, the member, the guild's week, the member's week | 2 | none | 1,169,478 |
 | `record`, entering a full top ten | the member's week, the guild's week, its top ten (2) | 4 | none | 2,638,770 |
 | `settle`, a pair | the week, both guilds' weeks and standings, the band's draw, the opponent's registration | 4 | none | 1,858,290 |
@@ -131,8 +134,8 @@ is the Joust's own and one call. Calls (the plan's budget): register 0, a game's
 0, claim 1. The pairing's figure is its bound (32 bands, each carrying one down): about 590,000 a band with a guild (its
 counter, its shuffle and inverse, its draw written), so a week of 5 bands costs about 3M. The release profile was not measured.
 
-**Size** (release CASM, `scripts/class-sizes.sh`, scarb 2.20.1): **`Guild` 58,964 CASM felts, 23,698 Sierra felts** (72.0 % of
-81,920; 14,764 under the 73,728 line), from 26,321 before the Joust (C3): the Joust, its calendar and its VRF cost 32,643. It stays
+**Size** (release CASM, `scripts/class-sizes.sh`, scarb 2.20.1): **`Guild` 59,106 CASM felts, 23,773 Sierra felts** (72.2 % of
+81,920; 14,622 under the 73,728 line), from 26,321 before the Joust (C3): the Joust, its calendar and its VRF cost 32,785. It stays
 under the line, so the Joust stays in `Guild` with a local `Roster`, as the plan's map has it (its estimate was 48,700). No other
 class changes.
 

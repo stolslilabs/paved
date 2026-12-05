@@ -564,22 +564,40 @@ fn test_registration_refusals() {
     assert(team.registered, 'registered');
     assert_eq!(team.band, 10);
     assert_eq!(joust(w).band_count(WEEK, 10), 1);
-    // Friday: closed
+    // Friday: closed; the week paired
     start_cheat_block_timestamp_global(on_day(WEEK, 4, 0));
     start_cheat_caller_address(w.guild, member(1, 0));
     expect(safe(w).register(2), 'Joust: registration closed');
+    stop_cheat_caller_address(w.guild);
+    set_word(w, 'WORD');
+    pair(w, WEEK);
     // The next week: the last joust not settled; settled, the guild registers again
     start_cheat_block_timestamp_global(on_day(WEEK + 1, 1, 0));
     start_cheat_caller_address(w.guild, member(0, 0));
     expect(safe(w).register(1), 'Joust: last joust not settled');
     stop_cheat_caller_address(w.guild);
-    set_word(w, 'WORD');
-    pair(w, WEEK);
     // Alone: a bye, a win that moves no rating
     assert_eq!(joust(w).settle(WEEK, 1), BYE);
     assert_eq!(joust(w).rating(1), 1_000);
     expect(safe(w).settle(WEEK, 1), 'Joust: settled');
     assert_eq!(register(w, member(0, 0), 1), WEEK + 1);
+}
+
+/// A week nobody paired before its end never happened: it can no longer be paired, and its guilds
+/// register again with their rating unmoved.
+#[test]
+#[feature("safe_dispatcher")]
+fn test_a_week_never_paired_never_happened() {
+    let w = world();
+    found(w, 0, 1);
+    register(w, member(0, 0), 1);
+    set_word(w, 'WORD');
+    start_cheat_block_timestamp_global(on_day(WEEK + 1, 0, 10));
+    next_tx();
+    expect(safe(w).pair(WEEK), 'Joust: joust not open');
+    expect(safe(w).settle(WEEK, 1), 'Joust: not paired');
+    assert_eq!(register(w, member(0, 0), 1), WEEK + 1);
+    assert_eq!(joust(w).rating(1), 1_000);
 }
 
 #[test]

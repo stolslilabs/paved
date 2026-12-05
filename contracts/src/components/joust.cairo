@@ -3,10 +3,10 @@
 //!
 //! - `register(guild)` (the registration phase, an Officer or the Leader of that guild, read from
 //!   `Roster` locally): the guild's band (its rating's hundreds) and its index there, a counter per
-//!   band and week; refused while the guild's last joust is not settled, so that its band is its
-//!   rating's when the pairing reads it.
-//! - `pair(week)`, once the joust opens, by anyone, in a transaction of its own: the week's VRF
-//! word
+//!   band and week; refused while the guild's last joust is not settled (a week never paired never
+//!   happened), so that its band is its rating's when the pairing reads it.
+//! - `pair(week)`, from the joust's opening to the week's end, by anyone, in a transaction of its
+//! own: the week's VRF word
 //!   (`Draw` port), each band's shuffle and the carry between bands (`rules::draw_bands`), one felt
 //!   per band with a guild. A guild's opponent is then computed from its index (`rules::opponent`).
 //! - `enter` (`Organiser` port, remote: `Trial`'s start of a Joust game, on its day): the player's
@@ -261,20 +261,25 @@ pub mod JoustComponent {
             assert(guild == guild_id && guild != 0, errors::NOT_IN_GUILD);
             assert(rank >= OFFICER, errors::RANK);
             // [Check] Once a week, the last joust settled: the rating is the one of its band
+            // [Info] A last week never paired never happened: no game could start, and it can no
+            // longer be paired (`pair` refuses after the week's end), so nothing moves its rating
             let mut standing = self.joust_standings.read(guild_id);
             if standing.last != 0 {
                 let last = standing.last - 1;
                 assert(last != week, errors::REGISTERED);
                 let team = self.joust_teams.read(team_key(last, guild_id));
-                assert(team.outcome != 0, errors::NOT_SETTLED_LAST);
+                let paired = self.joust_weeks.read(last).paired;
+                assert(team.outcome != 0 || !paired, errors::NOT_SETTLED_LAST);
             }
+            // [Check] Not paired yet (a calendar with no phase keeps registration open all week)
+            let mut slot = self.joust_weeks.read(week);
+            assert(!slot.paired, errors::PAIRED);
             // [Effect] The band's next index, the band marked in the week
             let band = band_of(standing.rating);
             let key = band_key(week, band);
             let index = self.joust_counts.read(key);
             self.joust_counts.write(key, index + 1);
             if index == 0 {
-                let mut slot = self.joust_weeks.read(week);
                 slot.bands = slot.bands | bit(band);
                 self.joust_weeks.write(week, slot);
             }
@@ -295,7 +300,10 @@ pub mod JoustComponent {
             let start = calendar.starts_at(SCHEDULE_KIND, week);
             let opens = start + Into::<u8, u64>::into(schedule.phase_day_1) * DAY_S;
             let ends = start + schedule.period.into();
-            assert(get_block_timestamp() >= opens, errors::REGISTRATION_OPEN);
+            let now = get_block_timestamp();
+            assert(now >= opens, errors::REGISTRATION_OPEN);
+            // [Check] Not over: a week nobody paired in time never happened (`register`)
+            assert(now < ends, errors::NOT_LIVE);
             let mut slot = self.joust_weeks.read(week);
             assert(!slot.paired, errors::PAIRED);
             // [Interaction] The week's word: one VRF draw
