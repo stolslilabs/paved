@@ -319,7 +319,7 @@ Part 1b serves them (`guild_routes.rs`, their wire types in `packages/chain/src/
 live at the served block, its settings in force, its members by rank; 404 otherwise), `GET /v1/guilds/{id}/log` (its latest
 100 events, oldest first, read from the `events` table: no table of its own) and `GET /v1/players/{id}/guild` (the
 membership and rank at the served head, which the social service authorises a write against). Part 1b-c
-compares them on a devnet against `Guild.guild` and `Guild.membership`.
+compares them on a devnet against `Guild.guild` and `Guild.membership` (`packages/indexer/test/devnet/guild.test.ts`).
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.
