@@ -8,7 +8,7 @@
 //! Pruning forgets the headers below the kept history; the rows stay (they are the state, not a history).
 //!
 //! Each indexed event then fills the read tables of its family (games and podium; quests, achievements and progress;
-//! economy and purchases; cobbles, packs, skins, vault, renames, attacks) after its checks (`apply.rs`).
+//! economy and purchases; cobbles, packs, skins, vault, renames, attacks; guilds) after its checks (`apply.rs`, `guilds.rs`).
 
 use std::fmt;
 use std::path::Path;
@@ -23,11 +23,13 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r2";
+pub const SCHEMA_VERSION: &str = "r3";
 
 const SCHEMA: &str = include_str!("schema.sql");
 /// The tables only this indexer has (#1228), beside the TypeScript store's.
 const RUST_SCHEMA: &str = include_str!("estate.sql");
+/// The guilds' tables (#1230), also this indexer's only.
+const GUILDS: &str = include_str!("guilds.sql");
 const DAY_SECONDS: u64 = 86_400;
 
 /// Every table but `meta` and the `names` cache, as `Store.dump` of the TypeScript store lists them, with its order.
@@ -60,11 +62,14 @@ pub const TABLES: &[(&str, &str)] = &[
     ("blocks", "number"),
 ];
 
-/// The tables only this indexer has (`estate.sql`, #1228), dumped after `TABLES`.
+/// The tables only this indexer has (`estate.sql`, #1228; `guilds.sql`, #1230), dumped after `TABLES`.
 pub const RUST_TABLES: &[(&str, &str)] = &[
     ("estates", "player_id"),
     ("estate_upgrades", "block, tx, idx"),
     ("inventory_adds", "block, tx, idx, plan"),
+    ("guilds", "guild_id"),
+    ("guild_settings", "block, tx, idx"),
+    ("guild_members", "player_id, block, tx, idx"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -107,6 +112,10 @@ const REWIND: &[&str] = &[
     "DELETE FROM estates WHERE founded_block > ?1",
     "DELETE FROM estate_upgrades WHERE block > ?1",
     "DELETE FROM inventory_adds WHERE block > ?1",
+    "DELETE FROM guilds WHERE created_block > ?1",
+    "UPDATE guilds SET disbanded_block = NULL, disbanded_time = NULL WHERE disbanded_block > ?1",
+    "DELETE FROM guild_settings WHERE block > ?1",
+    "DELETE FROM guild_members WHERE block > ?1",
     "DELETE FROM events WHERE block > ?1",
     "DELETE FROM blocks WHERE number > ?1",
 ];
@@ -273,6 +282,7 @@ impl Store {
         db.pragma_update(None, "synchronous", "NORMAL")?;
         db.execute_batch(SCHEMA)?;
         db.execute_batch(RUST_SCHEMA)?;
+        db.execute_batch(GUILDS)?;
         Ok(Store { db })
     }
 
