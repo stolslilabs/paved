@@ -35,6 +35,7 @@ use paved::avatar::look::look_of;
 use paved::chests::packing::{Chests, ChestsPacking};
 use paved::components::bucketable::{IBucketableDispatcher, IBucketableDispatcherTrait};
 use paved::components::guild::IGuildDispatcherTrait;
+use paved::components::joust::IJoustDispatcherTrait;
 use paved::components::leagueable::{
     ILeagueableDispatcher, ILeagueableDispatcherTrait, LeagueRecord, LeagueRecordPacking,
 };
@@ -3927,4 +3928,234 @@ fn test_gas_guild_cancel_signed() {
     guild_of(w).cancel_signed();
     let gas = before - get_available_gas();
     report("guild_cancel_signed", gas, CEILING_GUILD_CANCEL_SIGNED);
+}
+
+// C4 (#1196, the Joust in `Guild`): j1 a registration (the rank read locally, the band's first:
+// its counter, the week's bands, the registration), j2 the pairing of a week whose 32 bands each
+// hold 3 guilds (the bound: 32 counters, 32 shuffles and inverses, a carry out of every band, 32
+// draws written), j3 a member's first game (`Organiser.enter`: the guild's week and the member's
+// written), j4 the end of the game that enters a full top ten (`Organiser.record`: the 10th moved
+// to the 11th), j5 the settlement of a pair (both results, both ratings), j6 a claim (one credit).
+// The pairing's word is a stand-in's (`FixedVrfProvider`), the credit a stand-in's (`PurseMock`):
+// a figure is the Joust's own and one call. Measured on the Joust's modules built alone with this
+// file's Joust tests (test profile, snforge 0.64.0, 2026-12-05; the whole crate's test build does
+// not fit the build machine's memory rule): j1 1,396,781, j2 18,787,571, j3 1,169,478, j4
+// 2,638,770, j5 1,858,290, j6 903,000; + 5 %, rounded up.
+pub const CEILING_JOUST_REGISTER: u128 = 1466621;
+pub const CEILING_JOUST_PAIR_32_BANDS: u128 = 19719632;
+pub const CEILING_JOUST_ENTER_FIRST: u128 = 1227952;
+pub const CEILING_JOUST_RECORD_FULL_TOP: u128 = 2770709;
+pub const CEILING_JOUST_SETTLE_PAIR: u128 = 1951205;
+pub const CEILING_JOUST_CLAIM: u128 = 948150;
+
+/// The Joust's week in the gas tests (the default calendar).
+const JOUST_WEEK: u32 = 3_000;
+
+fn joust_day(week: u32, day: u8, second: u64) -> u64 {
+    paved::schedule::clock::FIRST_MONDAY_S
+        + week.into() * paved::schedule::clock::WEEK_S.into()
+        + day.into() * paved::schedule::clock::DAY_S
+        + second
+}
+
+fn joust_member(g: u32, k: u32) -> ContractAddress {
+    ('JOUSTER' + (g * 100 + k).into()).try_into().unwrap()
+}
+
+fn joust_trial() -> ContractAddress {
+    'TRIAL'.try_into().unwrap()
+}
+
+fn joust_of(guild: ContractAddress) -> paved::components::joust::IJoustDispatcher {
+    paved::components::joust::IJoustDispatcher { contract_address: guild }
+}
+
+/// `Guild` with `guilds` guilds of `members` each (guild `g` led by its member 0), its levels from
+/// a stand-in, its Cobbles on another, its pairings' word fixed, `TRIAL` its `Trial`; Monday of
+/// the Joust's week.
+fn joust_world(guilds: u32, members: u32) -> ContractAddress {
+    start_cheat_block_timestamp_global(joust_day(JOUST_WEEK, 0, 100));
+    let level = guild_deploy("LevelMock", array![]);
+    let standing = guild_deploy("StandingMock", array![]);
+    let purse = guild_deploy("PurseMock", array![]);
+    let vrf = guild_deploy("FixedVrfProvider", array!['WORD']);
+    let guild = guild_deploy("Guild", array![OWNER().into()]);
+    let wiring = paved::systems::guild::IGuildWiringDispatcher { contract_address: guild };
+    start_cheat_caller_address(guild, OWNER());
+    paved::systems::guild::IGuildWiringDispatcherTrait::set_account(wiring, level);
+    paved::systems::guild::IGuildWiringDispatcherTrait::set_matchmaker(wiring, standing);
+    paved::systems::guild::IGuildWiringDispatcherTrait::set_trial(wiring, joust_trial());
+    paved::systems::guild::IGuildWiringDispatcherTrait::set_vrf_provider(wiring, vrf);
+    let names = array!['Alpha', 'Bravo'];
+    let mut g = 0;
+    while g < guilds {
+        let leader = joust_member(g, 0);
+        paved::mocks::level::ILevelMockDispatcherTrait::set_level(
+            paved::mocks::level::ILevelMockDispatcher { contract_address: level }, leader.into(), 2,
+        );
+        start_cheat_caller_address(guild, leader);
+        let id = paved::components::guild::IGuildDispatcher { contract_address: guild }
+            .create(*names.at(g), 0x08000000, 1, 0, 0);
+        let mut k = 1;
+        while k < members {
+            start_cheat_caller_address(guild, joust_member(g, k));
+            paved::components::guild::IGuildDispatcher { contract_address: guild }.join(id);
+            k += 1;
+        }
+        g += 1;
+    }
+    start_cheat_caller_address(guild, OWNER());
+    paved::systems::guild::IGuildWiringDispatcherTrait::set_account(wiring, purse);
+    stop_cheat_caller_address(guild);
+    guild
+}
+
+/// Each guild registered by its leader, then the week paired on Friday.
+fn joust_paired(guild: ContractAddress, guilds: u32) {
+    let mut g = 0;
+    while g < guilds {
+        start_cheat_caller_address(guild, joust_member(g, 0));
+        joust_of(guild).register(g + 1);
+        g += 1;
+    }
+    stop_cheat_caller_address(guild);
+    start_cheat_block_timestamp_global(joust_day(JOUST_WEEK, 4, 100));
+    next_tx();
+    joust_of(guild).pair(JOUST_WEEK);
+    next_tx();
+}
+
+fn joust_context() -> u64 {
+    paved::trial::context::pack(
+        paved::trial::context::Context {
+            kind: paved::trial::context::KIND_JOUST, period: JOUST_WEEK, sub: 4,
+        },
+    )
+}
+
+fn joust_organiser(guild: ContractAddress) -> paved::ports::organiser::IOrganiserDispatcher {
+    paved::ports::organiser::IOrganiserDispatcher { contract_address: guild }
+}
+
+/// `Trial` enters `who`'s game `game_id`, on Friday. Returns the gas.
+fn joust_enter(guild: ContractAddress, who: ContractAddress, game_id: u32) -> u128 {
+    start_cheat_caller_address(guild, joust_trial());
+    let entry = paved::ports::organiser::pack_entry(joust_context(), game_id);
+    let before = get_available_gas();
+    joust_organiser(guild).enter(who, entry);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(guild);
+    gas
+}
+
+/// `Trial` records `who`'s game `game_id` with `score`. Returns the gas.
+fn joust_record(guild: ContractAddress, who: ContractAddress, game_id: u32, score: u32) -> u128 {
+    start_cheat_caller_address(guild, joust_trial());
+    let result = paved::ports::organiser::pack_result(joust_context(), game_id, score, 0);
+    let before = get_available_gas();
+    joust_organiser(guild).record(who, result);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(guild);
+    gas
+}
+
+#[test]
+fn test_gas_j1_joust_register() {
+    let guild = joust_world(1, 1);
+    start_cheat_caller_address(guild, joust_member(0, 0));
+    let before = get_available_gas();
+    joust_of(guild).register(1);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(guild);
+    report("j1_joust_register", gas, CEILING_JOUST_REGISTER);
+}
+
+/// j2. The bound of a pairing: every band holds 3 guilds (written in storage: 96 guilds would need
+/// ratings in every band), so each band shuffles and carries one down.
+#[test]
+fn test_gas_j2_joust_pair_32_bands() {
+    let guild = joust_world(0, 0);
+    let week = paved::joust::packing::Week { bands: 0xffffffff, ..Default::default() };
+    store_felts(
+        guild,
+        map_entry_address(selector!("joust_weeks"), array![JOUST_WEEK.into()].span()),
+        array![paved::joust::packing::WeekPacking::pack(week)].span(),
+    );
+    let mut band: u8 = 0;
+    while band < 32 {
+        let key = paved::joust::packing::band_key(JOUST_WEEK, band);
+        store_felts(
+            guild,
+            map_entry_address(selector!("joust_counts"), array![key.into()].span()),
+            array![3].span(),
+        );
+        band += 1;
+    }
+    start_cheat_block_timestamp_global(joust_day(JOUST_WEEK, 4, 100));
+    next_tx();
+    let before = get_available_gas();
+    joust_of(guild).pair(JOUST_WEEK);
+    let gas = before - get_available_gas();
+    let draw = joust_of(guild).band_draw(JOUST_WEEK, 0);
+    assert(draw.players == 3 && draw.carried && !draw.down, 'Gas: the last band');
+    report("j2_joust_pair_32_bands", gas, CEILING_JOUST_PAIR_32_BANDS);
+}
+
+#[test]
+fn test_gas_j3_joust_enter_first_game() {
+    let guild = joust_world(1, 2);
+    joust_paired(guild, 1);
+    let gas = joust_enter(guild, joust_member(0, 1), 1);
+    report("j3_joust_enter_first", gas, CEILING_JOUST_ENTER_FIRST);
+}
+
+/// j4. The 11th member's game ends above the full top ten's 10th: it takes its place.
+#[test]
+fn test_gas_j4_joust_record_into_a_full_top_ten() {
+    let guild = joust_world(1, 11);
+    joust_paired(guild, 1);
+    let mut k = 0;
+    while k < 10 {
+        joust_enter(guild, joust_member(0, k), k + 1);
+        joust_record(guild, joust_member(0, k), k + 1, 100 + 10 * k);
+        k += 1;
+    }
+    joust_enter(guild, joust_member(0, 10), 11);
+    let gas = joust_record(guild, joust_member(0, 10), 11, 150);
+    let team = joust_of(guild).team(JOUST_WEEK, 1);
+    assert(team.played == 11 && team.eleventh == 100, 'Gas: the 11th');
+    report("j4_joust_record_full_top", gas, CEILING_JOUST_RECORD_FULL_TOP);
+}
+
+#[test]
+fn test_gas_j5_joust_settle_a_pair() {
+    let guild = joust_world(2, 2);
+    joust_paired(guild, 2);
+    joust_enter(guild, joust_member(0, 1), 1);
+    joust_record(guild, joust_member(0, 1), 1, 300);
+    joust_enter(guild, joust_member(1, 1), 2);
+    joust_record(guild, joust_member(1, 1), 2, 200);
+    start_cheat_block_timestamp_global(joust_day(JOUST_WEEK + 1, 0, 100));
+    let before = get_available_gas();
+    let outcome = joust_of(guild).settle(JOUST_WEEK, 1);
+    let gas = before - get_available_gas();
+    assert(outcome == paved::joust::rules::WIN, 'Gas: a win');
+    report("j5_joust_settle_pair", gas, CEILING_JOUST_SETTLE_PAIR);
+}
+
+#[test]
+fn test_gas_j6_joust_claim() {
+    let guild = joust_world(2, 2);
+    joust_paired(guild, 2);
+    joust_enter(guild, joust_member(0, 1), 1);
+    joust_record(guild, joust_member(0, 1), 1, 300);
+    start_cheat_block_timestamp_global(joust_day(JOUST_WEEK + 1, 0, 100));
+    joust_of(guild).settle(JOUST_WEEK, 1);
+    start_cheat_caller_address(guild, joust_member(0, 1));
+    let before = get_available_gas();
+    let cobbles = joust_of(guild).claim(JOUST_WEEK);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(guild);
+    assert(cobbles == 50, 'Gas: a win');
+    report("j6_joust_claim", gas, CEILING_JOUST_CLAIM);
 }
