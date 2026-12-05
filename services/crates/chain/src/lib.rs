@@ -103,12 +103,14 @@ pub enum Source {
     Avatar,
     /// The guilds (#1195), read by this indexer only (`rust_only`).
     Guild,
+    /// The crowns a guild's requirements read (#1230), by this indexer only (`rust_only`).
+    Matchmaker,
     /// The village's layouts (#1189), read by this indexer only (`rust_only`).
     Village,
 }
 
 impl Source {
-    pub const ALL: [Source; 11] = [
+    pub const ALL: [Source; 12] = [
         Source::Challenge,
         Source::Account,
         Source::Missions,
@@ -119,6 +121,7 @@ impl Source {
         Source::Vault,
         Source::Avatar,
         Source::Guild,
+        Source::Matchmaker,
         Source::Village,
     ];
 
@@ -134,6 +137,7 @@ impl Source {
             Source::Vault => "vault",
             Source::Avatar => "avatar",
             Source::Guild => "guild",
+            Source::Matchmaker => "matchmaker",
             Source::Village => "village",
         }
     }
@@ -158,6 +162,17 @@ impl Source {
                 "RotationClaimed",
                 "RotationCancelled",
             ]),
+            // The villages' crowns, the calls that roll them into a season (a draw, a season's close) and the seasons'
+            // clock: not the shields, the leagues reached or the wiring.
+            Source::Matchmaker => Some(&[
+                "CrownsSettled",
+                "CrownsSet",
+                "CrownsHeld",
+                "CrownsReleased",
+                "OpponentDrawn",
+                "SeasonClosed",
+                "SeasonClockSet",
+            ]),
             // The layouts, not the games its engine lays them in (`Built`, `GameOver`: no game of a player's).
             Source::Village => Some(&["LayoutSaved", "LayoutActivated"]),
             _ => None,
@@ -166,6 +181,6 @@ impl Source {
 
     /// A source `@paved/indexer` (TypeScript) does not read: its events are this indexer's only.
     pub fn rust_only(self) -> bool {
-        matches!(self, Source::Guild | Source::Village)
+        matches!(self, Source::Guild | Source::Matchmaker | Source::Village)
     }
 }

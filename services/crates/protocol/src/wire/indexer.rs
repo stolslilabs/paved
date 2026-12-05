@@ -51,7 +51,7 @@ wire! {
         pub head: Option<ApiHead>,
     }
 
-    /// `arena`, `vault`, `avatar`, `guild` and `village` are absent for a deployment without them.
+    /// `arena`, `vault`, `avatar`, `guild`, `matchmaker` and `village` are absent for a deployment without them.
     pub struct HeadContracts {
         pub challenge: String,
         pub account: String,
@@ -66,6 +66,8 @@ wire! {
         pub avatar: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
         pub guild: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub matchmaker: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
         pub village: Option<String>,
     }

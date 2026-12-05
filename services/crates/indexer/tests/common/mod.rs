@@ -45,6 +45,7 @@ fn addresses(scenario: &Value) -> Addresses {
         vault: named("vault", fake::VAULT),
         avatar: named("avatar", fake::AVATAR),
         guild: named("guild", fake::GUILD),
+        matchmaker: named("matchmaker", fake::MATCHMAKER),
         village: named("village", fake::VILLAGE),
     }
 }

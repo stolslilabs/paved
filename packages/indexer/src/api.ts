@@ -83,6 +83,8 @@ export interface HeadAnswer extends Envelope {
     avatar?: string;
     /** The Guild (#1230): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
     guild?: string;
+    /** The Matchmaker (#1230): read by the Rust indexer only (the crowns), so never set here; in the type for the wire's conformance. */
+    matchmaker?: string;
     /** The Village (#1228): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
     village?: string;
   };

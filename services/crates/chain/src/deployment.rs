@@ -4,8 +4,8 @@
 //! Required: Challenge, Account and Missions (#1182; a file from before it names the one `Setup` that held both, read as
 //! both), and Economy (since E3: without it the paid games would be half indexed). Optional: Collection (E5b: without it
 //! the mints are not read), Arena (#643: the attacks), Vault (D-31: the claims of its USDC), Avatar (PLAYER-RENAME: the
-//! names set on chain), Guild (#1195: the guilds), Village (#1189: the layouts). An optional contract the file names with a bad address is refused all
-//! the same.
+//! names set on chain), Guild (#1195: the guilds), Matchmaker (#1230: the crowns a guild asks for), Village (#1189: the
+//! layouts). An optional contract the file names with a bad address is refused all the same.
 
 use std::fmt;
 use std::path::Path;
@@ -27,14 +27,17 @@ pub struct Addresses {
     pub avatar: Option<String>,
     /// The guilds (#1195): read by this indexer only.
     pub guild: Option<String>,
+    /// The crowns a guild's requirements read (#1230): read by this indexer only.
+    pub matchmaker: Option<String>,
     /// The village's layouts (#1189): read by this indexer only.
     pub village: Option<String>,
 }
 
 impl Addresses {
     /// The store's `meta` row `deployment`: the sha256 (hex) of the addresses given, canonical, joined by commas, in the
-    /// order challenge, account, missions, economy, collection, arena, vault, avatar, guild, village (as `deploymentHash` of the
-    /// TypeScript store, which has neither guild nor village, so a database keeps its hash across the port).
+    /// order challenge, account, missions, economy, collection, arena, vault, avatar, guild, matchmaker, village (as
+    /// `deploymentHash` of the TypeScript store, which has none of the last three, so a database keeps its hash across the
+    /// port).
     pub fn hash(&self) -> String {
         use sha2::Digest;
         let required = [&self.challenge, &self.account, &self.missions, &self.economy];
@@ -44,6 +47,7 @@ impl Addresses {
             &self.vault,
             &self.avatar,
             &self.guild,
+            &self.matchmaker,
             &self.village,
         ];
         let joined = required
@@ -124,6 +128,7 @@ pub fn parse_deployment(file: &Value) -> Result<Deployment, DeploymentError> {
         vault: optional("Vault")?,
         avatar: optional("Avatar")?,
         guild: optional("Guild")?,
+        matchmaker: optional("Matchmaker")?,
         village: optional("Village")?,
     };
     Ok(Deployment {
