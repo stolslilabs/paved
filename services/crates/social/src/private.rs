@@ -68,7 +68,7 @@ struct Pair {
     keyed: bool,
 }
 
-/// `?1` the player, `?2` the other, `?3` the conversation.
+/// `?1` the player, `?2` the other, `?3` the conversation, `?4` the time before which messages are no longer kept.
 const PAIR: &str = "SELECT \
     EXISTS (SELECT 1 FROM follows WHERE follower = ?1 AND followed = ?2) \
       AND EXISTS (SELECT 1 FROM follows WHERE follower = ?2 AND followed = ?1), \
@@ -76,7 +76,7 @@ const PAIR: &str = "SELECT \
     coalesce((SELECT declined FROM sides WHERE player = ?1 AND conversation = ?3), 0), \
     coalesce((SELECT accepted FROM sides WHERE player = ?2 AND conversation = ?3), 0), \
     coalesce((SELECT declined FROM sides WHERE player = ?2 AND conversation = ?3), 0), \
-    EXISTS (SELECT 1 FROM envelopes WHERE conversation = ?3 AND author = ?2), \
+    EXISTS (SELECT 1 FROM envelopes WHERE conversation = ?3 AND author = ?2 AND at > ?4), \
     EXISTS (SELECT 1 FROM blocks WHERE blocker = ?1 AND blocked = ?2), \
     EXISTS (SELECT 1 FROM blocks WHERE blocker = ?2 AND blocked = ?1), \
     (SELECT max(at) FROM envelopes WHERE conversation = ?3 AND author = ?1), \
@@ -84,20 +84,22 @@ const PAIR: &str = "SELECT \
     EXISTS (SELECT 1 FROM keys WHERE account = ?2)";
 
 impl Pair {
-    fn read(db: &Connection, me: &str, other: &str, id: &str) -> rusqlite::Result<Pair> {
-        db.prepare_cached(PAIR)?.query_row([me, other, id], |r| {
-            let last: (Option<i64>, Option<i64>) = (r.get(8)?, r.get(9)?);
-            Ok(Pair {
-                related: r.get(0)?,
-                mine: (r.get(1)?, r.get(2)?),
-                theirs: (r.get(3)?, r.get(4)?),
-                they_wrote: r.get(5)?,
-                blocking: r.get(6)?,
-                blocked: r.get(7)?,
-                last: last.0.zip(last.1).map(|(at, counter)| (time(at), counter)),
-                keyed: r.get(10)?,
+    /// The pair at `now`: a request whose messages are no longer kept has lapsed.
+    fn read(db: &Connection, (me, other): (&str, &str), id: &str, now: u64) -> rusqlite::Result<Pair> {
+        db.prepare_cached(PAIR)?
+            .query_row(params![me, other, id, kept_since(now)], |r| {
+                let last: (Option<i64>, Option<i64>) = (r.get(8)?, r.get(9)?);
+                Ok(Pair {
+                    related: r.get(0)?,
+                    mine: (r.get(1)?, r.get(2)?),
+                    theirs: (r.get(3)?, r.get(4)?),
+                    they_wrote: r.get(5)?,
+                    blocking: r.get(6)?,
+                    blocked: r.get(7)?,
+                    last: last.0.zip(last.1).map(|(at, counter)| (time(at), counter)),
+                    keyed: r.get(10)?,
+                })
             })
-        })
     }
 
     /// `privateStanding`.
@@ -207,7 +209,7 @@ impl Social {
                 store.write(|db| {
                     let tx = db.transaction()?;
                     tx.execute("DELETE FROM envelopes WHERE at <= ?1", [kept_since(now)])?;
-                    let pair = Pair::read(&tx, &me, &hex(other), &id)?;
+                    let pair = Pair::read(&tx, (&me, &hex(other)), &id, now)?;
                     if let Some(code) = pair.refusal() {
                         return Ok(Err(Refusal::new(code, "the conversation refuses it")));
                     }
@@ -246,11 +248,11 @@ impl Social {
     /// `player` accepts or declines the other's request in `id` (`answerRequestRefusal`).
     pub async fn answer_private(&self, player: Player, id: &str, accept: bool) -> Result<(), Refusal> {
         let other = other_player(id, player.account)?;
-        let (id, me) = (id.to_owned(), hex(player.account));
+        let (now, id, me) = (self.now(), id.to_owned(), hex(player.account));
         self.db(move |store| {
             store.write(|db| {
                 let tx = db.transaction()?;
-                if Pair::read(&tx, &me, &hex(other), &id)?.standing() != PrivateStanding::Request {
+                if Pair::read(&tx, (&me, &hex(other)), &id, now)?.standing() != PrivateStanding::Request {
                     return Ok(Err(Refusal::new(ErrorCode::NotARequest, "no request waits here")));
                 }
                 side(&tx, &me, &id, accept)?;
@@ -277,7 +279,7 @@ impl Social {
                     let key = (conversation.as_str(), me.as_str());
                     let messages = rows(db, key, before.unwrap_or(i64::MAX), CHAT_PAGE_SIZE + 1, now)?;
                     let last = rows(db, key, i64::MAX, 1, now)?.pop();
-                    Ok((messages, last, Pair::read(db, &me, &hex(other), &conversation)?))
+                    Ok((messages, last, Pair::read(db, (&me, &hex(other)), &conversation, now)?))
                 })
             })
             .await?;

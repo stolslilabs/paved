@@ -308,7 +308,7 @@ fn two_clients_talk_in_private_a_strangers_message_waits_as_a_request_and_no_tex
 fn friends_talk_directly_and_a_block_refuses_either_way() {
     let file = TempFile::new("private-friends");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
-    let (mut alice, bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
+    let (mut alice, mut bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
     let (ka, kb) = (
         KeyPair::labelled("alice", 1).unwrap(),
         KeyPair::labelled("bob", 1).unwrap(),
@@ -332,7 +332,9 @@ fn friends_talk_directly_and_a_block_refuses_either_way() {
     db.execute("INSERT INTO blocks VALUES (?1, ?2, 0)", [&b, &a]).unwrap();
     server.at(START + 2);
     let message = seal(&mut alice, &bob, (&ka, &kb), "hi?", START + 2);
-    assert_eq!(refused(send(&server, &alice, message)).1, ErrorCode::Blocked);
+    assert_eq!(refused(send(&server, &alice, message.clone())).1, ErrorCode::Blocked);
+    let reply = seal(&mut bob, &alice, (&kb, &ka), "hi", START + 2);
+    assert_eq!(refused(send(&server, &bob, reply)).1, ErrorCode::Blocking);
     let theirs = page(&server, &bob, &alice);
     assert_eq!(
         (theirs.write_refusal, theirs.messages.len()),
@@ -342,5 +344,66 @@ fn friends_talk_directly_and_a_block_refuses_either_way() {
     assert_eq!(
         refused(server.request("GET", &other, Some(&alice.token))).1,
         ErrorCode::NotFound
+    );
+    let body = serde_json::to_string(&SealedPost { envelope: message }).unwrap();
+    let elsewhere = refused(server.send("POST", &other, Some(&alice.token), &body));
+    assert_eq!(elsewhere.1, ErrorCode::NotFound, "not alice's conversation");
+}
+
+#[test]
+fn a_request_pages_back_lapses_after_a_year_and_once_accepted_is_open() {
+    let file = TempFile::new("private-requests");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (mut alice, mut bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
+    let (ka, kb) = (
+        KeyPair::labelled("alice", 1).unwrap(),
+        KeyPair::labelled("bob", 1).unwrap(),
+    );
+    assert_eq!((publish(&server, &alice, &ka), publish(&server, &bob, &kb)), (204, 204));
+    let mut sent = Vec::new();
+    for i in 0..51 {
+        server.at(START + 2 * i);
+        let message = seal(&mut alice, &bob, (&ka, &kb), &format!("m{i}"), START + 2 * i);
+        let (status, body) = send(&server, &alice, message);
+        assert_eq!(status, 200, "{body}");
+        sent.push(serde_json::from_str::<ChatRow>(&body).unwrap());
+    }
+
+    // Bob reads the request 50 at a time, oldest first, back to the first message.
+    let theirs = page(&server, &bob, &alice);
+    assert_eq!(theirs.standing, Some(PrivateStanding::Request));
+    assert_eq!(theirs.messages, sent[1..]);
+    assert_eq!(theirs.conversation.last.as_ref(), sent.last());
+    let path = format!("/v1/conversations/{}?before={}", conversation(&bob, &alice), sent[1].id);
+    let (status, body) = server.request("GET", &path, Some(&bob.token));
+    assert_eq!(status, 200, "{body}");
+    let older: ConversationPage = serde_json::from_str(&body).unwrap();
+    assert_eq!((older.messages, older.before), (sent[..1].to_vec(), None));
+    assert_eq!(theirs.before.as_deref(), Some(sent[1].id.as_str()));
+
+    // Unanswered, the request lapses with its messages a year after the last.
+    let later = START + 100 + 365 * 86_400;
+    server.at(later);
+    (alice.token, bob.token) = (
+        server.session(alice.account, alice.key),
+        server.session(bob.account, bob.key),
+    );
+    let theirs = page(&server, &bob, &alice);
+    assert_eq!(
+        (theirs.standing, theirs.messages.len()),
+        (Some(PrivateStanding::None), 0)
+    );
+    assert_eq!(answer(&server, &bob, &alice, true).0, 422, "no request waits");
+
+    let again = seal(&mut alice, &bob, (&ka, &kb), "still there?", later);
+    assert_eq!(send(&server, &alice, again).0, 200);
+    assert!(page(&server, &alice, &bob).awaits_reply);
+    assert_eq!(answer(&server, &bob, &alice, true).0, 204);
+    assert_eq!(page(&server, &bob, &alice).standing, Some(PrivateStanding::Open));
+    assert!(!page(&server, &alice, &bob).awaits_reply, "bob accepted");
+    assert_eq!(
+        answer(&server, &bob, &alice, false).0,
+        422,
+        "accepted, no longer a request"
     );
 }
