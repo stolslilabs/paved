@@ -39,3 +39,25 @@ pub trait PurseLevelPort<TContractState> {
     /// The level of `player`, 1 at 0 XP.
     fn level(self: @TContractState, player: starknet::ContractAddress) -> u16;
 }
+
+/// A credit that asks a level (#1197, C5): an event's tier claimed at a minimum player level, the
+/// level read from the same slot that the credit writes, so the claim makes one call
+/// (`docs/architecture/contracts-v2.md`, section 3: the `Purse` order's minimum level). Its remote
+/// side is `Account`'s `IPurseClaim::credit_at_level`, from a reporter only.
+pub trait PurseClaimPort<TContractState> {
+    /// Credits `player_id` `cobbles` if its level is at least `level`; reverts otherwise
+    /// (`'Purse: level too low'`). Returns the cobbles after it.
+    fn credit_at_level(
+        ref self: TContractState, player_id: felt252, cobbles: u32, level: u16,
+    ) -> u64;
+}
+
+/// The remote side of `PurseClaimPort`.
+#[starknet::interface]
+pub trait IPurseClaim<TContractState> {
+    /// `PurseClaimPort::credit_at_level`, from an allowlisted reporter only (`'Quest: not
+    /// reporter'`): one read and one write of the player's slot.
+    fn credit_at_level(
+        ref self: TContractState, player_id: felt252, cobbles: u32, level: u16,
+    ) -> u64;
+}
