@@ -1,5 +1,5 @@
-//! The key directory (#1234 part 1): a binding is taken when its version rises, or for the same key signed again; anyone
-//! reads every version.
+//! The key directory and the private messages (#1234 parts 1 and 2): a binding is taken when its version rises; two
+//! clients (the `protocol` crate) exchange sealed messages, none kept in clear; each refusal has its code.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -9,11 +9,14 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use common::{START, Server, TempFile, Writer, chain_id, refused};
-use paved_protocol::e2e::KeyPair;
-use paved_protocol::wire::chat::{KeyBinding, KeyBindings};
+use paved_protocol::e2e::{self, Header, KeyPair, Scope, Sealed};
+use paved_protocol::franking::sealed_hash;
+use paved_protocol::wire::chat::{ChatBody, ChatRow, KeyBinding, KeyBindings, SealedEnvelope, SealedPost};
 use paved_protocol::wire::social::ErrorCode;
-use paved_protocol::{MessagingKey, TypedMessage, U256};
+use paved_protocol::{Felt, Message, MessagingKey, TypedMessage, U256};
 
 fn now(server: &Server) -> u64 {
     server.clock.load(Ordering::SeqCst)
@@ -45,6 +48,70 @@ fn publish(server: &Server, writer: &Writer, key: &KeyPair) -> u16 {
             &binding(writer, key, now(server)),
         )
         .0
+}
+
+fn conversation(a: &Writer, b: &Writer) -> String {
+    let [x, y] = [e2e::player_key(a.account), e2e::player_key(b.account)];
+    if x < y {
+        format!("dm:{x}:{y}")
+    } else {
+        format!("dm:{y}:{x}")
+    }
+}
+
+/// What a client sends: `text` sealed by `from` to `to` (their keys `mine` and `theirs`) at `at`, the counter risen.
+fn seal(from: &mut Writer, to: &Writer, (mine, theirs): (&KeyPair, &KeyPair), text: &str, at: u64) -> SealedEnvelope {
+    from.counter += 1;
+    let id = conversation(from, to);
+    let header = header(
+        &id,
+        from.account,
+        mine.public().version,
+        theirs.public().version,
+        at,
+        from.counter,
+    );
+    let key = e2e::conversation_key(&id, from.account, mine, &theirs.public()).unwrap();
+    let sealed = e2e::seal(&key, &header, text, &mut |out: &mut [u8]| out.fill(9)).unwrap();
+    let message = Message {
+        conversation: id,
+        sender: from.account,
+        epoch: 0,
+        sender_version: mine.public().version.into(),
+        reader_version: theirs.public().version.into(),
+        at,
+        counter: from.counter,
+        sealed: sealed_hash(&sealed.nonce, &sealed.ciphertext),
+        commitment: U256::from_be_bytes(&sealed.commitment),
+    };
+    let signature = from.sign(message.message_hash(chain_id(), from.account));
+    let (nonce, ciphertext) = (STANDARD.encode(sealed.nonce), STANDARD.encode(&sealed.ciphertext));
+    SealedEnvelope {
+        message,
+        reply_to: None,
+        nonce,
+        ciphertext,
+        signature,
+    }
+}
+
+fn header(id: &str, sender: Felt, mine: u64, theirs: u64, at: u64, counter: u128) -> Header {
+    let versions = e2e::private_versions(id, sender, mine, theirs).unwrap();
+    let counter = counter as u64;
+    Header {
+        conversation: id.into(),
+        sender,
+        scope: Scope::Private { versions },
+        at,
+        counter,
+        reply_to: None,
+    }
+}
+
+fn send(server: &Server, from: &Writer, envelope: SealedEnvelope) -> (u16, String) {
+    let path = format!("/v1/conversations/{}", envelope.message.conversation);
+    let body = serde_json::to_string(&SealedPost { envelope }).unwrap();
+    server.send("POST", &path, Some(&from.token), &body)
 }
 
 #[test]
@@ -102,4 +169,112 @@ fn the_directory_takes_a_rising_version_or_the_same_key_signed_again() {
     );
     let (_, body) = server.request("GET", &format!("/v1/keys/{:#x}", bob.account), None);
     assert!(serde_json::from_str::<KeyBindings>(&body).unwrap().bindings.is_empty());
+}
+
+#[test]
+fn two_clients_exchange_sealed_messages_no_text_is_kept_and_each_refusal_has_its_code() {
+    let file = TempFile::new("private");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (mut alice, mut bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
+    let (ka, kb) = (
+        KeyPair::labelled("alice", 1).unwrap(),
+        KeyPair::labelled("bob", 1).unwrap(),
+    );
+    assert_eq!(publish(&server, &alice, &ka), 204);
+    let first = seal(&mut alice, &bob, (&ka, &kb), "hello bob", START);
+    assert_eq!(refused(send(&server, &alice, first)).1, ErrorCode::NoKey);
+    assert_eq!(publish(&server, &bob, &kb), 204);
+    let first = seal(&mut alice, &bob, (&ka, &kb), "hello bob", START);
+    let (status, body) = send(&server, &alice, first.clone());
+    assert_eq!(status, 200, "{body}");
+    let row: ChatRow = serde_json::from_str(&body).unwrap();
+
+    // Bob opens what the service kept, with his key and Alice's from the directory.
+    let Some(ChatBody::Sealed { envelope }) = &row.body else {
+        panic!("sealed")
+    };
+    let m = &envelope.message;
+    let key = e2e::conversation_key(&m.conversation, bob.account, &kb, &ka.public()).unwrap();
+    let sealed = Sealed {
+        nonce: STANDARD.decode(&envelope.nonce).unwrap().try_into().unwrap(),
+        ciphertext: STANDARD.decode(&envelope.ciphertext).unwrap(),
+        commitment: m.commitment.to_be_bytes(),
+    };
+    let header = header(&m.conversation, m.sender, 1, 1, m.at, m.counter);
+    assert_eq!(
+        e2e::open(&key, &header, &sealed).unwrap().text,
+        "hello bob",
+        "bob opens it"
+    );
+
+    // The refusals, each with its code.
+    let mut refusal = |change: &dyn Fn(&mut SealedEnvelope), at: u64| {
+        let mut envelope = seal(&mut alice, &bob, (&ka, &kb), "again", at);
+        change(&mut envelope);
+        refused(send(&server, &alice, envelope))
+    };
+    assert_eq!(refusal(&|_| {}, START), (429, ErrorCode::TooFast));
+    server.at(START + 2);
+    assert_eq!(
+        refusal(&|e| e.ciphertext = STANDARD.encode([0; 1039]), START + 2).1,
+        ErrorCode::Invalid,
+        "a size"
+    );
+    assert_eq!(
+        refusal(&|_| {}, START + 2 - 301).1,
+        ErrorCode::Invalid,
+        "a time outside the window"
+    );
+    assert_eq!(
+        refusal(&|e| e.signature = bob.sign(Felt::ONE), START + 2).1,
+        ErrorCode::BadSignature
+    );
+    assert_eq!(
+        refused(send(&server, &alice, first)).1,
+        ErrorCode::Invalid,
+        "a stale counter"
+    );
+
+    let reply = seal(&mut bob, &alice, (&kb, &ka), "fine", START + 2);
+    assert_eq!(send(&server, &bob, reply).0, 200);
+    let next = seal(&mut alice, &bob, (&ka, &kb), "thanks", START + 2);
+    assert_eq!(send(&server, &alice, next).0, 200);
+
+    let mut kept = Vec::new();
+    for suffix in ["", "-wal"] {
+        kept.extend(std::fs::read(format!("{}{suffix}", file.0.display())).unwrap_or_default());
+    }
+    for text in ["hello bob", "fine", "thanks"] {
+        assert!(
+            !kept.windows(text.len()).any(|w| w == text.as_bytes()),
+            "{text} kept in clear"
+        );
+    }
+}
+
+#[test]
+fn a_block_refuses_either_way_and_a_conversation_is_its_two_players() {
+    let file = TempFile::new("private-blocks");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (mut alice, mut bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
+    let (ka, kb) = (
+        KeyPair::labelled("alice", 1).unwrap(),
+        KeyPair::labelled("bob", 1).unwrap(),
+    );
+    assert_eq!((publish(&server, &alice, &ka), publish(&server, &bob, &kb)), (204, 204));
+    let message = seal(&mut alice, &bob, (&ka, &kb), "hi", START);
+    assert_eq!(send(&server, &alice, message.clone()).0, 200);
+    let other = format!("/v1/conversations/dm:0x1:{}", e2e::player_key(bob.account));
+    let body = serde_json::to_string(&SealedPost { envelope: message }).unwrap();
+    let elsewhere = refused(server.send("POST", &other, Some(&alice.token), &body));
+    assert_eq!(elsewhere.1, ErrorCode::NotFound, "not alice's conversation");
+
+    let (a, b) = (format!("0x{:064x}", alice.account), format!("0x{:064x}", bob.account));
+    let db = rusqlite::Connection::open(&file.0).unwrap();
+    db.execute("INSERT INTO blocks VALUES (?1, ?2, 0)", [&b, &a]).unwrap();
+    server.at(START + 2);
+    let message = seal(&mut alice, &bob, (&ka, &kb), "hi?", START + 2);
+    assert_eq!(refused(send(&server, &alice, message)).1, ErrorCode::Blocked);
+    let reply = seal(&mut bob, &alice, (&kb, &ka), "hi", START + 2);
+    assert_eq!(refused(send(&server, &bob, reply)).1, ErrorCode::Blocking);
 }
