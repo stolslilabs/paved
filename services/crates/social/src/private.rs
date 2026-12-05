@@ -1,9 +1,10 @@
 //! The private conversations' messages (#1234 part 2; game-core's `chat.ts`, `messaging-encryption.md` 5 and 7): a
-//! sealed envelope the service cannot read, checked for its form (a private conversation of the session's account, a
-//! 24-byte nonce and a 1,040-byte ciphertext that give the signed `sealed`, a time within 5 minutes, the counter above
-//! the sender's last there, the two key versions the directory's), then the sender's signature over `Message`, then
-//! game-core's rules in their order (a block either way, a reader with no key, the interval). The requests, the page and
-//! the retention are part 3; the overview, the read marks and the socket's events a later part.
+//! sealed envelope the service cannot read. The checks, in this order (the first that fails is the answer): the form (a
+//! private conversation of the session's account, a 24-byte nonce and a 1,040-byte ciphertext that give the signed
+//! `sealed`, a time within 5 minutes, a counter and key versions from 1), the sender's signature over `Message`, then
+//! game-core's rules in their order (a block either way, a reader with no key), the two key versions the directory's,
+//! the interval, the counter above the sender's last there, and a reply's target. The requests, the page and the
+//! retention are part 3; the overview, the read marks and the socket's events a later part.
 
 use axum::extract::{Path, State};
 use axum::response::Response;

@@ -230,7 +230,7 @@ fn two_clients_exchange_sealed_messages_no_text_is_kept_and_each_refusal_has_its
         ErrorCode::BadSignature
     );
     assert_eq!(
-        refused(send(&server, &alice, first)).1,
+        refused(send(&server, &alice, first.clone())).1,
         ErrorCode::Invalid,
         "a stale counter"
     );
@@ -239,6 +239,23 @@ fn two_clients_exchange_sealed_messages_no_text_is_kept_and_each_refusal_has_its
     assert_eq!(send(&server, &bob, reply).0, 200);
     let next = seal(&mut alice, &bob, (&ka, &kb), "thanks", START + 2);
     assert_eq!(send(&server, &alice, next).0, 200);
+
+    // The order of the checks: the interval answers before the counter, the signature before both.
+    let replay = |envelope: &SealedEnvelope| refused(send(&server, &alice, envelope.clone()));
+    assert_eq!(
+        replay(&first),
+        (429, ErrorCode::TooFast),
+        "a replay within the interval"
+    );
+    server.at(START + 4);
+    let mut forged = first.clone();
+    forged.signature = bob.sign(Felt::ONE);
+    assert_eq!(
+        replay(&forged).1,
+        ErrorCode::BadSignature,
+        "a stale counter badly signed"
+    );
+    assert_eq!(replay(&first).1, ErrorCode::Invalid, "a stale counter");
 
     let mut kept = Vec::new();
     for suffix in ["", "-wal"] {

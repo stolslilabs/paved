@@ -211,11 +211,12 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   added, 4.2), which replaces that version's signature; a version never goes back. `GET /v1/keys/{address}` serves every
   version, oldest first, each with when the service took it (a re-signing anew), to anyone (none for an account that published none).
   Private messages (part 2, `messaging-encryption.md` 5 and 7): `POST /v1/conversations/dm:<a>:<b>` takes a
-  `SealedPost` from one of its two players (any other is `not-found`): a 24-byte nonce and a 1,040-byte ciphertext that
-  give the signed `sealed`, a time within 5 minutes, the counter above the sender's last there and the two key versions
-  the directory's (else `invalid`), the sender's signature over `Message` (`bad-signature`), then a block either way
-  (`blocking`, `blocked`), a reader with no key (`no-key`) and 2 seconds since the sender's last message (`too-fast`).
-  The envelope is kept as signed, never a text.
+  `SealedPost` from one of its two players (any other is `not-found`). The checks, in this order (the first that fails is
+  the answer): the form (a 24-byte nonce and a 1,040-byte ciphertext that give the signed `sealed`, a time within 5
+  minutes, a counter and key versions from 1; else `invalid`), the sender's signature over `Message` (`bad-signature`),
+  a block either way (`blocking`, `blocked`), a reader with no key (`no-key`), the two key versions the directory's
+  (`invalid`), 2 seconds since the sender's last message there (`too-fast`), the counter above the sender's last there
+  (`invalid`), and a reply's target in the conversation (`not-found`). The envelope is kept as signed, never a text.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
