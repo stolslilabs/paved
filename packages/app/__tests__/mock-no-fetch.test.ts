@@ -314,6 +314,10 @@ describe("the app's sources on the mock (#927)", () => {
     const dm = privateConversation(account.address, "0x7e3a0001");
     const stop = APP_SOURCES.social!.chat!.subscribe(account.address, dm, () => undefined);
     expect(typeof stop).toBe("function");
+    // The home's keyless badge (#1221): its subscription answered at once too.
+    const stopBadge = APP_SOURCES.social!.chat!.subscribeBadge(account.address, () => undefined);
+    expect(typeof stopBadge).toBe("function");
+    stopBadge();
     await APP_SOURCES.social!.chat!.send(account.address, dm, "hello");
     expect((await APP_SOURCES.social!.chat!.conversation(account.address, dm))!.messages.map((m) => m.text)).toEqual(["hello"]);
     stop();

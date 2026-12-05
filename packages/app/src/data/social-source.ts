@@ -490,6 +490,13 @@ export class ChatRefusedError extends Error {
 export interface ChatSource {
   overview(player: string): Promise<ChatOverview>;
   /**
+   * The overview's badge alone, read with no key (#1221): what the home's Social button shows, so that the home never loads the
+   * encryption. A service counts it from what it stores; the mock, from what its envelopes leave in clear.
+   */
+  badge(player: string): Promise<number>;
+  /** Hears when `player`'s badge may have changed (the community's lines, a write on the device), with no key as `badge`. */
+  subscribeBadge(player: string, listener: () => void): () => void;
+  /**
    * A page of a conversation (`before`: an older page's cursor; null, the latest), or null when the player may not read it (a
    * guild's they are not in, a private one not theirs, an ID that names none).
    */

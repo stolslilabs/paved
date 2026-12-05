@@ -78,8 +78,8 @@ import type { GuildPeople, GuildWorld, StoredGuild, StoredLogEntry } from "./gui
 // wrapped for each member; a new epoch starts as soon as its members change (a joining, a kick, a leave) or one changes key,
 // so that a departed member cannot open what follows, and a joiner reads from their joining on. A report reveals the reported
 // message and the 5 before it, each commitment checked as a moderator will. The encryption's code is a chunk of its own with
-// its WebAssembly, loaded by the ledger before the chat's first read or write (`chatReady`): after the first paint, never in the
-// first load of `/` (the home's chat badge reads the chat, so the home loads it then).
+// its WebAssembly, loaded by the ledger before the chat's first read or write (`chatReady`). The home's chat badge needs no key
+// (`badgeOf`): it counts from what the envelopes leave in clear, so the home never loads it.
 
 /** A community player answers a private message this long after it at the earliest, and up to 5 seconds later. */
 export const MOCK_REPLY_MIN_S = 3;
@@ -797,24 +797,46 @@ export function settleChat(chat: AnyStoredChat, w: ChatWorld, player: string | n
     chat.version === 1 ? upgradeChat(chat, w) : chat.version === 2 ? resealChat(chat, w) : chat.version === 3 ? rewrapEpochs(chat, w) : structuredClone(chat);
   if (player !== null && ensureKey(next, w, player)) changed = true;
   if (settleEpochs(next, w)) changed = true;
-  for (const id of Object.keys(next.messages)) {
-    const due = replyDue(next, w, id);
+  if (addDue(next, w, (id, m) => sealedBy(next, w, id, m))) changed = true;
+  return { chat: next, changed };
+}
+
+/**
+ * Adds to `chat` what the community has due at `w.now` (the answers in private, the strangers' requests), each message as
+ * `store` keeps it; whether anything was due. Replaces the lists and entries it changes, never edits them in place.
+ */
+function addDue(chat: StoredChat, w: ChatWorld, store: (id: ConversationId, m: StoredChatMessage) => StoredChatMessage): boolean {
+  let changed = false;
+  for (const id of Object.keys(chat.messages)) {
+    const due = replyDue(chat, w, id);
     if (!due || due.message.at > w.now) continue;
-    next.messages[id] = [...next.messages[id]!, sealedBy(next, w, id, due.message)];
-    next.sides[sideKey(id, due.member)] = { accepted: true, declined: false };
+    chat.messages[id] = [...chat.messages[id]!, store(id, due.message)];
+    chat.sides[sideKey(id, due.member)] = { accepted: true, declined: false };
     changed = true;
   }
-  for (const p of Object.keys(next.players)) {
-    const seen = next.players[p]!;
+  for (const p of Object.keys(chat.players)) {
+    const seen = chat.players[p]!;
     if (!seen.firstVisit || seen.requested || seen.firstVisit + MOCK_REQUEST_S > w.now) continue;
-    const due = requestDue(next, w, p);
-    seen.requested = true;
+    const due = requestDue(chat, w, p);
+    chat.players[p] = { ...seen, requested: true };
     changed = true;
     if (!due) continue;
-    next.messages[due.id] = [...(next.messages[due.id] ?? []), sealedBy(next, w, due.id, due.message)];
-    next.sides[sideKey(due.id, due.member)] = { accepted: true, declined: false };
+    chat.messages[due.id] = [...(chat.messages[due.id] ?? []), store(due.id, due.message)];
+    chat.sides[sideKey(due.id, due.member)] = { accepted: true, declined: false };
   }
-  return { chat: next, changed };
+  return changed;
+}
+
+/**
+ * The stored chat of any version at `w.now`, with what is due added in clear, for the keyless reads (`badgeOf`, `nextDue`):
+ * nothing sealed, nothing stored, no key made. Only what an envelope leaves in clear is read of it (its author, time and
+ * deletion), so a chat of an older version serves as it is.
+ */
+export function dueInClear(stored: AnyStoredChat, w: ChatWorld): StoredChat {
+  const chat = stored as StoredChat;
+  const next: StoredChat = { ...chat, messages: { ...chat.messages }, sides: { ...chat.sides }, players: { ...chat.players } };
+  addDue(next, w, (_, m) => m);
+  return next;
 }
 
 /**
@@ -991,6 +1013,36 @@ export function overviewOf(chat: StoredChat, w: ChatWorld, player: string): Chat
   requests.sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0));
   const guildUnread = guild ? (listed.find((s) => s.kind === "guild")?.unread ?? 0) : 0;
   return { conversations, requests, badge: chatBadge({ guild: guildUnread, private: privateUnread, requests: requests.length }), noticeSeen: chat.players[key(player)]?.noticeSeen === true };
+}
+
+/**
+ * The Chat tab's badge of `player`, as `overviewOf` counts it, with no key (#1221): the home's Social button reads it, and the
+ * encryption is never loaded for it. An unread message is told by what its envelope leaves in clear (its author, its time, its
+ * deletion), so the count is the overview's: a message the player's keys do not open counts there too. `chat`: `dueInClear`'s.
+ */
+export function badgeOf(chat: StoredChat, w: ChatWorld, player: string): number {
+  const guild = guildOfKey(w.guilds, player);
+  /** What `player` sees of a conversation, without opening it: whether it shows a line, and how many are unread. */
+  const count = (id: ConversationId, c: Conversation) => {
+    const since = c.kind === "guild" ? (guild?.members.find((m) => m.address === key(player))?.joinedAt ?? Infinity) : -Infinity;
+    const lines = linesOf(chat, w, id, c).filter((l) => (l.event !== null || l.at >= since) && shows(chat, w, c.kind, player, l));
+    const messages = lines.filter((l) => l.event === null).map((l) => ({ at: l.at, author: l.author, deleted: l.deleted }));
+    return { shown: lines.length > 0, unread: unreadMessages(messages, player, readAtOf(chat, id, player, c.kind === "guild" ? guild : null)) };
+  };
+  const guildUnread = guild ? count(guildConversation(guild.id), { kind: "guild", guild: guild.id }).unread : 0;
+  const privateUnread: number[] = [];
+  let requests = 0;
+  for (const id of Object.keys(chat.messages)) {
+    const r = readable(w, id, player);
+    if (r?.c.kind !== "private" || r.other === null || isBlocking(w.graph, player, r.other)) continue;
+    const standing = privateStanding(pairOf(chat, w, id, player, r.other));
+    if (standing !== "open" && standing !== "request") continue;
+    const { shown, unread } = count(id, r.c);
+    if (!shown) continue;
+    if (standing === "request") requests++;
+    else privateUnread.push(unread);
+  }
+  return chatBadge({ guild: guildUnread, private: privateUnread, requests });
 }
 
 /** A conversation's cursor: a message's time and ID. */

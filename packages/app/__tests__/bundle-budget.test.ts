@@ -116,7 +116,7 @@ describe("a page without exactly one chunk", () => {
     expect(measureDist(dist({}), "home").largestRoute.raw).toBe(1);
   });
 
-  it("fails when the encryption's chunk is missing, has no WebAssembly, or is in the first load of / (#1221)", () => {
+  it("fails when the encryption's chunk is missing, has no WebAssembly, is in the first load of / or is imported statically (#1221)", () => {
     const d = dist({});
     writeFileSync(join(d, "assets/index-AAAAAAAA.js"), pageNames().map((n) => `import("./${n}-PPPPPPPP.js");`).join(""));
     expect(() => measureDist(d, "home")).toThrow(/encryption "protocol" must have exactly one chunk.*found 0/);
@@ -127,6 +127,8 @@ describe("a page without exactly one chunk", () => {
     writeFileSync(join(f, "assets/home-PPPPPPPP.js"), 'import"./protocol-EEEEEEEE.js";');
     writeFileSync(join(f, "assets/board-PPPPPPPP.js"), 'import("./protocol-EEEEEEEE.js");');
     expect(() => measureDist(f, "home")).toThrow(/protocol-EEEEEEEE\.js is in the first load of \//);
+    const g = dist({ "chat-GGGGGGGG.js": 'import{s}from"./protocol-EEEEEEEE.js";' });
+    expect(() => measureDist(g, "home")).toThrow(/protocol-EEEEEEEE\.js is imported statically by chat-GGGGGGGG\.js/);
   });
 });
 
