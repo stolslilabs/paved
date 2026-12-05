@@ -195,7 +195,7 @@ impl Store {
 impl Social {
     /// Whether `signature` over `hash` is the player's: checked with the key their session keeps, or, for an account
     /// that tells no key (0), by its contract.
-    async fn signed_by(&self, player: &Player, hash: Felt, signature: Signature) -> Result<(), Refusal> {
+    pub(crate) async fn signed_by(&self, player: &Player, hash: Felt, signature: Signature) -> Result<(), Refusal> {
         let valid = if player.public_key == Felt::ZERO {
             let accounts = &self.inner.login.accounts;
             let answer = accounts.is_valid_signature(player.account, hash, signature).await;
