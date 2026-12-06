@@ -320,16 +320,13 @@ live at the served block, its settings in force, its members by rank; 404 otherw
 100 events, oldest first, read from the `events` table: no table of its own) and `GET /v1/players/{id}/guild` (the
 membership and rank at the served head, which the social service authorises a write against). Part 1b-c
 compares them on a devnet against `Guild.guild` and `Guild.membership` (`packages/indexer/test/devnet/guild.test.ts`).
-Part 2 serves the lists (`guild_lists.rs`, by game-core's rules in `social/guild.ts`, at most 30 guilds each): `GET /v1/guilds`
-(the search: `q` by a word's start whatever the case, or by tag; an empty `q` lists the guilds by the ranking's order; the
-filters `join_type`, `meets` (a player whose level and crowns meet the requirements), `min_members`, `max_members`),
-`GET /v1/guilds/suggestions?player=` (the guilds the player may apply to, the most active first), `GET /v1/guilds/ranking`
-and `GET /v1/guilds/{id}/place` (past the 30 too). A guild's score is the sum of its members' `league(member).crowns` at
-the served time; its activity, its Guild events of the last 7 days. A query by name reads its candidates from an index kept
-at write time, `guild_words` (one row per word start of the name, from there to its end, lowercased; a prefix range on
-its key, rewound by block), then only those guilds; a tag reads its one guild; an empty query and the other lists read
-every live guild, which the ranking's order needs. The search's latency on 100,000 guilds is not measured in this part.
-Part 2c compares them on a devnet.
+Part 2 serves the search (`guild_lists.rs`, by game-core's rules in `social/guild.ts`, at most 30 guilds): `GET /v1/guilds`
+with `q` by a word's start whatever the case, or by tag (an empty `q` lists the guilds by score), then the filters
+`join_type`, `meets` (a player whose level and crowns meet the requirements), `min_members`, `max_members`. A query by
+name reads its candidates from an index kept at write time, `guild_words` (one row per word start of the name, from there
+to its end, lowercased; a prefix range on its key, rewound by block), then only those guilds; a tag reads its one guild.
+A guild's score is the sum of its members' `league(member).crowns` at the served time. The search's latency on 100,000
+guilds is not measured in this part. Part 2b serves the suggestions and the rankings; part 2c compares them on a devnet.
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.

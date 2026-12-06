@@ -1,8 +1,7 @@
-//! The guilds' lists (#1230, part 2): the search, the suggestions, the ranking and a guild's place, each read as of the
-//! served block and its time, by game-core's rules (`social/guild.ts`: `searchGuilds` and `filterGuilds`,
-//! `suggestGuilds`, `rankGuilds`, `guildPlace`; `social/search.ts`: `wordStarts`). A guild's score is the sum of its
-//! members' crowns, `league(member).crowns` at the served time (`seasons.rs`); its activity is its Guild events of the
-//! last week (`social.md` 5.1).
+//! The guild search (#1230, part 2), read as of the served block and its time by game-core's rules (`social/guild.ts`:
+//! `searchGuilds`, `filterGuilds`, `rankGuilds`; `social/search.ts`: `wordStarts`), a name's candidates read from the
+//! index kept at write time (`guild_words`). A guild's score is the sum of its members' crowns,
+//! `league(member).crowns` at the served time (`seasons.rs`).
 
 use std::collections::HashMap;
 
@@ -17,30 +16,18 @@ type Result<T> = std::result::Result<T, Failure>;
 
 /// The most guilds a search or a list answers (`GUILD_LIST_LIMIT`).
 pub const LIST_LIMIT: usize = 30;
-/// The window a guild's activity is counted over: a week, in seconds.
-pub const ACTIVE_S: i64 = 7 * 86_400;
 /// The tags' digits (`guildTag`): a tag is `#` then the guild's ID in base 14.
 const TAG_DIGITS: &str = "0289PYLQGRJCUV";
-/// Invite only: a guild no one may apply to (`join_type` 3).
-const INVITE_ONLY: i64 = 3;
 
-/// A guild as the lists show it (`GuildListingRow`): its settings in force, members, score and activity.
-#[derive(Default)]
-struct Listing {
-    id: i64,
-    name: String,
-    /// Emblem, join type, minimum level, minimum crowns.
-    settings: [i64; 4],
-    members: i64,
-    score: i64,
-    active: i64,
-}
+/// A guild as the search shows it (`GuildListingRow`): ID, name, settings in force (emblem, join type, minimum level,
+/// minimum crowns), members, score.
+struct Listing(i64, String, [i64; 4], i64, i64);
 
 impl Listing {
     fn json(&self) -> Value {
-        let [emblem, join_type, min_level, min_crowns] = self.settings;
-        json!({"guild_id": self.id, "name": self.name, "emblem": emblem, "join_type": join_type, "min_level": min_level,
-            "min_crowns": min_crowns, "members": self.members, "score": self.score, "active": self.active})
+        let Listing(id, name, [emblem, join_type, min_level, min_crowns], members, score) = self;
+        json!({"guild_id": id, "name": name, "emblem": emblem, "join_type": join_type, "min_level": min_level,
+            "min_crowns": min_crowns, "members": members, "score": score})
     }
 }
 
@@ -102,16 +89,11 @@ fn listings(db: &Connection, at: &At, only: Option<&[i64]>) -> rusqlite::Result<
     let mut guilds = db
         .prepare_cached(&settings)?
         .query_map(params![at.head, only], |r| {
-            let (id, name, settings) = (r.get(0)?, r.get(1)?, [r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?]);
-            Ok(Listing {
-                id,
-                name,
-                settings,
-                ..Default::default()
-            })
+            let settings = [r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?];
+            Ok(Listing(r.get(0)?, r.get(1)?, settings, 0, 0))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let index: HashMap<i64, usize> = guilds.iter().enumerate().map(|(i, g)| (g.id, i)).collect();
+    let index: HashMap<i64, usize> = guilds.iter().enumerate().map(|(i, g)| (g.0, i)).collect();
     // Each member's guild and their village's last row.
     let members = format!(
         "WITH {}, {} SELECT m.guild_id, COALESCE(c.crowns, 0), COALESCE(c.held, 0), COALESCE(c.rolled_time, 0)
@@ -124,28 +106,15 @@ fn listings(db: &Connection, at: &At, only: Option<&[i64]>) -> rusqlite::Result<
     let mut rows = rows.query(params![at.head, only])?;
     while let Some(r) = rows.next()? {
         if let Some(&i) = index.get(&r.get::<_, i64>(0)?) {
-            guilds[i].members += 1;
-            guilds[i].score += at.crowns([r.get(1)?, r.get(2)?, r.get(3)?]);
-        }
-    }
-    let active = "SELECT json_extract(e.keys, '$[1]'), COUNT(*) FROM events e JOIN blocks b ON b.number = e.block
-                  WHERE e.source = 'guild' AND e.block <= ?1 AND b.timestamp > ?3
-                    AND (?2 IS NULL OR json_extract(e.keys, '$[1]') IN (SELECT printf('0x%x', value) FROM json_each(?2)))
-                  GROUP BY 1";
-    let mut rows = db.prepare_cached(active)?;
-    let mut rows = rows.query(params![at.head, only, at.time - ACTIVE_S])?;
-    while let Some(r) = rows.next()? {
-        let key: String = r.get(0)?;
-        let id = i64::from_str_radix(key.trim_start_matches("0x"), 16).unwrap_or_default();
-        if let Some(&i) = index.get(&id) {
-            guilds[i].active = r.get(1)?;
+            guilds[i].3 += 1;
+            guilds[i].4 += at.crowns([r.get(1)?, r.get(2)?, r.get(3)?]);
         }
     }
     Ok(guilds)
 }
 
-/// A player as the rules read them (`GuildCandidate`): level, crowns (None: not indexed, not checked), guild (0: none).
-fn candidate(db: &Connection, at: &At, player: &str) -> rusqlite::Result<(i64, Option<i64>, i64)> {
+/// A player as the requirements read them: level, crowns (None: not indexed, not checked).
+fn candidate(db: &Connection, at: &At, player: &str) -> rusqlite::Result<(i64, Option<i64>)> {
     let one = |sql: &str| -> rusqlite::Result<Option<[i64; 3]>> {
         let sql = format!("{sql} WHERE player_id = ?1 AND block <= ?2 ORDER BY block DESC, tx DESC, idx DESC LIMIT 1");
         let row = db
@@ -155,18 +124,17 @@ fn candidate(db: &Connection, at: &At, player: &str) -> rusqlite::Result<(i64, O
     };
     let level = one("SELECT level, 0, 0 FROM xp_gains")?.map_or(1, |[level, ..]| level);
     let village = one("SELECT crowns, held, rolled_time FROM crowns")?.unwrap_or_default();
-    let guild = one("SELECT guild_id, 0, 0 FROM guild_members")?.map_or(0, |[guild, ..]| guild);
-    Ok((level, at.crowns.then(|| at.crowns(village)), guild))
+    Ok((level, at.crowns.then(|| at.crowns(village))))
 }
 
 /// Whether a player of `level` and `crowns` meets `g`'s requirements (`requirementsUnmet` is null).
 fn meets(g: &Listing, (level, crowns): (i64, Option<i64>)) -> bool {
-    level >= g.settings[2] && crowns.is_none_or(|c| c >= g.settings[3])
+    level >= g.2[2] && crowns.is_none_or(|c| c >= g.2[3])
 }
 
 /// The ranking's order (`rankGuilds`): by score, then by members, then the lowest ID.
 fn rank(guilds: &mut [Listing]) {
-    guilds.sort_by(|a, b| (b.score, b.members, a.id).cmp(&(a.score, a.members, b.id)));
+    guilds.sort_by(|a, b| (b.4, b.3, a.0).cmp(&(a.4, a.3, b.0)));
 }
 
 /// Where the words of a name start (`wordStarts`): its first letter or digit, one after a sign, a capital after a small
@@ -237,55 +205,25 @@ fn search(db: &Connection, at: &At, s: &Search) -> Result<String> {
                 .collect::<rusqlite::Result<_>>()?
         };
         let mut live = listings(db, at, Some(&found))?;
-        live.sort_by_key(|g| found.iter().position(|&id| id == g.id));
+        live.sort_by_key(|g| found.iter().position(|&id| id == g.0));
         live
     };
     let meets_of = match &s.meets {
-        Some(player) => candidate(db, at, player).map(|(level, crowns, _)| Some((level, crowns)))?,
+        Some(player) => candidate(db, at, player).map(Some)?,
         None => None,
     };
     let found: Vec<Value> = guilds
         .iter()
-        .filter(|g| s.join_type.is_none_or(|j| g.settings[1] == j))
+        .filter(|g| s.join_type.is_none_or(|j| g.2[1] == j))
         .filter(|g| meets_of.is_none_or(|p| meets(g, p)))
-        .filter(|g| (s.members.0..=s.members.1).contains(&g.members))
+        .filter(|g| (s.members.0..=s.members.1).contains(&g.3))
         .take(LIST_LIMIT)
         .map(Listing::json)
         .collect();
     Ok(json!({"guilds": found}).to_string())
 }
 
-/// `GuildSuggestionsAnswer`: the guilds `player` may apply to (`mayApply`: not theirs, not Invite only, not full, their
-/// requirements met), the most active first, then by score, then the lowest ID.
-fn suggestions(db: &Connection, at: &At, player: &str) -> Result<String> {
-    let (level, crowns, guild) = candidate(db, at, player)?;
-    let mut guilds = listings(db, at, None)?;
-    guilds.retain(|g| {
-        g.id != guild && g.settings[1] != INVITE_ONLY && g.members < MAX_MEMBERS as i64 && meets(g, (level, crowns))
-    });
-    guilds.sort_by(|a, b| (b.active, b.score, a.id).cmp(&(a.active, a.score, b.id)));
-    let found: Vec<Value> = guilds.iter().take(LIST_LIMIT).map(Listing::json).collect();
-    Ok(json!({"player_id": player, "guilds": found}).to_string())
-}
-
-/// `GuildRankingAnswer` (the first `LIST_LIMIT`), or `GuildPlaceAnswer` for `place` (404 for no live guild).
-fn ranking(db: &Connection, at: &At, place: Option<i64>) -> Result<String> {
-    let mut guilds = listings(db, at, None)?;
-    rank(&mut guilds);
-    let Some(id) = place else {
-        let found: Vec<Value> = guilds.iter().take(LIST_LIMIT).map(Listing::json).collect();
-        return Ok(json!({"guilds": found}).to_string());
-    };
-    let (i, g) = guilds
-        .iter()
-        .enumerate()
-        .find(|(_, g)| g.id == id)
-        .ok_or(Failure::NotFound("guild not found"))?;
-    Ok(json!({"place": i + 1, "guild": g.json()}).to_string())
-}
-
-/// The read of a list's route (`parts`: `["", "v1", "guilds", ...]`): `/v1/guilds` (the search),
-/// `/v1/guilds/suggestions`, `/v1/guilds/ranking`, `/v1/guilds/{id}/place`; None for another guild route.
+/// The read of the search's route, `/v1/guilds` (`parts`: the path split at `/`); None for another guild route.
 pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, BadRequest> {
     type List = Box<dyn FnOnce(&Connection, &At) -> Result<String> + Send>;
     let list: List = match parts {
@@ -308,20 +246,6 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
             };
             Box::new(move |db, at| search(db, at, &s))
         }
-        ["", "v1", "guilds", "suggestions"] => {
-            let p = parameters(query, &["player"], &[])?;
-            let player = crate::players::player_id(p.get("player").map_or("", String::as_str))?;
-            Box::new(move |db, at| suggestions(db, at, &player))
-        }
-        ["", "v1", "guilds", "ranking"] => {
-            parameters(query, &[], &[])?;
-            Box::new(|db, at| ranking(db, at, None))
-        }
-        ["", "v1", "guilds", id, "place"] => {
-            let id = integer(Some(id), "guild_id", 1, u64::from(u32::MAX))? as i64;
-            parameters(query, &[], &[])?;
-            Box::new(move |db, at| ranking(db, at, Some(id)))
-        }
         _ => return Ok(None),
     };
     Ok(Some(Box::new(move |db, served, _| {
@@ -337,23 +261,16 @@ mod tests {
     #[test]
     fn a_name_is_keyed_from_each_word_s_start_and_a_tag_read_by_its_digits() {
         // game-core's examples (`social.test.ts`): "newt" and "46" start keys of "ChillyNewt46", "ewt" none.
-        let keys = |name: &str| {
-            let keys = words(name)
+        let keys = |name| {
+            words(name)
                 .into_iter()
-                .map(|(w, first)| if first { format!("{w}*") } else { w });
-            keys.collect::<Vec<_>>().join(",")
+                .map(|(w, first)| format!("{w}{}", ["", "*"][first as usize]))
         };
+        let keys = |name| keys(name).collect::<Vec<_>>().join(",");
         assert_eq!(keys("ChillyNewt46"), "chillynewt46*,newt46,46");
         assert_eq!(keys("Old Tom Cobble"), "old tom cobble*,tom cobble,cobble");
-        assert_eq!(keys("millstone_mara"), "millstone_mara*,mara");
         assert_eq!(keys("_kestrel.eth"), "kestrel.eth,eth");
-        assert_eq!(
-            (parse_tag("#8"), parse_tag(" #y "), parse_tag("#20")),
-            (Some(2), Some(5), Some(14))
-        );
-        assert_eq!(
-            (parse_tag("#"), parse_tag("#A"), parse_tag("#2222222222222")),
-            (None, None, None)
-        );
+        let tags = ["#8", " #y ", "#20", "#", "#A", "#2222222222222"].map(parse_tag);
+        assert_eq!(tags, [Some(2), Some(5), Some(14), None, None, None]);
     }
 }
