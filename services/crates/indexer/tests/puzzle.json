@@ -1,0 +1,2550 @@
+{
+ "about": "Trial and the Puzzle (#1229, part 1): scenarios with the routes' answers, the store's halts, the decoder's refusals. Generated.",
+ "cases": [
+  {
+   "name": "day",
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x1",
+          "0x1e",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x2",
+          "0x1e",
+          "0xf4242",
+          "0x2",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x3",
+          "0x28",
+          "0xf4243",
+          "0x3",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x28",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x4",
+          "0x14",
+          "0xf4244",
+          "0x4",
+          "0x0",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x14",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "checks": [
+    [
+     "/v1/puzzle/standing",
+     "day=11&viewer=0x00000000000000000000000000000000000000000000000000000000000000a1",
+     {
+      "day": 11,
+      "ends_at": 1036800,
+      "seed": "0x0000000000000000000000000000000000000000000000000000000000005eed",
+      "entries": [
+       {
+        "place": 1,
+        "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+        "name": null,
+        "score": 40
+       },
+       {
+        "place": 2,
+        "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+        "name": null,
+        "score": 30
+       }
+      ],
+      "players": 2,
+      "me": {
+       "place": 2,
+       "score": 30
+      },
+      "next_offset": null
+     }
+    ],
+    [
+     "/v1/puzzle/standing",
+     "limit=1&offset=1&viewer=0x00000000000000000000000000000000000000000000000000000000000000a2",
+     {
+      "day": 11,
+      "ends_at": 1036800,
+      "seed": "0x0000000000000000000000000000000000000000000000000000000000005eed",
+      "entries": [
+       {
+        "place": 2,
+        "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+        "name": null,
+        "score": 30
+       }
+      ],
+      "players": 2,
+      "me": {
+       "place": 1,
+       "score": 40
+      },
+      "next_offset": null
+     }
+    ],
+    [
+     "/v1/puzzle/standing",
+     "limit=1",
+     {
+      "day": 11,
+      "ends_at": 1036800,
+      "seed": "0x0000000000000000000000000000000000000000000000000000000000005eed",
+      "entries": [
+       {
+        "place": 1,
+        "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+        "name": null,
+        "score": 40
+       }
+      ],
+      "players": 2,
+      "me": null,
+      "next_offset": 1
+     }
+    ],
+    [
+     "/v1/puzzle/games/2",
+     "",
+     {
+      "game_id": 2,
+      "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+      "day": 11,
+      "score": 30,
+      "best_before": null,
+      "best_after": 30,
+      "place_before": null,
+      "place_after": 2,
+      "players": 2,
+      "late": false
+     }
+    ],
+    [
+     "/v1/puzzle/games/3",
+     "",
+     {
+      "game_id": 3,
+      "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+      "day": 11,
+      "score": 40,
+      "best_before": 30,
+      "best_after": 40,
+      "place_before": 2,
+      "place_after": 1,
+      "players": 2,
+      "late": false
+     }
+    ],
+    [
+     "/v1/puzzle/games/4",
+     "",
+     {
+      "game_id": 4,
+      "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+      "day": 11,
+      "score": 20,
+      "best_before": 30,
+      "best_after": 30,
+      "place_before": 2,
+      "place_after": 2,
+      "players": 2,
+      "late": false
+     }
+    ],
+    [
+     "/v1/puzzle/games/5",
+     "",
+     null
+    ],
+    [
+     "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a2/puzzle/prizes",
+     "",
+     {
+      "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+      "prizes": []
+     }
+    ]
+   ],
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   }
+  },
+  {
+   "name": "ended",
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x1",
+          "0x1e",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x2",
+          "0x1e",
+          "0xf4242",
+          "0x2",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x3",
+          "0x28",
+          "0xf4243",
+          "0x3",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x28",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x4",
+          "0x14",
+          "0xf4244",
+          "0x4",
+          "0x0",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x14",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "time": 1036800
+    },
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x32",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzlePrizeClaimed",
+         "keys": [
+          "0xa2"
+         ],
+         "data": [
+          "0xb",
+          "0xfa"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "checks": [
+    [
+     "/v1/puzzle/games/5",
+     "",
+     {
+      "game_id": 5,
+      "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+      "day": 11,
+      "score": 50,
+      "best_before": 30,
+      "best_after": 30,
+      "place_before": 2,
+      "place_after": 2,
+      "players": 2,
+      "late": true
+     }
+    ],
+    [
+     "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a2/puzzle/prizes",
+     "",
+     {
+      "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+      "prizes": [
+       {
+        "day": 11,
+        "score": 40,
+        "players": 2,
+        "top": [
+         {
+          "place": 1,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+          "name": null,
+          "score": 40
+         },
+         {
+          "place": 2,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+          "name": null,
+          "score": 30
+         }
+        ],
+        "claimed": true
+       }
+      ]
+     }
+    ],
+    [
+     "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a1/puzzle/prizes",
+     "",
+     {
+      "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+      "prizes": []
+     }
+    ],
+    [
+     "/v1/puzzle/standing",
+     "",
+     {
+      "day": 12,
+      "ends_at": 1123200,
+      "seed": null,
+      "entries": [],
+      "players": 0,
+      "me": null,
+      "next_offset": null
+     }
+    ]
+   ],
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   }
+  },
+  {
+   "name": "reorged",
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x1",
+          "0x1e",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x2",
+          "0x1e",
+          "0xf4242",
+          "0x2",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x3",
+          "0x28",
+          "0xf4243",
+          "0x3",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x28",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x4",
+          "0x14",
+          "0xf4244",
+          "0x4",
+          "0x0",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x14",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "time": 1036800
+    },
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x32",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzlePrizeClaimed",
+         "keys": [
+          "0xa2"
+         ],
+         "data": [
+          "0xb",
+          "0xfa"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    },
+    {
+     "reorg": {
+      "depth": 1,
+      "blocks": [
+       []
+      ]
+     }
+    },
+    {
+     "settle": true
+    }
+   ],
+   "checks": [
+    [
+     "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a2/puzzle/prizes",
+     "",
+     {
+      "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+      "prizes": [
+       {
+        "day": 11,
+        "score": 40,
+        "players": 2,
+        "top": [
+         {
+          "place": 1,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+          "name": null,
+          "score": 40
+         },
+         {
+          "place": 2,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+          "name": null,
+          "score": 30
+         }
+        ],
+        "claimed": false
+       }
+      ]
+     }
+    ]
+   ],
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   }
+  },
+  {
+   "name": "pruned",
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x1",
+          "0x1e",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x2",
+          "0x1e",
+          "0xf4242",
+          "0x2",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x3",
+          "0x28",
+          "0xf4243",
+          "0x3",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x28",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x4",
+          "0x14",
+          "0xf4244",
+          "0x4",
+          "0x0",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x14",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "time": 1036800
+    },
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x32",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzlePrizeClaimed",
+         "keys": [
+          "0xa2"
+         ],
+         "data": [
+          "0xb",
+          "0xfa"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "empty": 5
+    },
+    {
+     "settle": true
+    }
+   ],
+   "checks": [
+    [
+     "/v1/puzzle/games/3",
+     "",
+     null
+    ],
+    [
+     "/v1/puzzle/games/5",
+     "",
+     null
+    ],
+    [
+     "/v1/puzzle/standing",
+     "day=11&viewer=0x00000000000000000000000000000000000000000000000000000000000000a1",
+     {
+      "day": 11,
+      "ends_at": 1036800,
+      "seed": "0x0000000000000000000000000000000000000000000000000000000000005eed",
+      "entries": [
+       {
+        "place": 1,
+        "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+        "name": null,
+        "score": 40
+       },
+       {
+        "place": 2,
+        "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+        "name": null,
+        "score": 30
+       }
+      ],
+      "players": 2,
+      "me": {
+       "place": 2,
+       "score": 30
+      },
+      "next_offset": null
+     }
+    ],
+    [
+     "/v1/players/0x00000000000000000000000000000000000000000000000000000000000000a2/puzzle/prizes",
+     "",
+     {
+      "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+      "prizes": [
+       {
+        "day": 11,
+        "score": 40,
+        "players": 2,
+        "top": [
+         {
+          "place": 1,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+          "name": null,
+          "score": 40
+         },
+         {
+          "place": 2,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+          "name": null,
+          "score": 30
+         }
+        ],
+        "claimed": true
+       }
+      ]
+     }
+    ]
+   ],
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   }
+  }
+ ],
+ "halts": [
+  {
+   "name": "order",
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x1",
+          "0x1e",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x2",
+          "0x1e",
+          "0xf4242",
+          "0x2",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x6",
+          "0x23",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x6",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x23",
+          "0x1"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "order 1 after 2"
+  },
+  {
+   "name": "leader",
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x1",
+          "0x1e",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "the ranking gives (true, true)"
+  },
+  {
+   "name": "best",
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x1",
+          "0x1e",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x2",
+          "0x1e",
+          "0xf4242",
+          "0x2",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x3",
+          "0x28",
+          "0xf4243",
+          "0x3",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x28",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x6",
+          "0x23",
+          "0xf4245",
+          "0x5",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x6",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x23",
+          "0x1"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "the ranking gives (false, false)"
+  },
+  {
+   "name": "winner",
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x1",
+          "0x1e",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x2",
+          "0x1e",
+          "0xf4242",
+          "0x2",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x3",
+          "0x28",
+          "0xf4243",
+          "0x3",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x28",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x4",
+          "0x14",
+          "0xf4244",
+          "0x4",
+          "0x0",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x14",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "time": 1036800
+    },
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzlePrizeClaimed",
+         "keys": [
+          "0xa1"
+         ],
+         "data": [
+          "0xb",
+          "0xfa"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "the day's first Some(\"0x00000000000000000000000000000000000000000000000000000000000000a2\")"
+  },
+  {
+   "name": "early",
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x1",
+          "0x1e",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x2",
+          "0x1e",
+          "0xf4242",
+          "0x2",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x3",
+          "0x28",
+          "0xf4243",
+          "0x3",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x28",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x4",
+          "0x14",
+          "0xf4244",
+          "0x4",
+          "0x0",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x14",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzlePrizeClaimed",
+         "keys": [
+          "0xa2"
+         ],
+         "data": [
+          "0xb",
+          "0xfa"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "its end 1036800"
+  },
+  {
+   "name": "twice",
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x1",
+          "0x1e",
+          "0xf4241",
+          "0x1",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x2",
+          "0x1e",
+          "0xf4242",
+          "0x2",
+          "0x1",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x2",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa2"
+         ],
+         "data": [
+          "0x3",
+          "0x28",
+          "0xf4243",
+          "0x3",
+          "0x1",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x3",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x28",
+          "0x1"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzleRecorded",
+         "keys": [
+          "0xb",
+          "0xa1"
+         ],
+         "data": [
+          "0x4",
+          "0x14",
+          "0xf4244",
+          "0x4",
+          "0x0",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x4",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x14",
+          "0x1"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "time": 1036800
+    },
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x5",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x32",
+          "0x0"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "PuzzlePrizeClaimed",
+         "keys": [
+          "0xa2"
+         ],
+         "data": [
+          "0xb",
+          "0xfa"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "PuzzlePrizeClaimed",
+         "keys": [
+          "0xa2"
+         ],
+         "data": [
+          "0xb",
+          "0xfa"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "or claimed already"
+  },
+  {
+   "name": "unrecorded",
+   "options": {
+    "depth": 3,
+    "contracts": [
+     "trial"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "trial",
+         "name": "TrialOver",
+         "keys": [
+          "0x1",
+          "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x1e",
+          "0x1"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "the Puzzle recorded None"
+  }
+ ],
+ "refusals": [
+  {
+   "event": "TrialStarted",
+   "keys": [
+    "0x0",
+    "0x0",
+    "0xa1"
+   ],
+   "data": [
+    "0xb00",
+    "0x1"
+   ],
+   "reason": "not a kind of 1 to 3"
+  },
+  {
+   "event": "TrialStarted",
+   "keys": [
+    "0x0",
+    "0x0",
+    "0xa1"
+   ],
+   "data": [
+    "0x4",
+    "0x1"
+   ],
+   "reason": "not a kind of 1 to 3"
+  },
+  {
+   "event": "TrialOver",
+   "keys": [
+    "0x0",
+    "0x0",
+    "0xa1"
+   ],
+   "data": [
+    "0x1000000000001",
+    "0x0",
+    "0x0"
+   ],
+   "reason": "not a kind of 1 to 3"
+  },
+  {
+   "event": "PuzzleRecorded",
+   "keys": [
+    "0x0",
+    "0xb",
+    "0xa1"
+   ],
+   "data": [
+    "0x1",
+    "0x1e",
+    "0x1",
+    "0x0",
+    "0x1",
+    "0x1"
+   ],
+   "reason": "order 0"
+  },
+  {
+   "event": "PuzzlePrizeClaimed",
+   "keys": [
+    "0x0",
+    "0xa1"
+   ],
+   "data": [
+    "0xb",
+    "0x64"
+   ],
+   "reason": "100 cobbles, not 250"
+  }
+ ]
+}
