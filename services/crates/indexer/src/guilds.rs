@@ -22,7 +22,7 @@ fn one(db: &Connection, sql: &str, key: impl rusqlite::ToSql) -> rusqlite::Resul
 }
 
 /// Whether the deployment names the Matchmaker, whose Crowns events fill `crowns` (`crowns.sql`).
-fn matchmaker(db: &Connection) -> rusqlite::Result<bool> {
+pub(crate) fn matchmaker(db: &Connection) -> rusqlite::Result<bool> {
     db.prepare_cached("SELECT 1 FROM meta WHERE key = 'addresses' AND json_extract(value, '$.matchmaker') IS NOT NULL")?
         .exists([])
 }
@@ -130,6 +130,10 @@ pub(crate) fn apply(
         }
         tx.prepare_cached("INSERT INTO guilds VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL)")?
             .execute(params![guild, name, key, at, time])?;
+        for (word, first) in crate::guild_lists::words(&name) {
+            tx.prepare_cached("INSERT OR IGNORE INTO guild_words VALUES (?1, ?2, ?3, ?4)")?
+                .execute(params![word, guild, first, at])?;
+        }
         settings()?;
         return row(&leader, guild, GUILD_LEADER as i64, time);
     }

@@ -375,6 +375,19 @@ export type RankingPlaceAnswer = { player_id: string, entry: RankingEntry | null
 export type RankingAmongAnswer = { entries: Array<RankingEntry>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A guild as the search lists it (#1230, part 2): its settings in force, its member count, `score` the sum of its
+ * members' crowns at the served time.
+ */
+export type GuildListingRow = { guild_id: number, name: string, emblem: number, join_type: number, min_level: number, min_crowns: number, members: number, score: number, };
+
+/**
+ * `GET /v1/guilds?q=&join_type=&meets=&min_members=&max_members=`: by tag (`#` and its digits), the one guild; by
+ * name, from a word's start whatever the case, those it starts first, then by ID; an empty query, every guild by
+ * the ranking's order. Then the filters (`meets`: a player whose level and crowns meet the requirements), at most 30.
+ */
+export type GuildSearchAnswer = { guilds: Array<GuildListingRow>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */
