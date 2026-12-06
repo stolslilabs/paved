@@ -121,6 +121,30 @@ async fn a_rotation_is_in_the_history_with_its_block_and_a_reorg_undoes_it() {
 }
 
 #[tokio::test]
+async fn an_account_deployed_before_the_game_keeps_its_first_key() {
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        n.mine(vec![vec![account_event(ALICE, "OwnerAdded", &[0x11])]]);
+        n.mine_empty(2);
+    });
+    // The game is deployed at block 3: the history is read from the chain's first block all the same.
+    let path = std::env::temp_dir().join(format!("paved-keys-{}-before", std::process::id()));
+    let file = File(path.display().to_string());
+    let s = json!({"options": {"depth": 1000, "contracts": ["accounts"], "from": 3}});
+    let store = Store::open(&file.0, true).unwrap();
+    let mut indexer = Indexer::new(
+        common::chain(&node, &s),
+        store,
+        &common::config(&s),
+        common::options(&s),
+    )
+    .unwrap();
+    indexer.settle().await.unwrap();
+    assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    assert_eq!(keys(&indexer, &file, ALICE), "11 1..- | 11");
+}
+
+#[tokio::test]
 async fn without_the_key_history_in_the_deployment_no_account_is_read() {
     let node = FakeNode::start(1).await;
     node.with(|n| {

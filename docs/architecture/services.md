@@ -353,7 +353,8 @@ component), the source `accounts` of `paved-chain`, each event with its emitter.
 (any contract may emit those names) is skipped, not a halt; the rest go to `keys.sql`, one row per event, unchecked (an
 account's events are its own code's). `GET /v1/accounts/{address}/keys` (`keys.rs`) gives the account's keys at the served
 block in the order added, each with the block it was added and removed at, and `current`; no event, no key (not a 404:
-the account may not be deployed yet). Whether the network's node accepts a filter with no address, and what it costs, is
+the account may not be deployed yet). With the key history the indexer reads from the chain's first block, not `deployed_block`: an account
+deployed before the game keeps its first key (the game's contracts have no event before their deployment). Whether the network's node accepts a filter with no address, and what it costs, is
 part 3c's run on a devnet.
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
