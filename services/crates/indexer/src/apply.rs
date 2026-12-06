@@ -473,6 +473,7 @@ pub(crate) fn event(tx: &Transaction<'_>, block: &Header, raw: &RawEvent, event:
         }
         TileBought => crate::shop::apply(tx, &f, [at, t, i, time]),
         LayoutSaved | LayoutActivated => crate::village::apply(tx, &f, event, [at, t, i, time]),
+        TrialStarted | TrialOver | PuzzlePrizeClaimed => crate::trial::apply(tx, &f, event, at, time),
         OwnerAdded | OwnerRemoved => crate::keys::apply(tx, &f, event, &raw.address, [at, t, i]),
         Renamed => {
             // The player's name from here on (Avatar checked its shape and that no other player holds its key).

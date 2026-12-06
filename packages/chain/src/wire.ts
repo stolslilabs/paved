@@ -37,7 +37,7 @@ export type UnavailableAnswer = { version: 1, status: Unavailable, reason?: stri
 /**
  * `arena`, `vault`, `avatar`, `guild`, `matchmaker` and `village` are absent for a deployment without them.
  */
-export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, village?: string, };
+export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, village?: string, trial?: string, };
 
 export type HeadChecks = { definitions_excluded: number, };
 
@@ -390,6 +390,29 @@ export type AccountKey = { key: string, added_block: number, removed_block: numb
  * social service checks a session's key against.
  */
 export type AccountKeysAnswer = { account: string, current: string | null, keys: Array<AccountKey>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A seeded game's end (#1229, Rust indexer only): its score, `recorded` when it ended before its context's end (a
+ * late game ranks nowhere), its time.
+ */
+export type TrialGameEnd = { score: number, recorded: boolean, ended_at: number, };
+
+/**
+ * `GET /v1/trial/games/{id}` (#1229, Rust indexer only): a game of `Trial` at the served block, its player, its
+ * context (`kind` 1 the Puzzle, 2 the Joust, 3 the Tournament; `period` the Puzzle's day; `round`), its context's deck
+ * seed, its start and its end (null while open). 404 for a game unknown there.
+ */
+export type TrialGameAnswer = { game_id: number, player_id: string, kind: number, period: number, round: number, deck_seed: string, started_at: number, end: TrialGameEnd | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A prize claimed from `Trial` (`PuzzlePrizeClaimed`): the kind and period won, the Cobbles, the claim's block and time.
+ */
+export type TrialPrize = { kind: number, period: number, cobbles: number, block: number, time: number, };
+
+/**
+ * `GET /v1/players/{id}/trial/prizes` (#1229, Rust indexer only): the prizes the player claimed, the newest first.
+ */
+export type PlayerTrialPrizesAnswer = { player_id: string, prizes: Array<TrialPrize>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
