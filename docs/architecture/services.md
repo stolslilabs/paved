@@ -329,8 +329,9 @@ then the completion order (`comparePuzzle`). Each record is checked as it is app
 it, its `best` and `leader` those the ranking gives. A Puzzle game's end is `recorded` exactly when it has a record of its
 score, and a claim is by the ranking's first of an ended day. A disagreement is a halt, so the ranking's winners are those
 the contract's claims accept. A day ended by the time of the final block (`Store::prune`) keeps its final ranking only:
-each player's best record and its game, its context's first game (the deck seed), the games still open; the other records
-and ended games go (`/v1/trial/games/{id}` is then 404 for those games). `GET /v1/puzzle/standing?day&viewer&limit&offset` serves a day's ranking (the served block's day when
+each player's best record and its game, its context's first game (the deck seed), the games still open or ended above
+the final block (a rewind may reopen them); the other records and ended games go (`/v1/trial/games/{id}` is then 404 for
+those games). `GET /v1/puzzle/standing?day&viewer&limit&offset` serves a day's ranking (the served block's day when
 `day` is absent), its deck seed and the viewer's place; `GET /v1/puzzle/games/{id}` a game's best and place before and
 after it (404 once its day is pruned); `GET /v1/players/{id}/puzzle/prizes` the days the player won, each with its first
 ten and whether it was claimed. Schema `r13`.

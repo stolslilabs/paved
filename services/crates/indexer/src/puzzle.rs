@@ -122,18 +122,20 @@ pub(crate) fn apply(tx: &Transaction<'_>, f: &Fields, event: Indexed, at: i64, t
 }
 
 /// Keeps the final ranking only of the days before `day` (all their records are final): each player's best record and
-/// its game, the context's first game (its deck seed), the games still open (a late end may come). The other records
-/// and ended games go, and with them those games' results.
-pub fn prune(db: &Connection, day: i64) -> rusqlite::Result<()> {
-    let sql = "DELETE FROM puzzle_records AS r WHERE day < ?1 AND (best = 0 OR EXISTS (SELECT 1 FROM puzzle_records n
-               WHERE n.day = r.day AND n.player = r.player AND n.best = 1 AND n.ord > r.ord))";
-    db.execute(sql, [day])?;
-    let sql = "DELETE FROM trial_ends WHERE game_id IN (SELECT g.game_id FROM trial_games g WHERE g.context < ?1 * 256
-               AND g.context & 255 = ?2 AND g.game_id > (SELECT min(game_id) FROM trial_games WHERE context = g.context)
-               AND NOT EXISTS (SELECT 1 FROM puzzle_records r WHERE r.game_id = g.game_id)) RETURNING game_id";
+/// its game, the context's first game (its deck seed), the games still open or ended above block `floor` (a rewind may
+/// reopen them). The other records and ended games go, and with them those games' results.
+pub fn prune(db: &Connection, day: i64, floor: i64) -> rusqlite::Result<()> {
+    let sql = "DELETE FROM puzzle_records AS r WHERE day < ?1 AND block <= ?2 AND (best = 0 OR EXISTS (SELECT 1
+               FROM puzzle_records n WHERE n.day = r.day AND n.player = r.player AND n.best = 1 AND n.ord > r.ord
+               AND n.block <= ?2))";
+    db.execute(sql, [day, floor])?;
+    let sql = "DELETE FROM trial_ends WHERE block <= ?3 AND game_id IN (SELECT g.game_id FROM trial_games g
+               WHERE g.context < ?1 * 256 AND g.context & 255 = ?2 AND NOT EXISTS (SELECT 1 FROM puzzle_records r
+               WHERE r.game_id = g.game_id) AND g.game_id > (SELECT min(game_id) FROM trial_games WHERE context = g.context))
+               RETURNING game_id";
     let gone = db
         .prepare(sql)?
-        .query_map([day, PUZZLE], |r| r.get::<_, i64>(0))?
+        .query_map([day, PUZZLE, floor], |r| r.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut statement = db.prepare_cached("DELETE FROM trial_games WHERE game_id = ?1")?;
     gone.into_iter()
