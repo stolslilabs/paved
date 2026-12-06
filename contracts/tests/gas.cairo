@@ -3744,17 +3744,18 @@ fn test_gas_mp13_masterpiece_week_forest() {
     report("mp13_masterpiece_week_forest", mp_week(3), CEILING_MP_WEEK_FOREST);
 }
 
-// The crowned wonder's worst case (#1198, proposal 2; `masterpiece.md`, "The crowned wonder"): a
-// summer board built to the bounds, each move's card written in hand. A week holds at most 42
-// wonder tiles (the deck's 6, twelve cards a day drawn without repeat): a connector south of the
-// starter, then a block of 7 x 6 `WFFFFFFFF` (x -3 to 3, y -7 to -2), its cell (0, -4) laid last:
-// mp14, the move that completes 9 wonders at once (the laid one and the 8 around it, each crowned
-// from its nine tiles) with 42 stored, 20 complete. Then a road along the starter's row, closed by
-// its west cap: mp15, a closing of 9 nodes that would lift the best, on no wonder's tiles, checked
-// against the 17 complete wonders within its reach (9 tiles each). The board's best stays
-// (900, 9): the parity of the construct with game-core's `masterpieceOf`. Measured as mp1 to
-// mp13: mp14 56,820,458 (22,595,690 with the crowns read as none: 3.80 M a crown), mp15
-// 69,763,612 (14,378,445 with no wonder checked: 3.26 M a check); + 5 %, rounded up.
+// The crowned wonder's constructs on real moves (#1198, proposal 2; `masterpiece.md`, "The crowned
+// wonder"; the proved bounds are `masterpiece::crowns`'s `test_bound_*`): a summer board, each
+// move's card written in hand. A week holds at most 42 wonder tiles (the deck's 6, twelve cards a
+// day drawn without repeat): a connector south of the starter, then a block of 7 x 6 `WFFFFFFFF` (x
+// -3 to 3, y -7 to -2), its cell (0, -4) laid last: mp14, the move that completes 9 wonders at once
+// (the laid one and the 8 around it, each crowned from its nine tiles) with 42 stored, 20 complete.
+// Then a road along the starter's row, closed by its west cap: mp15, a closing of 9 nodes that
+// would lift the best, on no wonder's tiles, checked against the 17 complete wonders within its
+// reach (9 tiles each). The board's best stays (900, 9): the parity of the construct with
+// game-core's `masterpieceOf`. Measured as mp1 to mp13: mp14 56,820,458 (22,595,690 with the crowns
+// read as none: 3.80 M a crown here), mp15 69,763,612 (14,378,445 with no wonder checked: 3.26 M a
+// check here); + 5 %, rounded up.
 const MP_SUMMER: u32 = 2_978;
 
 /// The construct's moves: plan code, orientation, x + 10, y + 10 (from the starter).

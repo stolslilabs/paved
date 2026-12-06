@@ -131,20 +131,36 @@ laid later can count it). On a move that scored (step 1 above):
 **Worst case.** A move that scores nothing reads two slots more than a city week's (the forests' count, the wonders'
 count) and writes a wonder's entry if it lays one. A move that scored reads every stored wonder's entry (at most 42 a week:
 the deck holds 6 wonder tiles and a day draws 12 cards without repeat), crowns each wonder it completes (at most 9: the laid
-tile and the 8 around it), and checks each closing that would lift the best against the complete wonders within its reach
-until one holds it. Measured on boards built to those bounds (`contracts/tests/gas.cairo`, mp14 and mp15, test profile):
+tile and the 8 around it), and checks each of its closings that would lift the best (at most 8: the most road, city and
+forest areas of a plan) against the complete wonders within its reach (at most 42) until one holds it. The crowns and the
+checks (`masterpiece::crowns`: `crown_of`, `holds`) read nine tiles, the areas of each, and one `Structures::find` an area.
 
-| Construct | L2 gas | Without the crowns' reading | Unit |
-|---|---:|---:|---:|
-| mp14: the move that completes 9 wonders at once, 42 stored (a 7 x 6 block, its inner cell laid last) | 56,820,458 | 22,595,690 | 3.80 M a crown |
-| mp15: a road of 9 nodes closed beside that block, on none of its tiles, checked against the 17 complete wonders in its reach | 69,763,612 | 14,378,445 | 3.26 M a check |
+**The bounds, proved by measure** (`masterpiece::crowns`, tests `test_bound_*`, each a ceiling of the figure + 5 %; test
+profile, L2 gas). The state is written to bounds no board reaches: the nine tiles are the plan with the most areas of the
+categories read (the centre the wonder plan with the most), and every area is at the end of a chain of 9 parents to a root of
+its own, each node on a page slot of its own, every read cold. Union by size keeps a chain to log2 of its structure's nodes,
+9 for 1,023, more than a week's 85 tiles hold; a root of its own for every area is more than the board's nodes allow (a chain
+of 9 needs 512 nodes); a closed city of 100 nodes, as the roots are, is near the most the engine's `u32` points hold.
 
-The bound of a move is then the move itself, plus 3.80 M for each wonder it completes (9 at most), plus 3.26 M for each check: a
-closing that would lift the best, against a complete wonder within its reach that does not hold it. A wonder is complete when
-its 8 neighbours hold any tiles, so all 42 can be. The checks are bounded by the closings of the laid tile's areas times the
-complete wonders, and only a closing that beats the best and lies on no complete wonder near it reads them all. The fixture's
-summer week, played by the bot, peaks at 24,150,330 (mp12) against 15,713,076 with the best's reading switched off, the week
-+106.4 M (+15.2 %).
+| Bound | Cold | On the move's cache |
+|---|---:|---:|
+| A crown (`crown_of` and the registry's 33 reads of its forests) | 151,014,469 | 28,032,105 (and the 33 reads, 1,323,960) |
+| A check of a road (the dearest; a forest 69,734,936, a city 35,299,559) | 69,806,565 | 8,882,181 |
+| The record slots a move can read: 85 tiles, 3 slots each (9 nodes, 4 a slot) | 25,199,700 | |
+
+A move shares one cache (`Structures`) between its closings, its crowns and its checks, so it reads each record slot once:
+**a move is bounded by the move itself, plus 25.2 M of record slots, plus 29.4 M a crown (9 at most), plus 8.9 M a check
+(8 x 42 at most)**. The last term is the large one: about 3.0 G for a move that closes 8 structures at once, each lifting
+the best and each in reach of 42 complete wonders on none of whose tiles it lies. Such a move costs only the board of the
+player who builds it toward it; if it exceeds a transaction's limit it reverts, and the card can be laid elsewhere or
+discarded. A cap on the checks of a move (an exact rule then lost) is the owner's to ask.
+
+**The constructs** (`contracts/tests/gas.cairo`, mp14 and mp15, on real moves): a 7 x 6 block of the 42 wonder tiles, its
+inner cell laid last, one move completing 9 wonders at once (mp14, 56,820,458; 22,595,690 with the crowns read as none); a
+road of 9 nodes closed beside it, on none of its tiles, checked against the 17 complete wonders in its reach (mp15,
+69,763,612; 14,378,445 with no wonder checked). The block's tiles hold forests only, so these are far under the bounds. The
+fixture's summer week, played by the bot, peaks at 24,150,330 (mp12) against 15,713,076 with the best's reading switched off,
+the week +106.4 M (+15.2 %).
 
 ### The ranking (proposal 3)
 
@@ -197,8 +213,8 @@ found.
 
 ### Measures
 
-- **Size** (release CASM, counted as `scripts/class-sizes.sh` counts, 2026-12-05): `Masterpiece` 62,602 (76.4 % of the cap,
-  11,126 under the 73,728 line); `Voyage` 51,738 (the event `DayBagDrawn` of the shared `RationComponent`); `Engine` 65,973,
+- **Size** (release CASM, counted as `scripts/class-sizes.sh` counts, 2026-12-05): `Masterpiece` 62,919 (76.8 % of the cap,
+  10,809 under the 73,728 line); `Voyage` 51,738 (the event `DayBagDrawn` of the shared `RationComponent`); `Engine` 65,973,
   unchanged. Both events in `Voyage` measured 77,957.
 - **Gas** (`contracts/tests/gas.cairo`, mp1 to mp13, test profile, L2 gas; each ceiling the figure + 5 %):
 
@@ -215,7 +231,7 @@ found.
   | mp8 | `play`, a discard that moves the bucket to the felt below (two counters, two felts) | 2,178,748 |
   | mp9 | `claim`: the 8 felts read, one call to `Account` | 4,988,079 |
   | mp10 to mp13 | `play`, the costliest move of the fixture's city, road, summer and forest weeks | 11,525,504; 12,768,324; 24,150,330; 24,265,578 |
-  | mp14, mp15 | `play`, the crowned wonder's worst constructs (above) | 56,820,458; 69,763,612 |
+  | mp14, mp15 | `play`, the crowned wonder's constructs on real moves (above; the bounds are `test_bound_*`) | 56,820,458; 69,763,612 |
 
   **The histogram's cost**: 222,453 on mp6 (one felt) and 394,160 on mp8 (two felts), on the moves whose bucket moves;
   nothing on the others (the bucket is computed in memory, a binary search of the bounds).

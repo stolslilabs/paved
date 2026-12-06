@@ -139,6 +139,7 @@ pub mod ration {
 }
 
 pub mod masterpiece {
+    pub mod crowns;
     pub mod histogram;
     pub mod packing;
     pub mod rules;

@@ -38,6 +38,7 @@ pub mod MasterpieceComponent {
     use paved::constants::CENTER;
     use paved::engine::{Board as EngineBoard, BoardTile, ReplayMove};
     use paved::helpers::packing::MASK_32;
+    use paved::masterpiece::crowns::{crown_of, holds};
     use paved::masterpiece::histogram::{FELTS, above_and_total, counts, moved, slot_of};
     use paved::masterpiece::packing::{Board, BoardPacking, ENGINE_MAX, Wonder, WonderPacking};
     use paved::masterpiece::rules::{
@@ -568,7 +569,7 @@ pub mod MasterpieceComponent {
 
         /// A complete wonder at `(wx, wy)` crowned: its 900 points and 9 tiles, plus the points and
         /// size of the best closed road, city or forest (a forest only if the engine scored it:
-        /// `mp_forests`) with an area on one of its nine tiles.
+        /// `mp_forests`) with an area on one of its nine tiles (`crowns::crown_of`).
         fn crowned(
             self: @ComponentState<TContractState>,
             game_id: u32,
@@ -576,54 +577,16 @@ pub mod MasterpieceComponent {
             wy: u32,
             ref structures: Structures,
         ) -> (u32, u16) {
-            let mut best_points: u32 = 0;
-            let mut best_size: u16 = 0;
-            let mut seen: Array<u32> = array![];
-            let mut cx = wx - 1;
-            while cx != wx + 2 {
-                let mut cy = wy - 1;
-                while cy != wy + 2 {
-                    let (tile, refs) = StoreImpl::tile_at(game_id, cx, cy);
-                    let row = oriented::plan_row(tile.plan, tile.orientation);
-                    let mut count = oriented::start_count(row);
-                    let mut starts = oriented::starts(row);
-                    while count != 0 {
-                        let (_, area, rest) = oriented::next_start(starts);
-                        starts = rest;
-                        count -= 1;
-                        let category = tables::row_category(
-                            oriented::area_row(tile.plan, tile.orientation, area),
-                        );
-                        if category != ROAD && category != CITY && category != FOREST {
-                            continue;
-                        }
-                        let sid = ref_of(refs, area);
-                        if sid == 0 {
-                            continue;
-                        }
-                        let (root, record) = structures.find(sid);
-                        if open_of(record) != 0 || contains(seen.span(), root) {
-                            continue;
-                        }
-                        seen.append(root);
-                        let size = size_of(record);
-                        let points = if category == FOREST {
-                            let kept = self.mp_forests.read((game_id, root));
-                            if kept == 0 {
-                                continue;
-                            }
-                            kept - 1
-                        } else {
-                            structure_points(category.into(), size.into(), record)
-                        };
-                        if better(points, size, best_points, best_size) {
-                            best_points = points;
-                            best_size = size;
-                        }
-                    }
-                    cy += 1;
+            let (mut best_points, mut best_size, forests) = crown_of(
+                game_id, wx, wy, ref structures,
+            );
+            for forest in forests {
+                let (root, size) = forest;
+                let kept = self.mp_forests.read((game_id, root));
+                if kept != 0 && better(kept - 1, size, best_points, best_size) {
+                    best_points = kept - 1;
+                    best_size = size;
                 }
-                cx += 1;
             }
             (WONDER_POINTS + best_points, WONDER_TILES + best_size)
         }
@@ -711,42 +674,6 @@ pub mod MasterpieceComponent {
         let (tile, refs) = StoreImpl::tile_at(game_id, wonder.x, wonder.y);
         let (_, record) = structures.find(ref_of(refs, oriented::wonder_area(tile.plan)));
         open_of(record) == 0
-    }
-
-    /// Whether one of the nine tiles of the wonder at `(wx, wy)` holds an area of `category` whose
-    /// structure's root is `root`.
-    fn holds(
-        game_id: u32, wx: u32, wy: u32, root: u32, category: u8, ref structures: Structures,
-    ) -> bool {
-        let mut cx = wx - 1;
-        while cx != wx + 2 {
-            let mut cy = wy - 1;
-            while cy != wy + 2 {
-                let (tile, refs) = StoreImpl::tile_at(game_id, cx, cy);
-                let row = oriented::plan_row(tile.plan, tile.orientation);
-                let mut count = oriented::start_count(row);
-                let mut starts = oriented::starts(row);
-                while count != 0 {
-                    let (_, area, rest) = oriented::next_start(starts);
-                    starts = rest;
-                    count -= 1;
-                    let area_row = oriented::area_row(tile.plan, tile.orientation, area);
-                    if tables::row_category(area_row) != category {
-                        continue;
-                    }
-                    let sid = ref_of(refs, area);
-                    if sid != 0 {
-                        let (found, _) = structures.find(sid);
-                        if found == root {
-                            return true;
-                        }
-                    }
-                }
-                cy += 1;
-            }
-            cx += 1;
-        }
-        false
     }
 
     /// Whether `(x, y)` is one of the 8 cells around `(wx, wy)`.
