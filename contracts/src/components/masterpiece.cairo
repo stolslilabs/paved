@@ -38,7 +38,7 @@ pub mod MasterpieceComponent {
     use paved::constants::CENTER;
     use paved::engine::{Board as EngineBoard, BoardTile, ReplayMove};
     use paved::helpers::packing::MASK_32;
-    use paved::masterpiece::crowns::{crown_of, holds};
+    use paved::masterpiece::crowns::{crown, holds};
     use paved::masterpiece::histogram::{FELTS, above_and_total, counts, moved, slot_of};
     use paved::masterpiece::packing::{Board, BoardPacking, ENGINE_MAX, Wonder, WonderPacking};
     use paved::masterpiece::rules::{
@@ -80,7 +80,8 @@ pub mod MasterpieceComponent {
         pub mp_wonders: Map<(u32, u8), Wonder>,
         pub mp_wonder_count: Map<u32, u8>,
         /// The points plus 1 of a forest a summer board's engine scored (key `(game_id, root)`; 0:
-        /// not scored), for the crowns of the wonders laid after it.
+        /// not scored), for the crowns of the wonders laid after it: read by `crowns::crown` at the
+        /// `Map`'s address (`crowns::forest_address`, checked by a test).
         pub mp_forests: Map<(u32, u32), u32>,
     }
 
@@ -426,7 +427,7 @@ pub mod MasterpieceComponent {
         /// - the move's closings of a road, a city or a forest that hold the laid tile, their
         ///   points as `best_closed` reads them; the forests registered for the crowns to come;
         /// - each wonder the move completes (laid, or next to the laid tile, its structure's
-        ///   record closed: the engine's) crowned from its nine tiles (`crowned`);
+        ///   record closed: the engine's) crowned from its nine tiles (`crowns::crown`);
         /// - each closing that would crown a wonder above the best (900 and its points, 9 and its
         ///   size) checked against the complete wonders within its reach (its size in side steps)
         ///   until one holds it on its nine tiles. A crown only grows, so a closing can only lift
@@ -511,7 +512,7 @@ pub mod MasterpieceComponent {
                     && wonder_closed(game_id, wonder, ref structures) {
                     wonder.complete = true;
                     self.mp_wonders.write((game_id, index), wonder);
-                    let (p, s) = self.crowned(game_id, wonder.x, wonder.y, ref structures);
+                    let (p, s) = crown(game_id, wonder.x, wonder.y, ref structures);
                     if better(p, s, best_points, best_size) {
                         best_points = p;
                         best_size = s;
@@ -530,7 +531,7 @@ pub mod MasterpieceComponent {
                 self.mp_wonders.write((game_id, wonders), Wonder { x, y, complete });
                 self.mp_wonder_count.write(game_id, wonders + 1);
                 if complete {
-                    let (p, s) = self.crowned(game_id, x, y, ref structures);
+                    let (p, s) = crown(game_id, x, y, ref structures);
                     if better(p, s, best_points, best_size) {
                         best_points = p;
                         best_size = s;
@@ -565,30 +566,6 @@ pub mod MasterpieceComponent {
                 closing += 1;
             }
             (best_points, best_size)
-        }
-
-        /// A complete wonder at `(wx, wy)` crowned: its 900 points and 9 tiles, plus the points and
-        /// size of the best closed road, city or forest (a forest only if the engine scored it:
-        /// `mp_forests`) with an area on one of its nine tiles (`crowns::crown_of`).
-        fn crowned(
-            self: @ComponentState<TContractState>,
-            game_id: u32,
-            wx: u32,
-            wy: u32,
-            ref structures: Structures,
-        ) -> (u32, u16) {
-            let (mut best_points, mut best_size, forests) = crown_of(
-                game_id, wx, wy, ref structures,
-            );
-            for forest in forests {
-                let (root, size) = forest;
-                let kept = self.mp_forests.read((game_id, root));
-                if kept != 0 && better(kept - 1, size, best_points, best_size) {
-                    best_points = kept - 1;
-                    best_size = size;
-                }
-            }
-            (WONDER_POINTS + best_points, WONDER_TILES + best_size)
         }
     }
 

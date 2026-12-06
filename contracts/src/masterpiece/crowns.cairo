@@ -1,20 +1,63 @@
 //! The crowned wonder's reads (#1198, C6; `docs/architecture/masterpiece.md`, "The crowned
-//! wonder"): what a wonder's nine tiles hold, read from the structure state. `MasterpieceComponent`
-//! calls them; no storage of their own, so a test bounds their cost on any state it writes.
+//! wonder"): what a wonder's nine tiles hold, read from the structure state and from the forests'
+//! registry `MasterpieceComponent` writes. No storage of their own, so a test bounds their cost on
+//! any state it writes.
 //!
+//! - `crown`: a complete wonder crowned: `crown_of`, then each closed forest looked up in the
+//!   registry the component writes (`mp_forests`, read here at the `Map`'s own address).
 //! - `crown_of`: the best closed road or city on the nine tiles (the engine's points on its size),
-//!   and the closed forests there, each once, for the component to look up in its registry.
+//!   and the closed forests there, each once.
 //! - `holds`: whether one of the nine tiles holds an area of a given structure.
 //!
-//! Their cost is bounded by the nine tiles (two reads each), the areas a tile holds and one
-//! `Structures::find` an area (a chain of at most log2 of the structure's nodes, union by size).
+//! Their cost is bounded by the nine tiles (two reads each), the areas a tile holds, one
+//! `Structures::find` an area (a chain of at most log2 of the structure's nodes, union by size)
+//! and, for a crown, one registry read a forest: the tests `bounds::test_bound_*`.
 
+use core::hash::HashStateTrait;
+use core::pedersen::PedersenTrait;
 use paved::store::StoreImpl;
 use paved::structure::assessment::structure_points;
 use paved::structure::record::{open_of, ref_of, size_of};
 use paved::structure::state::{Structures, StructuresTrait};
 use paved::structure::{oriented, tables};
-use super::rules::{CITY, FOREST, ROAD, better};
+use starknet::SyscallResultTrait;
+use starknet::storage_access::{storage_address_from_base, storage_base_address_from_felt252};
+use super::rules::{CITY, FOREST, ROAD, WONDER_POINTS, WONDER_TILES, better};
+
+/// The base of `MasterpieceComponent`'s `mp_forests` (a component's storage is flat: its member's
+/// name), `Map<(u32, u32), u32>`: the points plus 1 of a forest the engine scored, by game and
+/// root.
+pub const FORESTS_BASE: felt252 = selector!("mp_forests");
+
+/// The address of `mp_forests`' entry `(game_id, root)`, as the `Map` computes it (Pedersen from
+/// the base, then each key).
+pub fn forest_address(game_id: u32, root: u32) -> felt252 {
+    PedersenTrait::new(FORESTS_BASE).update(game_id.into()).update(root.into()).finalize()
+}
+
+/// The registry's entry of a forest: its points plus 1, 0 if the engine did not score it.
+pub fn kept_forest(game_id: u32, root: u32) -> u32 {
+    let base = storage_base_address_from_felt252(forest_address(game_id, root));
+    let value = starknet::syscalls::storage_read_syscall(0, storage_address_from_base(base))
+        .unwrap_syscall();
+    value.try_into().unwrap()
+}
+
+/// A complete wonder at `(wx, wy)` crowned: its 900 points and 9 tiles, plus the points and size
+/// of the best closed road, city or forest (a forest only if the engine scored it) with an area on
+/// one of its nine tiles.
+pub fn crown(game_id: u32, wx: u32, wy: u32, ref structures: Structures) -> (u32, u16) {
+    let (mut best_points, mut best_size, forests) = crown_of(game_id, wx, wy, ref structures);
+    for forest in forests {
+        let (root, size) = forest;
+        let kept = kept_forest(game_id, root);
+        if kept != 0 && better(kept - 1, size, best_points, best_size) {
+            best_points = kept - 1;
+            best_size = size;
+        }
+    }
+    (WONDER_POINTS + best_points, WONDER_TILES + best_size)
+}
 
 /// The best closed road or city with an area on one of the nine tiles of the wonder at `(wx, wy)`
 /// (`(points, size)`, size 0: none), and the closed forests there (`(root, size)`, each once).
@@ -137,7 +180,7 @@ mod bounds {
     use paved::types::mode::Mode;
     use snforge_std::interact_with_state;
     use super::super::rules::{CITY, FOREST, ROAD};
-    use super::{crown_of, holds};
+    use super::{crown, forest_address, holds};
 
     const GAME: u32 = 7;
     /// The parents of a chain: `find` reads 10 records from an area to its root.
@@ -147,14 +190,14 @@ mod bounds {
     /// The roots' size: a closed city of more nodes overflows the engine's points (`u32`), so no
     /// board holds one; the size moves only the multiplier's few steps.
     const ROOT_SIZE: u16 = 100;
-    /// The bounds measured (test profile, L2 gas, 2026-12-06) + 5 %, rounded up: a crown cold
-    /// (its registry reads included) and on the move's cache, a check cold and on the cache (a
-    /// road's, the dearest), 255 record slots read cold (a move's most: 85 tiles, 3 slots each).
-    const BOUND_CROWN: u128 = 158565193;
-    const BOUND_CROWN_WARM: u128 = 29433711;
+    /// The bounds measured (test profile, L2 gas) + 5 %, rounded up: a crown cold (its registry
+    /// reads included) and on the move's cache, a check cold and on the cache (a road's, the
+    /// dearest), 255 record slots missed (a move's most: 85 tiles, 3 slots each).
+    const BOUND_CROWN: u128 = 159235229;
+    const BOUND_CROWN_WARM: u128 = 31493905;
     const BOUND_CHECK: u128 = 73296894;
     const BOUND_CHECK_WARM: u128 = 9326291;
-    const BOUND_SLOTS: u128 = 26459685;
+    const BOUND_SLOTS: u128 = 62882154;
 
     fn reads(category: u8, wanted: u8) -> bool {
         if wanted == 0 {
@@ -197,16 +240,16 @@ mod bounds {
         best
     }
 
-    /// Writes the nine tiles round `(CENTER, CENTER)` and their chains; returns the forests'
-    /// count of the areas written.
-    fn write_worst(wanted: u8) -> u32 {
+    /// Writes the nine tiles round `(CENTER, CENTER)` and their chains, and each forest's root in
+    /// the registry (scored, so the crown compares it); returns the forests' roots.
+    fn write_worst(wanted: u8) -> Array<u32> {
         let ring = richest(wanted, 1, 19);
         let centre = richest(wanted, 18, 19);
         let store = StoreImpl::new();
         let mut records: Felt252Dict<u64> = Default::default();
         let mut keys: Array<u32> = array![];
         let mut next_key: u32 = FIRST_KEY;
-        let mut forests: u32 = 0;
+        let mut forests: Array<u32> = array![];
         let mut tile_id: u32 = 1;
         let mut dx: u32 = 0;
         while dx != 3 {
@@ -220,9 +263,7 @@ mod bounds {
                 let mut refs: u128 = 0;
                 let mut index: u8 = 0;
                 for area in areas_of(plan, wanted) {
-                    if tables::row_category(oriented::area_row(plan, 1, area)) == FOREST {
-                        forests += 1;
-                    }
+                    let forest = tables::row_category(oriented::area_row(plan, 1, area)) == FOREST;
                     // [Effect] The area's node, then 9 parents, each alone on its page slot
                     let leaf = sid(tile_id, index);
                     refs = add_ref(refs, area, leaf);
@@ -239,6 +280,16 @@ mod bounds {
                     }
                     records.insert(node.into(), root_of(ROOT_SIZE, 0));
                     keys.append(node / 4);
+                    if forest {
+                        forests.append(node);
+                        let base = starknet::storage_access::storage_base_address_from_felt252(
+                            forest_address(GAME, node),
+                        );
+                        starknet::syscalls::storage_write_syscall(
+                            0, starknet::storage_access::storage_address_from_base(base), 1_001,
+                        )
+                            .unwrap();
+                    }
                 }
                 let tile = Tile {
                     game_id: GAME,
@@ -269,23 +320,6 @@ mod bounds {
         forests
     }
 
-    /// The gas of `count` cold storage reads (a crown's registry reads, one a forest).
-    fn registry_reads(count: u32) -> u128 {
-        let before = get_available_gas();
-        let mut n: u32 = 0;
-        while n != count {
-            let address = starknet::storage_access::storage_address_from_base_and_offset(
-                starknet::storage_access::storage_base_address_from_felt252(
-                    'MASTERPIECE_FORESTS' + n.into(),
-                ),
-                0,
-            );
-            starknet::syscalls::storage_read_syscall(0, address).unwrap();
-            n += 1;
-        }
-        before - get_available_gas()
-    }
-
     fn contract() -> starknet::ContractAddress {
         let (store, _, _) = setup::spawn_game(Mode::None);
         store.contract
@@ -299,28 +333,31 @@ mod bounds {
                 let forests = write_worst(0);
                 let mut structures = StructuresTrait::new(GAME);
                 let before = get_available_gas();
-                let (_, size, found) = crown_of(GAME, CENTER, CENTER, ref structures);
+                let (points, size) = crown(GAME, CENTER, CENTER, ref structures);
                 let gas = before - get_available_gas();
-                assert_eq!(size, ROOT_SIZE);
-                assert_eq!(found.len(), forests);
-                let registry = registry_reads(forests);
-                // [Compute] Again on the move's cache: the tiles read again, no record
+                // [Check] Crowned by a structure of the roots' size; every forest of the registry
+                // (each scored, 1,000 points) read and compared on the way
+                assert!(points > 900 + 1_000);
+                assert_eq!(size, 9 + ROOT_SIZE);
+                // [Compute] Again on the move's cache: the tiles and the registry read again
                 let before = get_available_gas();
-                crown_of(GAME, CENTER, CENTER, ref structures);
+                crown(GAME, CENTER, CENTER, ref structures);
                 let warm = before - get_available_gas();
-                println!(
-                    "GAS bound_crown: {} (crown_of {}, {} registry reads {}); warm {}",
-                    gas + registry,
-                    gas,
-                    forests,
-                    registry,
-                    warm,
-                );
-                assert!(gas + registry <= BOUND_CROWN && warm <= BOUND_CROWN_WARM);
+                println!("GAS bound_crown: {}; warm {}; {} forests", gas, warm, forests.len());
+                assert!(gas <= BOUND_CROWN && warm <= BOUND_CROWN_WARM);
                 // [Check] A laid tile closes at most this many roads, cities and forests
                 println!("GAS bound_areas: {}", areas_of(richest(0, 1, 19), 0).len());
             },
         );
+    }
+
+    /// The registry is read where `MasterpieceComponent`'s `Map` writes it.
+    #[test]
+    fn test_forest_address_is_the_maps() {
+        let expected = snforge_std::map_entry_address(
+            selector!("mp_forests"), array![7, 4321].span(),
+        );
+        assert_eq!(forest_address(7, 4321), expected);
     }
 
     fn bound_holds(category: u8) {
@@ -341,17 +378,28 @@ mod bounds {
         );
     }
 
-    /// One record slot read cold, as `Structures::find` reads it (the average of 255).
+    /// 255 record slots missed by the cache, as `Structures::find` misses them (the slot read,
+    /// its four records unpacked into the cache, the slot marked loaded): one root on each of 255
+    /// page slots, each found once on a fresh cache. A move's most: 85 tiles, 3 slots each.
     #[test]
     fn test_bound_slot_read() {
         interact_with_state(
             contract(),
             || {
                 let store = StoreImpl::new();
+                let mut key: u32 = 0;
+                while key != 255 {
+                    let word = pack_slot(root_of(1, 0), 0, 0, 0);
+                    store
+                        .set_structure_slot(GAME, 1 + key / 4, (key % 4).try_into().unwrap(), word);
+                    key += 1;
+                }
+                let mut structures = StructuresTrait::new(GAME);
                 let before = get_available_gas();
                 let mut key: u32 = 0;
                 while key != 255 {
-                    store.structure_slot(GAME, 20 + key / 4, (key % 4).try_into().unwrap());
+                    let (root, _) = structures.find(16 + key * 4);
+                    assert_eq!(root, 16 + key * 4);
                     key += 1;
                 }
                 let gas = before - get_available_gas();

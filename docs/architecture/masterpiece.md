@@ -136,27 +136,32 @@ forest areas of a plan) against the complete wonders within its reach (at most 4
 checks (`masterpiece::crowns`: `crown_of`, `holds`) read nine tiles, the areas of each, and one `Structures::find` an area.
 
 **The bounds, proved by measure** (`masterpiece::crowns`, tests `test_bound_*`, each a ceiling of the figure + 5 %; test
-profile, L2 gas). The state is written to bounds no board reaches: the nine tiles are the plan with the most areas of the
-categories read (the centre the wonder plan with the most), and every area is at the end of a chain of 9 parents to a root of
-its own, each node on a page slot of its own, every read cold. Union by size keeps a chain to log2 of its structure's nodes,
-9 for 1,023, more than a week's 85 tiles hold; a root of its own for every area is more than the board's nodes allow (a chain
-of 9 needs 512 nodes); a closed city of 100 nodes, as the roots are, is near the most the engine's `u32` points hold.
+profile, L2 gas). The code measured is the component's own: `crowns::crown` (the nine tiles, then each forest's registry entry
+read at the `Map`'s address, `test_forest_address_is_the_maps`, and compared) and `crowns::holds`. The state is written to
+bounds no board reaches: the nine tiles are the plan with the most areas of the categories read (the centre the wonder plan
+with the most), every area is at the end of a chain of 9 parents to a root of its own, each node on a page slot of its own,
+and every forest is in the registry. Union by size keeps a chain to log2 of its structure's nodes, 9 for 1,023, more than a
+week's 85 tiles hold; a root of its own for every area is more than the board's nodes allow (a chain of 9 needs 512 nodes);
+a closed city of 100 nodes, as the roots are, is near the most the engine's `u32` points hold.
 
 | Bound | Cold | On the move's cache |
 |---|---:|---:|
-| A crown (`crown_of` and the registry's 33 reads of its forests) | 151,014,469 | 28,032,105 (and the 33 reads, 1,323,960) |
+| A crown (`crown`: 9 tiles, their areas, and the 33 forests' registry reads and comparisons) | 151,652,599 | 29,994,195 |
 | A check of a road (the dearest; a forest 69,734,936, a city 35,299,559) | 69,806,565 | 8,882,181 |
-| The record slots a move can read: 85 tiles, 3 slots each (9 nodes, 4 a slot) | 25,199,700 | |
+| The cache's misses a move can have: 255 record slots (85 tiles, 3 slots each), each through `Structures::find` (the slot read, its four records unpacked into the cache, the slot marked loaded) | 59,887,765 | |
 
-A move shares one cache (`Structures`) between its closings, its crowns and its checks, so it reads each record slot once:
-**a move is bounded by the move itself, plus 25.2 M of record slots, plus 29.4 M a crown (9 at most), plus 8.9 M a check
-(8 x 42 at most)**. The last term is the large one: about 3.0 G for a move that closes 8 structures at once, each lifting
-the best and each in reach of 42 complete wonders on none of whose tiles it lies. Such a move costs only the board of the
-player who builds it toward it; if it exceeds a transaction's limit it reverts, and the card can be laid elsewhere or
-discarded. A cap on the checks of a move (an exact rule then lost) is the owner's to ask.
+A move shares one cache (`Structures`) between its closings, its crowns and its checks: a record slot misses once a move, and
+each miss costs at most what the third row measures (0.235 M); the "cache" column is the rest of a crown's or a check's work,
+the registry's reads included (they are not cached). A cold crown is its cached cost and its misses (151.7 M less 30.0 M:
+121.7 M of misses, each under the 0.235 M bound). So **the crowns and the checks add at most 59.9 M (every miss of the
+move) + 30.0 M a crown (9 at most) + 8.9 M a check (8 x 42 at most) to a move**. The last term is the large one: about 3.0 G
+for a move that closes 8 structures at once, each lifting the best and each in reach of 42 complete wonders on none of whose
+tiles it lies. Such a move costs only the board of the player who builds it toward it; if it exceeds a transaction's limit it
+reverts, and the card can be laid elsewhere or discarded. A cap on the checks of a move (an exact rule then lost) is the
+owner's to ask.
 
 **The constructs** (`contracts/tests/gas.cairo`, mp14 and mp15, on real moves): a 7 x 6 block of the 42 wonder tiles, its
-inner cell laid last, one move completing 9 wonders at once (mp14, 56,820,458; 22,595,690 with the crowns read as none); a
+inner cell laid last, one move completing 9 wonders at once (mp14, 56,986,778; 22,595,690 with the crowns read as none); a
 road of 9 nodes closed beside it, on none of its tiles, checked against the 17 complete wonders in its reach (mp15,
 69,763,612; 14,378,445 with no wonder checked). The block's tiles hold forests only, so these are far under the bounds. The
 fixture's summer week, played by the bot, peaks at 24,150,330 (mp12) against 15,713,076 with the best's reading switched off,
@@ -213,8 +218,8 @@ found.
 
 ### Measures
 
-- **Size** (release CASM, counted as `scripts/class-sizes.sh` counts, 2026-12-05): `Masterpiece` 62,919 (76.8 % of the cap,
-  10,809 under the 73,728 line); `Voyage` 51,738 (the event `DayBagDrawn` of the shared `RationComponent`); `Engine` 65,973,
+- **Size** (release CASM, counted as `scripts/class-sizes.sh` counts, 2026-12-05): `Masterpiece` 62,898 (76.8 % of the cap,
+  10,830 under the 73,728 line); `Voyage` 51,738 (the event `DayBagDrawn` of the shared `RationComponent`); `Engine` 65,973,
   unchanged. Both events in `Voyage` measured 77,957.
 - **Gas** (`contracts/tests/gas.cairo`, mp1 to mp13, test profile, L2 gas; each ceiling the figure + 5 %):
 
@@ -231,7 +236,7 @@ found.
   | mp8 | `play`, a discard that moves the bucket to the felt below (two counters, two felts) | 2,178,748 |
   | mp9 | `claim`: the 8 felts read, one call to `Account` | 4,988,079 |
   | mp10 to mp13 | `play`, the costliest move of the fixture's city, road, summer and forest weeks | 11,525,504; 12,768,324; 24,150,330; 24,265,578 |
-  | mp14, mp15 | `play`, the crowned wonder's constructs on real moves (above; the bounds are `test_bound_*`) | 56,820,458; 69,763,612 |
+  | mp14, mp15 | `play`, the crowned wonder's constructs on real moves (above; the bounds are `test_bound_*`) | 56,986,778; 69,763,612 |
 
   **The histogram's cost**: 222,453 on mp6 (one felt) and 394,160 on mp8 (two felts), on the moves whose bucket moves;
   nothing on the others (the bucket is computed in memory, a binary search of the bounds).

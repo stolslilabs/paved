@@ -3448,7 +3448,7 @@ pub const CEILING_MP_WEEK_CITY: u128 = 12101780;
 pub const CEILING_MP_WEEK_ROAD: u128 = 13406741;
 pub const CEILING_MP_WEEK_WONDER: u128 = 25357847;
 pub const CEILING_MP_WEEK_FOREST: u128 = 25478857;
-pub const CEILING_MP_NINE_WONDERS: u128 = 59661481;
+pub const CEILING_MP_NINE_WONDERS: u128 = 59836117;
 pub const CEILING_MP_CLOSING_CHECKED: u128 = 73251793;
 
 /// The Masterpiece's week of the gas tests (a winter: the city).
@@ -3753,7 +3753,7 @@ fn test_gas_mp13_masterpiece_week_forest() {
 // Then a road along the starter's row, closed by its west cap: mp15, a closing of 9 nodes that
 // would lift the best, on no wonder's tiles, checked against the 17 complete wonders within its
 // reach (9 tiles each). The board's best stays (900, 9): the parity of the construct with
-// game-core's `masterpieceOf`. Measured as mp1 to mp13: mp14 56,820,458 (22,595,690 with the crowns
+// game-core's `masterpieceOf`. Measured as mp1 to mp13: mp14 56,986,778 (22,595,690 with the crowns
 // read as none: 3.80 M a crown here), mp15 69,763,612 (14,378,445 with no wonder checked: 3.26 M a
 // check here); + 5 %, rounded up.
 const MP_SUMMER: u32 = 2_978;
