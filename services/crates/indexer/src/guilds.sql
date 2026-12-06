@@ -28,3 +28,10 @@ CREATE TABLE IF NOT EXISTS guild_words (
   word TEXT NOT NULL, guild_id INTEGER NOT NULL, first INTEGER NOT NULL, block INTEGER NOT NULL,
   PRIMARY KEY (word, guild_id)
 );
+-- The lists' activity (#1230, part 2b): one row per Guild event, its guild and its block's time. A guild's activity is
+-- its rows of the last week, read by time: the block headers that `events` would need are pruned.
+CREATE TABLE IF NOT EXISTS guild_activity (
+  block INTEGER NOT NULL, tx INTEGER NOT NULL, idx INTEGER NOT NULL, guild_id INTEGER NOT NULL, time INTEGER NOT NULL,
+  PRIMARY KEY (block, tx, idx)
+);
+CREATE INDEX IF NOT EXISTS guild_activity_time ON guild_activity (time, guild_id);

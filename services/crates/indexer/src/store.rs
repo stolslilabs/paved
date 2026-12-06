@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r10";
+pub const SCHEMA_VERSION: &str = "r11";
 
 const SCHEMA: &str = include_str!("schema.sql");
 /// The tables only this indexer has (#1228: the estates, the chests, the shop, the village, the attacks' moves, the
@@ -87,6 +87,7 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("guild_settings", "block, tx, idx"),
     ("guild_members", "player_id, block, tx, idx"),
     ("guild_words", "word, guild_id"),
+    ("guild_activity", "block, tx, idx"),
     ("crowns", "player_id, block, tx, idx"),
     ("season_clocks", "block, tx, idx"),
     ("ranking", "player_id"),
@@ -137,6 +138,7 @@ const REWIND: &[&str] = &[
     "DELETE FROM guild_settings WHERE block > ?1",
     "DELETE FROM guild_members WHERE block > ?1",
     "DELETE FROM guild_words WHERE block > ?1",
+    "DELETE FROM guild_activity WHERE block > ?1",
     "DELETE FROM crowns WHERE block > ?1",
     "DELETE FROM season_clocks WHERE block > ?1",
     "DELETE FROM chests WHERE block > ?1",
