@@ -1,9 +1,9 @@
-//! A guild's epochs (#1234 part 4a1; `messaging-encryption.md` 6 and 7). An epoch (`EpochRecord`) names the block of the
-//! membership it covers; the service takes epoch N+1 once, the first valid one (`epoch-taken` after), when its creator is
+//! A guild's epochs (#1234 parts 4a1 and 4a2; `messaging-encryption.md` 6 and 7). An epoch (`EpochRecord`) names the
+//! block of the membership it covers; the service takes epoch N+1 once, the first valid one (`epoch-taken` after), when its creator is
 //! a member at the indexer's head, its block is at or after the guild's last membership change (`epoch-stale`) and not
-//! past the head (`chain-behind`), and its wraps are exactly the members then (the chain's set: no membership change lies
-//! between its block and the head). Members read them in pages, or the latest alone. The wraps' key versions against the directory and the
-//! requests for the next epoch are part 4a2, the guild's conversation part 4b.
+//! past the head (`chain-behind`), its wraps are exactly the members then (the chain's set: no membership change lies
+//! between its block and the head) and each names the member's current key version in the directory. Members read them
+//! in pages, or the latest alone, and ask for the next (a change their client saw). The guild's conversation is part 4b.
 
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
@@ -149,6 +149,18 @@ impl Social {
                 if number > last + 1 {
                     return Ok(Err(invalid("an epoch's number is the latest's plus one")));
                 }
+                let mut current = tx.prepare_cached("SELECT max(version) FROM keys WHERE account = ?1")?;
+                for wrap in &wraps {
+                    let version: Option<i64> = current.query_row([hex(wrap.member)], |r| r.get(0))?;
+                    match version {
+                        None => return Ok(Err(Refusal::new(ErrorCode::NoKey, "a member has no messaging key"))),
+                        Some(v) if Ok(v) != i64::try_from(wrap.version) => {
+                            return Ok(Err(invalid("a wrap's key version is not the member's current one")));
+                        }
+                        Some(_) => {}
+                    }
+                }
+                drop(current);
                 tx.execute(
                     "INSERT INTO epochs (guild, number, record, accepted_at) VALUES (?1, ?2, ?3, ?4)",
                     params![sql_guild(guild), number, json, sql(now)],
@@ -194,6 +206,23 @@ impl Social {
             })
             .await?;
         record.ok_or_else(|| Refusal::new(ErrorCode::NotFound, "the guild has no epoch yet"))
+    }
+
+    /// A member asks for the next epoch: the latest is stale from now (a change their client saw first).
+    pub async fn request_epoch(&self, player: Player, guild: u64) -> Result<(), Refusal> {
+        self.member_of(&player, guild).await?;
+        let now = self.now();
+        self.db(move |store| {
+            store.write(|db| {
+                db.execute(
+                    "UPDATE epochs SET requested_at = ?2 WHERE guild = ?1 AND requested_at IS NULL \
+                     AND number = (SELECT max(number) FROM epochs WHERE guild = ?1)",
+                    params![sql_guild(guild), sql(now)],
+                )?;
+                Ok(())
+            })
+        })
+        .await
     }
 }
 
@@ -243,4 +272,14 @@ pub async fn current(
 ) -> Result<Response, Refusal> {
     let guild = guild_path(&id)?;
     answer(serde_json::to_string(&social.current_epoch(player, guild).await?))
+}
+
+/// `POST /v1/guilds/{id}/epochs/request`: a member asks for the next epoch.
+pub async fn request(
+    State(social): State<Social>,
+    player: Player,
+    Path(id): Path<String>,
+) -> Result<StatusCode, Refusal> {
+    social.request_epoch(player, guild_path(&id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

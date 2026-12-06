@@ -1,6 +1,7 @@
-//! A guild's epochs (#1234 part 4a1): published and read (in pages, or the current one) by members, each checked
-//! against the indexer's members at the epoch's block; a member opens their wrap of an epoch the service served; each refusal has its code;
-//! after a kick an epoch still wrapping the kicked member, or made before the kick, is refused.
+//! A guild's epochs (#1234 part 4a): published, read (in pages, or the current one) and requested by members, each
+//! checked against the indexer's members at the epoch's block and the directory's key versions; a member opens their wrap
+//! of an epoch the service served; each refusal has its code; after a kick an epoch still wrapping the kicked member, or
+//! made before the kick, is refused, and after a key rotation one wrapping the old version.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -12,7 +13,7 @@ use std::sync::atomic::AtomicU64;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use common::{START, Server, TempFile, Writer, chain_id, refused};
+use common::{START, Server, TempFile, Writer, chain_id, publish, refused};
 use paved_protocol::e2e::{KeyPair, SymmetricKey};
 use paved_protocol::epoch;
 use paved_protocol::wire::chat::{EpochRecord, Wrap};
@@ -125,6 +126,8 @@ fn members_publish_and_read_the_guilds_epochs_checked_against_the_indexer() {
     assert!(numbers(epochs(&server, &bob, 1)).is_empty());
     assert_eq!(refused(current(&server, &bob)).1, ErrorCode::NotFound, "no epoch yet");
     let (first, key) = make(&alice, 1, 95, &[(&alice, &ka), (&bob, &kb)], START);
+    assert_eq!(refused(publish_epoch(&server, &alice, &first)), (422, ErrorCode::NoKey));
+    assert_eq!((publish(&server, &alice, &ka), publish(&server, &bob, &kb)), (204, 204));
     let mut wrong = first.clone();
     wrong.wraps.pop();
     assert_eq!(
@@ -210,12 +213,15 @@ fn members_publish_and_read_the_guilds_epochs_checked_against_the_indexer() {
 }
 
 #[test]
-fn after_a_kick_the_next_epoch_wraps_the_members_left() {
+fn after_a_kick_or_a_rotation_the_next_epoch_wraps_the_members_current_keys() {
     let file = TempFile::new("kick");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     let (alice, bob, carol) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1), carol(&server));
     let pairs = ["alice", "bob", "carol"].map(|l| KeyPair::labelled(l, 1).unwrap());
     let [ka, kb, kc] = &pairs;
+    for (w, k) in [(&alice, ka), (&bob, kb), (&carol, kc)] {
+        assert_eq!(publish(&server, w, k), 204);
+    }
     guild(&server, &[&alice, &bob, &carol], 100, (90, START - 100));
     let first = make(&alice, 1, 100, &[(&alice, ka), (&bob, kb), (&carol, kc)], START).0;
     assert_eq!(publish_epoch(&server, &alice, &first).0, 204);
@@ -253,4 +259,19 @@ fn after_a_kick_the_next_epoch_wraps_the_members_left() {
     assert_eq!(numbers(epochs(&server, &alice, 2)), [2]);
     assert!(numbers(epochs(&server, &alice, 3)).is_empty());
     assert_eq!(current_number(current(&server, &alice)), 2);
+
+    // Alice rotates her key: the next epoch wraps her new version.
+    let ka2 = KeyPair::labelled("alice", 2).unwrap();
+    assert_eq!(publish(&server, &alice, &ka2), 204);
+    let old_key = make(&carol, 3, 110, &[(&alice, ka), (&carol, kc)], START + 20).0;
+    assert_eq!(refused(publish_epoch(&server, &carol, &old_key)).1, ErrorCode::Invalid);
+    let third = make(&carol, 3, 110, &[(&alice, &ka2), (&carol, kc)], START + 20).0;
+    assert_eq!(publish_epoch(&server, &carol, &third).0, 204);
+
+    // A member asks for the next epoch; no one else may.
+    let ask = |w: &Writer| server.request("POST", &format!("/v1/guilds/{GUILD}/epochs/request"), Some(&w.token));
+    assert_eq!(refused(ask(&bob)).1, ErrorCode::NotInGuild);
+    assert_eq!(ask(&carol).0, 204);
+    assert_eq!(numbers(epochs(&server, &alice, 2)), [2, 3]);
+    assert_eq!(current_number(current(&server, &alice)), 3);
 }
