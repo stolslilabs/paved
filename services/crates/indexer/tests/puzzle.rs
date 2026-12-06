@@ -1,5 +1,5 @@
-//! Trial and the Puzzle (#1229): the scenarios of `puzzle.json` replayed through the fake node, each route's answer
-//! against the fixture and its generated wire type, the store's halts, the decoder's refusals.
+//! The Puzzle (#1229, part 1b): the scenarios of `puzzle.json` replayed through the fake node, each route's answer
+//! against the fixture and its generated wire type, the rows a pruned day keeps, the store's halts, the decoder's refusals.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -61,6 +61,13 @@ async fn the_routes_answer_as_the_fixture_and_their_wire_types() {
                 _ => typed!(PlayerPuzzlePrizesAnswer, whole),
             };
             assert_eq!(typed, whole, "{route}: the wire type");
+        }
+        // A pruned day's bound: the rows it keeps.
+        for (table, rows) in case["rows"].as_object().into_iter().flatten() {
+            let count: i64 = db
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(Some(count), rows.as_i64(), "{} {table}", case["name"]);
         }
     }
 }

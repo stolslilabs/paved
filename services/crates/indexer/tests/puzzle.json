@@ -1,5 +1,5 @@
 {
- "about": "Trial and the Puzzle (#1229, part 1): scenarios with the routes' answers, the store's halts, the decoder's refusals. Generated.",
+ "about": "The Puzzle (#1229, part 1b): scenarios with the routes' answers (null: 404) and the rows a pruned day keeps, the store's halts, the decoder's refusals. Generated.",
  "cases": [
   {
    "name": "day",
@@ -194,6 +194,18 @@
          "keys": [
           "0x5",
           "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x6",
+          "0xa2"
          ],
          "data": [
           "0xb01",
@@ -548,6 +560,18 @@
           "0xb01",
           "0x5eed"
          ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x6",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
         }
        ]
       ]
@@ -865,6 +889,18 @@
           "0xb01",
           "0x5eed"
          ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x6",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
         }
        ]
       ]
@@ -1156,6 +1192,18 @@
           "0xb01",
           "0x5eed"
          ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x6",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
         }
        ]
       ]
@@ -1273,6 +1321,12 @@
      }
     ]
    ],
+   "rows": {
+    "trial_games": 3,
+    "trial_ends": 2,
+    "puzzle_records": 2,
+    "trial_prizes": 1
+   },
    "options": {
     "depth": 3,
     "contracts": [
@@ -1903,6 +1957,18 @@
           "0xb01",
           "0x5eed"
          ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x6",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
         }
        ]
       ]
@@ -2135,6 +2201,18 @@
          "keys": [
           "0x5",
           "0xa1"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x6",
+          "0xa2"
          ],
          "data": [
           "0xb01",
@@ -2374,6 +2452,18 @@
           "0xb01",
           "0x5eed"
          ]
+        },
+        {
+         "source": "trial",
+         "name": "TrialStarted",
+         "keys": [
+          "0x6",
+          "0xa2"
+         ],
+         "data": [
+          "0xb01",
+          "0x5eed"
+         ]
         }
        ]
       ]
@@ -2437,7 +2527,7 @@
      "settle": true
     }
    ],
-   "reason": "or claimed already"
+   "reason": "the prize of day 11 is claimed already"
   },
   {
    "name": "unrecorded",

@@ -321,8 +321,19 @@ deployment file, a source only the Rust indexer reads, filtered to those three: 
 Challenge's) into `trial.sql`: per game one row at its start and one at its end, per prize claimed one row. A game's end is
 its start's player's in its context, once, and a period's prize is claimed once; anything else is a halt. `GET
 /v1/trial/games/{id}` gives a game's context, deck seed, start and end (`recorded` false: it ended past its context's end
-and ranks nowhere); `GET /v1/players/{id}/trial/prizes` the prizes the player claimed. The Puzzle's ranking and its
-bounded past days are part 1b.
+and ranks nowhere); `GET /v1/players/{id}/trial/prizes` the prizes the player claimed.
+
+Part 1b adds `PuzzleRecorded` to the source's filter, into `puzzle.sql` (one row per Puzzle game that ranks: the contract
+allows any number of tries a day). A day's ranking is each player's last `best` record, by score, then the earlier time,
+then the completion order (`comparePuzzle`). Each record is checked as it is applied: its order above every order before
+it, its `best` and `leader` those the ranking gives. A Puzzle game's end is `recorded` exactly when it has a record of its
+score, and a claim is by the ranking's first of an ended day. A disagreement is a halt, so the ranking's winners are those
+the contract's claims accept. A day ended by the time of the final block (`Store::prune`) keeps its final ranking only:
+each player's best record and its game, its context's first game (the deck seed), the games still open; the other records
+and ended games go (`/v1/trial/games/{id}` is then 404 for those games). `GET /v1/puzzle/standing?day&viewer&limit&offset` serves a day's ranking (the served block's day when
+`day` is absent), its deck seed and the viewer's place; `GET /v1/puzzle/games/{id}` a game's best and place before and
+after it (404 once its day is pruned); `GET /v1/players/{id}/puzzle/prizes` the days the player won, each with its first
+ten and whether it was claimed. Schema `r13`.
 
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
