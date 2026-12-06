@@ -93,9 +93,16 @@ fn the_addresses_are_canonical_and_the_other_contracts_of_the_file_are_not_read(
                 guild: None,
                 matchmaker: None,
                 village: None,
+                key_history: false,
             },
         }
     );
+    // `"key_history": true` reads every account's key events: another configuration, so another hash.
+    let mut keys = file();
+    keys["key_history"] = json!(true);
+    let addresses = parse_deployment(&keys).unwrap().addresses;
+    assert!(addresses.key_history);
+    assert_ne!(addresses.hash(), parse_deployment(&file()).unwrap().addresses.hash());
 }
 
 #[test]

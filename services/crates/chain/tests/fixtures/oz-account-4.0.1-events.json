@@ -1,0 +1,31 @@
+[
+  {
+    "type": "event",
+    "name": "openzeppelin_account::account::AccountComponent::OwnerAdded",
+    "kind": "struct",
+    "members": [{ "name": "new_owner_guid", "type": "core::felt252", "kind": "key" }]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_account::account::AccountComponent::OwnerRemoved",
+    "kind": "struct",
+    "members": [{ "name": "removed_owner_guid", "type": "core::felt252", "kind": "key" }]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_account::account::AccountComponent::Event",
+    "kind": "enum",
+    "variants": [
+      { "name": "OwnerAdded", "type": "openzeppelin_account::account::AccountComponent::OwnerAdded", "kind": "nested" },
+      { "name": "OwnerRemoved", "type": "openzeppelin_account::account::AccountComponent::OwnerRemoved", "kind": "nested" }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_presets::account::AccountUpgradeable::Event",
+    "kind": "enum",
+    "variants": [
+      { "name": "AccountEvent", "type": "openzeppelin_account::account::AccountComponent::Event", "kind": "flat" }
+    ]
+  }
+]

@@ -682,4 +682,18 @@ wire! {
         pub place: u64,
         pub guild: GuildListingRow,
     }
+
+    /// A key an account had (#1230, part 3): OpenZeppelin's account's public key, added at `added_block` (its
+    /// initialisation or a `set_public_key`) and removed at `removed_block` (null: still its key at the served block).
+    pub struct AccountKey { pub key: String, pub added_block: u64, pub removed_block: Option<u64> }
+
+    /// `GET /v1/accounts/{address}/keys`: the account's keys at the served block in the order added, `current` the one in
+    /// force (null and no keys for an account with no key event, as one not deployed yet). The head is the block the
+    /// social service checks a session's key against.
+    pub struct AccountKeysAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub account: String,
+        pub current: Option<String>,
+        pub keys: Vec<AccountKey>,
+    }
 }

@@ -67,6 +67,7 @@ async fn replaying() -> (FakeNode, Chain) {
         guild: None,
         matchmaker: None,
         village: None,
+        key_history: false,
     };
     let rpc = HttpRpc::new(node.url(), Duration::from_secs(5)).unwrap();
     let chain = Chain::new(rpc, &addresses, Throttle::new(Options::new(8)));

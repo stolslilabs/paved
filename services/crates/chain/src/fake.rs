@@ -50,6 +50,7 @@ pub fn address(source: Source) -> &'static str {
         Source::Guild => GUILD,
         Source::Matchmaker => MATCHMAKER,
         Source::Village => VILLAGE,
+        Source::Accounts => "",
     }
 }
 
@@ -62,6 +63,8 @@ pub struct FakeEvent {
     pub source: Source,
     pub keys: Vec<String>,
     pub data: Vec<String>,
+    /// The emitter of a `Source::Accounts` event (the source's address otherwise).
+    pub account: Option<String>,
 }
 
 /// An event of `source` named `name`: its selector, then `keys`; its `data`.
@@ -72,6 +75,15 @@ pub fn event(source: Source, name: &str, keys: &[u64], data: &[u64]) -> FakeEven
         source,
         keys: all,
         data: data.iter().copied().map(hex).collect(),
+        account: None,
+    }
+}
+
+/// An event `name` of the account `account`, its `keys` after the selector (OpenZeppelin's key events have no data).
+pub fn account_event(account: u64, name: &str, keys: &[u64]) -> FakeEvent {
+    FakeEvent {
+        account: Some(hex(account)),
+        ..event(Source::Accounts, name, keys, &[])
     }
 }
 
@@ -260,8 +272,14 @@ impl Node {
         if self.max_span.is_some_and(|span| to + 1 > from + span) {
             return Err((-32005, "Too many blocks in range".into()));
         }
-        let asked = filter["address"].as_str().and_then(canonical);
-        let Some(source) = Source::ALL.into_iter().find(|s| canonical(address(*s)) == asked) else {
+        // No address: every account's events.
+        let source = match filter["address"].as_str() {
+            None => Some(Source::Accounts),
+            Some(asked) => Source::ALL
+                .into_iter()
+                .find(|s| canonical(address(*s)) == canonical(asked)),
+        };
+        let Some(source) = source else {
             return Err((-1, "unknown address".into()));
         };
         // `keys[i]`: the alternatives of the event's key i, any when empty; an event with fewer keys does not match.
@@ -289,7 +307,7 @@ impl Node {
                             "event_index": event_index,
                             "block_hash": block.hash,
                             "block_number": block.number,
-                            "from_address": address(source),
+                            "from_address": event.account.as_deref().unwrap_or(address(source)),
                             "keys": event.keys,
                             "data": event.data,
                         }));
