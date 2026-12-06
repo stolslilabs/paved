@@ -306,6 +306,9 @@ I6 (#1228) adds `GET /v1/players/{id}/estate` (`Account.estate`: the Town Hall, 
 inventory), from tables only the Rust indexer has (`services/crates/indexer/src/estate.sql`), and
 `GET /v1/players/{id}/chests` (`Account.chests`: the pending queue, the open chest, the PvP chests of the day, and the
 count dropped), and `GET /v1/players/{id}/shop?day` (the day's purchases and their bitmap), from `chests.sql`.
+`GET /v1/players/{id}/village` (`Village.layout` of each slot saved, and the active slot) comes from `village.sql`, of
+`Village`'s `LayoutSaved` and `LayoutActivated` (`Village`, optional in the deployment file, a source only the Rust
+indexer reads, filtered to those two: its engine's game events are not a game's).
 
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and

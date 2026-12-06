@@ -85,6 +85,8 @@ export interface HeadAnswer extends Envelope {
     guild?: string;
     /** The Matchmaker (#1230): read by the Rust indexer only (the crowns), so never set here; in the type for the wire's conformance. */
     matchmaker?: string;
+    /** The Village (#1228): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
+    village?: string;
   };
   checks: {
     /** Quest and achievement definitions left out of every answer: a task total of 0 or a task id repeated (P-30). */

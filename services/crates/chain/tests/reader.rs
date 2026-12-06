@@ -27,6 +27,7 @@ fn addresses(vault: Option<&str>) -> Addresses {
         avatar: None,
         guild: None,
         matchmaker: None,
+        village: None,
     }
 }
 

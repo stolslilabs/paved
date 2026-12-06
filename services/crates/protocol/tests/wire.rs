@@ -46,6 +46,7 @@ fn declaration() -> String {
         NameHolderAnswer, EstateFounding, InventoryCount, PlayerEstateAnswer,
         PendingChest, OpenChest, PlayerChestsAnswer, ShopPurchase, PlayerShopAnswer, GuildRow, GuildMemberRow, GuildAnswer,
         GuildLogKind, GuildLogRow, GuildLogAnswer, Membership, PlayerGuildAnswer,
+        VillageLayout, PlayerVillageAnswer,
         // The social service's.
         // The social service's: its frame, then the signed messages its requests carry, then its routes'.
         ErrorCode, SocialError, LoginChallenge, LoginRequest, Session, GuildRights, SocialConfig, WordList,
