@@ -76,6 +76,12 @@ pub const INDEXED: &[&str] = &[
     // The accounts' keys (#1230, part 3): OpenZeppelin's account component, from every account (`Source::Accounts`).
     "OwnerAdded",
     "OwnerRemoved",
+    // Trial and the Puzzle (#1229, part 1): Trial's games and the Puzzle's results, read by the Rust indexer only
+    // (`Source::rust_only`).
+    "TrialStarted",
+    "TrialOver",
+    "PuzzleRecorded",
+    "PuzzlePrizeClaimed",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,

@@ -37,7 +37,7 @@ export type UnavailableAnswer = { version: 1, status: Unavailable, reason?: stri
 /**
  * `arena`, `vault`, `avatar`, `guild`, `matchmaker` and `village` are absent for a deployment without them.
  */
-export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, village?: string, };
+export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, village?: string, trial?: string, };
 
 export type HeadChecks = { definitions_excluded: number, };
 
@@ -390,6 +390,24 @@ export type AccountKey = { key: string, added_block: number, removed_block: numb
  * social service checks a session's key against.
  */
 export type AccountKeysAnswer = { account: string, current: string | null, keys: Array<AccountKey>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A player of a Puzzle day's ranking (#1229, Rust indexer only): their place (1 first), their best score of the day.
+ */
+export type PuzzleEntry = { place: number, player_id: string, name: string | null, score: number, };
+
+/**
+ * The viewer's place and best score of a Puzzle day.
+ */
+export type PuzzlePlace = { place: number, score: number, };
+
+/**
+ * `GET /v1/puzzle/standing?day&viewer&limit&offset` (#1229, Rust indexer only): a Puzzle day's ranking at the served
+ * block (`day` absent: the served block's), each player's best by score, then the earlier time, then the completion
+ * order (`comparePuzzle`, the contract's `leader`). `seed` is the day's deck seed, null before its first start;
+ * `ends_at` its end, after which nothing ranks; `players` every player with a result; `me` the viewer's place.
+ */
+export type PuzzleStandingAnswer = { day: number, ends_at: number, seed: string | null, entries: Array<PuzzleEntry>, players: number, me: PuzzlePlace | null, next_offset: number | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,

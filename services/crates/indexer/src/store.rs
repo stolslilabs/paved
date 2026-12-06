@@ -24,12 +24,12 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r11";
+pub const SCHEMA_VERSION: &str = "r12";
 
 const SCHEMA: &str = include_str!("schema.sql");
 /// The tables only this indexer has (#1228: the estates, the chests, the shop, the village, the attacks' moves; #1230:
-/// the guilds, the crowns, the accounts' keys), beside the TypeScript store's.
-const RUST_SCHEMA: [&str; 7] = [
+/// the guilds, the crowns, the accounts' keys; #1229: Trial and the Puzzle), beside the TypeScript store's.
+const RUST_SCHEMA: [&str; 8] = [
     include_str!("estate.sql"),
     include_str!("chests.sql"),
     include_str!("village.sql"),
@@ -37,6 +37,7 @@ const RUST_SCHEMA: [&str; 7] = [
     include_str!("guilds.sql"),
     include_str!("crowns.sql"),
     include_str!("keys.sql"),
+    include_str!("puzzle.sql"),
 ];
 const DAY_SECONDS: u64 = 86_400;
 
@@ -71,7 +72,7 @@ pub const TABLES: &[(&str, &str)] = &[
 ];
 
 /// The tables only this indexer has (`estate.sql`, `chests.sql`, `village.sql`, `attacks.sql`, #1228; `guilds.sql`,
-/// `crowns.sql`, `keys.sql`, #1230), dumped after `TABLES`.
+/// `crowns.sql`, `keys.sql`, #1230; `puzzle.sql`, #1229), dumped after `TABLES`.
 pub const RUST_TABLES: &[(&str, &str)] = &[
     ("estates", "player_id"),
     ("estate_upgrades", "block, tx, idx"),
@@ -91,6 +92,10 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("crowns", "player_id, block, tx, idx"),
     ("season_clocks", "block, tx, idx"),
     ("account_keys", "block, tx, idx"),
+    ("trial_games", "block, tx, idx"),
+    ("trial_ends", "block, tx, idx"),
+    ("puzzle_records", "block, tx, idx"),
+    ("puzzle_claims", "block, tx, idx"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -142,6 +147,10 @@ const REWIND: &[&str] = &[
     "DELETE FROM crowns WHERE block > ?1",
     "DELETE FROM season_clocks WHERE block > ?1",
     "DELETE FROM account_keys WHERE block > ?1",
+    "DELETE FROM trial_games WHERE block > ?1",
+    "DELETE FROM trial_ends WHERE block > ?1",
+    "DELETE FROM puzzle_records WHERE block > ?1",
+    "DELETE FROM puzzle_claims WHERE block > ?1",
     "DELETE FROM chests WHERE block > ?1",
     "UPDATE chests SET claimed_block = NULL, claimed_tx = NULL, claimed_idx = NULL, plan = NULL, claimed_time = NULL \
      WHERE claimed_block > ?1",
@@ -235,6 +244,7 @@ impl Config {
             ("guild", &a.guild),
             ("matchmaker", &a.matchmaker),
             ("village", &a.village),
+            ("trial", &a.trial),
         ] {
             if let Some(address) = address {
                 addresses.push_str(&format!(r#","{name}":{}"#, json!(felt(address))));

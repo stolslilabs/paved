@@ -316,6 +316,19 @@ while open, no event carrying it before the end) and `GET /v1/players/{id}/attac
 `/attacks/{n}` keep the TypeScript indexer's bytes. Part 4c compares both on a devnet against `Arena.attack`, `Arena.queue`
 and the moves sent (a skip, an attack played to its end, a surrender: `packages/indexer/test/devnet/attack.test.ts`).
 
+I7 (#1229, part 1) reads `Trial`'s `TrialStarted`, `TrialOver`, `PuzzleRecorded` and `PuzzlePrizeClaimed` (`Trial`, optional
+in the deployment file, a source only the Rust indexer reads, filtered to those four: its engine's game events are not a
+Challenge's) into `puzzle.sql`. A day's ranking is each player's last `best` record of the day, ordered by score, then the
+earlier time, then the completion order (`comparePuzzle`, the order the contract's `leader` keeps). Each record is checked as
+it is applied: its game is the player's Puzzle game of that day, its order is above every order before it (the chain's
+order), and its `best` and `leader` are those the ranking gives; each claim is by the ranking's first of an ended day, once.
+A disagreement is a halt, so the ranking's winners are those the contract's claims accept. Rows written: per game one
+`trial_games` row and, once over, one `trial_ends` row; per Puzzle game that ranks one `puzzle_records` row (any number of
+tries a day, as the contract allows); per day claimed one `puzzle_claims` row. Nothing is rewritten when a day ends: its
+ranking is final because no game of an ended day ranks. `GET /v1/puzzle/standing?day&viewer&limit&offset` serves a day's
+ranking (the day of the served block when `day` is absent: the day rolls over at the first block of the next UTC day, with
+no step of its own), its deck seed and the viewer's place. A game's result and a player's prizes follow in part 1b.
+
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
 applied to the tables of `services/crates/indexer/src/guilds.sql` after the contract's checks (one that fails is a halt).

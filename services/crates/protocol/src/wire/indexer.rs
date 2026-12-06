@@ -70,6 +70,8 @@ wire! {
         pub matchmaker: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
         pub village: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub trial: Option<String>,
     }
 
     pub struct HeadChecks { pub definitions_excluded: u64 }
@@ -695,5 +697,26 @@ wire! {
         pub account: String,
         pub current: Option<String>,
         pub keys: Vec<AccountKey>,
+    }
+
+    /// A player of a Puzzle day's ranking (#1229, Rust indexer only): their place (1 first), their best score of the day.
+    pub struct PuzzleEntry { pub place: u64, pub player_id: String, pub name: Option<String>, pub score: u64 }
+
+    /// The viewer's place and best score of a Puzzle day.
+    pub struct PuzzlePlace { pub place: u64, pub score: u64 }
+
+    /// `GET /v1/puzzle/standing?day&viewer&limit&offset` (#1229, Rust indexer only): a Puzzle day's ranking at the served
+    /// block (`day` absent: the served block's), each player's best by score, then the earlier time, then the completion
+    /// order (`comparePuzzle`, the contract's `leader`). `seed` is the day's deck seed, null before its first start;
+    /// `ends_at` its end, after which nothing ranks; `players` every player with a result; `me` the viewer's place.
+    pub struct PuzzleStandingAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub day: u64,
+        pub ends_at: u64,
+        pub seed: Option<String>,
+        pub entries: Vec<PuzzleEntry>,
+        pub players: u64,
+        pub me: Option<PuzzlePlace>,
+        pub next_offset: Option<u64>,
     }
 }
