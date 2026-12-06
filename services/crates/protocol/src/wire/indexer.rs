@@ -646,4 +646,19 @@ wire! {
         pub player_id: String,
         pub membership: Option<Membership>,
     }
+
+    /// A guild as the search lists it (#1230, part 2): its settings in force, its member count, `score` the sum of its
+    /// members' crowns at the served time.
+    pub struct GuildListingRow {
+        pub guild_id: u64, pub name: String, pub emblem: u64, pub join_type: u64, pub min_level: u64, pub min_crowns: u64,
+        pub members: u64, pub score: u64,
+    }
+
+    /// `GET /v1/guilds?q=&join_type=&meets=&min_members=&max_members=`: by tag (`#` and its digits), the one guild; by
+    /// name, from a word's start whatever the case, those it starts first, then by ID; an empty query, every guild by
+    /// the ranking's order. Then the filters (`meets`: a player whose level and crowns meet the requirements), at most 30.
+    pub struct GuildSearchAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub guilds: Vec<GuildListingRow>,
+    }
 }
