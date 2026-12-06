@@ -118,6 +118,9 @@ pub(crate) fn apply(
             .execute(params![at, t, i, guild, e, j, l, c])?;
         Ok(())
     };
+    // Every Guild event counts in its guild's activity (`guild_lists::ACTIVE_S`); a halt rolls it back with the block.
+    tx.prepare_cached("INSERT INTO guild_activity VALUES (?1, ?2, ?3, ?4, ?5)")?
+        .execute(params![at, t, i, guild, time])?;
     if event == GuildCreated {
         let next: i64 = tx.query_row("SELECT COALESCE(MAX(guild_id), 0) + 1 FROM guilds", [], |r| r.get(0))?;
         if guild != next {
