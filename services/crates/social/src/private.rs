@@ -5,8 +5,8 @@
 //! game-core's rules in their order (a block either way, a declined request, a reader with no key), the two key versions
 //! the directory's, the interval, the counter above the sender's last there, and a reply's target.
 //! Friends talk directly; a stranger's first message waits in the other's Requests until they write or accept, and a
-//! declined request refuses the next (part 3). Guildmates talk directly too once the indexer serves the guilds (#1230),
-//! with the guilds' conversations. The messages are kept a year. The overview, the read marks and the socket's events of
+//! declined request refuses the next (part 3). Guildmates write in their guild's conversation (`guild_chat`, part 4).
+//! The messages are kept a year. The overview, the read marks and the socket's events of
 //! these conversations are a later part.
 
 use axum::extract::{Path, RawQuery, State};
@@ -25,6 +25,7 @@ use paved_protocol::{Felt, TypedMessage};
 use rusqlite::types::Type;
 use rusqlite::{Connection, params};
 
+use crate::guild_chat::guild_of;
 use crate::profiles::public;
 use crate::refusal::Refusal;
 use crate::rules::{CHAT_INTERVAL_S, CHAT_PAGE_SIZE, CHAT_RETENTION_PRIVATE_S};
@@ -32,11 +33,11 @@ use crate::store::{hex, sql, time};
 use crate::world::{SKEW_S, answer};
 use crate::{Player, Social};
 
-fn invalid(detail: &str) -> Refusal {
+pub(crate) fn invalid(detail: &str) -> Refusal {
     Refusal::new(ErrorCode::Invalid, detail)
 }
 
-fn not_found() -> Refusal {
+pub(crate) fn not_found() -> Refusal {
     Refusal::new(ErrorCode::NotFound, "no such conversation")
 }
 
@@ -130,18 +131,54 @@ impl Pair {
     }
 }
 
+/// A number of a message (a counter, a key version, an epoch) from 1, as SQLite's integer.
+pub(crate) fn from_one(n: u128) -> Option<i64> {
+    i64::try_from(n).ok().filter(|n| *n >= 1)
+}
+
+/// The form every sealed envelope has, before its conversation's checks: a 24-byte nonce and a 1,040-byte ciphertext that
+/// give the signed `sealed`, a time within 5 minutes, a counter and the sender's key version from 1, a reply's target as
+/// a message's id. Answers the counter, the version and the target.
+pub(crate) fn form(envelope: &SealedEnvelope, now: u64) -> Result<(i64, i64, Option<i64>), Refusal> {
+    let message = &envelope.message;
+    let bytes = |b64: &str| STANDARD.decode(b64).map_err(|_| invalid("not base64"));
+    check_envelope(message, &bytes(&envelope.nonce)?, &bytes(&envelope.ciphertext)?)
+        .map_err(|_| invalid("a 24-byte nonce and a 1,040-byte ciphertext, as signed"))?;
+    if message.at.abs_diff(now) > SKEW_S {
+        return Err(invalid("the message's time is not within 5 minutes of the service's"));
+    }
+    let (Some(counter), Some(version)) = (from_one(message.counter), from_one(message.sender_version)) else {
+        return Err(invalid("a counter and key versions from 1"));
+    };
+    let reply_to = match envelope.reply_to.as_deref() {
+        Some(target) => Some(
+            target
+                .parse::<i64>()
+                .map_err(|_| invalid("a message's id to reply to"))?,
+        ),
+        None => None,
+    };
+    Ok((counter, version, reply_to))
+}
+
 /// The messages kept: those of the last year.
 fn kept_since(now: u64) -> i64 {
     sql(now.saturating_sub(u64::from(CHAT_RETENTION_PRIVATE_S)))
 }
 
-/// `id`'s messages as `me` is served them, the latest `limit` before `before`, the latest first: none of an author `me`
-/// blocks (`hiddenFrom`; a mute leaves private messages be).
-fn rows(db: &Connection, (id, me): (&str, &str), before: i64, limit: u32, now: u64) -> rusqlite::Result<Vec<ChatRow>> {
+/// `id`'s messages as `me` is served them, the latest `limit` before `before` and after `since`, the latest first: none
+/// of an author `me` blocks (`hiddenFrom`; a mute leaves private messages be).
+pub(crate) fn rows(
+    db: &Connection,
+    (id, me): (&str, &str),
+    before: i64,
+    limit: u32,
+    since: i64,
+) -> rusqlite::Result<Vec<ChatRow>> {
     let sql = "SELECT id, author, at, envelope FROM envelopes WHERE conversation = ?1 AND id < ?2 AND at > ?3 AND \
         author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?4) ORDER BY id DESC LIMIT ?5";
     let mut query = db.prepare_cached(sql)?;
-    let rows = query.query_map(params![id, before, kept_since(now), me, limit], |r| {
+    let rows = query.query_map(params![id, before, since, me, limit], |r| {
         let envelope = serde_json::from_str(&r.get::<_, String>(3)?)
             .map_err(|e| rusqlite::Error::FromSqlConversionFailure(3, Type::Text, e.into()))?;
         Ok(row(id, r.get(0)?, r.get(1)?, time(r.get(2)?), envelope))
@@ -149,7 +186,7 @@ fn rows(db: &Connection, (id, me): (&str, &str), before: i64, limit: u32, now: u
     rows.collect()
 }
 
-fn row(conversation: &str, id: i64, address: String, at: u64, envelope: Box<SealedEnvelope>) -> ChatRow {
+pub(crate) fn row(conversation: &str, id: i64, address: String, at: u64, envelope: Box<SealedEnvelope>) -> ChatRow {
     ChatRow {
         id: id.to_string(),
         conversation: conversation.into(),
@@ -177,28 +214,8 @@ impl Social {
         if message.conversation != id || message.sender != player.account || message.epoch != 0 {
             return Err(invalid("a private message signed by the session's account"));
         }
-        let bytes = |b64: &str| STANDARD.decode(b64).map_err(|_| invalid("not base64"));
-        check_envelope(message, &bytes(&envelope.nonce)?, &bytes(&envelope.ciphertext)?)
-            .map_err(|_| invalid("a 24-byte nonce and a 1,040-byte ciphertext, as signed"))?;
-        if message.at.abs_diff(now) > SKEW_S {
-            return Err(invalid("the message's time is not within 5 minutes of the service's"));
-        }
-        let number = |n: u128| i64::try_from(n).ok().filter(|n| *n >= 1);
-        let (Some(counter), Some(mine), Some(theirs)) = (
-            number(message.counter),
-            number(message.sender_version),
-            number(message.reader_version),
-        ) else {
-            return Err(invalid("a counter and key versions from 1"));
-        };
-        let reply_to = match envelope.reply_to.as_deref() {
-            Some(target) => Some(
-                target
-                    .parse::<i64>()
-                    .map_err(|_| invalid("a message's id to reply to"))?,
-            ),
-            None => None,
-        };
+        let (counter, mine, reply_to) = form(&envelope, now)?;
+        let theirs = from_one(message.reader_version).ok_or_else(|| invalid("a counter and key versions from 1"))?;
         let hash = message.message_hash(self.inner.login.chain_id, player.account);
         self.signed_by(&player, hash, envelope.signature).await?;
         let json = serde_json::to_string(&envelope).map_err(|e| Refusal::internal(&e))?;
@@ -277,8 +294,9 @@ impl Social {
             .db(move |store| {
                 store.read(|db| {
                     let key = (conversation.as_str(), me.as_str());
-                    let messages = rows(db, key, before.unwrap_or(i64::MAX), CHAT_PAGE_SIZE + 1, now)?;
-                    let last = rows(db, key, i64::MAX, 1, now)?.pop();
+                    let since = kept_since(now);
+                    let messages = rows(db, key, before.unwrap_or(i64::MAX), CHAT_PAGE_SIZE + 1, since)?;
+                    let last = rows(db, key, i64::MAX, 1, since)?.pop();
                     Ok((messages, last, Pair::read(db, (&me, &hex(other)), &conversation, now)?))
                 })
             })
@@ -321,7 +339,7 @@ fn side(db: &Connection, me: &str, id: &str, accepted: bool) -> rusqlite::Result
     .map(drop)
 }
 
-/// `GET /v1/conversations/{id}?before=<id>` of a private conversation.
+/// `GET /v1/conversations/{id}?before=<id>` of a guild's or a private conversation.
 pub async fn page(
     State(social): State<Social>,
     player: Player,
@@ -335,10 +353,13 @@ pub async fn page(
             _ => return Err(invalid("the one parameter is before, a message's id")),
         }
     }
-    answer(serde_json::to_string(&social.private_page(player, &id, before).await?))
+    match guild_of(&id) {
+        Some(guild) => answer(serde_json::to_string(&social.guild_page(player, guild, before).await?)),
+        None => answer(serde_json::to_string(&social.private_page(player, &id, before).await?)),
+    }
 }
 
-/// `POST /v1/conversations/{id}`: a `SealedPost`, answered with the `ChatRow` kept.
+/// `POST /v1/conversations/{id}`, a guild's or a private one: a `SealedPost`, answered with the `ChatRow` kept.
 pub async fn post(
     State(social): State<Social>,
     player: Player,
@@ -346,9 +367,14 @@ pub async fn post(
     body: String,
 ) -> Result<Response, Refusal> {
     let SealedPost { envelope } = serde_json::from_str(&body).map_err(|_| invalid("not a sealed message"))?;
-    answer(serde_json::to_string(
-        &social.post_private(player, &id, envelope).await?,
-    ))
+    match guild_of(&id) {
+        Some(guild) => answer(serde_json::to_string(
+            &social.post_guild(player, guild, envelope).await?,
+        )),
+        None => answer(serde_json::to_string(
+            &social.post_private(player, &id, envelope).await?,
+        )),
+    }
 }
 
 /// `POST /v1/conversations/{id}/answer`: an `AnswerRequest`.
