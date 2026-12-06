@@ -241,7 +241,15 @@ export const expeditionBagSeed = (week: number, word: bigint): bigint => poseido
  * The mock keeps its own bag and order (`expeditionBag`, `expeditionOrder`), so the boards it saved replay as they were.
  */
 export function expeditionChainBag(week: number, seed: bigint): PlanType[] {
-  const map = EXPEDITION_MAPS[expeditionSeasonOf(week)];
+  return rationChainBag(seed, EXPEDITION_MAPS[expeditionSeasonOf(week)].needs, EXPEDITION_BAG);
+}
+
+/**
+ * A bag of `size` cards as the contracts draw it (`ration::rules::bag`): `needs` withdrawn first from the simple deck (each the
+ * lowest deck bit of its plan, after the starter's), then cards of the rest kept from `seed` by the engine's selection sampling,
+ * every card in plan code order. The Expedition's week (`expeditionChainBag`) and the Masterpiece's day (`masterpieceChainCards`).
+ */
+export function rationChainBag(seed: bigint, needs: readonly PlanType[], size: number): PlanType[] {
   const rules = DECKS.simple;
   const counts = new Map<number, number>();
   const add = (plan: PlanType) => {
@@ -249,7 +257,7 @@ export function expeditionChainBag(week: number, seed: bigint): PlanType[] {
     counts.set(code, (counts.get(code) ?? 0) + 1);
   };
   let tiles = bit(rules.starter);
-  for (const plan of map.needs) {
+  for (const plan of needs) {
     for (let index = 0; index < rules.total; index++) {
       if (rules.plan(index + 1) === plan && (tiles & bit(index)) === 0n) {
         tiles |= bit(index);
@@ -258,7 +266,7 @@ export function expeditionChainBag(week: number, seed: bigint): PlanType[] {
     }
     add(plan);
   }
-  const keep = EXPEDITION_BAG - map.needs.length;
+  const keep = size - needs.length;
   tiles = withdrawExtra(tiles, seed, rules.total, keep + popcount(tiles));
   for (let index = 0; index < rules.total; index++) if ((tiles & bit(index)) === 0n) add(rules.plan(index + 1));
   const bag: PlanType[] = [];

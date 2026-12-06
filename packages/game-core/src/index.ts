@@ -224,6 +224,7 @@ export {
   expeditionTierOf,
   expeditionWeekOf,
   expeditionWeekStart,
+  rationChainBag,
   rationPicks,
 } from "./expedition";
 export type {
@@ -242,9 +243,11 @@ export type {
 } from "./expedition";
 // The Masterpiece (the weekly individual event): the calendar, the day's cards, the masterpiece and its score, the ranking and its tiers
 export {
+  MASTERPIECE_BUCKETS,
   MASTERPIECE_DAILY,
   MASTERPIECE_DAYS,
   MASTERPIECE_DAY_S,
+  MASTERPIECE_FIRST_BOUND,
   MASTERPIECE_FLOOR,
   MASTERPIECE_KINDS,
   MASTERPIECE_TIERS,
@@ -253,10 +256,17 @@ export {
   Masterpiece,
   compareMasterpiece,
   masterpieceBars,
+  masterpieceBucketBound,
+  masterpieceBucketOf,
   masterpieceCards,
+  masterpieceChainCards,
+  masterpieceChainPick,
+  masterpieceChainSeed,
   masterpieceCounted,
   masterpieceDayOf,
   masterpieceEndsAt,
+  masterpieceHistogramPlace,
+  masterpieceHistogramTier,
   masterpieceKindOf,
   masterpieceOf,
   masterpieceOrder,

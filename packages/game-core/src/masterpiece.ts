@@ -1,5 +1,6 @@
 import { CITY_BASE_POINTS, DECKS, DISCARD_POINTS, EngineGame, FOREST_BASE_POINTS, ROAD_BASE_POINTS, WONDER_BASE_POINTS, multiplier, type ClosedStructure, type Placement as EnginePlacement, type Scored as EngineScored } from "./engine";
-import { poseidon } from "./engine/draw";
+import { bit, drawFromBitmap, poseidon } from "./engine/draw";
+import { rationChainBag } from "./expedition";
 import { CategoryType } from "./types/category";
 import { OrientationType } from "./types/orientation";
 import { PlanType } from "./types/plan";
@@ -148,6 +149,77 @@ export function masterpieceBars(scores: readonly number[]): { tier: MasterpieceT
   const sorted = [...scores].sort((a, b) => b - a);
   return MASTERPIECE_TIERS.map((tier) => ({ tier, from: sorted[masterpieceTierPlaces(tier, sorted.length) - 1] ?? null }));
 }
+
+/**
+ * The ranking on chain (#1198, `docs/architecture/masterpiece.md`, "On chain"): a histogram of the week's counted scores in 96
+ * buckets, each bound 5 % above the one before (`bound / 20` more, rounded down) from 400. Bucket 0 holds the scores under 400,
+ * bucket 95 every score from its bound up.
+ */
+export const MASTERPIECE_BUCKETS = 96;
+export const MASTERPIECE_FIRST_BOUND = 400;
+
+/** The bucket of a score: the count of bounds at most it, at most 95 (the contracts' `masterpiece::rules::bucket_of`). */
+export function masterpieceBucketOf(score: number): number {
+  let bucket = 0;
+  let bound = MASTERPIECE_FIRST_BOUND;
+  while (bucket + 1 < MASTERPIECE_BUCKETS && score >= bound) {
+    bucket += 1;
+    bound += Math.floor(bound / 20);
+  }
+  return bucket;
+}
+
+/** The lowest score of a bucket (0 for bucket 0). */
+export function masterpieceBucketBound(bucket: number): number {
+  if (bucket <= 0) return 0;
+  let bound = MASTERPIECE_FIRST_BOUND;
+  for (let at = 1; at < bucket; at++) bound += Math.floor(bound / 20);
+  return bound;
+}
+
+/**
+ * A counted board's place by the histogram (`counts`, 96 counters, bucket 0 first): one more than the counted boards of the buckets
+ * above its own. The boards of a bucket share its best place (the kinder side, as the tiers' shares are rounded up): the score, the
+ * size and the earlier closing order them no further. The contracts' claim.
+ */
+export const masterpieceHistogramPlace = (counts: readonly number[], bucket: number): number => 1 + counts.slice(bucket + 1).reduce((sum, n) => sum + n, 0);
+
+/** A counted board's tier by the histogram: its place (`masterpieceHistogramPlace`) among every counted board. */
+export function masterpieceHistogramTier(counts: readonly number[], bucket: number): MasterpieceTier | null {
+  return masterpieceTierOf(masterpieceHistogramPlace(counts, bucket), counts.reduce((sum, n) => sum + n, 0));
+}
+
+/** The kind of the Masterpiece in the contracts' calendar (`schedule::clock::KIND_MASTERPIECE`): a day's cards are salted with it. */
+export const MASTERPIECE_KIND = 4;
+
+/**
+ * A day's cards as the contracts draw them (#1198, `RationComponent::day_bag_of`): the twelve every builder plays that day, a bag of
+ * no needs from the seed `Poseidon(4, week, day, word)`, `word` the VRF word of the first open that needed them, in plan code order
+ * (a card is its place there). The mock keeps its own (`masterpieceCards`), so the boards it saved replay as they were.
+ */
+export const masterpieceChainCards = (week: number, day: number, word: bigint): PlanType[] =>
+  rationChainBag(poseidon(BigInt(MASTERPIECE_KIND), BigInt(week), BigInt(day), word), [], MASTERPIECE_DAILY);
+
+/** A board's seed on chain: the low 32 bits of its last open's word. */
+export const masterpieceChainSeed = (word: bigint): bigint => word & 0xffffffffn;
+
+/**
+ * A board's next card on chain (`masterpiece::rules::next_card`): the first day opened (`opened` days from Monday) with a card left in
+ * `gone` (bit `12 d + c` for card `c` of day `d`), and of its cards one not gone, picked by `drawFromBitmap` on `Poseidon(seed, d)`.
+ * Returns `12 d + c`, or null when the days opened have no card left.
+ */
+export function masterpieceChainPick(gone: bigint, opened: number, seed: bigint): number | null {
+  for (let day = 0; day < opened; day++) {
+    const bits = (gone >> BigInt(day * MASTERPIECE_DAILY)) & 0xfffn;
+    if (bits === 0xfffn) continue;
+    const { card } = drawFromBitmap(poseidon(seed, BigInt(day)), MASTERPIECE_DAILY, bits);
+    return day * MASTERPIECE_DAILY + card - 1;
+  }
+  return null;
+}
+
+/** The bit of a card (`12 d + c`) in a board's `gone`. */
+export const masterpieceCardBit = (card: number): bigint => bit(card);
 
 const DAY_SALT = 0x4d5044415953n; // 'MPDAYS'
 const ORDER_SALT = 0x4d504f52444552n; // 'MPORDER'
