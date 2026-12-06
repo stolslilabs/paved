@@ -231,9 +231,15 @@ async fn the_lists_search_suggest_and_rank_the_live_guilds() {
         // A week on, guild 2 changes its settings: the only guild active in the last week.
         n.time += 8 * 86_400;
         n.mine(vec![vec![of(2, "GuildSettingsChanged", &[EMBLEM, 2, 0, 100])]]);
+        n.mine(vec![vec![]]);
     });
     let (mut indexer, file) = followed_with(&node, "lists", &["guild", "matchmaker"]).await;
     assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    // The headers below the head are pruned (`Store::prune`): the activity is kept by time, not read from them.
+    rusqlite::Connection::open(&file.0)
+        .unwrap()
+        .execute("DELETE FROM blocks WHERE number < (SELECT MAX(number) FROM blocks)", [])
+        .unwrap();
     let list = |path: &str, typed: fn(&Value)| ids(&get(&indexer, &file, path, typed).unwrap());
 
     // The ranking by score: Stone 1000, Old Mill 300, The Mill 50 + 0 (Erin has no crowns). Dave's guild is disbanded.

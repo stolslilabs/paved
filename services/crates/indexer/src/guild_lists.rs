@@ -135,16 +135,14 @@ fn listings(db: &Connection, at: &At, only: Option<&[i64]>) -> rusqlite::Result<
             guilds[i].score += at.crowns([r.get(1)?, r.get(2)?, r.get(3)?]);
         }
     }
-    let active = "SELECT json_extract(e.keys, '$[1]'), COUNT(*) FROM events e JOIN blocks b ON b.number = e.block
-                  WHERE e.source = 'guild' AND e.block <= ?1 AND b.timestamp > ?3
-                    AND (?2 IS NULL OR json_extract(e.keys, '$[1]') IN (SELECT printf('0x%x', value) FROM json_each(?2)))
-                  GROUP BY 1";
-    let mut rows = db.prepare_cached(active)?;
+    // Their activity: their Guild events of the last week, by time (`guild_activity_time`).
+    let active = format!(
+        "SELECT guild_id, COUNT(*) FROM guild_activity WHERE time > ?3 AND block <= ?1 AND {guilds_in} GROUP BY guild_id"
+    );
+    let mut rows = db.prepare_cached(&active)?;
     let mut rows = rows.query(params![at.head, only, at.time - ACTIVE_S])?;
     while let Some(r) = rows.next()? {
-        let key: String = r.get(0)?;
-        let id = i64::from_str_radix(key.trim_start_matches("0x"), 16).unwrap_or_default();
-        if let Some(&i) = index.get(&id) {
+        if let Some(&i) = index.get(&r.get::<_, i64>(0)?) {
             guilds[i].active = r.get(1)?;
         }
     }

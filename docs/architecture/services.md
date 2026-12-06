@@ -340,8 +340,9 @@ member each (a debug build on a database file, 2026-12-06), `q=Guild` answers in
 `q=Guild&min_members=2` (every candidate read, none kept) in 2.0 s and an empty query, which scores every guild, in 1.0 s.
 Part 2b serves the other lists, at most 30 guilds each, which read every live guild as the ranking's order needs:
 `GET /v1/guilds/suggestions?player=` (the guilds the player may apply to, the most active first), `GET /v1/guilds/ranking`
-and `GET /v1/guilds/{id}/place` (past the 30 too). A guild's activity is its Guild events of the last 7 days. Part 2c
-compares them on a devnet.
+and `GET /v1/guilds/{id}/place` (past the 30 too). A guild's activity is its Guild events of the last 7 days, counted on
+`guild_activity` (one row per Guild event with its block's time, kept at write and rewound by block, read by time: the
+block headers are pruned below the final block, so `events` alone cannot date them). Part 2c compares them on a devnet.
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.
