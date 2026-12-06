@@ -29,7 +29,7 @@ const PRIME: &str = "08000000000000110000000000000000000000000000000000000000000
 type Result<T> = std::result::Result<T, Failure>;
 
 /// A player id: `0x` and 64 hex digits, a felt; returned lowercase.
-fn player_id(value: &str) -> std::result::Result<String, BadRequest> {
+pub(crate) fn player_id(value: &str) -> std::result::Result<String, BadRequest> {
     let digits = value
         .strip_prefix("0x")
         .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()));

@@ -350,6 +350,31 @@ export type AttackMove = { index: number, plan: number, discard: boolean, orient
 export type AttackMovesAnswer = { attacker: string, id: number, defender: string, game: number | null, moves: Array<AttackMove>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A player of the ranking by crowns (#1228, Rust indexer only): `place` from 1, the count `Matchmaker` keeps for
+ * them (`crowns_of`), `name` on chain, else the cached Cartridge username (display only). Ties: who reached the
+ * count first in the chain's order stands first.
+ */
+export type RankingEntry = { place: number, player_id: string, crowns: number, name: string | null, };
+
+/**
+ * `GET /v1/ranking/players?limit&offset` (#1228, Rust indexer only): a page of the players by crowns (no NPC), the
+ * players ranked; `next_offset` is the next page's `offset`.
+ */
+export type RankingPageAnswer = { total: number, entries: Array<RankingEntry>, next_offset: number | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/ranking/players/{id}` (#1228, Rust indexer only): the player's place, null without crowns at the served
+ * block, and the players ranked.
+ */
+export type RankingPlaceAnswer = { player_id: string, entry: RankingEntry | null, total: number, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/ranking/among?players=` (#1228, Rust indexer only): the listed players (comma-separated, at most 501:
+ * the follows' cap and the viewer) that have crowns, ranked among themselves (`place` in the list).
+ */
+export type RankingAmongAnswer = { entries: Array<RankingEntry>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */
