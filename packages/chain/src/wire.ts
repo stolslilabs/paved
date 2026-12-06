@@ -379,6 +379,19 @@ export type GuildRankingAnswer = { guilds: Array<GuildListingRow>, version: 1, s
 export type GuildPlaceAnswer = { place: number, guild: GuildListingRow, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A key an account had (#1230, part 3): OpenZeppelin's account's public key, added at `added_block` (its
+ * initialisation or a `set_public_key`) and removed at `removed_block` (null: still its key at the served block).
+ */
+export type AccountKey = { key: string, added_block: number, removed_block: number | null, };
+
+/**
+ * `GET /v1/accounts/{address}/keys`: the account's keys at the served block in the order added, `current` the one in
+ * force (null and no keys for an account with no key event, as one not deployed yet). The head is the block the
+ * social service checks a session's key against.
+ */
+export type AccountKeysAnswer = { account: string, current: string | null, keys: Array<AccountKey>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */

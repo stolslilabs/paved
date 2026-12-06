@@ -168,10 +168,18 @@ fn check(abis: &[(&str, Source, Value)]) -> Vec<String> {
     problems
 }
 
+/// The committed ABIs, then the events of OpenZeppelin's account (`openzeppelin_account` 4.0.1's `AccountComponent`, as
+/// its preset embeds it, flat), which every account emits (`Source::Accounts`): no ABI of the repository has them.
 fn committed() -> Vec<(&'static str, Source, Value)> {
+    let account = include_str!("fixtures/oz-account-4.0.1-events.json");
     CONTRACTS
         .into_iter()
         .map(|(name, source)| (name, source, abi(name)))
+        .chain([(
+            "OpenZeppelin account",
+            Source::Accounts,
+            serde_json::from_str(account).unwrap(),
+        )])
         .collect()
 }
 

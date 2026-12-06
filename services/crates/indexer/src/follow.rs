@@ -20,6 +20,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use paved_chain::Source;
 use paved_chain::events::route;
 use paved_chain::reader::{Chain, Header, RawEvent};
 use paved_chain::rpc::BLOCK_NOT_FOUND;
@@ -721,6 +722,8 @@ fn decoded(block: &Header, raws: &[RawEvent]) -> Result<Vec<Applied>, StepError>
                 event,
             }),
             Ok(None) => {}
+            // Any contract may emit an event of these names: one not of OpenZeppelin's shape is not an account's key.
+            Err(_) if raw.source == Source::Accounts => {}
             Err(error) => {
                 return Err(StepError::Halt(format!(
                     "undecodable event of {} in block {} (transaction {}, event {}): {error}",

@@ -320,6 +320,7 @@ async fn under_a_429_storm_the_reader_backs_off_and_never_exceeds_its_limit() {
         guild: None,
         matchmaker: None,
         village: None,
+        key_history: false,
     };
     let rpc = HttpRpc::new(node.url(), Duration::from_secs(5)).unwrap();
     let options = Options {
