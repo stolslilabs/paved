@@ -288,38 +288,27 @@ async fn a_broad_search_reads_its_candidates_by_chunks_until_the_list_is_full() 
     let node = FakeNode::start(1).await;
     node.with(|n| {
         let created = |id: u64| {
-            let data = [
-                0x1000 + id,
-                felt(format!("Guild{id}")),
-                EMBLEM,
-                1 + u64::from(id > 100),
-                0,
-                0,
-            ];
-            event(Source::Guild, "GuildCreated", &[id], &data)
+            let (name, join) = (felt(format!("Guild{id}")), 1 + u64::from(id > 100));
+            event(
+                Source::Guild,
+                "GuildCreated",
+                &[id],
+                &[0x1000 + id, name, EMBLEM, join, 0, 0],
+            )
         };
         n.mine(vec![(1..=130).map(created).collect()]);
     });
     let (indexer, file) = followed(&node, "chunks").await;
     let ids = |query: &str| {
-        let answer = get(
-            &indexer,
-            &file,
-            &format!("/v1/guilds?{query}"),
-            typed!(GuildSearchAnswer),
-        )
-        .unwrap();
-        let guilds = answer["guilds"]
-            .as_array()
-            .unwrap()
+        let path = format!("/v1/guilds?{query}");
+        let answer = get(&indexer, &file, &path, typed!(GuildSearchAnswer)).unwrap();
+        let guilds = answer["guilds"].as_array().unwrap().clone();
+        guilds
             .iter()
-            .map(|g| g["guild_id"].as_i64().unwrap());
-        guilds.collect::<Vec<_>>()
+            .map(|g| g["guild_id"].as_i64().unwrap())
+            .collect::<Vec<_>>()
     };
     assert_eq!(ids("q=guild"), (1..=30).collect::<Vec<_>>());
     assert_eq!(ids("q=guild&join_type=2"), (101..=130).collect::<Vec<_>>());
-    assert_eq!(
-        ids("q=guild12"),
-        vec![12, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129]
-    );
+    assert_eq!(ids("q=guild12"), [12].into_iter().chain(120..130).collect::<Vec<_>>());
 }
