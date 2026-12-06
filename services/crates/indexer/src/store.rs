@@ -24,14 +24,15 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r6";
+pub const SCHEMA_VERSION: &str = "r7";
 
 const SCHEMA: &str = include_str!("schema.sql");
-/// The tables only this indexer has (#1228: the estates, the chests, the shop; #1230: the guilds, the crowns), beside
-/// the TypeScript store's.
-const RUST_SCHEMA: [&str; 4] = [
+/// The tables only this indexer has (#1228: the estates, the chests, the shop, the village; #1230: the guilds, the
+/// crowns), beside the TypeScript store's.
+const RUST_SCHEMA: [&str; 5] = [
     include_str!("estate.sql"),
     include_str!("chests.sql"),
+    include_str!("village.sql"),
     include_str!("guilds.sql"),
     include_str!("crowns.sql"),
 ];
@@ -67,8 +68,8 @@ pub const TABLES: &[(&str, &str)] = &[
     ("blocks", "number"),
 ];
 
-/// The tables only this indexer has (`estate.sql`, `chests.sql`, #1228; `guilds.sql`, `crowns.sql`, #1230), dumped after
-/// `TABLES`.
+/// The tables only this indexer has (`estate.sql`, `chests.sql`, `village.sql`, #1228; `guilds.sql`, `crowns.sql`, #1230),
+/// dumped after `TABLES`.
 pub const RUST_TABLES: &[(&str, &str)] = &[
     ("estates", "player_id"),
     ("estate_upgrades", "block, tx, idx"),
@@ -76,6 +77,8 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("chests", "block, tx, idx"),
     ("chest_drops", "block, tx, idx"),
     ("shop_purchases", "block, tx, idx"),
+    ("layouts", "block, tx, idx"),
+    ("layout_activations", "block, tx, idx"),
     ("guilds", "guild_id"),
     ("guild_settings", "block, tx, idx"),
     ("guild_members", "player_id, block, tx, idx"),
@@ -136,6 +139,8 @@ const REWIND: &[&str] = &[
      opened_time = NULL WHERE opened_block > ?1",
     "DELETE FROM chest_drops WHERE block > ?1",
     "DELETE FROM shop_purchases WHERE block > ?1",
+    "DELETE FROM layouts WHERE block > ?1",
+    "DELETE FROM layout_activations WHERE block > ?1",
     "DELETE FROM events WHERE block > ?1",
     "DELETE FROM blocks WHERE number > ?1",
 ];
@@ -217,6 +222,7 @@ impl Config {
             ("avatar", &a.avatar),
             ("guild", &a.guild),
             ("matchmaker", &a.matchmaker),
+            ("village", &a.village),
         ] {
             if let Some(address) = address {
                 addresses.push_str(&format!(r#","{name}":{}"#, json!(felt(address))));

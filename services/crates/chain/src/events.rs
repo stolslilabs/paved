@@ -137,6 +137,8 @@ impl Indexed {
             CrownsSettled | CrownsSet | CrownsHeld | CrownsReleased | OpponentDrawn | SeasonClosed | SeasonClockSet => {
                 &[Matchmaker]
             }
+            // The village (#1228, part 3): Village's layouts.
+            LayoutSaved | LayoutActivated => &[Village],
         }
     }
 
@@ -260,6 +262,10 @@ impl Indexed {
             ),
             SeasonClockSet => "d start u64",
             TileBought => "k player_id felt252, d day u32, d slot u8, d plan u8, d price u32",
+            LayoutSaved => {
+                "k player_id felt252, d slot u8, d tiles u8, d slots u8, d score u32, d active bool, d packed Span<felt252>"
+            }
+            LayoutActivated => "k player_id felt252, d slot u8",
         }
     }
 }

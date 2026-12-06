@@ -17,7 +17,7 @@ fn repo(path: &str) -> String {
 }
 
 /// The committed ABIs of the contracts the indexer reads, with their source.
-const CONTRACTS: [(&str, Source); 10] = [
+const CONTRACTS: [(&str, Source); 11] = [
     ("Challenge", Source::Challenge),
     ("Account", Source::Account),
     ("Missions", Source::Missions),
@@ -28,6 +28,7 @@ const CONTRACTS: [(&str, Source); 10] = [
     ("Avatar", Source::Avatar),
     ("Guild", Source::Guild),
     ("Matchmaker", Source::Matchmaker),
+    ("Village", Source::Village),
 ];
 
 fn abi(contract: &str) -> Value {
