@@ -92,10 +92,10 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("crowns", "player_id, block, tx, idx"),
     ("season_clocks", "block, tx, idx"),
     ("account_keys", "block, tx, idx"),
-    ("trial_games", "block, tx, idx"),
-    ("trial_ends", "block, tx, idx"),
-    ("puzzle_records", "block, tx, idx"),
-    ("puzzle_claims", "block, tx, idx"),
+    ("trial_seeds", "context"),
+    ("trial_ends", "game_id"),
+    ("puzzle_records", "ord"),
+    ("puzzle_claims", "day"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -147,7 +147,7 @@ const REWIND: &[&str] = &[
     "DELETE FROM crowns WHERE block > ?1",
     "DELETE FROM season_clocks WHERE block > ?1",
     "DELETE FROM account_keys WHERE block > ?1",
-    "DELETE FROM trial_games WHERE block > ?1",
+    "DELETE FROM trial_seeds WHERE block > ?1",
     "DELETE FROM trial_ends WHERE block > ?1",
     "DELETE FROM puzzle_records WHERE block > ?1",
     "DELETE FROM puzzle_claims WHERE block > ?1",
@@ -524,8 +524,13 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets the block headers below `floor`: the rows are the state and stay.
+    /// Forgets the block headers below `floor`: the rows are the state and stay, but for the Puzzle's days ended by the
+    /// time of block `floor`, which keep their final ranking only (`puzzle::prune`).
     pub fn prune(&mut self, floor: i64) -> Result<()> {
+        let sql = "SELECT timestamp FROM blocks WHERE number = ?1";
+        if let Some(time) = self.db.query_row(sql, [floor], |r| r.get::<_, i64>(0)).optional()? {
+            crate::puzzle::prune(&self.db, time / crate::puzzle::DAY)?;
+        }
         self.db.execute("DELETE FROM blocks WHERE number < ?1", [floor])?;
         Ok(())
     }

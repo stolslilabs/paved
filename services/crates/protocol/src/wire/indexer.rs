@@ -719,4 +719,32 @@ wire! {
         pub me: Option<PuzzlePlace>,
         pub next_offset: Option<u64>,
     }
+
+    /// `GET /v1/puzzle/games/{id}` (#1229, Rust indexer only): a finished Puzzle game's effect on its player's day, their
+    /// best and place before and after it (null: no result then), the day's players after it; `late`, it ended past its
+    /// day and ranks nowhere. 404 for a game unknown, open, of another kind, or of a day pruned to its final ranking.
+    pub struct PuzzleResultAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub game_id: u64,
+        pub player_id: String,
+        pub day: u64,
+        pub score: u64,
+        pub best_before: Option<u64>,
+        pub best_after: Option<u64>,
+        pub place_before: Option<u64>,
+        pub place_after: Option<u64>,
+        pub players: u64,
+        pub late: bool,
+    }
+
+    /// A Puzzle day the player won: ended at the served block, first of its final ranking (the claim's winner).
+    pub struct PuzzlePrize { pub day: u64, pub score: u64, pub players: u64, pub top: Vec<PuzzleEntry>, pub claimed: bool }
+
+    /// `GET /v1/players/{id}/puzzle/prizes` (#1229, Rust indexer only): the days the player won, the newest first, each
+    /// with its first ten (`PUZZLE_PRIZE_TOP`) and whether its Cobbles were claimed.
+    pub struct PlayerPuzzlePrizesAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub prizes: Vec<PuzzlePrize>,
+    }
 }

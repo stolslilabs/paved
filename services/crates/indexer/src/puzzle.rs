@@ -1,12 +1,11 @@
-//! Trial and the Puzzle (#1229, part 1; `docs/architecture/puzzle-mode.md`, section 8): `Trial`'s seeded games
-//! (`TrialStarted`, `TrialOver`) and the Puzzle's results and claims (`PuzzleRecorded`, `PuzzlePrizeClaimed`), read by
-//! this indexer only (`Source::rust_only`), in `puzzle.sql`. A day's ranking is each player's best by score, then the
-//! earlier time, then the completion order (`comparePuzzle`). Every result is checked as it is applied: its order follows
-//! the chain's, and its `best` and `leader` are those this ranking gives; every claim is by the ranking's first of its
-//! day, over. So the ranking's winners are those the contract's claims accept, or the indexer halts.
+//! Trial and the Puzzle (#1229, part 1; `puzzle-mode.md`, section 8): `Trial`'s events, read by this indexer only, in
+//! `puzzle.sql`. A day's ranking is each player's last best record, by score, then the earlier time, then the completion
+//! order (`comparePuzzle`). Each record is checked as it is applied (its order after the last, its `best` and `leader`
+//! those of the ranking) and each claim is by the ranking's first of an ended day: the indexer's winners are those the
+//! contract's claims accept, or it halts. Routes: the standing, a game's result, a player's prizes.
 
 use paved_chain::events::Indexed;
-use rusqlite::{Connection, OptionalExtension, Transaction, named_params, params};
+use rusqlite::{Connection, OptionalExtension, Params, Transaction, named_params, params, types::FromSql};
 
 use crate::api::{BadRequest, Failure, LIMIT_MAX, Read, integer, parameters};
 use crate::fields::Fields;
@@ -15,246 +14,284 @@ use crate::names::Resolver;
 use crate::players::{U32_MAX, display_name, player_id};
 use crate::store::{Error, Result};
 
-/// The Puzzle's context kind (`trial/context.cairo`); its context of day `d` is `1 + d * 256`.
-pub const KIND_PUZZLE: i64 = 1;
-/// A Puzzle day, a UTC day (`PUZZLE_DAY_S`).
+/// A Puzzle day (`PUZZLE_DAY_S`), its prize, the places a standing (`PUZZLE_STANDING_LIMIT`) and a prize list.
 pub const DAY: i64 = 86_400;
-/// The prize of a day's first place (`PUZZLE_PRIZE_COBBLES`).
-pub const PRIZE_COBBLES: u64 = 250;
-/// The players a standing lists by default (`PUZZLE_STANDING_LIMIT`).
-pub const STANDING_LIMIT: u64 = 50;
+const PRIZE: u64 = 250;
+const STANDING: u64 = 50;
+const PRIZE_TOP: i64 = 10;
 
-/// Every player's best of `:day` at block `:head`: their last `best` record.
-const BESTS: &str = "WITH b AS (SELECT player, score, time, ord FROM puzzle_records r
-    WHERE day = :day AND best = 1 AND block <= :head AND NOT EXISTS (
-      SELECT 1 FROM puzzle_records n WHERE n.day = :day AND n.player = r.player AND n.best = 1 AND n.block <= :head
-        AND n.ord > r.ord)) ";
+/// Every player's last best record of `:day` up to block `:head` and order `:ord`.
+const BESTS: &str = "WITH b AS (SELECT player, score, time, ord FROM puzzle_records r WHERE day = :day AND best = 1
+    AND block <= :head AND ord <= :ord AND NOT EXISTS (SELECT 1 FROM puzzle_records n WHERE n.day = :day
+    AND n.player = r.player AND n.best = 1 AND n.block <= :head AND n.ord <= :ord AND n.ord > r.ord)) ";
 
 type Answer = std::result::Result<String, Failure>;
+/// A ranking's bound: the day, the last block and the last completion order counted.
+type Bound = (i64, i64, i64);
 
-/// A ranking's bound: the day and the last block counted.
-type Bound = (i64, i64);
+fn one<T: FromSql>(db: &Connection, sql: &str, p: impl Params) -> rusqlite::Result<Option<T>> {
+    db.prepare_cached(sql)?.query_row(p, |r| r.get(0)).optional()
+}
 
-/// The day's bests in their order (`comparePuzzle`), from `offset`: the player and the score.
-fn ranked(db: &Connection, (day, head): Bound, limit: i64, offset: i64) -> rusqlite::Result<Vec<(String, i64)>> {
-    let sql = format!("{BESTS} SELECT player, score FROM b ORDER BY score DESC, time, ord LIMIT :limit OFFSET :offset");
+/// The day's bests in their order from `offset`: the player and the score.
+fn ranked(db: &Connection, (day, head, ord): Bound, limit: i64, offset: i64) -> rusqlite::Result<Vec<(String, i64)>> {
+    let sql = format!("{BESTS} SELECT player, score FROM b ORDER BY score DESC, time, ord LIMIT :l OFFSET :o");
+    let p = named_params! {":day": day, ":head": head, ":ord": ord, ":l": limit, ":o": offset};
     db.prepare_cached(&sql)?
-        .query_map(
-            named_params! {":day": day, ":head": head, ":limit": limit, ":offset": offset},
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?
+        .query_map(p, |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect()
 }
 
-/// How many players have a result in the bound.
-fn players(db: &Connection, (day, head): Bound) -> rusqlite::Result<i64> {
-    let sql = format!("{BESTS} SELECT count(*) FROM b");
-    db.prepare_cached(&sql)?
-        .query_row(named_params! {":day": day, ":head": head}, |r| r.get(0))
+fn players(db: &Connection, (day, head, ord): Bound) -> rusqlite::Result<i64> {
+    let p = named_params! {":day": day, ":head": head, ":ord": ord};
+    Ok(one(db, &format!("{BESTS} SELECT count(*) FROM b"), p)?.unwrap_or(0))
 }
 
-/// `player`'s best score and place in the bound (`puzzlePlaceAmong`: one more than the bests ranked above it).
-fn place(db: &Connection, (day, head): Bound, player: &str) -> rusqlite::Result<Option<(i64, i64)>> {
+/// `player`'s best and place (`puzzlePlaceAmong`: one more than the bests ranked above it).
+fn place(db: &Connection, (day, head, ord): Bound, player: &str) -> rusqlite::Result<Option<(i64, i64)>> {
     let sql = format!(
-        "{BESTS} SELECT m.score, 1 + (SELECT count(*) FROM b o WHERE o.score > m.score
-           OR (o.score = m.score AND (o.time, o.ord) < (m.time, m.ord))) FROM b m WHERE m.player = :player"
+        "{BESTS} SELECT m.score, 1 + (SELECT count(*) FROM b o WHERE o.score > m.score OR (o.score = m.score
+        AND (o.time, o.ord) < (m.time, m.ord))) FROM b m WHERE m.player = :p"
     );
+    let p = named_params! {":day": day, ":head": head, ":ord": ord, ":p": player};
     db.prepare_cached(&sql)?
-        .query_row(named_params! {":day": day, ":head": head, ":player": player}, |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
+        .query_row(p, |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()
 }
 
-/// The decoder's rules (`decode::rules`): a context of a kind `Trial` serves (1 to 3) in 48 bits, a result with an
-/// order, a prize of 250 Cobbles.
+/// The decoder's rules: a context of a kind 1 to 3 in 48 bits, a record's order, a prize of 250 Cobbles.
 pub fn decode(event: Indexed, datum: impl Fn(usize) -> u64) -> std::result::Result<(), String> {
     match event {
         Indexed::TrialStarted | Indexed::TrialOver if !(1..=3).contains(&(datum(0) & 0xff)) || datum(0) >> 48 != 0 => {
             Err(format!("context {}, not a kind of 1 to 3 in 48 bits", datum(0)))
         }
         Indexed::PuzzleRecorded if datum(3) == 0 => Err("order 0".into()),
-        Indexed::PuzzlePrizeClaimed if datum(1) != PRIZE_COBBLES => {
-            Err(format!("{} cobbles, not {PRIZE_COBBLES}", datum(1)))
-        }
+        Indexed::PuzzlePrizeClaimed if datum(1) != PRIZE => Err(format!("{} cobbles, not {PRIZE}", datum(1))),
         _ => Ok(()),
     }
 }
 
-/// Applies a Trial event (`apply::event`) after its checks; `pos` its block, transaction, index and time.
-pub(crate) fn apply(tx: &Transaction<'_>, f: &Fields, event: Indexed, pos: [i64; 4]) -> Result<()> {
-    let [at, t, i, time] = pos;
-    let player = f.padded("player");
-    let what = format!(
-        "{} of {player} in block {at} (transaction {t}, event {i})",
-        event.name()
-    );
-    let halt = |why: String| Err(Error::Halt(format!("{what}: {why}")));
-    let started = |game: i64| -> rusqlite::Result<Option<(String, i64)>> {
-        let sql = "SELECT player, context FROM trial_games WHERE game_id = ?1";
-        tx.prepare_cached(sql)?
-            .query_row([game], |r| Ok((r.get(0)?, r.get(1)?)))
-            .optional()
+/// Applies a Trial event (`apply::event`) at block `at` and time `time`. A Joust's or a Tournament's end is a later part's.
+pub(crate) fn apply(tx: &Transaction<'_>, f: &Fields, event: Indexed, at: i64, time: i64) -> Result<()> {
+    let (player, game, score) = (f.padded("player"), f.int("game_id"), f.int("score"));
+    let halt = |why: String| {
+        Err(Error::Halt(format!(
+            "{} of {player} in block {at}: {why}",
+            event.name()
+        )))
     };
-    let game = f.int("game_id");
+    let (end, insert) = ((f.int("day") + 1) * DAY, |sql: &str, p: &[&dyn rusqlite::ToSql]| {
+        tx.execute(sql, p)
+    });
     match event {
         Indexed::TrialStarted => {
-            let sql = "INSERT INTO trial_games (block, tx, idx, game_id, player, context, deck_seed, time)
-                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
-            let row = params![at, t, i, game, player, f.int("context"), f.padded("deck_seed"), time];
-            tx.prepare_cached(sql)?.execute(row)?;
+            let sql = "INSERT OR IGNORE INTO trial_seeds (block, context, deck_seed) VALUES (?1, ?2, ?3)";
+            insert(sql, params![at, f.int("context"), f.padded("deck_seed")])?;
         }
-        Indexed::TrialOver => {
-            let context = f.int("context");
-            if started(game)? != Some((player.clone(), context)) {
+        Indexed::TrialOver if f.int("context") & 0xff == 1 => {
+            let recorded = f.int("recorded");
+            let ranked: Option<i64> = one(tx, "SELECT score FROM puzzle_records WHERE game_id = ?1", [game])?;
+            if ranked != (recorded == 1).then_some(score) {
                 return halt(format!(
-                    "game {game} was not started by this player in context {context}"
+                    "recorded {recorded}, score {score}; the Puzzle recorded {ranked:?}"
                 ));
             }
-            let (score, recorded) = (f.int("score"), f.int("recorded"));
-            let sql = "SELECT score FROM puzzle_records WHERE game_id = ?1";
-            let ranked: Option<i64> = tx.prepare_cached(sql)?.query_row([game], |r| r.get(0)).optional()?;
-            if context & 0xff == KIND_PUZZLE && ranked != (recorded == 1).then_some(score) {
-                return halt(format!(
-                    "recorded {recorded} with score {score}, the Puzzle recorded {ranked:?}"
-                ));
-            }
-            let sql = "INSERT INTO trial_ends (block, tx, idx, game_id, score, recorded, time)
-                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
-            tx.prepare_cached(sql)?
-                .execute(params![at, t, i, game, score, recorded, time])?;
+            let sql = "INSERT INTO trial_ends (block, game_id, player, context, score, recorded) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+            insert(sql, params![at, game, player, f.int("context"), score, recorded])?;
         }
         Indexed::PuzzleRecorded => {
-            let (day, score, ord) = (f.int("day"), f.int("score"), f.int("order"));
-            if started(game)? != Some((player.clone(), KIND_PUZZLE + day * 256)) {
-                return halt(format!("game {game} is not this player's Puzzle game of day {day}"));
-            }
-            let last: i64 = tx.query_row("SELECT coalesce(max(ord), 0) FROM puzzle_records", [], |r| r.get(0))?;
-            if ord <= last {
-                return halt(format!("order {ord} after order {last}: not the chain's order"));
-            }
-            let bound = (day, at);
+            let (day, ord) = (f.int("day"), f.int("order"));
+            let last = one(tx, "SELECT coalesce(max(ord), 0) FROM puzzle_records", [])?.unwrap_or(0);
+            let bound = (day, at, i64::MAX);
             let best = place(tx, bound, &player)?.is_none_or(|(mine, _)| score > mine);
             let leader = ranked(tx, bound, 1, 0)?.first().is_none_or(|(_, first)| score > *first);
             let flags = (f.int("best") == 1, f.int("leader") == 1);
-            if flags != (best, leader) {
+            if ord <= last || flags != (best, leader) {
                 return halt(format!(
-                    "best and leader {flags:?}, the ranking gives {:?}",
+                    "order {ord} after {last}, flags {flags:?}; the ranking gives {:?}",
                     (best, leader)
                 ));
             }
-            let sql =
-                "INSERT INTO puzzle_records (block, tx, idx, day, player, game_id, score, time, ord, best, leader)
-                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
-            let row = params![at, t, i, day, player, game, score, f.int("time"), ord, best, leader];
-            tx.prepare_cached(sql)?.execute(row)?;
+            let sql = "INSERT INTO puzzle_records (block, ord, day, player, game_id, score, time, best, leader)
+                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+            insert(
+                sql,
+                params![at, ord, day, player, game, score, f.int("time"), best, leader],
+            )?;
         }
-        _ => {
-            let day = f.int("day");
-            let first = ranked(tx, (day, at), 1, 0)?.into_iter().next().map(|(p, _)| p);
-            if first.as_deref() != Some(player.as_str()) || time < (day + 1) * DAY {
+        Indexed::PuzzlePrizeClaimed => {
+            let first = ranked(tx, (f.int("day"), at, i64::MAX), 1, 0)?
+                .into_iter()
+                .next()
+                .map(|(p, _)| p);
+            let sql = "INSERT INTO puzzle_claims (block, day, player) VALUES (?1, ?2, ?3)";
+            if first.as_ref() != Some(&player) || time < end || insert(sql, params![at, f.int("day"), player]).is_err()
+            {
                 return halt(format!(
-                    "day {day} at {time}: its first is {first:?}, the day ends at {}",
-                    (day + 1) * DAY
+                    "at {time}, the day's first {first:?}, its end {end}, or claimed already"
                 ));
             }
-            let sql = "INSERT INTO puzzle_claims (block, tx, idx, player, day, cobbles, time) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
-            if tx
-                .prepare_cached(sql)?
-                .execute(params![at, t, i, player, day, f.int("cobbles"), time])
-                .is_err()
-            {
-                return halt(format!("day {day} is claimed already"));
-            }
         }
+        _ => {}
     }
     Ok(())
 }
 
-/// The read of a Puzzle route (`parts`: the path split at `/`): `/v1/puzzle/standing`; None for another path.
+/// Keeps the final ranking only of the days before `day` (all their records are final): each player's best record, the
+/// seed and the claim; the games' ends and the other records go, and with them those games' results.
+pub fn prune(db: &Connection, day: i64) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM trial_ends WHERE context >> 8 < ?1", [day])?;
+    let sql = "DELETE FROM puzzle_records AS r WHERE day < ?1 AND (best = 0 OR EXISTS (SELECT 1 FROM puzzle_records n
+               WHERE n.day = r.day AND n.player = r.player AND n.best = 1 AND n.ord > r.ord))";
+    db.execute(sql, [day]).map(drop)
+}
+
+/// The read of `/v1/puzzle/standing`, `/v1/puzzle/games/{id}` or `/v1/players/{id}/puzzle/prizes`; None for another.
 pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, BadRequest> {
-    let read: Read = match parts {
+    let at = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
+    Ok(Some(match parts {
         ["", "v1", "puzzle", "standing"] => {
             let p = parameters(query, &[], &["day", "viewer", "limit", "offset"])?;
             let get = |name: &str| p.get(name).map(String::as_str);
             let day = get("day").map(|d| integer(Some(d), "day", 0, U32_MAX)).transpose()?;
             let viewer = get("viewer").map(player_id).transpose()?;
-            let limit = get("limit").map_or(Ok(STANDING_LIMIT), |l| integer(Some(l), "limit", 1, LIMIT_MAX))?;
-            let offset = get("offset").map_or(Ok(0), |o| integer(Some(o), "offset", 0, 1 << 31))?;
+            let limit = get("limit").map_or(Ok(STANDING), |l| integer(Some(l), "limit", 1, LIMIT_MAX))? as i64;
+            let offset = get("offset").map_or(Ok(0), |o| integer(Some(o), "offset", 0, 1 << 31))? as i64;
             Box::new(move |db, served, names| {
                 let day = day.map_or(at(served.timestamp) / DAY, |d| d as i64);
                 standing(
                     db,
-                    at(served.number),
-                    day,
+                    (day, at(served.number), i64::MAX),
                     viewer.as_deref(),
-                    [limit as i64, offset as i64],
+                    [limit, offset],
                     names,
                 )
             })
         }
+        ["", "v1", "puzzle", "games", id] => {
+            let id = integer(Some(id), "game_id", 1, U32_MAX)? as i64;
+            parameters(query, &[], &[])?;
+            Box::new(move |db, served, _| result(db, at(served.number), id))
+        }
+        ["", "v1", "players", player, "puzzle", "prizes"] => {
+            let player = player_id(player)?;
+            parameters(query, &[], &[])?;
+            Box::new(move |db, served, names| prizes(db, [at(served.number), at(served.timestamp)], &player, names))
+        }
         _ => return Ok(None),
-    };
-    Ok(Some(read))
+    }))
 }
 
-fn at(value: u64) -> i64 {
-    i64::try_from(value).unwrap_or(i64::MAX)
-}
-
-/// The entries of a ranking from `offset`, with their places and names.
-fn entries(
-    db: &Connection,
-    head: i64,
-    rows: Vec<(String, i64)>,
-    offset: i64,
-    names: Option<&Resolver>,
-) -> std::result::Result<Vec<String>, Failure> {
-    let mut out = Vec::with_capacity(rows.len());
+/// A ranking's entries from `offset`, with their places and names.
+fn entries(db: &Connection, head: i64, rows: Vec<(String, i64)>, offset: i64, names: Option<&Resolver>) -> Answer {
+    let mut out = Vec::new();
     for (at, (player, score)) in rows.into_iter().enumerate() {
+        let name = display_name(db, head, &player, names)?;
+        let place = offset + at as i64 + 1;
         out.push(
             Obj::new()
-                .raw("place", offset + at as i64 + 1)
+                .raw("place", place)
                 .str("player_id", &player)
-                .raw("name", display_name(db, head, &player, names)?)
+                .raw("name", name)
                 .raw("score", score)
                 .end(),
         );
     }
-    Ok(out)
+    Ok(list(out))
 }
 
-/// `GET /v1/puzzle/standing`: the day's ranking at `head`, its deck seed (its context's first start), the viewer's place.
+/// The day's ranking, its deck seed (its context's first start) and the viewer's place.
 fn standing(
     db: &Connection,
-    head: i64,
-    day: i64,
+    bound: Bound,
     viewer: Option<&str>,
     [limit, offset]: [i64; 2],
     names: Option<&Resolver>,
 ) -> Answer {
-    let bound = (day, head);
-    let sql = "SELECT deck_seed FROM trial_games WHERE context = ?1 AND block <= ?2 ORDER BY block, tx, idx LIMIT 1";
-    let seed: Option<String> = db
-        .prepare_cached(sql)?
-        .query_row(params![KIND_PUZZLE + day * 256, head], |r| r.get(0))
-        .optional()?;
-    let rows = entries(db, head, ranked(db, bound, limit, offset)?, offset, names)?;
-    let (count, next) = (players(db, bound)?, offset + rows.len() as i64);
+    let (day, head, _) = bound;
+    let sql = "SELECT deck_seed FROM trial_seeds WHERE context = ?1 AND block <= ?2";
+    let seed: Option<String> = one(db, sql, params![1 + day * 256, head])?;
+    let rows = ranked(db, bound, limit, offset)?;
+    let (count, next, full) = (
+        players(db, bound)?,
+        offset + rows.len() as i64,
+        rows.len() as i64 == limit,
+    );
     let me = viewer.map(|v| place(db, bound, v)).transpose()?.flatten();
-    Ok(Obj::new()
+    let me = me.map(|(score, place)| Obj::new().raw("place", place).raw("score", score).end());
+    let obj = Obj::new()
         .raw("day", day)
         .raw("ends_at", (day + 1) * DAY)
-        .opt_str("seed", seed.as_deref())
-        .raw("entries", list(&rows))
+        .opt_str("seed", seed.as_deref());
+    let obj = obj
+        .raw("entries", entries(db, head, rows, offset, names)?)
         .raw("players", count)
-        .opt(
-            "me",
-            me.map(|(score, place)| Obj::new().raw("place", place).raw("score", score).end()),
-        )
-        .opt(
-            "next_offset",
-            (rows.len() as i64 == limit && next < count).then_some(next),
-        )
-        .end())
+        .opt("me", me);
+    Ok(obj.opt("next_offset", (full && next < count).then_some(next)).end())
+}
+
+/// A finished Puzzle game's effect on its player's day: before and after it (a late game: its day's ranking); 404 for
+/// any other game, or one of a day ended below the final block (`prune`).
+fn result(db: &Connection, head: i64, game: i64) -> Answer {
+    let sql =
+        "SELECT e.player, e.context >> 8, e.score, r.ord FROM trial_ends e LEFT JOIN puzzle_records r USING (game_id)
+               WHERE e.game_id = ?1 AND e.block <= ?2";
+    let row = |r: &rusqlite::Row| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, Option<i64>>(3)?,
+        ))
+    };
+    let found = db.prepare_cached(sql)?.query_row(params![game, head], row).optional()?;
+    let (player, day, score, ord) = found.ok_or(Failure::NotFound("game not found"))?;
+    let (before, after) = (
+        (day, head, ord.map_or(i64::MAX, |o| o - 1)),
+        (day, head, ord.unwrap_or(i64::MAX)),
+    );
+    let (was, is) = (place(db, before, &player)?, place(db, after, &player)?);
+    let obj = Obj::new()
+        .raw("game_id", game)
+        .str("player_id", &player)
+        .raw("day", day)
+        .raw("score", score);
+    let obj = obj
+        .opt("best_before", was.map(|p| p.0))
+        .opt("best_after", is.map(|p| p.0));
+    let obj = obj
+        .opt("place_before", was.map(|p| p.1))
+        .opt("place_after", is.map(|p| p.1));
+    Ok(obj.raw("players", players(db, after)?).raw("late", ord.is_none()).end())
+}
+
+/// The days ended at the served time that the player led at some point and leads at their end, the newest first.
+fn prizes(db: &Connection, [head, now]: [i64; 2], player: &str, names: Option<&Resolver>) -> Answer {
+    let sql = "SELECT DISTINCT day FROM puzzle_records WHERE player = ?1 AND leader = 1 AND block <= ?2 AND day < ?3
+               ORDER BY day DESC";
+    let mut statement = db.prepare_cached(sql)?;
+    let days = statement.query_map(params![player, head, now / DAY], |r| r.get::<_, i64>(0))?;
+    let mut out = Vec::new();
+    for day in days {
+        let bound = (day?, head, i64::MAX);
+        let top = ranked(db, bound, PRIZE_TOP, 0)?;
+        let Some((_, score)) = top.first().filter(|(first, _)| first == player).cloned() else {
+            continue;
+        };
+        let claimed = one::<i64>(
+            db,
+            "SELECT 1 FROM puzzle_claims WHERE day = ?1 AND block <= ?2",
+            [bound.0, head],
+        )?;
+        let obj = Obj::new()
+            .raw("day", bound.0)
+            .raw("score", score)
+            .raw("players", players(db, bound)?);
+        out.push(
+            obj.raw("top", entries(db, head, top, 0, names)?)
+                .raw("claimed", claimed.is_some())
+                .end(),
+        );
+    }
+    Ok(Obj::new().str("player_id", player).raw("prizes", list(out)).end())
 }
