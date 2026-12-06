@@ -176,9 +176,7 @@ mod bounds {
     use paved::structure::record::{add_ref, child_of, pack_slot, root_of, sid};
     use paved::structure::state::StructuresTrait;
     use paved::structure::{oriented, tables};
-    use paved::tests::setup::setup;
-    use paved::types::mode::Mode;
-    use snforge_std::interact_with_state;
+    use snforge_std::{ContractClassTrait, DeclareResultTrait, declare, interact_with_state};
     use super::super::rules::{CITY, FOREST, ROAD};
     use super::{crown, forest_address, holds};
 
@@ -320,9 +318,12 @@ mod bounds {
         forests
     }
 
+    /// A contract of the least code (the VRF stand-in), whose storage the bounds write: the
+    /// structure state lives under the node `paved` of whichever contract reads it.
     fn contract() -> starknet::ContractAddress {
-        let (store, _, _) = setup::spawn_game(Mode::None);
-        store.contract
+        let class = declare("FixedVrfProvider").unwrap().contract_class();
+        let (address, _) = class.deploy(@array![0]).unwrap();
+        address
     }
 
     #[test]
@@ -409,11 +410,19 @@ mod bounds {
         );
     }
 
-    /// The check of a road (category 2), a city (3) and a forest (1).
+    /// The check of a road (category 2), the dearest.
     #[test]
-    fn test_bound_check() {
+    fn test_bound_check_road() {
         bound_holds(ROAD);
+    }
+
+    #[test]
+    fn test_bound_check_city() {
         bound_holds(CITY);
+    }
+
+    #[test]
+    fn test_bound_check_forest() {
         bound_holds(FOREST);
     }
 }
