@@ -57,6 +57,7 @@ impl std::error::Error for DecodeError {}
 pub const RUST_ONLY: &[Indexed] = &[
     Indexed::Founded, Indexed::TownHallUpgraded, Indexed::LayoutSlotBought,
     Indexed::ChestGranted, Indexed::ChestDropped, Indexed::ChestOpened, Indexed::ChestClaimed, Indexed::TileBought,
+    Indexed::AttackPlayed,
 ];
 
 /// The field prime, 2^251 + 17 * 2^192 + 1, as 64 hex digits.
@@ -122,8 +123,8 @@ impl Indexed {
             XpGained => &[Account, Missions, Setup],
             Sold | Purchased | Recorded | DayClosed | Settled => &[Economy],
             Transfer => &[Collection],
-            // The PvP attacks (#643).
-            AttackOpened | AttackFinished | AttackSkipped => &[Arena],
+            // The PvP attacks (#643), and their moves (#1228, part 4).
+            AttackOpened | AttackFinished | AttackSkipped | AttackPlayed => &[Arena],
             // The Vault's claims (D-31) and the players' names (PLAYER-RENAME).
             Claimed | Collected => &[Vault],
             Renamed => &[Avatar],
@@ -224,6 +225,10 @@ impl Indexed {
                 "d stars u8, d surrendered bool, d gained u32, d lost u32"
             ),
             AttackSkipped => "k attacker ContractAddress, k defender ContractAddress, d id u32",
+            AttackPlayed => concat!(
+                "k attacker ContractAddress, d id u32, d index u8, d plan u8, d discard bool, d orientation u8, d x u32, ",
+                "d y u32, d score u32"
+            ),
             Claimed => "k account ContractAddress, d amount u256",
             Collected => "k holder ContractAddress, d recipient ContractAddress, d amount u256",
             Renamed => "k player_id felt252, d name ByteArray, d cobbles u16, d count u32",

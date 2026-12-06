@@ -310,6 +310,10 @@ count dropped), and `GET /v1/players/{id}/shop?day` (the day's purchases and the
 `Village`'s `LayoutSaved` and `LayoutActivated` (`Village`, optional in the deployment file, a source only the Rust
 indexer reads, filtered to those two: its engine's game events are not a game's). Part 3c compares it on a devnet against
 `Village.layout` and `Village.active_layout` (`packages/indexer/test/devnet/village.test.ts`).
+`GET /v1/players/{id}/attack` (`Arena.attack` at the served block: the last attack, open, ended or skipped; its game null
+while open, no event carrying it before the end) and `GET /v1/players/{id}/attacks/{n}/moves` (the replay: `Arena`'s
+`AttackPlayed`, read by the Rust indexer only) come from `attacks.sql`. The v1 routes `/attacks`, `/defences` and
+`/attacks/{n}` keep the TypeScript indexer's bytes.
 
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and

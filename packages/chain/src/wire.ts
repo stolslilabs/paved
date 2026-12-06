@@ -323,6 +323,33 @@ export type VillageLayout = { slot: number, tiles: number, slots: number, score:
 export type PlayerVillageAnswer = { player_id: string, active: number, layouts: Array<VillageLayout>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A player's last attack as `Arena.attack` gives it (#1228, Rust indexer only): `status` 1 open, 2 finished, 3
+ * surrendered, 4 skipped; `target` the snapshot's score (the stars' 100 %), `size` the deck's tiles, `played` the moves
+ * so far, `score` the running score (the final one once ended), `started_at` the start's time. `game` is the engine's
+ * game of its moves: null while open (no event carries it before the end), 0 when skipped.
+ */
+export type ArenaAttack = { id: number, status: number, defender: string, npc: boolean, target: number, game: number | null, size: number, played: number, started_at: number, score: number, stars: number, };
+
+/**
+ * `GET /v1/players/{id}/attack` (#1228, Rust indexer only): the player's last attack at the served block, null
+ * before any.
+ */
+export type PlayerArenaAttackAnswer = { player_id: string, attack: ArenaAttack | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A move of an attack (`AttackPlayed`): `index` from 0, the tile's `plan`, discarded (orientation and cell 0) or
+ * built turned to `orientation` (1 North to 4 West) at `(x, y)` on the engine's board, the running score after it,
+ * its block and time.
+ */
+export type AttackMove = { index: number, plan: number, discard: boolean, orientation: number, x: number, y: number, score: number, block: number, time: number, };
+
+/**
+ * `GET /v1/players/{id}/attacks/{n}/moves` (#1228, Rust indexer only): the replay of the player's attack `n`, open
+ * or ended, its moves in order at the served block; `game` null while open. 404 for an attack unknown or skipped.
+ */
+export type AttackMovesAnswer = { attacker: string, id: number, defender: string, game: number | null, moves: Array<AttackMove>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * A guild as the search lists it (#1230, part 2): its settings in force, its member count, `score` the sum of its
  * members' crowns at the served time.
  */
