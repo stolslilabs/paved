@@ -148,7 +148,12 @@ async fn the_stores_checks_halt() {
         ),
         (
             "copies",
-            after(saved(0, 9, 1, &[[2, 1, 2, 0]; 4])),
+            after(saved(
+                0,
+                9,
+                1,
+                &[[2, 1, 2, 0], [2, 1, 3, 0], [2, 1, 4, 0], [2, 1, 5, 0]],
+            )),
             "4 tiles of plan 2, 3 held",
         ),
         ("empty", after(activated(2)), "slot 2 has no layout saved"),
@@ -181,13 +186,15 @@ fn the_decoder_bounds_the_fields_and_reads_the_packing() {
         None,
         "a fourth felt"
     );
-    let ten = [[2, 1, 2, 0]; 10];
+    let ten: [[i64; 4]; 10] = std::array::from_fn(|i| [2, 1, 2 + i as i64, 0]);
     assert_eq!(refused(saved(2, 11, 0, &ten)), "");
     assert_eq!(refused(saved(0, 9, 0, &[])), "");
     assert!(refused(activated(3)).contains("slot 3, expected 0 to 2"));
     assert!(refused(saved(0, 10, 0, &ROAD)).contains("slots 10, no Town Hall level"));
     assert!(refused(saved(0, 9, 0, &ten[..9])).contains("9 tiles, more than 9 slots"));
     assert!(refused(saved(0, 9, 0, &[[2, 0, 2, 0]])).contains("orientation 0"));
+    assert!(refused(saved(0, 9, 0, &[[2, 1, 1, 1]])).contains("the Town Hall's cell (1, 1)"));
+    assert!(refused(saved(0, 9, 0, &[[2, 1, 2, 0], [2, 2, 2, 0]])).contains("two tiles on the cell (2, 0)"));
     let mut count = saved(0, 9, 0, &ROAD);
     count.data[1] = "0x2".into();
     assert!(refused(count).contains("3 tiles packed, the event says 2"));

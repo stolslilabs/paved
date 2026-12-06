@@ -46,7 +46,8 @@ fn take(out: &mut Vec<Tile>, mut half: u128, most: usize) -> Option<usize> {
 }
 
 /// The decoder's rules (`decode::rules`): a slot of the 3; for a save, slots a Town Hall level gives, at most
-/// `slots - 1` tiles (the Town Hall counts as one), packed as `encode` does, each with an orientation.
+/// `slots - 1` tiles (the Town Hall counts as one), packed as `encode` does, each with an orientation, on a cell of
+/// its own off the Town Hall's (`village/rules.cairo`'s `refusal`).
 pub fn decode(event: Indexed, data: &[String], datum: impl Fn(usize) -> u64) -> std::result::Result<(), String> {
     let (slot, count, slots) = (datum(0), datum(1), datum(2));
     if slot >= LAYOUT_SLOTS {
@@ -65,10 +66,19 @@ pub fn decode(event: Indexed, data: &[String], datum: impl Fn(usize) -> u64) -> 
     if laid.len() as u64 != count {
         return Err(format!("{} tiles packed, the event says {count}", laid.len()));
     }
-    match laid.iter().find(|[_, orientation, ..]| !(1..=4).contains(orientation)) {
-        Some(tile) => Err(format!("orientation {}, expected 1 to 4", tile[1])),
-        None => Ok(()),
+    let mut cells = std::collections::HashSet::new();
+    for &[_, orientation, x, y] in &laid {
+        if !(1..=4).contains(&orientation) {
+            return Err(format!("orientation {orientation}, expected 1 to 4"));
+        }
+        if (0..=1).contains(&x) && (0..=1).contains(&y) {
+            return Err(format!("a tile on the Town Hall's cell ({x}, {y})"));
+        }
+        if !cells.insert((x, y)) {
+            return Err(format!("two tiles on the cell ({x}, {y})"));
+        }
     }
+    Ok(())
 }
 
 /// The active slot of `player` at `head` (0 until an activation).
