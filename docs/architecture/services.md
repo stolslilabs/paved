@@ -354,8 +354,12 @@ component), the source `accounts` of `paved-chain`, each event with its emitter.
 account's events are its own code's). `GET /v1/accounts/{address}/keys` (`keys.rs`) gives the account's keys at the served
 block in the order added, each with the block it was added and removed at, and `current`; no event, no key (not a 404:
 the account may not be deployed yet). With the key history the indexer reads from the chain's first block, not `deployed_block`: an account
-deployed before the game keeps its first key (the game's contracts have no event before their deployment). Whether the network's node accepts a filter with no address, and what it costs, is
-part 3c's run on a devnet.
+deployed before the game keeps its first key (the game's contracts have no event before their deployment). Part 3c compares the route on a devnet
+(starknet-devnet 0.10) against the receipts' `OwnerAdded` and `OwnerRemoved` and each account's `get_public_key`: two accounts
+of the node's own class (OpenZeppelin's), one deployed before the game, rotate their keys, one back to its first key, that
+block is replaced, and a second indexer rebuilt from block 0 answers the same (`packages/indexer/test/devnet/keys.test.ts`). The
+node accepts the filter with no address: on 2026-12-06 it read 237 blocks' 8 key events in one page in 2 ms, and the rebuild
+caught up in 1.6 s. The node's predeployed accounts are written into its genesis with no event, so they have no key.
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.
