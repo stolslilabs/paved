@@ -68,6 +68,9 @@ pub const INDEXED: &[&str] = &[
     "OpponentDrawn",
     "SeasonClosed",
     "SeasonClockSet",
+    // The village (#1228, part 3): Village's layouts, read by the Rust indexer only (`Source::rust_only`).
+    "LayoutSaved",
+    "LayoutActivated",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,

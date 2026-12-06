@@ -155,6 +155,11 @@ impl Fields {
             .collect()
     }
 
+    /// A `Span<felt252>`'s items, canonical.
+    pub fn words(&self, name: &str) -> Vec<String> {
+        self.felts(name).iter().skip(1).filter_map(|v| felt(v)).collect()
+    }
+
     /// A `Span<u32>`.
     pub fn list(&self, name: &str) -> Value {
         let felts = self.felts(name);

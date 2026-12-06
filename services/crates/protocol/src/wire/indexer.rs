@@ -51,7 +51,7 @@ wire! {
         pub head: Option<ApiHead>,
     }
 
-    /// `arena`, `vault`, `avatar`, `guild` and `matchmaker` are absent for a deployment without them.
+    /// `arena`, `vault`, `avatar`, `guild`, `matchmaker` and `village` are absent for a deployment without them.
     pub struct HeadContracts {
         pub challenge: String,
         pub account: String,
@@ -68,6 +68,8 @@ wire! {
         pub guild: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
         pub matchmaker: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub village: Option<String>,
     }
 
     pub struct HeadChecks { pub definitions_excluded: u64 }
@@ -518,6 +520,27 @@ wire! {
         pub day: u64,
         pub bought: u64,
         pub purchases: Vec<ShopPurchase>,
+    }
+
+    /// The layout saved last in a slot, as `Village.layout` gives it (its tiles' count, the Town Hall's slots when it
+    /// was saved, its score, its tiles `packed` as sent, `village/packing.cairo`), its block and time.
+    pub struct VillageLayout {
+        pub slot: u64,
+        pub tiles: u64,
+        pub slots: u64,
+        pub score: u64,
+        pub packed: Vec<String>,
+        pub block: u64,
+        pub time: u64,
+    }
+
+    /// `GET /v1/players/{id}/village` (#1228, Rust indexer only): the active slot (the layout attackers face; 0 until
+    /// an activation) and the slots with a layout saved, by slot, at the served block.
+    pub struct PlayerVillageAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub active: u64,
+        pub layouts: Vec<VillageLayout>,
     }
 
     /// A live guild at the served block (#1230, Rust indexer only), as `Guild.guild` and its creation's event give it: the

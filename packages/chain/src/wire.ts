@@ -35,9 +35,9 @@ export type ErrorAnswer = { version: 1, status: ErrorStatus, error: string, stat
 export type UnavailableAnswer = { version: 1, status: Unavailable, reason?: string, head: ApiHead | null, };
 
 /**
- * `arena`, `vault`, `avatar`, `guild` and `matchmaker` are absent for a deployment without them.
+ * `arena`, `vault`, `avatar`, `guild`, `matchmaker` and `village` are absent for a deployment without them.
  */
-export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, };
+export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, village?: string, };
 
 export type HeadChecks = { definitions_excluded: number, };
 
@@ -309,6 +309,18 @@ export type Membership = { guild_id: number, name: string, emblem: number, rank:
  * write against.
  */
 export type PlayerGuildAnswer = { player_id: string, membership: Membership | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * The layout saved last in a slot, as `Village.layout` gives it (its tiles' count, the Town Hall's slots when it
+ * was saved, its score, its tiles `packed` as sent, `village/packing.cairo`), its block and time.
+ */
+export type VillageLayout = { slot: number, tiles: number, slots: number, score: number, packed: Array<string>, block: number, time: number, };
+
+/**
+ * `GET /v1/players/{id}/village` (#1228, Rust indexer only): the active slot (the layout attackers face; 0 until
+ * an activation) and the slots with a layout saved, by slot, at the served block.
+ */
+export type PlayerVillageAnswer = { player_id: string, active: number, layouts: Array<VillageLayout>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
  * A guild as the search lists it (#1230, part 2): its settings in force, its member count, `score` the sum of its

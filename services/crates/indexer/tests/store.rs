@@ -27,6 +27,7 @@ fn addresses() -> Addresses {
         avatar: None,
         guild: None,
         matchmaker: None,
+        village: None,
     }
 }
 

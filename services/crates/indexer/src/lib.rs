@@ -24,6 +24,7 @@ pub mod seasons;
 pub mod service;
 pub mod shop;
 pub mod store;
+pub mod village;
 
 use axum::{Router, http::header, response::IntoResponse, routing::get};
 
