@@ -18,7 +18,6 @@ pub mod keys;
 pub mod names;
 pub mod player_name;
 pub mod players;
-pub mod puzzle;
 pub mod queries;
 pub mod quests;
 pub mod ratelimit;
@@ -27,6 +26,7 @@ pub mod seasons;
 pub mod service;
 pub mod shop;
 pub mod store;
+pub mod trial;
 pub mod village;
 
 use axum::{Router, http::header, response::IntoResponse, routing::get};

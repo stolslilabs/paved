@@ -1,36 +1,26 @@
-//! Trial and the Puzzle (#1229): the scenarios of `puzzle.json` replayed through the fake node, each route's answer
-//! against the fixture and its generated wire type, the store's halts, the decoder's refusals.
+//! Trial (#1229, part 1a): the scenarios of `trial.json` replayed through the fake node, each route's answer against the
+//! fixture and its generated wire type, the store's halts, the decoder's refusals.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 mod common;
 
 use paved_chain::events::Indexed;
-use paved_indexer::follow::Status;
-use paved_protocol::wire::indexer::{PlayerPuzzlePrizesAnswer, PuzzleResultAnswer, PuzzleStandingAnswer};
+use paved_indexer::follow::{Indexer, Status};
+use paved_protocol::wire::indexer::{PlayerTrialPrizesAnswer, TrialGameAnswer};
 use serde_json::{Value, json};
 
 fn fixture(part: &str) -> Vec<Value> {
-    let all: Value = serde_json::from_str(include_str!("puzzle.json")).unwrap();
+    let all: Value = serde_json::from_str(include_str!("trial.json")).unwrap();
     all[part].as_array().unwrap().clone()
 }
 
 /// The scenario replayed into a database file of the temporary folder: the indexer, and the file's path.
-async fn replayed(case: &Value) -> (paved_indexer::follow::Indexer, String) {
-    let name = case["name"].as_str().unwrap();
-    let path = format!(
-        "{}/paved-puzzle-{}-{name}",
-        std::env::temp_dir().display(),
-        std::process::id()
-    );
+async fn replayed(case: &Value) -> (Indexer, String) {
+    let temp = std::env::temp_dir();
+    let path = format!("{}/paved-trial-{}-{}", temp.display(), std::process::id(), case["name"]);
     _ = ["", "-wal", "-shm"].map(|suffix| std::fs::remove_file(format!("{path}{suffix}")));
     (common::replay(case, &path).await.0, path)
-}
-
-macro_rules! typed {
-    ($wire:ty, $whole:expr) => {
-        serde_json::to_value(serde_json::from_value::<$wire>($whole.clone()).unwrap()).unwrap()
-    };
 }
 
 #[tokio::test]
@@ -40,27 +30,27 @@ async fn the_routes_answer_as_the_fixture_and_their_wire_types() {
         assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
         let db = rusqlite::Connection::open(&path).unwrap();
         for check in case["checks"].as_array().unwrap() {
-            let (route, query) = (check[0].as_str().unwrap(), check[1].as_str().unwrap());
+            let route = check[0].as_str().unwrap();
             let parts: Vec<&str> = route.split('/').collect();
-            let read = paved_indexer::puzzle::route(&parts, query).unwrap().unwrap();
+            let read = paved_indexer::trial::route(&parts, "").unwrap().unwrap();
             let Ok(text) = read(&db, indexer.served.as_ref().unwrap(), None) else {
-                assert_eq!(check[2], Value::Null, "{} {route}?{query}: refused", case["name"]);
+                assert_eq!(check[1], Value::Null, "{} {route}: refused", case["name"]);
                 continue;
             };
             let answer: Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(answer, check[2], "{} {route}?{query}", case["name"]);
+            assert_eq!(answer, check[1], "{} {route}", case["name"]);
             let mut whole = json!({"version": 1, "status": "ok", "head": {"number": 1, "hash": "0x1", "timestamp": 1}});
             whole
                 .as_object_mut()
                 .unwrap()
                 .extend(answer.as_object().unwrap().clone());
             whole["behind"] = json!(0);
-            let typed = match parts[3] {
-                "standing" => typed!(PuzzleStandingAnswer, whole),
-                "games" => typed!(PuzzleResultAnswer, whole),
-                _ => typed!(PlayerPuzzlePrizesAnswer, whole),
+            let typed = if parts[2] == "trial" {
+                serde_json::to_value(serde_json::from_value::<TrialGameAnswer>(whole.clone()).unwrap())
+            } else {
+                serde_json::to_value(serde_json::from_value::<PlayerTrialPrizesAnswer>(whole.clone()).unwrap())
             };
-            assert_eq!(typed, whole, "{route}: the wire type");
+            assert_eq!(typed.unwrap(), whole, "{route}: the wire type");
         }
     }
 }
@@ -76,19 +66,19 @@ async fn the_stores_checks_halt() {
 }
 
 #[test]
-fn the_decoder_bounds_the_context_the_order_and_the_prize() {
+fn the_decoder_bounds_the_context_and_the_prize() {
     let texts = |v: &Value| {
         v.as_array()
             .unwrap()
             .iter()
-            .map(|s| s.as_str().unwrap().to_owned())
-            .collect::<Vec<_>>()
+            .map(|s| s.as_str().unwrap().into())
+            .collect::<Vec<String>>()
     };
     for case in fixture("refusals") {
         let event = Indexed::ALL.into_iter().find(|e| e.name() == case["event"]).unwrap();
-        let refused = paved_indexer::decode::check(event, &texts(&case["keys"]), &texts(&case["data"]));
+        let refused = paved_indexer::decode::check(event, &texts(&case["keys"]), &texts(&case["data"])).unwrap_err();
         assert!(
-            refused.unwrap_err().0.contains(case["reason"].as_str().unwrap()),
+            refused.0.contains(case["reason"].as_str().unwrap()),
             "{}",
             case["event"]
         );

@@ -107,7 +107,7 @@ pub enum Source {
     Matchmaker,
     /// The village's layouts (#1189), read by this indexer only (`rust_only`).
     Village,
-    /// The seeded games and the Puzzle (#1193), read by this indexer only (`rust_only`).
+    /// The seeded games (#1193), read by this indexer only (`rust_only`).
     Trial,
     /// Every account's key changes (#1230, part 3), read with no address (the accounts are not known in advance) when the
     /// deployment file asks for the key history; by this indexer only (`rust_only`).
@@ -184,8 +184,8 @@ impl Source {
             ]),
             // The layouts, not the games its engine lays them in (`Built`, `GameOver`: no game of a player's).
             Source::Village => Some(&["LayoutSaved", "LayoutActivated"]),
-            // The seeded games' starts and ends and the Puzzle's results and claims, not their engine's game events.
-            Source::Trial => Some(&["TrialStarted", "TrialOver", "PuzzleRecorded", "PuzzlePrizeClaimed"]),
+            // The seeded games' starts and ends and the prizes claimed, not their engine's game events.
+            Source::Trial => Some(&["TrialStarted", "TrialOver", "PuzzlePrizeClaimed"]),
             // OpenZeppelin's account component: a key added (at its initialisation and each `set_public_key`), removed.
             Source::Accounts => Some(&["OwnerAdded", "OwnerRemoved"]),
             _ => None,

@@ -142,8 +142,8 @@ impl Indexed {
             LayoutSaved | LayoutActivated => &[Village],
             // The accounts' key history (#1230, part 3).
             OwnerAdded | OwnerRemoved => &[Accounts],
-            // The seeded games and the Puzzle (#1229, part 1).
-            TrialStarted | TrialOver | PuzzleRecorded | PuzzlePrizeClaimed => &[Trial],
+            // Trial's seeded games and prize claims (#1229, part 1a).
+            TrialStarted | TrialOver | PuzzlePrizeClaimed => &[Trial],
         }
     }
 
@@ -279,10 +279,6 @@ impl Indexed {
             OwnerRemoved => "k removed_owner_guid felt252",
             TrialStarted => "k game_id u32, k player ContractAddress, d context u64, d deck_seed felt252",
             TrialOver => "k game_id u32, k player ContractAddress, d context u64, d score u32, d recorded bool",
-            PuzzleRecorded => concat!(
-                "k day u32, k player ContractAddress, d game_id u32, d score u32, d time u64, d order u64, d best bool, ",
-                "d leader bool"
-            ),
             PuzzlePrizeClaimed => "k player ContractAddress, d day u32, d cobbles u32",
         }
     }

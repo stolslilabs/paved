@@ -5,7 +5,7 @@
 //! both), and Economy (since E3: without it the paid games would be half indexed). Optional: Collection (E5b: without it
 //! the mints are not read), Arena (#643: the attacks), Vault (D-31: the claims of its USDC), Avatar (PLAYER-RENAME: the
 //! names set on chain), Guild (#1195: the guilds), Matchmaker (#1230: the crowns a guild asks for), Village (#1189: the
-//! layouts), Trial (#1193: the Puzzle). An optional contract the file names with a bad address is refused all the same. `"key_history": true` reads
+//! layouts), Trial (#1193: the seeded games). An optional contract the file names with a bad address is refused all the same. `"key_history": true` reads
 //! every account's key changes (#1230, part 3), with no address: for a network whose accounts are the game's.
 
 use std::fmt;
@@ -32,7 +32,7 @@ pub struct Addresses {
     pub matchmaker: Option<String>,
     /// The village's layouts (#1189): read by this indexer only.
     pub village: Option<String>,
-    /// The seeded games and the Puzzle (#1193): read by this indexer only.
+    /// The seeded games (#1193): read by this indexer only.
     pub trial: Option<String>,
     /// Every account's `OwnerAdded` and `OwnerRemoved` (#1230, part 3): read by this indexer only.
     pub key_history: bool,

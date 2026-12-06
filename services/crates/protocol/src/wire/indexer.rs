@@ -699,52 +699,32 @@ wire! {
         pub keys: Vec<AccountKey>,
     }
 
-    /// A player of a Puzzle day's ranking (#1229, Rust indexer only): their place (1 first), their best score of the day.
-    pub struct PuzzleEntry { pub place: u64, pub player_id: String, pub name: Option<String>, pub score: u64 }
+    /// A seeded game's end (#1229, Rust indexer only): its score, `recorded` when it ended before its context's end (a
+    /// late game ranks nowhere), its time.
+    pub struct TrialGameEnd { pub score: u64, pub recorded: bool, pub ended_at: u64 }
 
-    /// The viewer's place and best score of a Puzzle day.
-    pub struct PuzzlePlace { pub place: u64, pub score: u64 }
-
-    /// `GET /v1/puzzle/standing?day&viewer&limit&offset` (#1229, Rust indexer only): a Puzzle day's ranking at the served
-    /// block (`day` absent: the served block's), each player's best by score, then the earlier time, then the completion
-    /// order (`comparePuzzle`, the contract's `leader`). `seed` is the day's deck seed, null before its first start;
-    /// `ends_at` its end, after which nothing ranks; `players` every player with a result; `me` the viewer's place.
-    pub struct PuzzleStandingAnswer {
-        #[serde(flatten)] pub envelope: Envelope,
-        pub day: u64,
-        pub ends_at: u64,
-        pub seed: Option<String>,
-        pub entries: Vec<PuzzleEntry>,
-        pub players: u64,
-        pub me: Option<PuzzlePlace>,
-        pub next_offset: Option<u64>,
-    }
-
-    /// `GET /v1/puzzle/games/{id}` (#1229, Rust indexer only): a finished Puzzle game's effect on its player's day, their
-    /// best and place before and after it (null: no result then), the day's players after it; `late`, it ended past its
-    /// day and ranks nowhere. 404 for a game unknown, open, of another kind, or of a day pruned to its final ranking.
-    pub struct PuzzleResultAnswer {
+    /// `GET /v1/trial/games/{id}` (#1229, Rust indexer only): a game of `Trial` at the served block, its player, its
+    /// context (`kind` 1 the Puzzle, 2 the Joust, 3 the Tournament; `period` the Puzzle's day; `round`), its context's deck
+    /// seed, its start and its end (null while open). 404 for a game unknown there.
+    pub struct TrialGameAnswer {
         #[serde(flatten)] pub envelope: Envelope,
         pub game_id: u64,
         pub player_id: String,
-        pub day: u64,
-        pub score: u64,
-        pub best_before: Option<u64>,
-        pub best_after: Option<u64>,
-        pub place_before: Option<u64>,
-        pub place_after: Option<u64>,
-        pub players: u64,
-        pub late: bool,
+        pub kind: u64,
+        pub period: u64,
+        pub round: u64,
+        pub deck_seed: String,
+        pub started_at: u64,
+        pub end: Option<TrialGameEnd>,
     }
 
-    /// A Puzzle day the player won: ended at the served block, first of its final ranking (the claim's winner).
-    pub struct PuzzlePrize { pub day: u64, pub score: u64, pub players: u64, pub top: Vec<PuzzleEntry>, pub claimed: bool }
+    /// A prize claimed from `Trial` (`PuzzlePrizeClaimed`): the kind and period won, the Cobbles, the claim's block and time.
+    pub struct TrialPrize { pub kind: u64, pub period: u64, pub cobbles: u64, pub block: u64, pub time: u64 }
 
-    /// `GET /v1/players/{id}/puzzle/prizes` (#1229, Rust indexer only): the days the player won, the newest first, each
-    /// with its first ten (`PUZZLE_PRIZE_TOP`) and whether its Cobbles were claimed.
-    pub struct PlayerPuzzlePrizesAnswer {
+    /// `GET /v1/players/{id}/trial/prizes` (#1229, Rust indexer only): the prizes the player claimed, the newest first.
+    pub struct PlayerTrialPrizesAnswer {
         #[serde(flatten)] pub envelope: Envelope,
         pub player_id: String,
-        pub prizes: Vec<PuzzlePrize>,
+        pub prizes: Vec<TrialPrize>,
     }
 }

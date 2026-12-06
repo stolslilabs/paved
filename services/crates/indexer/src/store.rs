@@ -28,7 +28,7 @@ pub const SCHEMA_VERSION: &str = "r12";
 
 const SCHEMA: &str = include_str!("schema.sql");
 /// The tables only this indexer has (#1228: the estates, the chests, the shop, the village, the attacks' moves; #1230:
-/// the guilds, the crowns, the accounts' keys; #1229: Trial and the Puzzle), beside the TypeScript store's.
+/// the guilds, the crowns, the accounts' keys; #1229: Trial), beside the TypeScript store's.
 const RUST_SCHEMA: [&str; 8] = [
     include_str!("estate.sql"),
     include_str!("chests.sql"),
@@ -37,7 +37,7 @@ const RUST_SCHEMA: [&str; 8] = [
     include_str!("guilds.sql"),
     include_str!("crowns.sql"),
     include_str!("keys.sql"),
-    include_str!("puzzle.sql"),
+    include_str!("trial.sql"),
 ];
 const DAY_SECONDS: u64 = 86_400;
 
@@ -72,7 +72,7 @@ pub const TABLES: &[(&str, &str)] = &[
 ];
 
 /// The tables only this indexer has (`estate.sql`, `chests.sql`, `village.sql`, `attacks.sql`, #1228; `guilds.sql`,
-/// `crowns.sql`, `keys.sql`, #1230; `puzzle.sql`, #1229), dumped after `TABLES`.
+/// `crowns.sql`, `keys.sql`, #1230; `trial.sql`, #1229), dumped after `TABLES`.
 pub const RUST_TABLES: &[(&str, &str)] = &[
     ("estates", "player_id"),
     ("estate_upgrades", "block, tx, idx"),
@@ -92,10 +92,9 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("crowns", "player_id, block, tx, idx"),
     ("season_clocks", "block, tx, idx"),
     ("account_keys", "block, tx, idx"),
-    ("trial_seeds", "context"),
+    ("trial_games", "game_id"),
     ("trial_ends", "game_id"),
-    ("puzzle_records", "ord"),
-    ("puzzle_claims", "day"),
+    ("trial_prizes", "kind, period"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -147,10 +146,9 @@ const REWIND: &[&str] = &[
     "DELETE FROM crowns WHERE block > ?1",
     "DELETE FROM season_clocks WHERE block > ?1",
     "DELETE FROM account_keys WHERE block > ?1",
-    "DELETE FROM trial_seeds WHERE block > ?1",
+    "DELETE FROM trial_games WHERE block > ?1",
     "DELETE FROM trial_ends WHERE block > ?1",
-    "DELETE FROM puzzle_records WHERE block > ?1",
-    "DELETE FROM puzzle_claims WHERE block > ?1",
+    "DELETE FROM trial_prizes WHERE block > ?1",
     "DELETE FROM chests WHERE block > ?1",
     "UPDATE chests SET claimed_block = NULL, claimed_tx = NULL, claimed_idx = NULL, plan = NULL, claimed_time = NULL \
      WHERE claimed_block > ?1",
@@ -524,13 +522,8 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets the block headers below `floor`: the rows are the state and stay, but for the Puzzle's days ended by the
-    /// time of block `floor`, which keep their final ranking only (`puzzle::prune`).
+    /// Forgets the block headers below `floor`: the rows are the state and stay.
     pub fn prune(&mut self, floor: i64) -> Result<()> {
-        let sql = "SELECT timestamp FROM blocks WHERE number = ?1";
-        if let Some(time) = self.db.query_row(sql, [floor], |r| r.get::<_, i64>(0)).optional()? {
-            crate::puzzle::prune(&self.db, time / crate::puzzle::DAY)?;
-        }
         self.db.execute("DELETE FROM blocks WHERE number < ?1", [floor])?;
         Ok(())
     }
