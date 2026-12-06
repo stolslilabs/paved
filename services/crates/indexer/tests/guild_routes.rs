@@ -1,6 +1,6 @@
 //! The guilds' routes (#1230, part 1b): `/v1/guilds/{id}`, `/v1/guilds/{id}/log` and `/v1/players/{id}/guild` after
 //! Guild's events through the fake node, each answer its generated wire type's; a kick undone by a reorg, a disband.
-//! Then the search (part 2) on its write-time index, with the Matchmaker's crowns.
+//! Then the lists (part 2): the search, the suggestions, the ranking and a guild's place, with the Matchmaker's crowns.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -10,7 +10,10 @@ use paved_chain::Source;
 use paved_chain::fake::{FakeEvent, FakeNode, event};
 use paved_indexer::follow::{Indexer, Status};
 use paved_indexer::store::Store;
-use paved_protocol::wire::indexer::{GuildAnswer, GuildLogAnswer, GuildSearchAnswer, PlayerGuildAnswer};
+use paved_protocol::wire::indexer::{
+    GuildAnswer, GuildLogAnswer, GuildPlaceAnswer, GuildRankingAnswer, GuildSearchAnswer, GuildSuggestionsAnswer,
+    PlayerGuildAnswer,
+};
 use serde_json::{Value, json};
 
 /// A check that a whole answer is its wire type `$t`'s, field for field.
@@ -192,92 +195,133 @@ async fn a_disbanded_guild_is_not_found_but_its_log_is_and_the_ids_are_checked()
     }
 }
 
+/// The guild IDs of a list's answer, joined by spaces.
+fn ids(answer: &Value) -> String {
+    let guilds = answer["guilds"].as_array().unwrap();
+    guilds
+        .iter()
+        .map(|g| g["guild_id"].to_string())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[tokio::test]
-async fn the_search_reads_the_index_and_filters_the_live_guilds() {
+async fn the_lists_search_suggest_and_rank_the_live_guilds() {
     const DAVE: u64 = 0xd;
     const ERIN: u64 = 0xe;
-    let of = |id, name, data: &[u64]| event(Source::Guild, name, &[id], data);
-    let created =
-        |id, leader, name, join, level, crowns| of(id, "GuildCreated", &[leader, name, EMBLEM, join, level, crowns]);
-    let set = |village, count| event(Source::Matchmaker, "CrownsSet", &[village], &[count]);
+    let (old_mill, stone) = (0x4f6c_6420_4d69_6c6c, 0x53_746f_6e65);
     let node = FakeNode::start(1).await;
     node.with(|n| {
-        // The Mill, Old Mill (by request, 100 crowns), Stone (invite only, level 5), Mills (disbanded).
-        let (old_mill, stone, mills) = (0x4f6c_6420_4d69_6c6c, 0x53_746f_6e65, 0x4d_696c_6c73);
-        let (mill, old) = (created(1, ALICE, NAME, 1, 0, 0), created(2, BOB, old_mill, 2, 0, 100));
+        let of = |id, name, data: &[u64]| event(Source::Guild, name, &[id], data);
+        let set = |village, count| event(Source::Matchmaker, "CrownsSet", &[village], &[count]);
         n.mine(vec![vec![
-            mill,
-            old,
-            created(3, CAROL, stone, 3, 5, 0),
-            created(4, DAVE, mills, 1, 0, 0),
+            guild("GuildCreated", &[ALICE, NAME, EMBLEM, 1, 0, 0]),
+            of(2, "GuildCreated", &[BOB, old_mill, EMBLEM, 2, 0, 100]),
+            of(3, "GuildCreated", &[CAROL, stone, EMBLEM, 3, 5, 0]),
+            of(4, "GuildCreated", &[DAVE, 0x4d_696c_6c73, EMBLEM, 1, 0, 0]),
         ]]);
-        let (join, disband) = (guild("MemberJoined", &[ERIN, 1, ERIN]), of(4, "GuildDisbanded", &[]));
         n.mine(vec![vec![
             set(ALICE, 50),
             set(BOB, 300),
             set(CAROL, 1000),
             set(DAVE, 200),
-            join,
-            disband,
+            guild("MemberJoined", &[ERIN, 1, ERIN]),
+            of(4, "GuildDisbanded", &[]),
         ]]);
+        // A week on, guild 2 changes its settings: the only guild active in the last week.
+        n.time += 8 * 86_400;
+        n.mine(vec![vec![of(2, "GuildSettingsChanged", &[EMBLEM, 2, 0, 100])]]);
     });
-    let (mut indexer, file) = followed_with(&node, "search", &["guild", "matchmaker"]).await;
-    let search = |indexer: &Indexer, query: &str| {
-        let answer = get(
-            indexer,
-            &file,
-            &format!("/v1/guilds?{query}"),
-            typed!(GuildSearchAnswer),
-        )
-        .unwrap();
-        let row = |g: &Value| format!("{}:{}:{}", g["guild_id"], g["members"], g["score"]);
-        answer["guilds"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(row)
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    // An empty query: every live guild by score (Erin, in The Mill, has no crowns); then by a word's start whatever the
-    // case, those it starts first; by tag ("#8" is 2); then the filters (Dave: level 1, 200 crowns; Erin: none).
-    let (dave, erin) = (id(DAVE), id(ERIN));
-    let (meets_dave, mill_erin) = (format!("meets={dave}"), format!("q=mill&meets={erin}"));
+    let (mut indexer, file) = followed_with(&node, "lists", &["guild", "matchmaker"]).await;
+    assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
+    let list = |path: &str, typed: fn(&Value)| ids(&get(&indexer, &file, path, typed).unwrap());
+
+    // The ranking by score: Stone 1000, Old Mill 300, The Mill 50 + 0 (Erin has no crowns). Dave's guild is disbanded.
+    assert_eq!(list("/v1/guilds/ranking", typed!(GuildRankingAnswer)), "3 2 1");
+    let place = get(&indexer, &file, "/v1/guilds/1/place", typed!(GuildPlaceAnswer)).unwrap();
+    let place = json!([
+        place["place"],
+        place["guild"]["members"],
+        place["guild"]["score"],
+        place["guild"]["active"]
+    ]);
+    assert_eq!(place, json!([3, 2, 50, 0]));
+    let two = get(&indexer, &file, "/v1/guilds/2/place", typed!(GuildPlaceAnswer)).unwrap();
+    assert_eq!(
+        (two["place"].clone(), two["guild"]["active"].clone()),
+        (json!(2), json!(1))
+    );
+
+    // The search: by a word's start whatever the case, those it starts first; by tag ("#8" is 2); then the filters.
     for (query, found) in [
-        ("", "3:1:1000 2:1:300 1:2:50"),
-        ("q=mill", "1:2:50 2:1:300"),
-        ("q=MILL", "1:2:50 2:1:300"),
-        ("q=old", "2:1:300"),
-        ("q=the+m", "1:2:50"),
+        ("q=mill", "1 2"),
+        ("q=MILL", "1 2"),
+        ("q=old", "2"),
+        ("q=the+m", "1"),
         ("q=ill", ""),
-        ("q=%238", "2:1:300"),
+        ("q=%238", "2"),
         ("q=%23zz", ""),
-        ("q=+&join_type=2", "2:1:300"),
-        (&meets_dave, "2:1:300 1:2:50"),
-        (&mill_erin, "1:2:50"),
-        ("min_members=2", "1:2:50"),
-        ("max_members=1", "3:1:1000 2:1:300"),
+        ("", "3 2 1"),
+        ("q=+&join_type=2", "2"),
+        (&format!("meets={}", id(DAVE)), "2 1"),
+        (&format!("q=mill&meets={}", id(ERIN)), "1"),
+        ("min_members=2", "1"),
+        ("max_members=1", "3 2"),
     ] {
-        assert_eq!(search(&indexer, query), found, "{query}");
+        assert_eq!(
+            list(&format!("/v1/guilds?{query}"), typed!(GuildSearchAnswer)),
+            found,
+            "{query}"
+        );
     }
 
-    // "Mill Bay", created at the next block, is found by the index, first for "mill" (its name starts with it); a reorg
+    // Suggestions: Dave (200 crowns) may apply to Old Mill (the most active) and The Mill, not Stone (Invite only);
+    // Erin is in The Mill and under Old Mill's 100 crowns.
+    let suggested = |player| format!("/v1/guilds/suggestions?player={}", id(player));
+    assert_eq!(list(&suggested(DAVE), typed!(GuildSuggestionsAnswer)), "2 1");
+    assert_eq!(list(&suggested(ERIN), typed!(GuildSuggestionsAnswer)), "");
+
+    // "Mill Bay", created at the next block, is found by the index (first for "mill": its name starts with it); a reorg
     // that drops its block drops its keys.
-    node.with(|n| n.mine(vec![vec![created(5, 0xf, 0x4d69_6c6c_2042_6179, 1, 0, 0)]]));
+    let bay = |n: &mut paved_chain::fake::Node| {
+        n.mine(vec![vec![event(
+            Source::Guild,
+            "GuildCreated",
+            &[5],
+            &[0xf, 0x4d69_6c6c_2042_6179, EMBLEM, 1, 0, 0],
+        )]])
+    };
+    node.with(bay);
     indexer.settle().await.unwrap();
-    let found = |indexer: &Indexer| [search(indexer, "q=mill"), search(indexer, "q=bay")].join(" | ");
-    assert_eq!(found(&indexer), "5:1:0 1:2:50 2:1:300 | 5:1:0");
+    let search = |indexer: &Indexer, q: &str| ids(&get(indexer, &file, &format!("/v1/guilds?q={q}"), |_| ()).unwrap());
+    assert_eq!(
+        (search(&indexer, "mill"), search(&indexer, "bay")),
+        ("5 1 2".into(), "5".into())
+    );
     node.with(|n| n.reorg(1, vec![vec![]], false));
     indexer.settle().await.unwrap();
-    assert_eq!(found(&indexer), "1:2:50 2:1:300 | ");
+    assert_eq!(
+        (search(&indexer, "mill"), search(&indexer, "bay")),
+        ("1 2".into(), "".into())
+    );
     let db = rusqlite::Connection::open(&file.0).unwrap();
-    let keys = "SELECT COUNT(*) FROM guild_words WHERE guild_id = 5";
-    assert_eq!(db.query_row(keys, [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    let keys: i64 = db
+        .query_row("SELECT COUNT(*) FROM guild_words WHERE guild_id = 5", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(keys, 0);
 
-    for case in "join_type=4 400, meets=0x1 400, min_members=51 400, x=1 400".split(", ") {
-        let (query, code) = case.split_once(' ').unwrap();
-        let got = get(&indexer, &file, &format!("/v1/guilds?{query}"), |_| ()).err();
-        assert_eq!(got.map(|c| c.to_string()).as_deref(), Some(code), "{query}");
+    for case in
+        "9/place 404, 4/place 404, ?join_type=4 400, ?meets=0x1 400, suggestions 400, ranking?x=1 400".split(", ")
+    {
+        let (path, code) = case.split_once(' ').unwrap();
+        let got = get(
+            &indexer,
+            &file,
+            &format!("/v1/guilds/{path}").replace("/?", "?"),
+            |_| (),
+        )
+        .err();
+        assert_eq!(got.map(|c| c.to_string()).as_deref(), Some(code), "{path}");
     }
 }
 

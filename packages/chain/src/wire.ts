@@ -350,10 +350,10 @@ export type AttackMove = { index: number, plan: number, discard: boolean, orient
 export type AttackMovesAnswer = { attacker: string, id: number, defender: string, game: number | null, moves: Array<AttackMove>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
- * A guild as the search lists it (#1230, part 2): its settings in force, its member count, `score` the sum of its
- * members' crowns at the served time.
+ * A guild as the search, the suggestions and the ranking list it (#1230, part 2): its settings in force, its member
+ * count, `score` the sum of its members' crowns at the served time, `active` its Guild events of the last week.
  */
-export type GuildListingRow = { guild_id: number, name: string, emblem: number, join_type: number, min_level: number, min_crowns: number, members: number, score: number, };
+export type GuildListingRow = { guild_id: number, name: string, emblem: number, join_type: number, min_level: number, min_crowns: number, members: number, score: number, active: number, };
 
 /**
  * `GET /v1/guilds?q=&join_type=&meets=&min_members=&max_members=`: by tag (`#` and its digits), the one guild; by
@@ -361,6 +361,22 @@ export type GuildListingRow = { guild_id: number, name: string, emblem: number, 
  * the ranking's order. Then the filters (`meets`: a player whose level and crowns meet the requirements), at most 30.
  */
 export type GuildSearchAnswer = { guilds: Array<GuildListingRow>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/guilds/suggestions?player=`: the guilds the player may apply to (not theirs, not Invite only, not full,
+ * the requirements met), the most active first, then by score, then the lowest ID; at most 30.
+ */
+export type GuildSuggestionsAnswer = { player_id: string, guilds: Array<GuildListingRow>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/guilds/ranking`: the first 30 guilds by score, then by members, then the lowest ID.
+ */
+export type GuildRankingAnswer = { guilds: Array<GuildListingRow>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/guilds/{id}/place`: the guild's place in the whole ranking (1 first), past its 30; 404 for no live guild.
+ */
+export type GuildPlaceAnswer = { place: number, guild: GuildListingRow, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
