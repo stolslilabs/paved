@@ -543,6 +543,58 @@ wire! {
         pub layouts: Vec<VillageLayout>,
     }
 
+    /// A player's last attack as `Arena.attack` gives it (#1228, Rust indexer only): `status` 1 open, 2 finished, 3
+    /// surrendered, 4 skipped; `target` the snapshot's score (the stars' 100 %), `size` the deck's tiles, `played` the moves
+    /// so far, `score` the running score (the final one once ended), `started_at` the start's time. `game` is the engine's
+    /// game of its moves: null while open (no event carries it before the end), 0 when skipped.
+    pub struct ArenaAttack {
+        pub id: u64,
+        pub status: u64,
+        pub defender: String,
+        pub npc: bool,
+        pub target: u64,
+        pub game: Option<u64>,
+        pub size: u64,
+        pub played: u64,
+        pub started_at: u64,
+        pub score: u64,
+        pub stars: u64,
+    }
+
+    /// `GET /v1/players/{id}/attack` (#1228, Rust indexer only): the player's last attack at the served block, null
+    /// before any.
+    pub struct PlayerArenaAttackAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub attack: Option<ArenaAttack>,
+    }
+
+    /// A move of an attack (`AttackPlayed`): `index` from 0, the tile's `plan`, discarded (orientation and cell 0) or
+    /// built turned to `orientation` (1 North to 4 West) at `(x, y)` on the engine's board, the running score after it,
+    /// its block and time.
+    pub struct AttackMove {
+        pub index: u64,
+        pub plan: u64,
+        pub discard: bool,
+        pub orientation: u64,
+        pub x: u64,
+        pub y: u64,
+        pub score: u64,
+        pub block: u64,
+        pub time: u64,
+    }
+
+    /// `GET /v1/players/{id}/attacks/{n}/moves` (#1228, Rust indexer only): the replay of the player's attack `n`, open
+    /// or ended, its moves in order at the served block; `game` null while open. 404 for an attack unknown or skipped.
+    pub struct AttackMovesAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub attacker: String,
+        pub id: u64,
+        pub defender: String,
+        pub game: Option<u64>,
+        pub moves: Vec<AttackMove>,
+    }
+
     /// A live guild at the served block (#1230, Rust indexer only), as `Guild.guild` and its creation's event give it: the
     /// settings in force (`join_type` 1 Open, 2 By request, 3 Invite only; `emblem` its four bytes), the leader (the member
     /// of rank 4), the member count and the creation time.

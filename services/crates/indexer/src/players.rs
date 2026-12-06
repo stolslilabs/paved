@@ -188,6 +188,23 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
                 player,
             )
         }
+        (5, Some("attack"), _) => {
+            let player = player_id(a)?;
+            parameters(query, none, none)?;
+            read(
+                |db, head, player, _, _| crate::attacks::answer(db, head, player),
+                player,
+            )
+        }
+        (7, Some("attacks"), Some(id)) if parts.get(6) == Some(&"moves") => {
+            let player = player_id(a)?;
+            let id = integer(Some(id), "id", 0, U32_MAX)?;
+            parameters(query, none, none)?;
+            read(
+                move |db, head, player, _, _| crate::attacks::moves(db, head, player, id),
+                player,
+            )
+        }
         (5, Some("village"), _) => {
             let player = player_id(a)?;
             parameters(query, none, none)?;

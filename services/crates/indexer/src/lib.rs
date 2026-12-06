@@ -4,6 +4,7 @@
 
 pub mod api;
 mod apply;
+pub mod attacks;
 pub mod chests;
 pub mod decode;
 pub mod estate;

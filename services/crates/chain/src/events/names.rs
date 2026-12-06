@@ -71,6 +71,8 @@ pub const INDEXED: &[&str] = &[
     // The village (#1228, part 3): Village's layouts, read by the Rust indexer only (`Source::rust_only`).
     "LayoutSaved",
     "LayoutActivated",
+    // The attack (#1228, part 4): Arena's moves, the replay's source, read by the Rust indexer only (`RUST_ONLY`).
+    "AttackPlayed",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,
@@ -110,7 +112,6 @@ pub const IGNORED: &[&str] = &[
     "RewardsSet",
     "SkinTierSet",
     "TileDrawn",
-    "AttackPlayed",
     "WiringSet",
     "NpcLevelSet",
     // Missions without the Challenge (#1191): known by name, read by no table yet.
