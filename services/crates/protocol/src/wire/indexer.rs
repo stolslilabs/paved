@@ -595,6 +595,41 @@ wire! {
         pub moves: Vec<AttackMove>,
     }
 
+    /// A player of the ranking by crowns (#1228, Rust indexer only): `place` from 1, the count `Matchmaker` keeps for
+    /// them (`crowns_of`), `name` on chain, else the cached Cartridge username (display only). Ties: who reached the
+    /// count first in the chain's order stands first.
+    pub struct RankingEntry {
+        pub place: u64,
+        pub player_id: String,
+        pub crowns: u64,
+        pub name: Option<String>,
+    }
+
+    /// `GET /v1/ranking/players?limit&offset` (#1228, Rust indexer only): a page of the players by crowns (no NPC), the
+    /// players ranked; `next_offset` is the next page's `offset`.
+    pub struct RankingPageAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub total: u64,
+        pub entries: Vec<RankingEntry>,
+        pub next_offset: Option<u64>,
+    }
+
+    /// `GET /v1/ranking/players/{id}` (#1228, Rust indexer only): the player's place, null without crowns at the served
+    /// block, and the players ranked.
+    pub struct RankingPlaceAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub entry: Option<RankingEntry>,
+        pub total: u64,
+    }
+
+    /// `GET /v1/ranking/among?players=` (#1228, Rust indexer only): the listed players (comma-separated, at most 501:
+    /// the follows' cap and the viewer) that have crowns, ranked among themselves (`place` in the list).
+    pub struct RankingAmongAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub entries: Vec<RankingEntry>,
+    }
+
     /// A live guild at the served block (#1230, Rust indexer only), as `Guild.guild` and its creation's event give it: the
     /// settings in force (`join_type` 1 Open, 2 By request, 3 Invite only; `emblem` its four bytes), the leader (the member
     /// of rank 4), the member count and the creation time.

@@ -13,6 +13,11 @@ use crate::store::Result;
 /// NPC villages are the addresses 1 to `MAX_NPC` (`systems/matchmaker.cairo`).
 pub const MAX_NPC: u64 = 255;
 
+/// Whether `address` (a padded felt) is an NPC village's.
+pub(crate) fn npc(address: &str) -> bool {
+    u64::from_str_radix(address.trim_start_matches("0x"), 16).is_ok_and(|a| (1..=MAX_NPC).contains(&a))
+}
+
 /// The moves of attack `id` of `attacker` stored up to `head`: their count and the last one's score (0 before any).
 fn played(db: &Connection, attacker: &str, id: i64, head: i64) -> rusqlite::Result<(i64, i64)> {
     let sql =
@@ -90,9 +95,7 @@ pub(crate) fn answer(db: &Connection, head: i64, player: &str) -> std::result::R
     let (count, last) = played(db, player, id, head)?;
     let skipped = status == 4;
     // A skipped attack's row says no NPC (`AttackSkipped` has no such field); `Arena` keeps the defender's kind.
-    let npc = npc == 1
-        || (skipped
-            && u64::from_str_radix(defender.trim_start_matches("0x"), 16).is_ok_and(|a| (1..=MAX_NPC).contains(&a)));
+    let npc = npc == 1 || (skipped && self::npc(&defender));
     let (status, score, stars, game) = if ended == 1 {
         (status, score, stars, game(db, player, id, head)?)
     } else if skipped {
