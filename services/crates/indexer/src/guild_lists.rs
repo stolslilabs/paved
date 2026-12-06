@@ -44,11 +44,16 @@ impl Listing {
     }
 }
 
-/// The last row of each key of `table` at or before block `?1` (`n = 1`), as a SQL common table.
-fn last(table: &str, key: &str, columns: &str) -> String {
+/// The guilds `?2` names (a JSON array; NULL: every guild), and the players who were ever in one of them.
+const ONLY: &str = "(?2 IS NULL OR guild_id IN (SELECT value FROM json_each(?2)))";
+const ONLY_PLAYERS: &str = "(?2 IS NULL OR player_id IN (SELECT player_id FROM guild_members WHERE guild_id IN
+                            (SELECT value FROM json_each(?2))))";
+
+/// The last row of each key of `table` at or before block `?1` (`n = 1`) among those `only` keeps, as a SQL common table.
+fn last(table: &str, key: &str, columns: &str, only: &str) -> String {
     format!(
         "{table}_last AS (SELECT {key}, {columns}, ROW_NUMBER() OVER (PARTITION BY {key} ORDER BY block DESC, tx DESC,
-         idx DESC) AS n FROM {table} WHERE block <= ?1)"
+         idx DESC) AS n FROM {table} WHERE block <= ?1 AND {only})"
     )
 }
 
@@ -80,17 +85,23 @@ impl At {
     }
 }
 
-/// Every guild live at the served block, by ID.
-fn listings(db: &Connection, at: &At) -> rusqlite::Result<Vec<Listing>> {
+/// The guilds live at the served block, by ID: every one, or those of `only` (the search's candidates), read alone.
+fn listings(db: &Connection, at: &At, only: Option<&[i64]>) -> rusqlite::Result<Vec<Listing>> {
+    let only = only.map(|ids| serde_json::to_string(ids).unwrap_or_default());
     let settings = format!(
         "WITH {} SELECT g.guild_id, g.name, s.emblem, s.join_type, s.min_level, s.min_crowns FROM guilds g
          JOIN guild_settings_last s ON s.guild_id = g.guild_id AND s.n = 1
          WHERE g.created_block <= ?1 AND (g.disbanded_block IS NULL OR g.disbanded_block > ?1) ORDER BY g.guild_id",
-        last("guild_settings", "guild_id", "emblem, join_type, min_level, min_crowns")
+        last(
+            "guild_settings",
+            "guild_id",
+            "emblem, join_type, min_level, min_crowns",
+            ONLY
+        )
     );
     let mut guilds = db
         .prepare_cached(&settings)?
-        .query_map([at.head], |r| {
+        .query_map(params![at.head, only], |r| {
             let (id, name, settings) = (r.get(0)?, r.get(1)?, [r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?]);
             Ok(Listing {
                 id,
@@ -106,11 +117,11 @@ fn listings(db: &Connection, at: &At) -> rusqlite::Result<Vec<Listing>> {
         "WITH {}, {} SELECT m.guild_id, COALESCE(c.crowns, 0), COALESCE(c.held, 0), COALESCE(c.rolled_time, 0)
          FROM guild_members_last m LEFT JOIN crowns_last c ON c.player_id = m.player_id AND c.n = 1
          WHERE m.n = 1 AND m.guild_id <> 0",
-        last("guild_members", "player_id", "guild_id"),
-        last("crowns", "player_id", "crowns, held, rolled_time")
+        last("guild_members", "player_id", "guild_id", ONLY_PLAYERS),
+        last("crowns", "player_id", "crowns, held, rolled_time", ONLY_PLAYERS)
     );
     let mut rows = db.prepare_cached(&members)?;
-    let mut rows = rows.query([at.head])?;
+    let mut rows = rows.query(params![at.head, only])?;
     while let Some(r) = rows.next()? {
         if let Some(&i) = index.get(&r.get::<_, i64>(0)?) {
             guilds[i].members += 1;
@@ -118,9 +129,11 @@ fn listings(db: &Connection, at: &At) -> rusqlite::Result<Vec<Listing>> {
         }
     }
     let active = "SELECT json_extract(e.keys, '$[1]'), COUNT(*) FROM events e JOIN blocks b ON b.number = e.block
-                  WHERE e.source = 'guild' AND e.block <= ?1 AND b.timestamp > ?2 GROUP BY 1";
+                  WHERE e.source = 'guild' AND e.block <= ?1 AND b.timestamp > ?3
+                    AND (?2 IS NULL OR json_extract(e.keys, '$[1]') IN (SELECT printf('0x%x', value) FROM json_each(?2)))
+                  GROUP BY 1";
     let mut rows = db.prepare_cached(active)?;
-    let mut rows = rows.query(params![at.head, at.time - ACTIVE_S])?;
+    let mut rows = rows.query(params![at.head, only, at.time - ACTIVE_S])?;
     while let Some(r) = rows.next()? {
         let key: String = r.get(0)?;
         let id = i64::from_str_radix(key.trim_start_matches("0x"), 16).unwrap_or_default();
@@ -173,11 +186,16 @@ pub fn word_starts(name: &[char]) -> Vec<usize> {
         .collect()
 }
 
-/// Whether `name` matches the normal query `q` (`nameMatches`): `q` starts at the start of one of its words.
-pub fn name_matches(name: &str, q: &str) -> bool {
+/// The search's keys of a name, kept at write time (`guild_words`): from each word's start to the name's end, lowercased,
+/// and whether it is the name's own start. A query matches a name (`nameMatches`) when it starts one of its keys.
+pub fn words(name: &str) -> Vec<(String, bool)> {
     let chars: Vec<char> = name.chars().collect();
-    let (lower, q): (Vec<char>, Vec<char>) = (name.to_lowercase().chars().collect(), q.chars().collect());
-    !q.is_empty() && lower.len() == chars.len() && word_starts(&chars).iter().any(|&i| lower[i..].starts_with(&q))
+    let lower: Vec<char> = name.to_lowercase().chars().collect();
+    if lower.len() != chars.len() {
+        return Vec::new();
+    }
+    let key = |i: usize| (lower[i..].iter().collect(), i == 0);
+    word_starts(&chars).into_iter().map(key).collect()
 }
 
 /// The guild ID a tag names (`parseGuildTag`): with or without `#`, whatever the case; None when it is not a tag.
@@ -202,17 +220,26 @@ struct Search {
 /// `GuildSearchAnswer`: by tag, the one guild; by name, those it starts first, then the others, each by ID; an empty
 /// query, every guild by the ranking's order. Then the filters, then the first `LIST_LIMIT`.
 fn search(db: &Connection, at: &At, s: &Search) -> Result<String> {
-    let mut guilds = listings(db, at)?;
     let q = s.query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-    if q.is_empty() {
-        rank(&mut guilds);
-    } else if s.query.trim().starts_with('#') {
-        let id = parse_tag(&s.query);
-        guilds.retain(|g| Some(g.id) == id);
+    let guilds = if q.is_empty() {
+        let mut all = listings(db, at, None)?;
+        rank(&mut all);
+        all
     } else {
-        guilds.retain(|g| name_matches(&g.name, &q));
-        guilds.sort_by_key(|g| !g.name.to_lowercase().starts_with(&q));
-    }
+        // The candidates, from the index: the tag's guild, or the names one of whose keys the query starts.
+        let found: Vec<i64> = if s.query.trim().starts_with('#') {
+            parse_tag(&s.query).into_iter().collect()
+        } else {
+            let keys = "SELECT guild_id FROM guild_words WHERE word >= ?1 AND word < ?1 || char(1114111)
+                        GROUP BY guild_id ORDER BY MAX(first) DESC, guild_id";
+            db.prepare_cached(keys)?
+                .query_map([&q], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let mut live = listings(db, at, Some(&found))?;
+        live.sort_by_key(|g| found.iter().position(|&id| id == g.id));
+        live
+    };
     let meets_of = match &s.meets {
         Some(player) => candidate(db, at, player).map(|(level, crowns, _)| Some((level, crowns)))?,
         None => None,
@@ -232,7 +259,7 @@ fn search(db: &Connection, at: &At, s: &Search) -> Result<String> {
 /// requirements met), the most active first, then by score, then the lowest ID.
 fn suggestions(db: &Connection, at: &At, player: &str) -> Result<String> {
     let (level, crowns, guild) = candidate(db, at, player)?;
-    let mut guilds = listings(db, at)?;
+    let mut guilds = listings(db, at, None)?;
     guilds.retain(|g| {
         g.id != guild && g.settings[1] != INVITE_ONLY && g.members < MAX_MEMBERS as i64 && meets(g, (level, crowns))
     });
@@ -243,7 +270,7 @@ fn suggestions(db: &Connection, at: &At, player: &str) -> Result<String> {
 
 /// `GuildRankingAnswer` (the first `LIST_LIMIT`), or `GuildPlaceAnswer` for `place` (404 for no live guild).
 fn ranking(db: &Connection, at: &At, place: Option<i64>) -> Result<String> {
-    let mut guilds = listings(db, at)?;
+    let mut guilds = listings(db, at, None)?;
     rank(&mut guilds);
     let Some(id) = place else {
         let found: Vec<Value> = guilds.iter().take(LIST_LIMIT).map(Listing::json).collect();
@@ -308,19 +335,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_name_is_found_from_a_word_s_start_and_a_tag_by_its_digits() {
-        // game-core's examples (`social.test.ts`): "newt" and "46" find "ChillyNewt46", "tom c" finds "Old Tom Cobble".
-        for (name, q, found) in [
-            ("ChillyNewt46", "newt", true),
-            ("ChillyNewt46", "46", true),
-            ("ChillyNewt46", "ewt", false),
-            ("Old Tom Cobble", "tom c", true),
-            ("millstone_mara", "mara", true),
-            ("kestrel.eth", "eth", true),
-            ("The Mill", "", false),
-        ] {
-            assert_eq!(name_matches(name, q), found, "{name} {q}");
-        }
+    fn a_name_is_keyed_from_each_word_s_start_and_a_tag_read_by_its_digits() {
+        // game-core's examples (`social.test.ts`): "newt" and "46" start keys of "ChillyNewt46", "ewt" none.
+        let keys = |name: &str| {
+            let keys = words(name)
+                .into_iter()
+                .map(|(w, first)| if first { format!("{w}*") } else { w });
+            keys.collect::<Vec<_>>().join(",")
+        };
+        assert_eq!(keys("ChillyNewt46"), "chillynewt46*,newt46,46");
+        assert_eq!(keys("Old Tom Cobble"), "old tom cobble*,tom cobble,cobble");
+        assert_eq!(keys("millstone_mara"), "millstone_mara*,mara");
+        assert_eq!(keys("_kestrel.eth"), "kestrel.eth,eth");
         assert_eq!(
             (parse_tag("#8"), parse_tag(" #y "), parse_tag("#20")),
             (Some(2), Some(5), Some(14))

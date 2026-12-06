@@ -136,6 +136,10 @@ pub(crate) fn apply(
         }
         tx.prepare_cached("INSERT INTO guilds VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL)")?
             .execute(params![guild, name, key, at, time])?;
+        for (word, first) in crate::guild_lists::words(&name) {
+            tx.prepare_cached("INSERT OR IGNORE INTO guild_words VALUES (?1, ?2, ?3, ?4)")?
+                .execute(params![word, guild, first, at])?;
+        }
         settings()?;
         return row(&leader, guild, GUILD_LEADER as i64, time);
     }

@@ -232,7 +232,7 @@ async fn the_lists_search_suggest_and_rank_the_live_guilds() {
         n.time += 8 * 86_400;
         n.mine(vec![vec![of(2, "GuildSettingsChanged", &[EMBLEM, 2, 0, 100])]]);
     });
-    let (indexer, file) = followed_with(&node, "lists", &["guild", "matchmaker"]).await;
+    let (mut indexer, file) = followed_with(&node, "lists", &["guild", "matchmaker"]).await;
     assert_eq!(indexer.status, Status::Ok, "{}", indexer.reason);
     let list = |path: &str, typed: fn(&Value)| ids(&get(&indexer, &file, path, typed).unwrap());
 
@@ -280,6 +280,35 @@ async fn the_lists_search_suggest_and_rank_the_live_guilds() {
     let suggested = |player| format!("/v1/guilds/suggestions?player={}", id(player));
     assert_eq!(list(&suggested(DAVE), typed!(GuildSuggestionsAnswer)), "2 1");
     assert_eq!(list(&suggested(ERIN), typed!(GuildSuggestionsAnswer)), "");
+
+    // "Mill Bay", created at the next block, is found by the index (first for "mill": its name starts with it); a reorg
+    // that drops its block drops its keys.
+    let bay = |n: &mut paved_chain::fake::Node| {
+        n.mine(vec![vec![event(
+            Source::Guild,
+            "GuildCreated",
+            &[5],
+            &[0xf, 0x4d69_6c6c_2042_6179, EMBLEM, 1, 0, 0],
+        )]])
+    };
+    node.with(bay);
+    indexer.settle().await.unwrap();
+    let search = |indexer: &Indexer, q: &str| ids(&get(indexer, &file, &format!("/v1/guilds?q={q}"), |_| ()).unwrap());
+    assert_eq!(
+        (search(&indexer, "mill"), search(&indexer, "bay")),
+        ("5 1 2".into(), "5".into())
+    );
+    node.with(|n| n.reorg(1, vec![vec![]], false));
+    indexer.settle().await.unwrap();
+    assert_eq!(
+        (search(&indexer, "mill"), search(&indexer, "bay")),
+        ("1 2".into(), "".into())
+    );
+    let db = rusqlite::Connection::open(&file.0).unwrap();
+    let keys: i64 = db
+        .query_row("SELECT COUNT(*) FROM guild_words WHERE guild_id = 5", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(keys, 0);
 
     for case in
         "9/place 404, 4/place 404, ?join_type=4 400, ?meets=0x1 400, suggestions 400, ranking?x=1 400".split(", ")

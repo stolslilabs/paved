@@ -22,3 +22,9 @@ CREATE TABLE IF NOT EXISTS guild_members (
   PRIMARY KEY (player_id, block, tx, idx)
 );
 CREATE INDEX IF NOT EXISTS guild_members_guild ON guild_members (guild_id, block);
+-- The search's index (#1230, part 2), kept at GuildCreated: one row per word start of the name (`guild_lists::words`),
+-- the lowercased name from there to its end, `first` 1 at the name's own start. A query by name is a prefix range on it.
+CREATE TABLE IF NOT EXISTS guild_words (
+  word TEXT NOT NULL, guild_id INTEGER NOT NULL, first INTEGER NOT NULL, block INTEGER NOT NULL,
+  PRIMARY KEY (word, guild_id)
+);
