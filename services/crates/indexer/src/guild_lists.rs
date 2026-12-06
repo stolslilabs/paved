@@ -16,6 +16,8 @@ type Result<T> = std::result::Result<T, Failure>;
 
 /// The most guilds a search or a list answers (`GUILD_LIST_LIMIT`).
 pub const LIST_LIMIT: usize = 30;
+/// The name candidates read at once: a broad query stops after its first chunks once `LIST_LIMIT` pass the filters.
+const CHUNK: usize = 100;
 /// The tags' digits (`guildTag`): a tag is `#` then the guild's ID in base 14.
 const TAG_DIGITS: &str = "0289PYLQGRJCUV";
 
@@ -186,13 +188,24 @@ struct Search {
 }
 
 /// `GuildSearchAnswer`: by tag, the one guild; by name, those it starts first, then the others, each by ID; an empty
-/// query, every guild by the ranking's order. Then the filters, then the first `LIST_LIMIT`.
+/// query, every guild by the ranking's order. Then the filters, then the first `LIST_LIMIT`: a name's candidates are
+/// read `CHUNK` at a time in the index's order, until `LIST_LIMIT` pass.
 fn search(db: &Connection, at: &At, s: &Search) -> Result<String> {
+    let meets_of = match &s.meets {
+        Some(player) => candidate(db, at, player).map(Some)?,
+        None => None,
+    };
+    let keep = |g: &Listing| {
+        s.join_type.is_none_or(|j| g.2[1] == j)
+            && meets_of.is_none_or(|p| meets(g, p))
+            && (s.members.0..=s.members.1).contains(&g.3)
+    };
     let q = s.query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-    let guilds = if q.is_empty() {
+    let mut kept: Vec<Listing> = Vec::new();
+    if q.is_empty() {
         let mut all = listings(db, at, None)?;
         rank(&mut all);
-        all
+        kept.extend(all.into_iter().filter(keep).take(LIST_LIMIT));
     } else {
         // The candidates, from the index: the tag's guild, or the names one of whose keys the query starts.
         let found: Vec<i64> = if s.query.trim().starts_with('#') {
@@ -204,22 +217,17 @@ fn search(db: &Connection, at: &At, s: &Search) -> Result<String> {
                 .query_map([&q], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?
         };
-        let mut live = listings(db, at, Some(&found))?;
-        live.sort_by_key(|g| found.iter().position(|&id| id == g.0));
-        live
-    };
-    let meets_of = match &s.meets {
-        Some(player) => candidate(db, at, player).map(Some)?,
-        None => None,
-    };
-    let found: Vec<Value> = guilds
-        .iter()
-        .filter(|g| s.join_type.is_none_or(|j| g.2[1] == j))
-        .filter(|g| meets_of.is_none_or(|p| meets(g, p)))
-        .filter(|g| (s.members.0..=s.members.1).contains(&g.3))
-        .take(LIST_LIMIT)
-        .map(Listing::json)
-        .collect();
+        for chunk in found.chunks(CHUNK) {
+            let order: HashMap<i64, usize> = chunk.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+            let mut live = listings(db, at, Some(chunk))?;
+            live.sort_by_key(|g| order.get(&g.0).copied());
+            kept.extend(live.into_iter().filter(keep).take(LIST_LIMIT - kept.len()));
+            if kept.len() == LIST_LIMIT {
+                break;
+            }
+        }
+    }
+    let found: Vec<Value> = kept.iter().map(Listing::json).collect();
     Ok(json!({"guilds": found}).to_string())
 }
 

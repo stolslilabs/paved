@@ -280,3 +280,46 @@ async fn the_search_reads_the_index_and_filters_the_live_guilds() {
         assert_eq!(got.map(|c| c.to_string()).as_deref(), Some(code), "{query}");
     }
 }
+
+#[tokio::test]
+async fn a_broad_search_reads_its_candidates_by_chunks_until_the_list_is_full() {
+    // 130 guilds "Guild1" to "Guild130", those past 100 by request: past the first chunk of candidates.
+    let felt = |text: String| text.bytes().fold(0u64, |n, b| n << 8 | u64::from(b));
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        let created = |id: u64| {
+            let data = [
+                0x1000 + id,
+                felt(format!("Guild{id}")),
+                EMBLEM,
+                1 + u64::from(id > 100),
+                0,
+                0,
+            ];
+            event(Source::Guild, "GuildCreated", &[id], &data)
+        };
+        n.mine(vec![(1..=130).map(created).collect()]);
+    });
+    let (indexer, file) = followed(&node, "chunks").await;
+    let ids = |query: &str| {
+        let answer = get(
+            &indexer,
+            &file,
+            &format!("/v1/guilds?{query}"),
+            typed!(GuildSearchAnswer),
+        )
+        .unwrap();
+        let guilds = answer["guilds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["guild_id"].as_i64().unwrap());
+        guilds.collect::<Vec<_>>()
+    };
+    assert_eq!(ids("q=guild"), (1..=30).collect::<Vec<_>>());
+    assert_eq!(ids("q=guild&join_type=2"), (101..=130).collect::<Vec<_>>());
+    assert_eq!(
+        ids("q=guild12"),
+        vec![12, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129]
+    );
+}

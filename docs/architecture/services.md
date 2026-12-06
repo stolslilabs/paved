@@ -327,9 +327,11 @@ Part 2 serves the search (`guild_lists.rs`, by game-core's rules in `social/guil
 with `q` by a word's start whatever the case, or by tag (an empty `q` lists the guilds by score), then the filters
 `join_type`, `meets` (a player whose level and crowns meet the requirements), `min_members`, `max_members`. A query by
 name reads its candidates from an index kept at write time, `guild_words` (one row per word start of the name, from there
-to its end, lowercased; a prefix range on its key, rewound by block), then only those guilds; a tag reads its one guild.
-A guild's score is the sum of its members' `league(member).crowns` at the served time. The search's latency on 100,000
-guilds is not measured in this part. Part 2b serves the suggestions and the rankings; part 2c compares them on a devnet.
+to its end, lowercased; a prefix range on its key, rewound by block), then only those guilds, 100 at a time in the
+index's order until 30 pass the filters; a tag reads its one guild. A guild's score is the sum of its members'
+`league(member).crowns` at the served time. On 100,000 generated guilds of one member each (a debug build on a database
+file, 2026-12-06, on the VPS), `q=Guild` answers in 278 ms, `q=Guild99999` in 58 ms and an empty query, which scores every
+guild, in 1.0 s. Part 2b serves the suggestions and the rankings; part 2c compares them on a devnet.
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.
