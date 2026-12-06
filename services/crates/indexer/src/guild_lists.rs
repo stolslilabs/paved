@@ -16,7 +16,8 @@ type Result<T> = std::result::Result<T, Failure>;
 
 /// The most guilds a search or a list answers (`GUILD_LIST_LIMIT`).
 pub const LIST_LIMIT: usize = 30;
-/// The name candidates read at once: a broad query stops after its first chunks once `LIST_LIMIT` pass the filters.
+/// The name candidates read first: a broad query stops once `LIST_LIMIT` pass the filters, each later read twice as
+/// large (a search that the filters empty reads its candidates in about ten reads, each by the indexes).
 const CHUNK: usize = 100;
 /// The tags' digits (`guildTag`): a tag is `#` then the guild's ID in base 14.
 const TAG_DIGITS: &str = "0289PYLQGRJCUV";
@@ -33,10 +34,11 @@ impl Listing {
     }
 }
 
-/// The guilds `?2` names (a JSON array; NULL: every guild), and the players who were ever in one of them.
-const ONLY: &str = "(?2 IS NULL OR guild_id IN (SELECT value FROM json_each(?2)))";
-const ONLY_PLAYERS: &str = "(?2 IS NULL OR player_id IN (SELECT player_id FROM guild_members WHERE guild_id IN
-                            (SELECT value FROM json_each(?2))))";
+/// The guilds `?2` names (a JSON array), and the players who were ever in one of them: written only when there is a
+/// restriction (`?2` NULL otherwise), so that each read of a chunk goes by the tables' indexes, never a scan.
+const ONLY: &str = "guild_id IN (SELECT value FROM json_each(?2))";
+const ONLY_PLAYERS: &str = "player_id IN (SELECT player_id FROM guild_members WHERE guild_id IN
+                            (SELECT value FROM json_each(?2)))";
 
 /// The last row of each key of `table` at or before block `?1` (`n = 1`) among those `only` keeps, as a SQL common table.
 fn last(table: &str, key: &str, columns: &str, only: &str) -> String {
@@ -77,16 +79,19 @@ impl At {
 /// The guilds live at the served block, by ID: every one, or those of `only` (the search's candidates), read alone.
 fn listings(db: &Connection, at: &At, only: Option<&[i64]>) -> rusqlite::Result<Vec<Listing>> {
     let only = only.map(|ids| serde_json::to_string(ids).unwrap_or_default());
+    let [guilds_in, players_in] = [ONLY, ONLY_PLAYERS].map(|clause| if only.is_some() { clause } else { "?2 IS NULL" });
     let settings = format!(
         "WITH {} SELECT g.guild_id, g.name, s.emblem, s.join_type, s.min_level, s.min_crowns FROM guilds g
          JOIN guild_settings_last s ON s.guild_id = g.guild_id AND s.n = 1
-         WHERE g.created_block <= ?1 AND (g.disbanded_block IS NULL OR g.disbanded_block > ?1) ORDER BY g.guild_id",
+         WHERE g.created_block <= ?1 AND (g.disbanded_block IS NULL OR g.disbanded_block > ?1) AND {}
+         ORDER BY g.guild_id",
         last(
             "guild_settings",
             "guild_id",
             "emblem, join_type, min_level, min_crowns",
-            ONLY
-        )
+            guilds_in
+        ),
+        guilds_in.replacen("guild_id", "g.guild_id", 1)
     );
     let mut guilds = db
         .prepare_cached(&settings)?
@@ -101,8 +106,8 @@ fn listings(db: &Connection, at: &At, only: Option<&[i64]>) -> rusqlite::Result<
         "WITH {}, {} SELECT m.guild_id, COALESCE(c.crowns, 0), COALESCE(c.held, 0), COALESCE(c.rolled_time, 0)
          FROM guild_members_last m LEFT JOIN crowns_last c ON c.player_id = m.player_id AND c.n = 1
          WHERE m.n = 1 AND m.guild_id <> 0",
-        last("guild_members", "player_id", "guild_id", ONLY_PLAYERS),
-        last("crowns", "player_id", "crowns, held, rolled_time", ONLY_PLAYERS)
+        last("guild_members", "player_id", "guild_id", players_in),
+        last("crowns", "player_id", "crowns, held, rolled_time", players_in)
     );
     let mut rows = db.prepare_cached(&members)?;
     let mut rows = rows.query(params![at.head, only])?;
@@ -189,7 +194,7 @@ struct Search {
 
 /// `GuildSearchAnswer`: by tag, the one guild; by name, those it starts first, then the others, each by ID; an empty
 /// query, every guild by the ranking's order. Then the filters, then the first `LIST_LIMIT`: a name's candidates are
-/// read `CHUNK` at a time in the index's order, until `LIST_LIMIT` pass.
+/// read in the index's order, `CHUNK` first then twice as many each time, until `LIST_LIMIT` pass.
 fn search(db: &Connection, at: &At, s: &Search) -> Result<String> {
     let meets_of = match &s.meets {
         Some(player) => candidate(db, at, player).map(Some)?,
@@ -217,7 +222,10 @@ fn search(db: &Connection, at: &At, s: &Search) -> Result<String> {
                 .query_map([&q], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?
         };
-        for chunk in found.chunks(CHUNK) {
+        let (mut start, mut size) = (0, CHUNK);
+        while start < found.len() {
+            let chunk = &found[start..found.len().min(start + size)];
+            (start, size) = (start + chunk.len(), size * 2);
             let order: HashMap<i64, usize> = chunk.iter().enumerate().map(|(i, &id)| (id, i)).collect();
             let mut live = listings(db, at, Some(chunk))?;
             live.sort_by_key(|g| order.get(&g.0).copied());
