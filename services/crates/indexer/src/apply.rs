@@ -412,7 +412,14 @@ pub(crate) fn event(tx: &Transaction<'_>, block: &Header, raw: &RawEvent, event:
                 ":time": time },
             )
         }
-        AttackOpened | AttackFinished | AttackSkipped => attack(tx, &f, event, at, time, &place),
+        AttackOpened | AttackFinished | AttackSkipped => {
+            attack(tx, &f, event, at, time, &place)?;
+            if event == AttackFinished {
+                crate::attacks::finished(tx, &f, [at, t, i, time])?;
+            }
+            Ok(())
+        }
+        AttackPlayed => crate::attacks::apply(tx, &f, [at, t, i, time]),
         GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
         | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => {
             crate::guilds::apply(tx, &f, event, [at, t, i, time], &place)
