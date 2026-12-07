@@ -79,6 +79,7 @@ impl Social {
                      ON CONFLICT (account, version) DO UPDATE SET binding = excluded.binding, accepted_at = excluded.accepted_at",
                     params![account, version, json, sql(now)],
                 )?;
+                crate::guild_chat::binding_taken(&tx, &account, now)?;
                 tx.commit()?;
                 Ok(Ok(()))
             })
