@@ -167,16 +167,23 @@ fn kept_since(now: u64) -> i64 {
 }
 
 /// `id`'s messages as `me` is served them, the latest `limit` before `before` and after `since`, the latest first: none
-/// of an author `me` blocks (`hiddenFrom`; a mute leaves private messages be).
+/// of an author `me` blocks, nor with `muted` (a guild's conversation) one `me` mutes (`hiddenFrom`: a mute leaves private
+/// messages be; one's own are never hidden).
 pub(crate) fn rows(
     db: &Connection,
     (id, me): (&str, &str),
     before: i64,
-    limit: u32,
-    since: i64,
+    (limit, since): (u32, i64),
+    muted: bool,
 ) -> rusqlite::Result<Vec<ChatRow>> {
-    let sql = "SELECT id, author, at, envelope FROM envelopes WHERE conversation = ?1 AND id < ?2 AND at > ?3 AND \
-        author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?4) ORDER BY id DESC LIMIT ?5";
+    let sql = if muted {
+        "SELECT id, author, at, envelope FROM envelopes WHERE conversation = ?1 AND id < ?2 AND at > ?3 AND \
+        (author = ?4 OR author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?4 \
+        UNION ALL SELECT muted FROM mutes WHERE muter = ?4)) ORDER BY id DESC LIMIT ?5"
+    } else {
+        "SELECT id, author, at, envelope FROM envelopes WHERE conversation = ?1 AND id < ?2 AND at > ?3 AND \
+        author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?4) ORDER BY id DESC LIMIT ?5"
+    };
     let mut query = db.prepare_cached(sql)?;
     let rows = query.query_map(params![id, before, since, me, limit], |r| {
         let envelope = serde_json::from_str(&r.get::<_, String>(3)?)
@@ -295,8 +302,8 @@ impl Social {
                 store.read(|db| {
                     let key = (conversation.as_str(), me.as_str());
                     let since = kept_since(now);
-                    let messages = rows(db, key, before.unwrap_or(i64::MAX), CHAT_PAGE_SIZE + 1, since)?;
-                    let last = rows(db, key, i64::MAX, 1, since)?.pop();
+                    let messages = rows(db, key, before.unwrap_or(i64::MAX), (CHAT_PAGE_SIZE + 1, since), false)?;
+                    let last = rows(db, key, i64::MAX, (1, since), false)?.pop();
                     Ok((messages, last, Pair::read(db, (&me, &hex(other)), &conversation, now)?))
                 })
             })

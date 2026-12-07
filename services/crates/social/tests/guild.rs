@@ -592,6 +592,24 @@ fn two_clients_talk_in_their_guild_under_its_epoch_and_no_text_is_kept() {
         .text;
     assert_eq!(text, "hello guild", "bob opens it");
 
+    // Bob mutes Alice: her messages leave his page (a guild's conversation honours mutes), not hers; unmuted, back.
+    let target = format!(r#"{{"target":"{:#x}"}}"#, alice.account);
+    assert_eq!(server.send("POST", "/v1/me/mute", Some(&bob.token), &target).0, 204);
+    let muted = page(&server, &bob);
+    assert!(muted.messages.is_empty() && muted.conversation.last.is_none(), "muted");
+    assert_eq!(page(&server, &alice).messages.len(), 1, "one's own are never hidden");
+    assert_eq!(server.send("POST", "/v1/me/unmute", Some(&bob.token), &target).0, 204);
+    assert_eq!(page(&server, &bob).messages.len(), 1, "unmuted");
+
+    // The indexer down: the page is a retryable `chain-unavailable`, not a missing conversation.
+    server.indexer.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    let path = format!("/v1/conversations/guild:{GUILD}");
+    assert_eq!(
+        refused(server.request("GET", &path, Some(&bob.token))),
+        (503, ErrorCode::ChainUnavailable)
+    );
+    server.indexer.1.store(false, std::sync::atomic::Ordering::SeqCst);
+
     // The refusals, each with its code.
     let mut refusal = |change: &dyn Fn(&mut SealedEnvelope), at: u64| {
         let mut envelope = seal(&mut alice, (1, &key), 1, "again", at);

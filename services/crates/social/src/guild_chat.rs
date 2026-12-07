@@ -370,15 +370,20 @@ impl Social {
         Ok(row(&id, stored, address, now, Box::new(envelope)))
     }
 
-    /// A page of `guild`'s conversation for one of its members (`not-found` for another): the latest `CHAT_PAGE_SIZE`
-    /// before the message `before`, oldest first; `write_refusal` `epoch-stale` while the guild needs a new epoch.
+    /// A page of `guild`'s conversation for one of its members (`not-found` for another; `chain-unavailable` while the
+    /// indexer cannot be read): the latest `CHAT_PAGE_SIZE` before the message `before`, oldest first, without the
+    /// authors the reader blocks or mutes; `write_refusal` `epoch-stale` while the guild needs a new epoch.
     pub async fn guild_page(
         &self,
         player: Player,
         guild: u64,
         before: Option<i64>,
     ) -> Result<ConversationPage, Refusal> {
-        let facts = self.member_of(&player, guild).await.map_err(|_| not_found())?;
+        // Not a member, or no such guild: no such conversation; the chain unread stays `chain-unavailable`.
+        let facts = self.member_of(&player, guild).await.map_err(|e| match e.0.code {
+            ErrorCode::NotInGuild | ErrorCode::NotFound => not_found(),
+            _ => e,
+        })?;
         let stale = self.due_of(guild, facts).await?.is_some();
         let (now, id, me) = (self.now(), guild_conversation(guild.into()), hex(player.account));
         let conversation = id.clone();
@@ -386,8 +391,8 @@ impl Social {
             .db(move |store| {
                 store.read(|db| {
                     let (key, since) = ((conversation.as_str(), me.as_str()), kept_since(now));
-                    let messages = rows(db, key, before.unwrap_or(i64::MAX), CHAT_PAGE_SIZE + 1, since)?;
-                    let last = rows(db, key, i64::MAX, 1, since)?.pop();
+                    let messages = rows(db, key, before.unwrap_or(i64::MAX), (CHAT_PAGE_SIZE + 1, since), true)?;
+                    let last = rows(db, key, i64::MAX, (1, since), true)?.pop();
                     let mine = "SELECT max(at) FROM envelopes WHERE conversation = ?1 AND author = ?2";
                     let mine: Option<i64> = db.query_row(mine, params![conversation, me], |r| r.get(0))?;
                     Ok((messages, last, mine))

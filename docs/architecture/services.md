@@ -239,8 +239,9 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   the directory takes it, migration 15) and a member's request; a guild with no epoch has its first due from its last
   change. A membership change seen is marked too, so its time stays once the log (its latest 100) drops it; one the log
   dropped unseen, with nothing marked, counts from the earlier of the epoch's acceptance and the oldest change served.
-  While it is due, a page of `guild:<id>` answers `write_refusal: epoch-stale` (also with no epoch yet), so that a
-  member's client starts the next. `POST /v1/conversations/guild:<id>` (part 4b) takes a `SealedPost` with the private
+  `GET /v1/conversations/guild:<id>?before=` serves a member a page of 50, oldest first, without the authors they block
+  or mute (`not-found` for another; `chain-unavailable` while the indexer cannot be read). While the next epoch is due,
+  its `write_refusal` is `epoch-stale` (also with no epoch yet), so that a member's client starts the next. `POST /v1/conversations/guild:<id>` (part 4b) takes a `SealedPost` with the private
   form checks, sealed under the latest epoch (an older one is `epoch-stale`) by a member holding a wrap of the version it
   names, at most one each `chat_interval_s`; once the next is due it is still taken 60 seconds (#1234's open point 1),
   then refused `epoch-stale`. The envelopes are kept 90 days; the socket does not serve the guild's or the private
