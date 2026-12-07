@@ -30,6 +30,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0013_sides.sql"),
     include_str!("migrations/0014_epochs.sql"),
     include_str!("migrations/0015_epoch_requests.sql"),
+    include_str!("migrations/0016_guild_requests.sql"),
 ];
 
 /// The version a file has once every migration is applied.
