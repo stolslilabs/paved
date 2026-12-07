@@ -70,6 +70,8 @@ wire! {
         pub matchmaker: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
         pub village: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub trial: Option<String>,
     }
 
     pub struct HeadChecks { pub definitions_excluded: u64 }
@@ -716,5 +718,48 @@ wire! {
         #[serde(flatten)] pub envelope: Envelope,
         pub place: u64,
         pub guild: GuildListingRow,
+    }
+
+    /// A key an account had (#1230, part 3): OpenZeppelin's account's public key, added at `added_block` (its
+    /// initialisation or a `set_public_key`) and removed at `removed_block` (null: still its key at the served block).
+    pub struct AccountKey { pub key: String, pub added_block: u64, pub removed_block: Option<u64> }
+
+    /// `GET /v1/accounts/{address}/keys`: the account's keys at the served block in the order added, `current` the one in
+    /// force (null and no keys for an account with no key event, as one not deployed yet). The head is the block the
+    /// social service checks a session's key against.
+    pub struct AccountKeysAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub account: String,
+        pub current: Option<String>,
+        pub keys: Vec<AccountKey>,
+    }
+
+    /// A seeded game's end (#1229, Rust indexer only): its score, `recorded` when it ended before its context's end (a
+    /// late game ranks nowhere), its time.
+    pub struct TrialGameEnd { pub score: u64, pub recorded: bool, pub ended_at: u64 }
+
+    /// `GET /v1/trial/games/{id}` (#1229, Rust indexer only): a game of `Trial` at the served block, its player, its
+    /// context (`kind` 1 the Puzzle, 2 the Joust, 3 the Tournament; `period` the Puzzle's day; `round`), its context's deck
+    /// seed, its start and its end (null while open). 404 for a game unknown there.
+    pub struct TrialGameAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub game_id: u64,
+        pub player_id: String,
+        pub kind: u64,
+        pub period: u64,
+        pub round: u64,
+        pub deck_seed: String,
+        pub started_at: u64,
+        pub end: Option<TrialGameEnd>,
+    }
+
+    /// A prize claimed from `Trial` (`PuzzlePrizeClaimed`): the kind and period won, the Cobbles, the claim's block and time.
+    pub struct TrialPrize { pub kind: u64, pub period: u64, pub cobbles: u64, pub block: u64, pub time: u64 }
+
+    /// `GET /v1/players/{id}/trial/prizes` (#1229, Rust indexer only): the prizes the player claimed, the newest first.
+    pub struct PlayerTrialPrizesAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub prizes: Vec<TrialPrize>,
     }
 }

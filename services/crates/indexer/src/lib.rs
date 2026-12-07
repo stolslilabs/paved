@@ -1,6 +1,6 @@
 //! The indexer (docs/architecture/services.md, section 2): its store (`store`, #1225), its follow loop (`follow`, #1225)
-//! and its read API (`api`, `players` and `routes`, #1226; the ranking, `ranking`, #1228), with the guilds (`guilds`, #1230). `service` runs them
-//! together: the binary's `indexer` role.
+//! and its read API (`api`, `players` and `routes`, #1226; the ranking, `ranking`, #1228), with the guilds and the key
+//! history (`guilds`, `keys`, #1230). `service` runs them together: the binary's `indexer` role.
 
 pub mod api;
 mod apply;
@@ -14,6 +14,7 @@ pub mod guild_lists;
 pub mod guild_routes;
 pub mod guilds;
 pub mod json;
+pub mod keys;
 pub mod names;
 pub mod player_name;
 pub mod players;
@@ -26,6 +27,7 @@ pub mod seasons;
 pub mod service;
 pub mod shop;
 pub mod store;
+pub mod trial;
 pub mod village;
 
 use axum::{Router, http::header, response::IntoResponse, routing::get};

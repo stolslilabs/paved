@@ -20,6 +20,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use paved_chain::Source;
 use paved_chain::events::route;
 use paved_chain::reader::{Chain, Header, RawEvent};
 use paved_chain::rpc::BLOCK_NOT_FOUND;
@@ -168,6 +169,7 @@ pub struct Indexer {
     pub rewinds: VecDeque<Rewind>,
     chain: Arc<Chain>,
     store: Store,
+    /// The first block read: the deployment's, or 0 with the key history.
     from: u64,
     options: Options,
     /// The widest range to read (0: never by range); `span` is the current one, halved on a refusal, doubled back.
@@ -207,7 +209,9 @@ impl Indexer {
             rewinds: VecDeque::new(),
             chain: Arc::new(chain),
             store,
-            from: config.from,
+            // The key history starts at the chain's first block: an account deployed before the game keeps its first key
+            // (#1230, part 3). The game's contracts have no event before their deployment, so nothing else changes.
+            from: if config.addresses.key_history { 0 } else { config.from },
             options: Options {
                 batch: options.batch.max(1),
                 concurrency: options.concurrency.max(1),
@@ -721,6 +725,8 @@ fn decoded(block: &Header, raws: &[RawEvent]) -> Result<Vec<Applied>, StepError>
                 event,
             }),
             Ok(None) => {}
+            // Any contract may emit an event of these names: one not of OpenZeppelin's shape is not an account's key.
+            Err(_) if raw.source == Source::Accounts => {}
             Err(error) => {
                 return Err(StepError::Halt(format!(
                     "undecodable event of {} in block {} (transaction {}, event {}): {error}",

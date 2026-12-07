@@ -181,8 +181,10 @@ fn every_route_is_a_full_sort_of_100_000_players() {
                 .unwrap();
             let (transaction, block_hash) = (format!("0x{number:x}{t:x}"), format!("0x{number:x}"));
             let (source, keys, data) = (e.source, e.keys, e.data);
+            let address = paved_chain::canonical(paved_chain::fake::address(source)).unwrap();
             let raw = RawEvent {
                 source,
+                address,
                 keys,
                 data,
                 transaction,

@@ -28,6 +28,8 @@ fn addresses() -> Addresses {
         guild: None,
         matchmaker: None,
         village: None,
+        trial: None,
+        key_history: false,
     }
 }
 

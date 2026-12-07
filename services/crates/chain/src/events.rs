@@ -140,6 +140,10 @@ impl Indexed {
             }
             // The village (#1228, part 3): Village's layouts.
             LayoutSaved | LayoutActivated => &[Village],
+            // The accounts' key history (#1230, part 3).
+            OwnerAdded | OwnerRemoved => &[Accounts],
+            // Trial's seeded games and prize claims (#1229, part 1a).
+            TrialStarted | TrialOver | PuzzlePrizeClaimed => &[Trial],
         }
     }
 
@@ -271,6 +275,11 @@ impl Indexed {
                 "k player_id felt252, d slot u8, d tiles u8, d slots u8, d score u32, d active bool, d packed Span<felt252>"
             }
             LayoutActivated => "k player_id felt252, d slot u8",
+            OwnerAdded => "k new_owner_guid felt252",
+            OwnerRemoved => "k removed_owner_guid felt252",
+            TrialStarted => "k game_id u32, k player ContractAddress, d context u64, d deck_seed felt252",
+            TrialOver => "k game_id u32, k player ContractAddress, d context u64, d score u32, d recorded bool",
+            PuzzlePrizeClaimed => "k player ContractAddress, d day u32, d cobbles u32",
         }
     }
 }

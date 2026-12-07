@@ -73,6 +73,13 @@ pub const INDEXED: &[&str] = &[
     "LayoutActivated",
     // The attack (#1228, part 4): Arena's moves, the replay's source, read by the Rust indexer only (`RUST_ONLY`).
     "AttackPlayed",
+    // The accounts' keys (#1230, part 3): OpenZeppelin's account component, from every account (`Source::Accounts`).
+    "OwnerAdded",
+    "OwnerRemoved",
+    // Trial (#1229, part 1a): its seeded games and its prize claims, read by the Rust indexer only (`Source::rust_only`).
+    "TrialStarted",
+    "TrialOver",
+    "PuzzlePrizeClaimed",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,

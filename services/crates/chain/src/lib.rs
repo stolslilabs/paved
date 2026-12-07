@@ -107,10 +107,15 @@ pub enum Source {
     Matchmaker,
     /// The village's layouts (#1189), read by this indexer only (`rust_only`).
     Village,
+    /// The seeded games (#1193), read by this indexer only (`rust_only`).
+    Trial,
+    /// Every account's key changes (#1230, part 3), read with no address (the accounts are not known in advance) when the
+    /// deployment file asks for the key history; by this indexer only (`rust_only`).
+    Accounts,
 }
 
 impl Source {
-    pub const ALL: [Source; 12] = [
+    pub const ALL: [Source; 14] = [
         Source::Challenge,
         Source::Account,
         Source::Missions,
@@ -123,6 +128,8 @@ impl Source {
         Source::Guild,
         Source::Matchmaker,
         Source::Village,
+        Source::Trial,
+        Source::Accounts,
     ];
 
     pub fn name(self) -> &'static str {
@@ -139,6 +146,8 @@ impl Source {
             Source::Guild => "guild",
             Source::Matchmaker => "matchmaker",
             Source::Village => "village",
+            Source::Trial => "trial",
+            Source::Accounts => "accounts",
         }
     }
 
@@ -175,12 +184,19 @@ impl Source {
             ]),
             // The layouts, not the games its engine lays them in (`Built`, `GameOver`: no game of a player's).
             Source::Village => Some(&["LayoutSaved", "LayoutActivated"]),
+            // The seeded games' starts and ends and the prizes claimed, not their engine's game events.
+            Source::Trial => Some(&["TrialStarted", "TrialOver", "PuzzlePrizeClaimed"]),
+            // OpenZeppelin's account component: a key added (at its initialisation and each `set_public_key`), removed.
+            Source::Accounts => Some(&["OwnerAdded", "OwnerRemoved"]),
             _ => None,
         }
     }
 
     /// A source `@paved/indexer` (TypeScript) does not read: its events are this indexer's only.
     pub fn rust_only(self) -> bool {
-        matches!(self, Source::Guild | Source::Matchmaker | Source::Village)
+        matches!(
+            self,
+            Source::Guild | Source::Matchmaker | Source::Village | Source::Trial | Source::Accounts
+        )
     }
 }

@@ -5,7 +5,8 @@
 //! both), and Economy (since E3: without it the paid games would be half indexed). Optional: Collection (E5b: without it
 //! the mints are not read), Arena (#643: the attacks), Vault (D-31: the claims of its USDC), Avatar (PLAYER-RENAME: the
 //! names set on chain), Guild (#1195: the guilds), Matchmaker (#1230: the crowns a guild asks for), Village (#1189: the
-//! layouts). An optional contract the file names with a bad address is refused all the same.
+//! layouts), Trial (#1193: the seeded games). An optional contract the file names with a bad address is refused all the same. `"key_history": true` reads
+//! every account's key changes (#1230, part 3), with no address: for a network whose accounts are the game's.
 
 use std::fmt;
 use std::path::Path;
@@ -31,13 +32,17 @@ pub struct Addresses {
     pub matchmaker: Option<String>,
     /// The village's layouts (#1189): read by this indexer only.
     pub village: Option<String>,
+    /// The seeded games (#1193): read by this indexer only.
+    pub trial: Option<String>,
+    /// Every account's `OwnerAdded` and `OwnerRemoved` (#1230, part 3): read by this indexer only.
+    pub key_history: bool,
 }
 
 impl Addresses {
     /// The store's `meta` row `deployment`: the sha256 (hex) of the addresses given, canonical, joined by commas, in the
-    /// order challenge, account, missions, economy, collection, arena, vault, avatar, guild, matchmaker, village (as
-    /// `deploymentHash` of the TypeScript store, which has none of the last three, so a database keeps its hash across the
-    /// port).
+    /// order challenge, account, missions, economy, collection, arena, vault, avatar, guild, matchmaker, village, trial
+    /// (as `deploymentHash` of the TypeScript store, which has none of the last four, so a database keeps its hash across the
+    /// port), then `key_history` when it is read.
     pub fn hash(&self) -> String {
         use sha2::Digest;
         let required = [&self.challenge, &self.account, &self.missions, &self.economy];
@@ -49,11 +54,13 @@ impl Addresses {
             &self.guild,
             &self.matchmaker,
             &self.village,
+            &self.trial,
         ];
         let joined = required
             .into_iter()
             .chain(optional.into_iter().flatten())
             .cloned()
+            .chain(self.key_history.then(|| "key_history".to_owned()))
             .collect::<Vec<_>>()
             .join(",");
         sha2::Sha256::digest(joined.as_bytes())
@@ -130,6 +137,8 @@ pub fn parse_deployment(file: &Value) -> Result<Deployment, DeploymentError> {
         guild: optional("Guild")?,
         matchmaker: optional("Matchmaker")?,
         village: optional("Village")?,
+        trial: optional("Trial")?,
+        key_history: doc.get("key_history").and_then(Value::as_bool) == Some(true),
     };
     Ok(Deployment {
         network: doc
