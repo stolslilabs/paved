@@ -5,12 +5,14 @@
 //! writes and presence (part 2), then the profiles and the follow status (part 3), the lists, the mutes and the
 //! suggestions (part 4); and the World's rules (S3, #1233): its levels and word list, writing in it, then reading,
 //! deleting and reporting, the events a socket resumes from, the socket, and the read marks and the overview; the key
-//! directory (S4, #1234 part 1), the private conversations' messages (part 2), their requests and page (part 3).
+//! directory (S4, #1234 part 1), the private conversations' messages (part 2), their requests and page (part 3),
+//! the guilds' epochs, published (part 4a1).
 
 pub mod accounts;
 pub mod auth;
 pub mod events;
 pub mod follows;
+pub mod guild_chat;
 pub mod keys;
 pub mod levels;
 pub mod limits;
@@ -164,6 +166,7 @@ pub fn routes(social: Social) -> Router {
         .route("/keys/{address}", get(keys::read))
         .route("/conversations/{id}", get(private::page).post(private::post))
         .route("/conversations/{id}/answer", post(private::answer_request))
+        .route("/guilds/{id}/epochs", post(guild_chat::publish))
         .route("/chat", get(reads::overview))
         .route("/conversations/world/read", post(reads::read))
         .route("/me/notice-seen", post(reads::notice_seen))

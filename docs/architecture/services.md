@@ -224,6 +224,12 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   page of 50, oldest first, without the authors they block, with the standing, `awaits_reply`, the `write_refusal` and
   `next_send_at`. The envelopes are kept a year, then dropped; an unanswered request lapses with them. Migration 13
   counts a message kept from before it as its author's acceptance.
+  Guild epochs (part 4a1, `messaging-encryption.md` 6 and 7), a member's at the indexer's head (`GET /v1/guilds/{id}`
+  and `/log?kinds=membership`, #1230, both answers of one served block, number and hash; `not-in-guild` otherwise): `POST /v1/guilds/{id}/epochs` takes an
+  `EpochRecord` signed by its creator within 5 minutes, epoch N+1 once (`epoch-taken` after; a number skipped is
+  `invalid`), when its block is not past the indexer's head (`chain-behind`) nor before the guild's last joining, leave
+  or kick (`epoch-stale`), and its wraps are the members at the head, in order, as signed (so the set at its block: no change
+  lies between). Reading them is part 4a1b.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
@@ -355,7 +361,8 @@ hold and last roll go to `crowns.sql`. An open join or an accepted request halts
 own table of seasons), is under the guild's minimum. With no Matchmaker in the file the crowns are not checked.
 Part 1b serves them (`guild_routes.rs`, their wire types in `packages/chain/src/wire.ts`): `GET /v1/guilds/{id}` (the guild
 live at the served block, its settings in force, its members by rank; 404 otherwise), `GET /v1/guilds/{id}/log` (its latest
-100 events, oldest first, read from the `events` table: no table of its own) and `GET /v1/players/{id}/guild` (the
+100 events, oldest first, read from the `events` table: no table of its own; `?kinds=membership` keeps only its
+creation, joinings, leaves and kicks, so its last membership change is always served) and `GET /v1/players/{id}/guild` (the
 membership and rank at the served head, which the social service authorises a write against). Part 1b-c
 compares them on a devnet against `Guild.guild` and `Guild.membership` (`packages/indexer/test/devnet/guild.test.ts`).
 Part 2 serves the search (`guild_lists.rs`, by game-core's rules in `social/guild.ts`, at most 30 guilds): `GET /v1/guilds`

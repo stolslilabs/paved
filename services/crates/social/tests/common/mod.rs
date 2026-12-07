@@ -15,7 +15,7 @@ use paved_protocol::wire::chat::{ChatRow, WorldPost};
 use paved_protocol::wire::social::{ErrorCode, SocialError};
 use paved_protocol::{Felt, Signature, TypedMessage, WorldMessage, short_string, string_hash, verify};
 use paved_social::accounts::{Accounts, Answer};
-use paved_social::levels::{Facts, FactsAnswer, LevelAnswer, Levels};
+use paved_social::levels::{Facts, FactsAnswer, GuildAnswer, GuildFacts, LevelAnswer, Levels};
 use paved_social::store::Store;
 use paved_social::{LoginSetup, Social, WorldSetup, routes};
 use serde_json::Value;
@@ -97,7 +97,7 @@ pub fn chain_id() -> Felt {
 }
 
 /// The indexer's levels, as the tests set them (1 for a player with none, as the indexer's); `down` fails every read and
-/// `reads` counts them; then the names (a player the indexer knows has a name or a level) and its head.
+/// `reads` counts them; then the names (a player the indexer knows has a name or a level), its head, and the guilds.
 #[derive(Default)]
 pub struct Indexer(
     pub Mutex<HashMap<Felt, u64>>,
@@ -105,6 +105,7 @@ pub struct Indexer(
     pub AtomicU64,
     pub Mutex<HashMap<Felt, String>>,
     pub Mutex<(u64, String)>,
+    pub Mutex<HashMap<u64, GuildFacts>>,
 );
 
 impl Levels for Indexer {
@@ -132,6 +133,14 @@ impl Levels for Indexer {
                 level,
             })
         })
+    }
+
+    fn guild(&self, guild: u64) -> GuildAnswer<'_> {
+        let answer = match self.1.load(Ordering::SeqCst) {
+            true => Err("the indexer is down".into()),
+            false => Ok(self.5.lock().unwrap().get(&guild).cloned()),
+        };
+        Box::pin(async move { answer })
     }
 }
 

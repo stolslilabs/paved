@@ -53,7 +53,7 @@ pub fn status(code: &ErrorCode) -> StatusCode {
         ErrorCode::RateLimited | ErrorCode::TooFast | ErrorCode::PerMinute => StatusCode::TOO_MANY_REQUESTS,
         ErrorCode::ChainUnavailable => StatusCode::SERVICE_UNAVAILABLE,
         ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-        ErrorCode::ChainBehind | ErrorCode::EpochTaken => StatusCode::CONFLICT,
+        ErrorCode::ChainBehind | ErrorCode::EpochTaken | ErrorCode::EpochStale => StatusCode::CONFLICT,
         // A rule's refusal: the request was understood, the rule says no.
         _ => StatusCode::UNPROCESSABLE_ENTITY,
     }
