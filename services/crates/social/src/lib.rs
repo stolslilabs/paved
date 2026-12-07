@@ -6,13 +6,14 @@
 //! suggestions (part 4); and the World's rules (S3, #1233): its levels and word list, writing in it, then reading,
 //! deleting and reporting, the events a socket resumes from, the socket, and the read marks and the overview; the key
 //! directory (S4, #1234 part 1), the private conversations' messages (part 2), their requests and page (part 3),
-//! the guilds' epochs and conversations (part 4).
+//! the guilds' epochs and conversations (part 4); the guilds' join requests and invitations (S5, #1235 part 1).
 
 pub mod accounts;
 pub mod auth;
 pub mod events;
 pub mod follows;
 pub mod guild_chat;
+pub mod guild_requests;
 pub mod keys;
 pub mod levels;
 pub mod limits;
@@ -169,6 +170,25 @@ pub fn routes(social: Social) -> Router {
         .route("/guilds/{id}/epochs", get(guild_chat::read).post(guild_chat::publish))
         .route("/guilds/{id}/epochs/current", get(guild_chat::current))
         .route("/guilds/{id}/epochs/request", post(guild_chat::request))
+        .route(
+            "/guilds/{id}/requests",
+            get(guild_requests::requests).post(guild_requests::post_request),
+        )
+        .route(
+            "/guilds/{id}/requests/{player}/answer",
+            post(guild_requests::answer_request),
+        )
+        .route(
+            "/guilds/{id}/invitations",
+            get(guild_requests::invitations).post(guild_requests::post_invitation),
+        )
+        .route("/me/request/cancel", post(guild_requests::cancel_request))
+        .route("/me/invitations", get(guild_requests::my_invitations))
+        .route(
+            "/me/invitations/{guild}/answer",
+            post(guild_requests::answer_invitation),
+        )
+        .route("/me/guild", get(guild_requests::me))
         .route("/chat", get(reads::overview))
         .route("/conversations/world/read", post(reads::read))
         .route("/me/notice-seen", post(reads::notice_seen))

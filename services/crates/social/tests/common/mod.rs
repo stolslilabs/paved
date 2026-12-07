@@ -18,7 +18,7 @@ use paved_protocol::{
     Felt, MessagingKey, Signature, TypedMessage, U256, WorldMessage, short_string, string_hash, verify,
 };
 use paved_social::accounts::{Accounts, Answer};
-use paved_social::levels::{Facts, FactsAnswer, GuildAnswer, GuildFacts, LevelAnswer, Levels};
+use paved_social::levels::{Facts, FactsAnswer, GuildAnswer, GuildFacts, LevelAnswer, Levels, PlayerGuildAnswer};
 use paved_social::store::Store;
 use paved_social::{LoginSetup, Social, WorldSetup, routes};
 use serde_json::Value;
@@ -54,12 +54,14 @@ impl Drop for TempFile {
 
 /// The deployed accounts and their keys, as the tests set them; each judges a signature as OpenZeppelin's account does.
 /// `rotation` is a key set right after the next key is read (a rotation between a login's two calls); `down` makes the
-/// node fail every key read. An account of key 0 tells no key, and its contract takes any signature.
+/// node fail every key read. An account of key 0 tells no key, and its contract takes any signature. Then the players'
+/// nonces in `GUILD_CONTRACT` (0 for a player with none); `down` fails their reads too.
 #[derive(Default)]
 pub struct Chain(
     pub Mutex<HashMap<Felt, Felt>>,
     pub Mutex<Option<(Felt, Felt)>>,
     pub AtomicBool,
+    pub Mutex<HashMap<Felt, u64>>,
 );
 
 impl Chain {
@@ -90,6 +92,25 @@ impl Accounts for Chain {
             Ok(key)
         })
     }
+
+    fn guild_nonce(&self, guild: Felt, player: Felt) -> Answer<'_, u64> {
+        let nonce = self.3.lock().unwrap().get(&player).copied().unwrap_or(0);
+        let down = self.2.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if down {
+                return Err(paved_chain::Error::Transport {
+                    method: "starknet_call",
+                    kind: "connect",
+                });
+            }
+            Ok((guild == guild_contract()).then_some(nonce))
+        })
+    }
+}
+
+/// The `Guild` contract's address: the one the fixture's signed requests and invitations name.
+pub fn guild_contract() -> Felt {
+    Felt::from_hex("0x7e1d5a3b2c4f60918273645566778899aabbccddeeff00112233445566778").unwrap()
 }
 
 /// The login's origin and chain: those of the fixture's signed `Login`.
@@ -100,7 +121,8 @@ pub fn chain_id() -> Felt {
 }
 
 /// The indexer's levels, as the tests set them (1 for a player with none, as the indexer's); `down` fails every read and
-/// `reads` counts them; then the names (a player the indexer knows has a name or a level), its head, and the guilds.
+/// `reads` counts them; then the names (a player the indexer knows has a name or a level), its head, the guilds and the
+/// crowns. A player's guild is the one whose members name them.
 #[derive(Default)]
 pub struct Indexer(
     pub Mutex<HashMap<Felt, u64>>,
@@ -109,6 +131,7 @@ pub struct Indexer(
     pub Mutex<HashMap<Felt, String>>,
     pub Mutex<(u64, String)>,
     pub Mutex<HashMap<u64, GuildFacts>>,
+    pub Mutex<HashMap<Felt, u64>>,
 );
 
 impl Levels for Indexer {
@@ -145,6 +168,28 @@ impl Levels for Indexer {
         };
         Box::pin(async move { answer })
     }
+
+    fn guild_of(&self, account: Felt) -> PlayerGuildAnswer<'_> {
+        let answer = match self.1.load(Ordering::SeqCst) {
+            true => Err("the indexer is down".into()),
+            false => Ok(self
+                .5
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(_, f)| f.members.contains(&account))
+                .map(|(id, _)| *id)),
+        };
+        Box::pin(async move { answer })
+    }
+
+    fn crowns(&self, account: Felt) -> LevelAnswer<'_> {
+        let answer = match self.1.load(Ordering::SeqCst) {
+            true => Err("the indexer is down".into()),
+            false => Ok(self.6.lock().unwrap().get(&account).copied().unwrap_or(0)),
+        };
+        Box::pin(async move { answer })
+    }
 }
 
 /// The service on `file`, served on a free port, its clock the test's.
@@ -175,6 +220,7 @@ impl Server {
             origin: ORIGIN.into(),
             chain_id: chain_id(),
             accounts: chain.clone(),
+            guild: Some(guild_contract()),
         };
         let indexer = Arc::new(Indexer::default());
         let world = WorldSetup {

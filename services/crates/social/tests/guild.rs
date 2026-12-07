@@ -46,12 +46,15 @@ fn guild(server: &Server, members: &[&Writer], head: u64, changed: (u64, u64)) {
         changes.drain(..changes.len() - LOG_KEPT);
         whole = false;
     }
+    let ranks = vec![0; members.len()];
     let facts = GuildFacts {
         head,
         members,
         changed,
         changes,
         whole,
+        ranks,
+        ..GuildFacts::default()
     };
     guilds.insert(GUILD, facts);
 }
