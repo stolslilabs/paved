@@ -1,5 +1,7 @@
 # Story mode on chain (#546, #548, design and as built)
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Track CORE's Cairo architecture of Story mode, from the owner's amendments on #546 (2026-10-19, campaigns; amendment 2, level
 counts) and the owner's decisions on #548 (2026-10-19, Cobbles per star, levels in storage, unpermissioned verification).
 Nothing is deployed and nothing is wired to the client: the client plays Story mode on the device first (#546, PVD-38

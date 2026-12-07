@@ -1,5 +1,7 @@
 # Public read-only interface
 
+> Removed contracts (#1200): `Setup`, `Rewards`, `Daily`, `Tutorial` and `Lobby` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182), `Rewards` went into `Account` (B3, #1187), `Daily` is `Challenge` since D-23, `Tutorial` left in D-21 (the tutorial is off chain), `Lobby`, a class declared and never deployed, left in D-24). Where this document names them, it describes those contracts as they were; the deployed set is `contracts-v2.md`, section 23.
+
 > History note: `packages/app-web`, which this document names, was removed in P-70; see git history.
 
 The views that `Challenge` (named `Daily` before D-23) and `Tutorial` expose so that a client can show a game, its board, the

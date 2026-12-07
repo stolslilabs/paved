@@ -1,5 +1,7 @@
 # Mainnet gate: who owns the upgrades
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 A decision note for the mainnet gate "upgrade owner" (`economy.md`, "Gates before a real-money game on mainnet";
 `upgrades.md`, "Trust"). Brief: `docs/briefs/g2-upgrade-owner.md`. D-17 made the contracts upgradable in place, P-42
 gated `upgrade` by the repository's two-step `OwnableComponent`, and D-16 made the deployer that owner on Sepolia. P-42

@@ -1,5 +1,7 @@
 # G7: the gas profile of a move, and a plan of cuts
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Part 1 of the G7 gas iteration (`docs/briefs/g7-profile-and-plan.md`): where the L2 gas of `build`, `discard`,
 `surrender` and `spawn` goes on current main, and the cuts proposed for the PM to rule. **No contract code changes
 here.** The profile is measured with ignored tests in a new file, `contracts/tests/profile_g7.cairo`. They change no

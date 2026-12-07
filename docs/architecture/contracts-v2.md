@@ -1,5 +1,7 @@
 # Contracts v2: ports, the contract map and the budgets (A1, design)
 
+> Removed contracts (#1200): `Setup`, `Rewards` and `Tutorial` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182), `Rewards` went into `Account` (B3, #1187), `Tutorial` left in D-21 (the tutorial is off chain)). Where this document names them, it describes those contracts as they were; the deployed set is section 23 below.
+
 Issue #1179, first issue of the Contracts v2 plan (#1178). Every other issue of the set follows the rulings of this note.
 It states the port pattern and proves it on a prototype, lists the ports, sets one rule for the access between contracts,
 draws the contract map with its two budgets (size and calls), sets the file rules and the gas rules, and measures what a
@@ -771,6 +773,121 @@ lookups in one constant table of 256 bits; the seals are applied inside `place`;
   closing (the heart's one forest, 256 stones) 157.8M, 49.8M; the heart's raise 174.3M, 53.2M; a claim 1.3M, 0.7M;
   `contracts/tests/gas.cairo` cl1 to cl10, each figure in `colossus.md`, "Measures".
 
+## 23. The assembled set (D1, #1200)
+
+The set as `scripts/deploy.sh` deploys it, from one command on a fresh devnet (`scripts/deploy.sh devnet`) or on
+Sepolia, with or without the economy (`--no-economy`: no `Challenge`, `Collection`, `Economy`, `PavedToken`, `Vault`,
+Faucet or `MockRouter`).
+
+- **The wiring is data**: `contracts/deployments/set/wiring.json`, one row per address or allow-list (the contract, its
+  setter and arguments, the view that reads it back, the group: `core`, `economy` or `no-economy`), 52 rows over 20
+  contracts and the VRF provider. The script reads every row back, sends what is missing in one multicall and reads them
+  all back again; the assembly test (`contracts/src/tests/assembly`) deploys and wires from the same table (its Cairo
+  copy is generated, `scripts/wiring.py cairo`), then checks every row. `python3 -I scripts/wiring.py check` (the CI's
+  build job) holds the table to the ABIs: every `set_*` that takes an address, on every contract, is a row or is listed
+  under `elsewhere` with its reason (a deploy step of its own, the owner's, a test's).
+- **The schedules are data**: `contracts/deployments/set/schedules.json`, the weekly calendar of each kind and its holders
+  (Joust: `Guild`; Tournament: `Tournament`; Expedition: `Voyage`; Masterpiece: `Masterpiece`; Colossus: `Colossus`),
+  set from the next week of the default calendar (open point 2 of #1178, the client's test calendar).
+- **The loop** (`paved::tests::assembly::player_loop`, both deployments): found a village, save and activate a layout,
+  attack (three stars), open and claim the chest, claim the day's milestone, play the Puzzle and claim its day, buy a
+  tile, upgrade the Town Hall; then, with the clock moved over a week, register to the Tournament, create a guild and
+  register it to the Joust, open and play the Expedition, the Masterpiece and the Colossus, the Tournament's draw, the
+  Joust's pairing, the Joust's and the Tournament's games, and each claim. What a test cannot reach in a few steps
+  (an attack's deck, the XP of earlier play, an event's bag, a week's totals) is written in storage, as each feature's
+  own tests do, and named where it is.
+- **The call budget is a test**: after each transaction the loop counts, in snforge's call trace, the contract calls
+  between the game's contracts at any depth (the library calls to `Engine`, the VRF provider and the tokens apart), and
+  fails on any other count than its budget. A call added to a transaction fails the CI's `test` job.
+- **The CI's three checks**: a class over the cap fails `scripts/class-sizes.sh` (`CLASS_CAP`, the build job); a gas
+  ceiling passed fails `contracts/tests/gas.cairo` (the test job); a call added fails the assembly test (the test job).
+
+**One gap found**: no contract of the set calls `Matchmaker.join`, which is an operator's (`set_operator`; the operator
+of v1 was the v1 `Village`, removed in #1189). A founded village therefore never enters the PvP pool on a fresh
+deployment. The loop joins both players as an operator it sets itself, outside the table; the fix (who joins, and when)
+is #1330. The client's and the indexer's side of the Puzzle and the weekly events is #1329 (the village's and the
+attack's are #742 and #743).
+
+### Sizes (`scripts/class-sizes.sh`, release, CASM felts)
+
+| Class | Sierra | CASM | Worst % of the cap | Margin |
+|---|---:|---:|---:|---:|
+| `Account` | 11,015 | 26,364 | 32.2 % | 55,556 |
+| `Missions` | 21,778 | 48,130 | 58.8 % | 33,790 |
+| `Village` | 4,990 | 11,168 | 13.6 % | 70,752 |
+| `Matchmaker` | 15,259 | 36,512 | 44.6 % | 45,408 |
+| `Arena` | 8,014 | 18,065 | 22.1 % | 63,855 |
+| `Story` | 6,561 | 15,540 | 19.0 % | 66,380 |
+| `Avatar` | 10,166 | 23,225 | 28.4 % | 58,695 |
+| `Trial` | 8,051 | 19,304 | 23.6 % | 62,616 |
+| `Tournament` | 10,689 | 26,630 | 32.5 % | 55,290 |
+| `Guild` | 23,803 | 59,152 | 72.2 % | 22,768 |
+| `Voyage` | 23,595 | 51,738 | 63.2 % | 30,182 |
+| `Masterpiece` | 28,133 | 62,898 | 76.8 % | 19,022 |
+| `Colossus` | 27,387 | 59,589 | 72.7 % | 22,331 |
+| `Engine` | 29,731 | 65,973 | 80.5 % | 15,947 |
+| `Challenge` | 6,634 | 16,562 | 20.2 % | 65,358 |
+| `Collection` | 5,978 | 14,880 | 18.2 % | 67,040 |
+| `Economy` | 10,645 | 29,975 | 36.6 % | 51,945 |
+| `PavedToken` | 3,234 | 8,055 | 9.8 % | 73,865 |
+| `Vault` | 12,077 | 31,069 | 37.9 % | 50,851 |
+| `Faucet` | 2,798 | 7,453 | 9.1 % | 74,467 |
+| `MockRouter` | 2,436 | 6,026 | 7.4 % | 75,894 |
+| `MockVrfProvider` | 877 | 1,381 | 1.7 % | 80,539 |
+
+The cap is Starknet's, 81,920 felts (open point of #1200: devnet and Sepolia, both with Starknet's cap); every class is
+under the 90 % line (73,728). The largest are `Engine` (80.5 %, a class only), `Masterpiece` (76.8 %), `Colossus` and
+`Guild` (72.7 % and 72.2 %). The test classes the build also lists (mocks and hosts) are left out of the table.
+
+### Transactions: calls and gas (the loop, test profile)
+
+The calls are the loop's assertion; the gas is the L2 gas of the one call, measured as `contracts/tests/gas.cairo`
+measures it (`get_available_gas` around the call, after its cheats). Two figures where the two deployments' VRF words
+drew other hands or decks. "-" in the plan's column: a transaction the plan's table did not list.
+
+| Transaction | Calls | Plan (section 5) | L2 gas (test profile) |
+|---|---:|---:|---:|
+| found | 0 | 0 | 1,070,431 |
+| save a layout | 1 | 1 | 1,192,344 |
+| activate a layout | 0 | 1 | 286,170 |
+| start an attack | 2 | 2 | 24,059,010 / 24,177,800 |
+| an attack move | 0 | 0 | 7,659,645 |
+| end of an attack | 3 | 3 | 15,230,852 |
+| open a chest | 0 | 0 | 2,281,419 / 2,600,195 |
+| claim a chest | 0 | 0 | 775,116 |
+| claim a milestone | 1 | 1 | 970,935 |
+| start a Puzzle game | 0 | 0 | 7,910,310 / 8,405,386 |
+| end a Puzzle game | 0 | 1 (0 if it reports nothing) | 2,046,655 |
+| claim the Puzzle | 1 | 1 | 976,720 |
+| buy a tile | 0 | 0 | 1,190,400 |
+| upgrade the Town Hall | 0 | 0 | 496,350 |
+| register to the Tournament | 1 | - | 1,469,896 |
+| create a guild | 1 | - | 1,433,011 |
+| register to the Joust | 0 | - | 1,469,851 |
+| open the Expedition | 0 | - | 22,217,037 |
+| an Expedition move | 0 | 0 | 6,300,248 |
+| open the Masterpiece | 0 | - | 3,440,425 / 3,532,775 |
+| a Masterpiece move | 0 | 0 | 5,386,175 / 5,441,585 |
+| open the Colossus | 0 | 0 | 1,629,079 |
+| raise a Colossus board | 0 | 0 | 49,358,700 / 50,629,215 |
+| a Colossus tile | 0 | 0 | 20,823,615 / 21,084,014 |
+| draw the Tournament | 0 | - | 3,040,864 |
+| pair the Joust | 0 | - | 3,144,004 |
+| start a Joust game | 1 | 1 | 8,599,387 / 8,957,925 |
+| end a Joust game | 1 | 2 | 3,106,145 |
+| start a Tournament game | 1 | 1 | 9,865,370 / 9,934,743 |
+| end a Tournament game | 1 | 2 | 2,262,925 |
+| claim the Tournament | 1 | 1 | 1,499,273 |
+| settle the Joust | 0 | - | 879,920 |
+| claim the Joust | 1 | 1 | 1,022,810 |
+| claim the Expedition | 1 | 1 | 1,167,050 |
+| claim the Masterpiece | 1 | 1 | 4,872,779 |
+| claim the Colossus | 1 | 1 | 1,367,424 |
+
+Three transactions make fewer calls than the plan's table: activating a layout reads the slot `Village` holds (0, plan
+1: only saving one spends through `Account`), and the end of a Puzzle, Joust or Tournament game reports nothing to
+`Missions` (no task counts it), so it makes 0 (Puzzle) or 1 (`Organiser.record`) where the plan counted the `Herald`.
+
 ## How it was measured
 
 - **Toolchain**: scarb 2.20.1 and snforge 0.64.0 (`.tool-versions`), on a Linux build machine on 2026-12-01, through its
@@ -786,3 +903,7 @@ lookups in one constant table of 256 bits; the seals are applied inside `place`;
 - **Today's sizes**: `scripts/class-sizes.sh` on `7aac64b5a`, and the per-module split from the same build's class
   files.
 - **Code paths** (section 5, calls): read from `contracts/src/systems/` on `7aac64b5a`.
+- **Section 23** (2026-12-07, base `8785256c1`, the same toolchain and wrapper): the sizes from `scripts/class-sizes.sh`
+  (peak RSS 7,063,516 kB); the calls and the gas from `snforge test paved::tests::assembly` (test profile), each
+  transaction's line printed by the loop; the whole set deployed on starknet-devnet 0.10.0 by `scripts/deploy.sh devnet
+  --unmerged`, and again with `--no-economy` on a fresh node, each through its smoke.

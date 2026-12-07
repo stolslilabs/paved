@@ -1,5 +1,7 @@
 # The Puzzle: Play's Limited mode (contracts specification)
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 **As built** in `Trial` (#1193, Contracts v2 C1): section 8 lists what the contract does differently from this specification.
 
 Written by track CLIENT for track CORE, with the client side built (PUZZLE-MODE). The client runs on the mock source today

@@ -1,5 +1,7 @@
 # Social features on chain and off chain: guilds, follows, messages, the services and their costs on the L3 (#956, design)
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Design note for #956, part of the umbrella #957. **Documents only**: no contract, service or client code. The client's
 social features (#952, #953, #954, #955) are built first on mock data; the contracts, the services and the integration wait
 for the client's validation. This note fixes the strategy they will follow.
