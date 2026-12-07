@@ -336,6 +336,11 @@ per player village, no NPC), read as of the served block: each player at the cro
 (a season ended since a village's last roll resets it), ties by the chain order of the event that brought each to its
 count, then by address. `GET /v1/ranking/players?limit&offset`, `GET /v1/ranking/players/{id}` and
 `GET /v1/ranking/among?players=` (at most 501 players ranked among themselves: the friends' ranking) read it.
+A player's records (part 5b, `GET /v1/players/{id}/records`) are the profile's Stats and Hall of Fame. The Stats come
+from `records.sql`'s `scores`, one row per structure a Challenge game closes (`Scored`, read from Challenge by the Rust
+indexer only; Arena's are an attack's replay, skipped), for the game's player, in the season of its block: by season and
+in all, the points, the best closing and the structures closed, per structure type. The Hall of Fame comes from
+`crowns`: each season's crowns at its last second (a `time` column places each count in its season) and their league.
 
 I7 (#1229, part 1a) reads `Trial`'s `TrialStarted`, `TrialOver` and `PuzzlePrizeClaimed` (`Trial`, optional in the
 deployment file, a source only the Rust indexer reads, filtered to those three: its engine's game events are not a

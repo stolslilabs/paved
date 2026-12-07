@@ -64,8 +64,8 @@ pub(crate) fn crowns(tx: &Transaction, f: &Fields, event: Indexed, [at, t, i, ti
         let (was, hold, rolled) = village(tx, &player)?;
         let (rolled, count) = (if event == CrownsHeld { rolled } else { time }, count.unwrap_or(was));
         let held = held.unwrap_or(hold);
-        tx.prepare_cached("INSERT OR REPLACE INTO crowns VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?
-            .execute(params![at, t, i, player, count, held, rolled])?;
+        tx.prepare_cached("INSERT OR REPLACE INTO crowns VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
+            .execute(params![at, t, i, player, count, held, rolled, time])?;
         crate::ranking::follow(tx, &player, [count, held, rolled], [at, t, i])?;
     }
     Ok(())
