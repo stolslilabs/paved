@@ -47,6 +47,7 @@ fn declaration() -> String {
         PendingChest, OpenChest, PlayerChestsAnswer, ShopPurchase, PlayerShopAnswer, GuildRow, GuildMemberRow, GuildAnswer,
         GuildLogKind, GuildLogRow, GuildLogAnswer, Membership, PlayerGuildAnswer,
         VillageLayout, PlayerVillageAnswer, ArenaAttack, PlayerArenaAttackAnswer, AttackMove, AttackMovesAnswer,
+        RankingEntry, RankingPageAnswer, RankingPlaceAnswer, RankingAmongAnswer,
         GuildListingRow, GuildSearchAnswer, GuildSuggestionsAnswer, GuildRankingAnswer, GuildPlaceAnswer,
         AccountKey, AccountKeysAnswer, TrialGameEnd, TrialGameAnswer, TrialPrize, PlayerTrialPrizesAnswer,
         PuzzleEntry, PuzzlePlace, PuzzleStandingAnswer, PuzzleResultAnswer, PuzzlePrize, PlayerPuzzlePrizesAnswer,
