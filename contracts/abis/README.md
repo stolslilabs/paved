@@ -46,6 +46,13 @@ Since #1197 (Contracts v2 C5) `Voyage.json` is the Expedition's week-long boards
 `schedule`, `clock_at`, `set_schedule`; `BagDrawn`, `ExpeditionDrawn`, `ExpeditionPlayed`, `ExpeditionClaimed`), and
 `Account.json` gains `credit_at_level` (`IPurseClaim`); no deployment and no client reads it yet (#1200, D1).
 
+Since #1198 (Contracts v2 C6) `Masterpiece.json` is the weekly Masterpiece (`open(period)`, `play`, `claim`; the views `board`,
+`cards`, `histogram`, `draw_salt`, the game views; the wiring `set_vrf_provider`, `set_account`, `set_engine_class`; the
+calendar's `schedule`, `clock_at`, `set_schedule`; `DayBagDrawn`, `MasterpieceOpened`, `MasterpiecePlayed`,
+`MasterpieceClaimed`), on `Voyage`'s components in a class of its own (`docs/architecture/masterpiece.md`, "On chain"), and
+`Voyage.json` gains the event `DayBagDrawn` of their shared `RationComponent`; no deployment and no client reads it yet
+(#1200, D1).
+
 Since #1194 (Contracts v2 C2) `Tournament.json` is the weekly Tournament (`register`, `draw`, `claim`; the views `entrant`,
 `place_of`, `count`, `word`, `group_draw`, `duel`, `draw_salt`; `IOrganiser`'s `enter` and `record` for `Trial`; the wiring
 `set_trial`, `set_matchmaker`, `set_account`, `set_vrf_provider`; the calendar's `schedule`, `clock_at`, `set_schedule`;
