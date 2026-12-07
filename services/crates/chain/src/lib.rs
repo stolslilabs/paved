@@ -184,8 +184,8 @@ impl Source {
             ]),
             // The layouts, not the games its engine lays them in (`Built`, `GameOver`: no game of a player's).
             Source::Village => Some(&["LayoutSaved", "LayoutActivated"]),
-            // The seeded games' starts and ends and the prizes claimed, not their engine's game events.
-            Source::Trial => Some(&["TrialStarted", "TrialOver", "PuzzlePrizeClaimed"]),
+            // The seeded games' starts and ends, the Puzzle's results, the prizes claimed; not their engine's game events.
+            Source::Trial => Some(&["TrialStarted", "TrialOver", "PuzzleRecorded", "PuzzlePrizeClaimed"]),
             // OpenZeppelin's account component: a key added (at its initialisation and each `set_public_key`), removed.
             Source::Accounts => Some(&["OwnerAdded", "OwnerRemoved"]),
             _ => None,

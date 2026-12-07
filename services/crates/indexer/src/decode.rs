@@ -181,6 +181,7 @@ fn rules(event: Indexed, keys: &[String], data: &[String]) -> Result<(), String>
         TileBought => crate::shop::decode(datum),
         LayoutSaved | LayoutActivated => crate::village::decode(event, data, datum),
         TrialStarted | TrialOver | PuzzlePrizeClaimed => crate::trial::decode(event, datum),
+        PuzzleRecorded => crate::puzzle::decode(datum),
         _ => Ok(()),
     }
 }

@@ -241,6 +241,7 @@ fn route(path: &str, query: &str) -> Result<Option<Read>, BadRequest> {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
         ["", "v1", "trial", ..] | ["", "v1", "players", _, "trial", ..] => crate::trial::route(&parts, query),
+        ["", "v1", "puzzle", ..] | ["", "v1", "players", _, "puzzle", ..] => crate::puzzle::route(&parts, query),
         ["", "v1", "players", ..] => crate::players::route(&parts, query),
         ["", "v1", "guilds", ..] => crate::guild_routes::route(&parts, query),
         ["", "v1", "accounts", ..] => crate::keys::route(&parts, query),
