@@ -474,6 +474,7 @@ pub(crate) fn event(tx: &Transaction<'_>, block: &Header, raw: &RawEvent, event:
         TileBought => crate::shop::apply(tx, &f, [at, t, i, time]),
         LayoutSaved | LayoutActivated => crate::village::apply(tx, &f, event, [at, t, i, time]),
         PuzzleRecorded => crate::puzzle::apply(tx, &f, event, at, time),
+        Scored => crate::records::apply(tx, &f, [at, t, i, time]),
         TrialStarted | TrialOver | PuzzlePrizeClaimed => {
             crate::puzzle::apply(tx, &f, event, at, time)?;
             crate::trial::apply(tx, &f, event, at, time)

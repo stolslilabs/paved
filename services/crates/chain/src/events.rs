@@ -57,7 +57,7 @@ impl std::error::Error for DecodeError {}
 pub const RUST_ONLY: &[Indexed] = &[
     Indexed::Founded, Indexed::TownHallUpgraded, Indexed::LayoutSlotBought,
     Indexed::ChestGranted, Indexed::ChestDropped, Indexed::ChestOpened, Indexed::ChestClaimed, Indexed::TileBought,
-    Indexed::AttackPlayed,
+    Indexed::AttackPlayed, Indexed::Scored,
 ];
 
 /// The field prime, 2^251 + 17 * 2^192 + 1, as 64 hex digits.
@@ -144,6 +144,8 @@ impl Indexed {
             OwnerAdded | OwnerRemoved => &[Accounts],
             // Trial's seeded games and prize claims (#1229, part 1a), the Puzzle's results (part 1b).
             TrialStarted | TrialOver | PuzzleRecorded | PuzzlePrizeClaimed => &[Trial],
+            // A player's records (#1228, part 5b): the structures their Challenge games close.
+            Scored => &[Challenge],
         }
     }
 
@@ -152,7 +154,7 @@ impl Indexed {
     pub fn past_from(self, source: Source) -> bool {
         use Indexed::*;
         match source {
-            Source::Arena => matches!(self, GameSpawned | GameOver),
+            Source::Arena => matches!(self, GameSpawned | GameOver | Scored),
             Source::Challenge => matches!(
                 self,
                 QuestDefined
@@ -284,6 +286,7 @@ impl Indexed {
                 "d leader bool"
             ),
             PuzzlePrizeClaimed => "k player ContractAddress, d day u32, d cobbles u32",
+            Scored => "k game_id u32, d player_id felt252, d category u8, d size u32, d points u32",
         }
     }
 }

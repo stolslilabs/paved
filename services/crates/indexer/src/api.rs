@@ -242,6 +242,7 @@ fn route(path: &str, query: &str) -> Result<Option<Read>, BadRequest> {
     match parts.as_slice() {
         ["", "v1", "trial", ..] | ["", "v1", "players", _, "trial", ..] => crate::trial::route(&parts, query),
         ["", "v1", "puzzle", ..] | ["", "v1", "players", _, "puzzle", ..] => crate::puzzle::route(&parts, query),
+        ["", "v1", "players", _, "records"] => crate::records::route(&parts, query),
         ["", "v1", "players", ..] => crate::players::route(&parts, query),
         ["", "v1", "guilds", ..] => crate::guild_routes::route(&parts, query),
         ["", "v1", "ranking", ..] => crate::ranking::route(&parts, query),
