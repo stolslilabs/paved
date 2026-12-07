@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use paved_protocol::Felt;
-use paved_protocol::wire::indexer::{self, GuildLogAnswer, GuildLogKind, PlayerAnswer};
+use paved_protocol::wire::indexer::{self, GuildLogAnswer, PlayerAnswer};
 use serde_json::Value;
 
 /// A level, or why it could not be read (for the log).
@@ -28,8 +28,8 @@ pub struct Facts {
 pub type FactsAnswer<'a> = Pin<Box<dyn Future<Output = Result<Facts, String>> + Send + 'a>>;
 
 /// A live guild's members at the indexer's served block `head`, in the addresses' ascending order, and its last
-/// membership change at or before it (#1230): the block and time of its latest creation, joining, leave or kick among
-/// the log's lines served, else of the log's oldest line (the change is older still).
+/// membership change at or before it (#1230): the block and time of its latest creation, joining, leave or kick. Both
+/// are read at the same served block.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GuildFacts {
     pub head: u64,
@@ -52,6 +52,9 @@ pub const FACTS_KEPT_S: u64 = 10;
 
 /// A level read is kept this long (seconds).
 pub const LEVEL_KEPT_S: u64 = 60;
+
+/// A guild's two reads are tried this many times for answers of one served block.
+const GUILD_READS: usize = 3;
 
 /// The indexer read waits this long at most.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -133,26 +136,34 @@ impl Levels for Indexer {
     fn guild(&self, guild: u64) -> GuildAnswer<'_> {
         Box::pin(async move {
             let parse = |e: serde_json::Error| e.to_string();
-            let Some(body) = self.read(&format!("v1/guilds/{guild}")).await? else {
-                return Ok(None);
-            };
-            let answer: indexer::GuildAnswer = serde_json::from_value(body).map_err(parse)?;
-            let Some(log) = self.read(&format!("v1/guilds/{guild}/log")).await? else {
-                return Ok(None);
-            };
-            let log: GuildLogAnswer = serde_json::from_value(log).map_err(parse)?;
-            // Read after the guild: a change between the two reads is in the log, so it is never missed.
-            use GuildLogKind::*;
-            let change = |l: &&indexer::GuildLogRow| matches!(l.kind, Created | Joined | Left | Kicked);
-            let changed = log.log.iter().rev().find(change).or(log.log.first());
-            let members = answer.members.iter().map(|m| Felt::from_hex(&m.player_id));
-            let mut members = members.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
-            members.sort();
-            Ok(Some(GuildFacts {
-                head: answer.envelope.head.number,
-                members,
-                changed: changed.map_or((0, 0), |l| (l.block, l.at)),
-            }))
+            // Both answers must be of one served block (number and hash): a block replaced or a new one between the two
+            // reads would pair one chain's members with another's log. A few tries, then the reader gives up.
+            for _ in 0..GUILD_READS {
+                let Some(body) = self.read(&format!("v1/guilds/{guild}")).await? else {
+                    return Ok(None);
+                };
+                let answer: indexer::GuildAnswer = serde_json::from_value(body).map_err(parse)?;
+                let path = format!("v1/guilds/{guild}/log?kinds=membership");
+                let Some(log) = self.read(&path).await? else {
+                    return Ok(None);
+                };
+                let log: GuildLogAnswer = serde_json::from_value(log).map_err(parse)?;
+                let (a, b) = (&answer.envelope.head, &log.envelope.head);
+                if (a.number, &a.hash) != (b.number, &b.hash) {
+                    continue;
+                }
+                // Membership changes only: the last one is served however long the guild's whole log is.
+                let changed = log.log.last().ok_or("a live guild with no membership change")?;
+                let members = answer.members.iter().map(|m| Felt::from_hex(&m.player_id));
+                let mut members = members.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+                members.sort();
+                return Ok(Some(GuildFacts {
+                    head: a.number,
+                    members,
+                    changed: (changed.block, changed.at),
+                }));
+            }
+            Err("the indexer's head moved between a guild's reads".into())
         })
     }
 }
@@ -160,30 +171,51 @@ impl Levels for Indexer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::extract::RawQuery;
     use axum::routing::get;
     use serde_json::json;
 
-    /// An indexer serving guild 7 (two members, its log's last membership change a kick at block 12 before a promotion)
-    /// and no other.
+    /// An indexer serving guild 7 (two members; its membership log ends with a kick at block 12, and its whole log with a
+    /// promotion after it), guild 9 (its log always of another block than its members) and no other.
     async fn indexer() -> String {
-        let envelope = json!({ "version": 1, "status": "ok", "head": { "number": 20, "hash": "0x1", "timestamp": 9 },
-            "behind": 0 });
+        let envelope = |hash: &str| json!({ "version": 1, "status": "ok", "head": { "number": 20, "hash": hash, "timestamp": 9 }, "behind": 0 });
         let line = |kind: &str, block: u64| {
             json!({ "kind": kind, "at": block * 10, "block": block, "actor": null, "target": null, "rank": null,
                 "detail": null })
         };
-        let mut guild = json!({ "guild": { "guild_id": 7, "name": "Paved", "emblem": 0, "join_type": 1, "min_level": 0,
-            "min_crowns": 0, "leader": "0x0b", "members": 2, "created_at": 1 },
-            "members": [{ "player_id": "0x0b", "rank": 4, "joined_at": 1 }, { "player_id": "0x0a", "rank": 0, "joined_at": 2 }] });
-        let mut log = json!({ "guild_id": 7, "log": [line("created", 3), line("kicked", 12), line("promoted", 15)] });
-        for body in [&mut guild, &mut log] {
-            body.as_object_mut()
-                .unwrap()
-                .extend(envelope.as_object().unwrap().clone());
-        }
+        let with = |mut body: Value, hash: &str| {
+            let fields = envelope(hash).as_object().unwrap().clone();
+            body.as_object_mut().unwrap().extend(fields);
+            body.to_string()
+        };
+        let card = |id: u64| {
+            json!({ "guild": { "guild_id": id, "name": "Paved", "emblem": 0, "join_type": 1, "min_level": 0,
+                "min_crowns": 0, "leader": "0x0b", "members": 2, "created_at": 1 },
+                "members": [{ "player_id": "0x0b", "rank": 4, "joined_at": 1 }, { "player_id": "0x0a", "rank": 0, "joined_at": 2 }] })
+        };
+        let guild = with(card(7), "0x1");
+        let membership = with(
+            json!({ "guild_id": 7, "log": [line("created", 3), line("kicked", 12)] }),
+            "0x1",
+        );
+        let whole = with(
+            json!({ "guild_id": 7, "log": [line("created", 3), line("promoted", 15)] }),
+            "0x1",
+        );
+        let other = with(card(9), "0x1");
+        let replaced = with(json!({ "guild_id": 9, "log": [line("created", 3)] }), "0x2");
+        let log = move |RawQuery(q): RawQuery| async move {
+            if q.as_deref() == Some("kinds=membership") {
+                membership
+            } else {
+                whole
+            }
+        };
         let router = axum::Router::new()
-            .route("/v1/guilds/7", get(move || async move { guild.to_string() }))
-            .route("/v1/guilds/7/log", get(move || async move { log.to_string() }));
+            .route("/v1/guilds/7", get(move || async move { guild }))
+            .route("/v1/guilds/7/log", get(log))
+            .route("/v1/guilds/9", get(move || async move { other }))
+            .route("/v1/guilds/9/log", get(move || async move { replaced }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, router).await });
@@ -191,7 +223,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_guild_is_its_sorted_members_and_its_last_membership_change() {
+    async fn a_guild_is_its_sorted_members_and_its_last_membership_change_at_one_block() {
         let indexer = Indexer::new(&indexer().await).unwrap();
         let facts = GuildFacts {
             head: 20,
@@ -200,5 +232,7 @@ mod tests {
         };
         assert_eq!(indexer.guild(7).await, Ok(Some(facts)));
         assert_eq!(indexer.guild(8).await, Ok(None));
+        let mixed = indexer.guild(9).await;
+        assert!(mixed.is_err(), "members and log of two blocks: {mixed:?}");
     }
 }

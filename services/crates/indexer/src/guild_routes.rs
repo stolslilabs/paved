@@ -1,6 +1,8 @@
 //! The guilds' routes (#1230, part 1b): `/v1/guilds/{id}`, `/v1/guilds/{id}/log` and `/v1/players/{id}/guild`, each read
 //! as of the served block from the tables of `guilds.sql` (the social service authorises a write against the head the
-//! answer names). The log has no table: it is Guild's events of the `events` table, the latest `LOG_KEPT`.
+//! answer names). The log has no table: it is Guild's events of the `events` table, the latest `LOG_KEPT`;
+//! `?kinds=membership` keeps only the membership changes (creation, joining, leave, kick), so the last one is always
+//! served (the social service checks a guild's epochs against it).
 
 use paved_chain::events::Indexed;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -50,10 +52,20 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
         _ => return Ok(None),
     };
     let id = integer(parts.get(3).copied(), "guild_id", 1, u64::from(u32::MAX))? as i64;
-    parameters(query, &[], &[])?;
+    let optional: &[&str] = if log { &["kinds"] } else { &[] };
+    let kinds = parameters(query, &[], optional)?;
+    let membership = match kinds.get("kinds").map(String::as_str) {
+        None => false,
+        Some("membership") => true,
+        Some(_) => return Err(BadRequest("kinds must be membership".into())),
+    };
     Ok(Some(Box::new(move |db, served, _| {
-        let read = if log { guild_log } else { guild };
-        read(db, id, i64::try_from(served.number).unwrap_or(i64::MAX))
+        let head = i64::try_from(served.number).unwrap_or(i64::MAX);
+        if log {
+            guild_log(db, id, head, membership)
+        } else {
+            guild(db, id, head)
+        }
     })))
 }
 
@@ -78,8 +90,9 @@ fn guild(db: &Connection, id: i64, head: i64) -> Result<String> {
     Ok(json!({"guild": guild, "members": members}).to_string())
 }
 
-/// `GuildLogAnswer`: the latest `LOG_KEPT` of the guild's events at `head`, oldest first; 404 for a guild not created.
-fn guild_log(db: &Connection, id: i64, head: i64) -> Result<String> {
+/// `GuildLogAnswer`: the latest `LOG_KEPT` of the guild's events at `head` (`membership`: of its membership changes only),
+/// oldest first; 404 for a guild not created.
+fn guild_log(db: &Connection, id: i64, head: i64, membership: bool) -> Result<String> {
     let created = "SELECT 1 FROM guilds WHERE guild_id = ?1 AND created_block <= ?2";
     db.prepare_cached(created)?
         .query_row(params![id, head], |_| Ok(()))
@@ -89,9 +102,10 @@ fn guild_log(db: &Connection, id: i64, head: i64) -> Result<String> {
     let mut events = db.prepare_cached(
         "SELECT e.block, e.tx, e.idx, e.name, e.keys, e.data, b.timestamp FROM events e JOIN blocks b ON b.number = e.block
          WHERE e.source = 'guild' AND json_extract(e.keys, '$[1]') = ?1 AND e.block <= ?2
+           AND (?4 = 0 OR e.name IN ('GuildCreated', 'MemberJoined', 'MemberLeft', 'MemberKicked'))
          ORDER BY e.block DESC, e.tx DESC, e.idx DESC LIMIT ?3",
     )?;
-    let mut rows = events.query(params![format!("{id:#x}"), head, LOG_KEPT])?;
+    let mut rows = events.query(params![format!("{id:#x}"), head, LOG_KEPT, membership])?;
     while let Some(r) = rows.next()? {
         let (at, name, keys, data): (i64, String, String, String) = (r.get(0)?, r.get(3)?, r.get(4)?, r.get(5)?);
         let Some(event) = Indexed::ALL.iter().copied().find(|e| e.name() == name) else {

@@ -106,7 +106,11 @@ fn roster(indexer: &Indexer, file: &File) -> String {
 
 /// The log's lines, `kind block rank detail`, joined by commas.
 fn log(indexer: &Indexer, file: &File) -> String {
-    let a = get(indexer, file, "/v1/guilds/1/log", typed!(GuildLogAnswer)).unwrap();
+    log_at(indexer, file, "/v1/guilds/1/log")
+}
+
+fn log_at(indexer: &Indexer, file: &File, path: &str) -> String {
+    let a = get(indexer, file, path, typed!(GuildLogAnswer)).unwrap();
     let line = |l: &Value| format!("{} {} {} {}", l["kind"], l["block"], l["rank"], l["detail"]).replace('"', "");
     a["log"]
         .as_array()
@@ -192,6 +196,29 @@ async fn a_disbanded_guild_is_not_found_but_its_log_is_and_the_ids_are_checked()
         let (path, code) = case.split_once(' ').unwrap();
         let got = get(&indexer, &file, &format!("/v1/guilds/{path}"), |_| ()).err();
         assert_eq!(got.map(|c| c.to_string()).as_deref(), Some(code), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn the_membership_log_keeps_the_last_change_the_whole_log_no_longer_holds() {
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        n.mine(vec![vec![guild("GuildCreated", &[ALICE, NAME, EMBLEM, 1, 0, 0])]]);
+        n.mine(vec![vec![guild("MemberJoined", &[BOB, 1, BOB])]]);
+        let settings = (0..100)
+            .map(|_| guild("GuildSettingsChanged", &[EMBLEM, 1, 0, 0]))
+            .collect();
+        n.mine(vec![settings]);
+    });
+    let (indexer, file) = followed(&node, "membership").await;
+    let whole = log(&indexer, &file);
+    assert_eq!(whole.split(", ").count(), 100);
+    assert!(!whole.contains("joined"), "{whole}");
+    let membership = log_at(&indexer, &file, "/v1/guilds/1/log?kinds=membership");
+    assert_eq!(membership, "created 1 null null, joined 2 null 1");
+    for path in ["1/log?kinds=settings", "1?kinds=membership"] {
+        let got = get(&indexer, &file, &format!("/v1/guilds/{path}"), |_| ()).err();
+        assert_eq!(got, Some(400), "{path}");
     }
 }
 
