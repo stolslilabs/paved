@@ -50,6 +50,10 @@ pub const CHAT_RETENTION_WORLD_S: u32 = 7 * 86_400;
 pub const CHAT_RETENTION_GUILD_S: u32 = 90 * 86_400;
 pub const CHAT_RETENTION_PRIVATE_S: u32 = 365 * 86_400;
 
+/// A guild's messages sealed under its latest epoch are still taken this long (seconds) after a membership or key change
+/// makes it stale, until the next epoch (#1234's open point 1: messages in flight at a change).
+pub const EPOCH_GRACE_S: u64 = 60;
+
 /// The session's length, renewed while it is used (`social.md` 5.3: a day).
 pub const SESSION_TTL_S: u64 = 86_400;
 /// A session used is renewed at most this often (one write and one read of the account's key on the chain per active

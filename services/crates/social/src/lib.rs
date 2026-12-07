@@ -6,7 +6,7 @@
 //! suggestions (part 4); and the World's rules (S3, #1233): its levels and word list, writing in it, then reading,
 //! deleting and reporting, the events a socket resumes from, the socket, and the read marks and the overview; the key
 //! directory (S4, #1234 part 1), the private conversations' messages (part 2), their requests and page (part 3),
-//! the guilds' epochs (part 4a).
+//! the guilds' epochs and conversations (part 4).
 
 pub mod accounts;
 pub mod auth;
