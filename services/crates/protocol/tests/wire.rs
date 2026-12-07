@@ -48,6 +48,7 @@ fn declaration() -> String {
         GuildLogKind, GuildLogRow, GuildLogAnswer, Membership, PlayerGuildAnswer,
         VillageLayout, PlayerVillageAnswer, ArenaAttack, PlayerArenaAttackAnswer, AttackMove, AttackMovesAnswer,
         RankingEntry, RankingPageAnswer, RankingPlaceAnswer, RankingAmongAnswer,
+        StructureCategory, StructureRecord, RecordSpan, SeasonRecord, SeasonStanding, PlayerRecordsAnswer,
         GuildListingRow, GuildSearchAnswer, GuildSuggestionsAnswer, GuildRankingAnswer, GuildPlaceAnswer,
         AccountKey, AccountKeysAnswer, TrialGameEnd, TrialGameAnswer, TrialPrize, PlayerTrialPrizesAnswer,
         PuzzleEntry, PuzzlePlace, PuzzleStandingAnswer, PuzzleResultAnswer, PuzzlePrize, PlayerPuzzlePrizesAnswer,

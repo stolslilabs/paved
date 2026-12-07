@@ -82,6 +82,9 @@ pub const INDEXED: &[&str] = &[
     "TrialOver",
     "PuzzleRecorded",
     "PuzzlePrizeClaimed",
+    // A player's records (#1228, part 5b): the structures Challenge's games close, read by the Rust indexer only
+    // (`RUST_ONLY`).
+    "Scored",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,
@@ -89,7 +92,6 @@ pub const INDEXED: &[&str] = &[
 pub const IGNORED: &[&str] = &[
     "Built",
     "Discarded",
-    "Scored",
     "OwnershipTransferStarted",
     "OwnershipTransferred",
     "Upgraded",
