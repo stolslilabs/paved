@@ -67,7 +67,7 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
   const claims: { player: string; day: number; cobbles: number; block: number; time: number }[] = [];
   /** Every game started, in order: its id, its player, the times of its start's and its end's blocks. */
   const games: { id: number; player: Player; started: number; ended?: number }[] = [];
-  /** The largest gap seen between a block's time and the time its transactions read (`Trial.game`'s). */
+  /** The largest gap seen between a start's block time and the time it read (`Trial.game`'s `start_time`). */
   let skew = 0;
   const timeOf = async (block: number) =>
     ((await rpc(node.url, "starknet_getBlockWithTxHashes", { block_id: { block_number: block } })) as { timestamp: number }).timestamp;
@@ -115,10 +115,10 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
     return [...last.values()].sort((a, b) => b.score - a.score || a.time - b.time || a.order - b.order);
   };
   const entries = (ranked: Record[]): PuzzleEntry[] => ranked.map((r, i) => ({ place: i + 1, player_id: r.player, name: null, score: r.score }));
-  /** `Trial.game(id)`: the felts of `GameView` (id, player, mode, seed, score, over, ..., start_time 13, end_time 14). */
+  /** `Trial.game(id)`: the felts of `GameView` (id, player, mode, seed, score, over, ..., start_time 13). */
   const view = async (id: number) => {
     const g = await owner.call(trial, "game", [id]);
-    return { player: padded(g[1]!), score: Number(g[4]), over: g[5] === 1n, start: Number(g[13]), end: Number(g[14]) };
+    return { player: padded(g[1]!), score: Number(g[4]), over: g[5] === 1n, start: Number(g[13]) };
   };
   /** `Trial.deck_seed` of the day's context: 0 (null on the route) until its first start. */
   const seed = async () => {
@@ -167,8 +167,9 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
     for (const { id, player, started, ended } of games) {
       const g = await view(id);
       // The routes give the blocks' times; the node's execution reads an earlier one (its block's, before it is mined).
+      // A Trial game's `end_time` stays 0: its end is the receipt's block.
       expect(g.start).toBeLessThanOrEqual(started);
-      skew = Math.max(skew, started - g.start, g.over ? ended! - g.end : 0);
+      skew = Math.max(skew, started - g.start);
       const record = records.find((r) => r.game === id);
       const game = answer(await get<TrialGameAnswer>(port, `/v1/trial/games/${id}`), `game ${id}`);
       expect(game).toEqual({
@@ -336,7 +337,7 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
       `trial and puzzle on devnet: day ${day}, ${games.length} games, ${records.length} records, scores ` +
         `${JSON.stringify(records.map((r) => [r.order, r.score, r.best, r.leader]))}, winner's prize claimed at block ` +
         `${claims[0]!.block}; ${followed.length} answers equal; a second indexer (depth 1) reached block ${head.head.number} in ` +
-        `${catchUp} ms and keeps ${kept.size} of ${games.length} games; blocks' times up to ${skew} s after the times read`,
+        `${catchUp} ms and keeps ${kept.size} of ${games.length} games; start blocks' times up to ${skew} s after Trial.game's start_time`,
     );
   });
 });
