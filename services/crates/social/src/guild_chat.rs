@@ -2,7 +2,7 @@
 //! membership it covers; the service takes epoch N+1 once, the first valid one (`epoch-taken` after), when its creator is
 //! a member at the indexer's head, its block is at or after the guild's last membership change (`epoch-stale`) and not
 //! past the head (`chain-behind`), and its wraps are exactly the members then (the chain's set: no membership change lies
-//! between its block and the head). Members read them in pages. The wraps' key versions against the directory and the
+//! between its block and the head). Members read them in pages, or the latest alone. The wraps' key versions against the directory and the
 //! requests for the next epoch are part 4a2, the guild's conversation part 4b.
 
 use axum::extract::{Path, RawQuery, State};
@@ -179,6 +179,22 @@ impl Social {
         items.truncate(CHAT_PAGE_SIZE as usize);
         Ok(Page { items, next })
     }
+
+    /// `guild`'s latest epoch, for one of its members; `not-found` before its first.
+    pub async fn current_epoch(&self, player: Player, guild: u64) -> Result<EpochRecord, Refusal> {
+        self.member_of(&player, guild).await?;
+        let record = self
+            .db(move |store| {
+                store.read(|db| {
+                    let sql = "SELECT record FROM epochs WHERE guild = ?1 ORDER BY number DESC LIMIT 1";
+                    let mut query = db.prepare_cached(sql)?;
+                    let mut rows = query.query_map(params![sql_guild(guild)], |r| parse(&r.get::<_, String>(0)?))?;
+                    Ok(rows.next().transpose()?)
+                })
+            })
+            .await?;
+        record.ok_or_else(|| Refusal::new(ErrorCode::NotFound, "the guild has no epoch yet"))
+    }
 }
 
 /// A guild's id in a path.
@@ -217,4 +233,14 @@ pub async fn read(
     answer(serde_json::to_string(
         &social.epochs(player, guild, from.unwrap_or(1)).await?,
     ))
+}
+
+/// `GET /v1/guilds/{id}/epochs/current`: the guild's latest `EpochRecord`.
+pub async fn current(
+    State(social): State<Social>,
+    player: Player,
+    Path(id): Path<String>,
+) -> Result<Response, Refusal> {
+    let guild = guild_path(&id)?;
+    answer(serde_json::to_string(&social.current_epoch(player, guild).await?))
 }

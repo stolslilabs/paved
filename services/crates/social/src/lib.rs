@@ -167,6 +167,7 @@ pub fn routes(social: Social) -> Router {
         .route("/conversations/{id}", get(private::page).post(private::post))
         .route("/conversations/{id}/answer", post(private::answer_request))
         .route("/guilds/{id}/epochs", get(guild_chat::read).post(guild_chat::publish))
+        .route("/guilds/{id}/epochs/current", get(guild_chat::current))
         .route("/chat", get(reads::overview))
         .route("/conversations/world/read", post(reads::read))
         .route("/me/notice-seen", post(reads::notice_seen))

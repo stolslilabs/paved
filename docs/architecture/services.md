@@ -230,7 +230,8 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   `EpochRecord` signed by its creator within 5 minutes, epoch N+1 once (`epoch-taken` after; a number skipped is
   `invalid`), when its block is not past the indexer's head (`chain-behind`) nor before the guild's last joining, leave
   or kick (`epoch-stale`), and its wraps are the members at the head, in order, as signed (so the set at its block: no change
-  lies between). `GET /v1/guilds/{id}/epochs?from=` serves them in pages of 50, oldest first.
+  lies between). `GET /v1/guilds/{id}/epochs?from=` serves them in pages of 50, oldest first, and
+  `GET /v1/guilds/{id}/epochs/current` the latest (`not-found` before the first).
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in

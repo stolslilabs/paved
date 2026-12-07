@@ -1,5 +1,5 @@
-//! A guild's epochs (#1234 part 4a1): published and read by members, each checked against the indexer's
-//! members at the epoch's block; a member opens their wrap of an epoch the service served; each refusal has its code;
+//! A guild's epochs (#1234 part 4a1): published and read (in pages, or the current one) by members, each checked
+//! against the indexer's members at the epoch's block; a member opens their wrap of an epoch the service served; each refusal has its code;
 //! after a kick an epoch still wrapping the kicked member, or made before the kick, is refused.
 
 // A test crate: its helpers fail the test by panicking.
@@ -97,6 +97,15 @@ fn numbers(answer: (u16, String)) -> Vec<u128> {
     page.items.iter().map(|r| r.epoch.number).collect()
 }
 
+fn current(server: &Server, me: &Writer) -> (u16, String) {
+    server.request("GET", &format!("/v1/guilds/{GUILD}/epochs/current"), Some(&me.token))
+}
+
+fn current_number(answer: (u16, String)) -> u128 {
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    serde_json::from_str::<EpochRecord>(&answer.1).unwrap().epoch.number
+}
+
 fn carol(server: &Server) -> Writer {
     let mut carol = Writer::keyed(Felt::from(0xca201u32), Felt::from(0x5eed_u32));
     carol.token = server.session(carol.account, carol.key);
@@ -114,6 +123,7 @@ fn members_publish_and_read_the_guilds_epochs_checked_against_the_indexer() {
     );
     guild(&server, &[&alice, &bob], 100, (90, START - 100));
     assert!(numbers(epochs(&server, &bob, 1)).is_empty());
+    assert_eq!(refused(current(&server, &bob)).1, ErrorCode::NotFound, "no epoch yet");
     let (first, key) = make(&alice, 1, 95, &[(&alice, &ka), (&bob, &kb)], START);
     let mut wrong = first.clone();
     wrong.wraps.pop();
@@ -181,7 +191,17 @@ fn members_publish_and_read_the_guilds_epochs_checked_against_the_indexer() {
     let commitment = record.epoch.key_commitment.to_be_bytes();
     let opened = epoch::open(&wrap, GUILD.into(), 1, &kb, &commitment).unwrap();
     assert_eq!(opened.as_bytes(), key.as_bytes());
+    assert_eq!(current_number(current(&server, &bob)), 1);
     assert_eq!(refused(epochs(&server, &carol, 1)).1, ErrorCode::NotInGuild);
+    assert_eq!(refused(current(&server, &carol)).1, ErrorCode::NotInGuild);
+    for query in ["from=0", "from=x", "from=1&from=2", "to=1"] {
+        let path = format!("/v1/guilds/{GUILD}/epochs?{query}");
+        assert_eq!(
+            refused(server.request("GET", &path, Some(&bob.token))).1,
+            ErrorCode::Invalid,
+            "{query}"
+        );
+    }
     let path = "/v1/guilds/0/epochs";
     assert_eq!(
         refused(server.request("GET", path, Some(&bob.token))).1,
@@ -223,5 +243,14 @@ fn after_a_kick_the_next_epoch_wraps_the_members_left() {
         "Bob reads no more"
     );
 
+    assert_eq!(
+        refused(current(&server, &bob)).1,
+        ErrorCode::NotInGuild,
+        "nor the current one"
+    );
+
     assert_eq!(numbers(epochs(&server, &alice, 1)), [1, 2]);
+    assert_eq!(numbers(epochs(&server, &alice, 2)), [2]);
+    assert!(numbers(epochs(&server, &alice, 3)).is_empty());
+    assert_eq!(current_number(current(&server, &alice)), 2);
 }
