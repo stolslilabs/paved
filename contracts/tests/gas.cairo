@@ -3422,17 +3422,17 @@ fn test_gas_x6_voyage_claim() {
 // nothing (a0's straight road east of the starter, as x4), mp5 a move closing the starter's city
 // (the best read from the closing, improved; not counted: the histogram untouched), mp6 the same
 // move on a board whose counted best it beats (its counter taken out of the histogram), mp7 a
-// discard whose bucket stays, mp8 a discard whose bucket moves to the felt below (two counters, two
-// felts), mp9 a claim (the 8 felts read, one call to `Account`), mp10 to mp13 the costliest move of
-// each week of `contracts/fixtures/masterpiece.json` (a city, a road, a crowned wonder, a forest),
-// replayed from the fixture's words. Measured on the Masterpiece's modules built alone with these
-// tests (test profile, snforge 0.64.0; the whole crate's test build does not fit the build
-// machine's memory rule, 2026-12-05): mp1 11,661,182, mp2 3,052,419, mp3 1,334,359, mp4 5,325,685
-// (`Challenge`'s same move, a0, 5,792,000 in #1275's run; `Voyage`'s x4 6,202,718), mp5 6,137,961,
-// mp6 6,360,414 (mp5 + 222,453: one felt of the histogram), mp7 1,784,588, mp8 2,178,748 (mp7 +
-// 394,160: two counters, two felts), mp9 4,988,079, mp10 11,525,504, mp11 12,768,324, mp12
-// 24,150,330, mp13 24,265,578 (the weeks: 679,235,118, 688,940,432, 807,787,229 and 736,764,922 in
-// all); + 5 %, rounded up.
+// discard whose bucket stays (asserted: no histogram felt touched), mp8 a discard whose bucket
+// moves to the felt below (two counters, two felts), mp9 a claim (the 8 felts read, one call to
+// `Account`), mp10 to mp13 the costliest move of each week of `contracts/fixtures/masterpiece.json`
+// (a city, a road, a crowned wonder, a forest), replayed from the fixture's words. Measured on the
+// Masterpiece's modules built alone with these tests (test profile, snforge 0.64.0; the whole
+// crate's test build does not fit the build machine's memory rule, 2026-12-05): mp1 11,661,182, mp2
+// 3,052,419, mp3 1,334,359, mp4 5,325,685 (`Challenge`'s same move, a0, 5,792,000 in #1275's run;
+// `Voyage`'s x4 6,202,718), mp5 6,137,961, mp6 6,360,414 (mp5 + 222,453: one felt of the
+// histogram), mp7 1,459,462 (2026-12-07), mp8 2,178,748 (mp7 + 719,286: two counters, two felts),
+// mp9 4,988,079, mp10 11,525,504, mp11 12,768,324, mp12 24,150,330, mp13 24,265,578 (the weeks:
+// 679,235,118, 688,940,432, 807,787,229 and 736,764,922 in all); + 5 %, rounded up.
 use paved::systems::masterpiece::{IMasterpieceAdminDispatcherTrait, IMasterpieceDispatcherTrait};
 
 pub const CEILING_MP_OPEN_FIRST: u128 = 12244242;
@@ -3441,7 +3441,7 @@ pub const CEILING_MP_OPEN_DAY: u128 = 1401077;
 pub const CEILING_MP_MOVE: u128 = 5591970;
 pub const CEILING_MP_CLOSE: u128 = 6444860;
 pub const CEILING_MP_CLOSE_COUNTED: u128 = 6678435;
-pub const CEILING_MP_DISCARD: u128 = 1873818;
+pub const CEILING_MP_DISCARD: u128 = 1532436;
 pub const CEILING_MP_DISCARD_BUCKET: u128 = 2287686;
 pub const CEILING_MP_CLAIM: u128 = 5237483;
 pub const CEILING_MP_WEEK_CITY: u128 = 12101780;
@@ -3623,13 +3623,19 @@ fn test_gas_mp6_masterpiece_close_counted() {
     report("mp6_masterpiece_close_counted", gas, CEILING_MP_CLOSE_COUNTED);
 }
 
-/// mp7. A discard on a counted board of 1,000 points: its bucket stays.
+/// mp7. A discard on a counted board of 2,120 points (bucket 35, from 2,070): a score of 2,070
+/// after it, the same bucket, so no histogram felt is read or written. The baseline of mp8.
 #[test]
 fn test_gas_mp7_masterpiece_discard() {
     let (masterpiece, _, _) = mp_world(MP_WEEK);
     mp_open(masterpiece, PLAYER(), MP_WEEK);
-    mp_counted(masterpiece, PLAYER(), 1_000);
+    mp_counted(masterpiece, PLAYER(), 2_120);
+    let kept = mp_of(masterpiece).board(PLAYER(), MP_WEEK).bucket;
+    assert_eq!(kept, paved::masterpiece::rules::bucket_of(2_120) + 1);
     let gas = mp_play(masterpiece, PLAYER(), 0, 0, 0);
+    let board = mp_of(masterpiece).board(PLAYER(), MP_WEEK);
+    assert_eq!(paved::masterpiece::rules::score_of(board.points, board.discards), 2_070);
+    assert_eq!(board.bucket, kept);
     report("mp7_masterpiece_discard", gas, CEILING_MP_DISCARD);
 }
 

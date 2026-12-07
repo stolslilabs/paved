@@ -751,7 +751,7 @@ after the boards of the buckets above.
   call to `Engine` when it makes the board), a laid tile 0 (one library call), a discard 0 (none), a claim 1 (`Account`).
 - **Size**: `Masterpiece` 62,898 CASM (76.8 %), `Voyage` 51,738. **Gas**: `contracts/tests/gas.cairo` mp1 to mp15 (mp14 and mp15
   the crowned wonder's worst constructs); a move closing nothing 5,325,685 against `Challenge`'s same move 5,792,000; the
-  histogram 222,453 (one felt) or 394,160 (two) on the moves that move a bucket, nothing on the others; each figure in
+  histogram 222,453 (one felt) or 719,286 (two) on the moves that move a bucket, nothing on the others; each figure in
   `masterpiece.md`, "Measures".
 
 ## How it was measured

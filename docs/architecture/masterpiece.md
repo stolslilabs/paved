@@ -231,14 +231,14 @@ found.
   | | the same move on `Challenge` (a0, #1275's run); on `Voyage` (x4) | 5,792,000; 6,202,718 |
   | mp5 | `play`, closing the starter's city: the best read and improved, not counted | 6,137,961 |
   | mp6 | mp5's move beating a counted best: its counter leaves the histogram (one felt) | 6,360,414 |
-  | mp7 | `play`, a discard on a counted board, its bucket kept | 1,784,588 |
+  | mp7 | `play`, a discard on a counted board, its bucket kept (asserted: no histogram felt touched) | 1,459,462 |
   | mp8 | `play`, a discard that moves the bucket to the felt below (two counters, two felts) | 2,178,748 |
   | mp9 | `claim`: the 8 felts read, one call to `Account` | 4,988,079 |
   | mp10 to mp13 | `play`, the costliest move of the fixture's city, road, summer and forest weeks | 11,525,504; 12,768,324; 24,150,330; 24,265,578 |
   | mp14, mp15 | `play`, the crowned wonder's constructs on real moves (above; the bounds are `test_bound_*`) | 56,986,778; 69,763,612 |
 
-  **The histogram's cost**: 222,453 on mp6 (one felt) and 394,160 on mp8 (two felts), on the moves whose bucket moves;
-  nothing on the others (the bucket is computed in memory, a binary search of the bounds).
+  **The histogram's cost**: 222,453 on mp6 (one felt; mp5, not counted, touches none) and 719,286 on mp8 (two felts; mp7,
+  whose bucket stays, touches none), on the moves whose bucket moves; nothing on the others (the bucket is computed in memory, a binary search of the bounds).
 - **What reading the best costs**, by kind: the fixture's weeks replayed (an open a day, 84 moves), against the same weeks
   with the best's reading switched off (a variant measured, not merged): city 679.2 M against 654.1 M (+3.8 %), road 688.9 M
   against 665.5 M (+3.5 %), forest 736.8 M against 694.9 M (+6.0 %: the scans), summer 807.8 M against 701.4 M (+15.2 %:
