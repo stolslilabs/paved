@@ -24,21 +24,30 @@ use paved_social::levels::GuildFacts;
 
 const GUILD: u64 = 7;
 
+/// The membership changes the indexer's log serves, the latest.
+const LOG_KEPT: usize = 100;
+
 /// The indexer's guild: `members` at the head `head`, its last membership change at `changed` (block, time), added to
-/// its membership log.
+/// its membership log (from its creation, the latest `LOG_KEPT` served).
 fn guild(server: &Server, members: &[&Writer], head: u64, changed: (u64, u64)) {
     let mut members: Vec<_> = members.iter().map(|w| w.account).collect();
     members.sort();
     let mut guilds = server.indexer.5.lock().unwrap();
     let mut changes = guilds.get(&GUILD).map(|f| f.changes.clone()).unwrap_or_default();
+    let mut whole = guilds.get(&GUILD).is_none_or(|f| f.whole);
     if changes.last() != Some(&changed) {
         changes.push(changed);
+    }
+    if changes.len() > LOG_KEPT {
+        changes.drain(..changes.len() - LOG_KEPT);
+        whole = false;
     }
     let facts = GuildFacts {
         head,
         members,
         changed,
         changes,
+        whole,
     };
     guilds.insert(GUILD, facts);
 }
@@ -393,4 +402,54 @@ fn the_first_trigger_counts_a_rotation_in_the_epochs_own_second_included() {
     guild(&server, &[&alice, &bob, &carol], 110, (110, START + 30));
     guild(&server, &[&alice, &carol], 120, (120, START + 40));
     assert_eq!(due(), Some(START + 30));
+}
+
+#[test]
+fn a_membership_change_seen_keeps_its_time_when_the_indexers_log_drops_it() {
+    let file = TempFile::new("due-log");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let due = || server.runtime.block_on(server.social.epoch_due(GUILD)).unwrap();
+    let (alice, bob, carol) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1), carol(&server));
+    let [ka, kb] = ["alice", "bob"].map(|l| KeyPair::labelled(l, 1).unwrap());
+    assert_eq!((publish(&server, &alice, &ka), publish(&server, &bob, &kb)), (204, 204));
+    let at = |block: u64| START + 2 * block;
+    // Carol joins at odd blocks and leaves at even ones, from `from` to `to`.
+    let churn = |from: u64, to: u64| {
+        for block in from..=to {
+            let members: &[&Writer] = if block % 2 == 1 {
+                &[&alice, &bob, &carol]
+            } else {
+                &[&alice, &bob]
+            };
+            guild(&server, members, block, (block, at(block)));
+        }
+    };
+    let epoch_at = |number, block: u64| {
+        server.at(at(block) + 1);
+        let record = make(
+            &alice,
+            number,
+            block.into(),
+            &[(&alice, &ka), (&bob, &kb)],
+            at(block) + 1,
+        )
+        .0;
+        assert_eq!(publish_epoch(&server, &alice, &record).0, 204);
+        assert_eq!(due(), None, "epoch {number} is current");
+    };
+    guild(&server, &[&alice, &bob], 100, (90, at(90)));
+    epoch_at(1, 100);
+
+    // The first change after the epoch is seen, then leaves the log's latest 100.
+    churn(101, 101);
+    assert_eq!(due(), Some(at(101)));
+    churn(102, 202);
+    assert_eq!(due(), Some(at(101)), "kept once the log drops it");
+
+    // Unseen before the log dropped it: the epoch's acceptance stands for it, then stays.
+    epoch_at(2, 202);
+    churn(203, 304);
+    assert_eq!(due(), Some(at(202) + 1));
+    churn(305, 310);
+    assert_eq!(due(), Some(at(202) + 1));
 }

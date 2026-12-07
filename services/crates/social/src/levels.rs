@@ -29,13 +29,15 @@ pub type FactsAnswer<'a> = Pin<Box<dyn Future<Output = Result<Facts, String>> + 
 
 /// A live guild's members at the indexer's served block `head`, in the addresses' ascending order, and its last
 /// membership change at or before it (#1230): the block and time of its latest creation, joining, leave or kick; and the
-/// changes the indexer's membership log serves (its latest 100), oldest first. All are read at the same served block.
+/// changes the indexer's membership log serves (its latest 100), oldest first, `whole` when they reach the guild's
+/// creation (none dropped). All are read at the same served block.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GuildFacts {
     pub head: u64,
     pub members: Vec<Felt>,
     pub changed: (u64, u64),
     pub changes: Vec<(u64, u64)>,
+    pub whole: bool,
 }
 
 /// A guild's facts, `None` for no live guild.
@@ -163,6 +165,10 @@ impl Levels for Indexer {
                     members,
                     changed: (changed.block, changed.at),
                     changes: log.log.iter().map(|c| (c.block, c.at)).collect(),
+                    whole: log
+                        .log
+                        .first()
+                        .is_some_and(|c| matches!(c.kind, indexer::GuildLogKind::Created)),
                 }));
             }
             Err("the indexer's head moved between a guild's reads".into())
@@ -232,6 +238,7 @@ mod tests {
             members: vec![Felt::from(0x0au8), Felt::from(0x0bu8)],
             changed: (12, 120),
             changes: vec![(3, 30), (12, 120)],
+            whole: true,
         };
         assert_eq!(indexer.guild(7).await, Ok(Some(facts)));
         assert_eq!(indexer.guild(8).await, Ok(None));

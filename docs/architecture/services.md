@@ -237,7 +237,9 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   the first of: a joining, a leave or a kick after the latest's block (the indexer's membership log), a binding taken of
   a member it wraps (a new key version, or the same key signed again by a rotated account key; marked on the epoch as
   the directory takes it, migration 15) and a member's request; a guild with no epoch has its first due from its last
-  change. The guild's conversation (part 4b) reads it.
+  change. A membership change seen is marked too, so its time stays once the log (its latest 100) drops it; one the log
+  dropped unseen, with nothing marked, counts from the earlier of the epoch's acceptance and the oldest change served.
+  The guild's conversation (part 4b) reads it.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in

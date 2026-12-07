@@ -87,23 +87,49 @@ fn wraps(record: &mut EpochRecord) -> Result<Vec<Wrap>, Refusal> {
 }
 
 /// When `guild`'s next epoch fell due, `None` while its latest is current: the earlier of its first membership change
-/// after the latest's block (`facts.changes`, oldest first) and the first binding or request marked on it (`due_at`).
-fn due(db: &Connection, guild: u64, facts: &GuildFacts) -> rusqlite::Result<Option<u64>> {
-    let sql = "SELECT record, due_at FROM epochs WHERE guild = ?1 ORDER BY number DESC LIMIT 1";
-    let latest = db
-        .prepare_cached(sql)?
+/// after the latest's block (`facts.changes`, oldest first) and the first trigger marked on it (`due_at`). A change seen
+/// is marked too, so its time stays when the indexer's log (its latest 100 changes) drops it; when the log may already
+/// have dropped the first (it does not reach the creation, and its oldest change is after the block) and nothing is
+/// marked yet, the earlier of the epoch's acceptance and that oldest change stands for it. A time marked never moves
+/// later: only a served change before it moves it.
+fn due(db: &mut Connection, guild: u64, facts: &GuildFacts) -> rusqlite::Result<Option<u64>> {
+    let tx = db.transaction()?;
+    let latest = "SELECT number, record, accepted_at, due_at FROM epochs WHERE guild = ?1 ORDER BY number DESC LIMIT 1";
+    let latest = tx
+        .prepare_cached(latest)?
         .query_row([sql_guild(guild)], |r| {
-            Ok((parse(&r.get::<_, String>(0)?)?, r.get::<_, Option<i64>>(1)?))
+            let (number, record): (i64, String) = (r.get(0)?, r.get(1)?);
+            Ok((
+                number,
+                parse(&record)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, Option<i64>>(3)?,
+            ))
         })
         .optional()?;
-    let Some((record, due_at)) = latest else {
+    let Some((number, record, accepted_at, due_at)) = latest else {
         return Ok(Some(facts.changed.1));
     };
-    let changed = facts
+    let first = facts
         .changes
         .iter()
-        .find(|(block, _)| u128::from(*block) > record.epoch.block);
-    Ok(changed.map(|c| c.1).into_iter().chain(due_at.map(time)).min())
+        .position(|(block, _)| u128::from(*block) > record.epoch.block);
+    let changed = match first {
+        Some(i) => facts.changes.get(i).map(|c| match i {
+            0 if !facts.whole && due_at.is_none() => c.1.min(time(accepted_at)),
+            _ => c.1,
+        }),
+        None => None,
+    };
+    let Some(changed) = changed.filter(|at| due_at.is_none_or(|d| *at < time(d))) else {
+        return Ok(due_at.map(time));
+    };
+    tx.execute(
+        "UPDATE epochs SET due_at = ?3 WHERE guild = ?1 AND number = ?2",
+        params![sql_guild(guild), number, sql(changed)],
+    )?;
+    tx.commit()?;
+    Ok(Some(changed))
 }
 
 /// Marks the latest epoch of each guild that wraps `account` due from `now` (a binding of theirs taken), unless it is
@@ -248,7 +274,8 @@ impl Social {
     /// after it, a member's request; from the guild's last change while it has none), `None` while its latest is current.
     pub async fn epoch_due(&self, guild: u64) -> Result<Option<u64>, Refusal> {
         let facts = self.guild(guild).await?;
-        self.db(move |store| store.read(|db| Ok(due(db, guild, &facts)?))).await
+        self.db(move |store| store.write(|db| Ok(due(db, guild, &facts)?)))
+            .await
     }
 
     /// A member asks for the next epoch: the latest is stale from now (a change their client saw first).
