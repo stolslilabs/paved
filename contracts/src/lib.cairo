@@ -138,6 +138,13 @@ pub mod ration {
     pub mod rules;
 }
 
+pub mod masterpiece {
+    pub mod crowns;
+    pub mod histogram;
+    pub mod packing;
+    pub mod rules;
+}
+
 pub mod expedition {
     pub mod maps;
     pub mod packing;
@@ -218,6 +225,7 @@ pub mod components {
     pub mod layout;
     pub mod leagueable;
     pub mod level;
+    pub mod masterpiece;
     pub mod milestone;
     pub mod missions;
     pub mod ownable;
@@ -249,6 +257,7 @@ pub mod systems {
     pub mod engine;
     pub mod faucet;
     pub mod guild;
+    pub mod masterpiece;
     pub mod matchmaker;
     pub mod missions;
     pub mod story;
@@ -326,6 +335,7 @@ pub mod tests {
     pub mod legacy_g1;
     pub mod legacy_g5;
     pub mod legacy_g7a;
+    pub mod masterpiece;
     pub mod matchmaker;
     pub mod matchmaker_system;
     pub mod milestones;
