@@ -11,9 +11,11 @@
  *   contract gives: `Matchmaker.league(player).crowns` at the served block, ties by the chain order of the receipt's
  *   event that brought each to its count, then by address; no NPC, no player without a crowns event;
  * - `/v1/players/{id}/records` must equal the receipts' `Scored` of each player's games, each in the season
- *   `Matchmaker.league(..).season` gives at its block, and its Hall of Fame `Matchmaker.league(player)` at the last
- *   block of each season (one is made before each season ends), its season checked there. A game with no discard has
- *   `Challenge.game`'s score the sum of its player's `Scored` points.
+ *   `Matchmaker.league(..).season` gives while it is played, and its Hall of Fame `Matchmaker.league(player)` read at
+ *   a block made in each season's last hour (its season checked there). A game with no discard has `Challenge.game`'s
+ *   score the sum of its player's `Scored` points.
+ * The contract's views are read at the tip, as the steps go: starknet-devnet 0.10 runs a call at a past block with the
+ * node's current time, so a past block's season or reset cannot be read back.
  * Then a block is replaced, and a second indexer rebuilt from block 0 answers the same as the one that followed.
  *
  * Runs only with PAVED_DEVNET=1 (`bun run test:devnet`), after `cargo build -p paved-services` in services/; the same
@@ -56,7 +58,7 @@ const SEASON_STARTS = (() => {
 /** A crowns row the receipts give: its position in the chain, the village's count after it (the indexer's model). */
 interface Row { block: number; index: number; count: number }
 /** A `Scored` of a receipt: its block, the game's player, its type, its points. */
-interface Score { block: number; player: string; category: number; points: number }
+interface Score { block: number; player: string; category: number; points: number; season: number }
 
 describe.skipIf(!enabled)("devnet ranking and records", () => {
   let node: Node;
@@ -73,8 +75,10 @@ describe.skipIf(!enabled)("devnet ranking and records", () => {
   /** Each village's crowns rows, from the receipts. */
   const rows = new Map<string, Row[]>();
   const scores: Score[] = [];
-  /** The last block of each season ended (made before its end). */
-  const seasonEnds = new Map<number, number>();
+  /** The season under way, as `Matchmaker.league(..).season` gives it after the node's time last moved. */
+  let season = 0;
+  /** Each player's `Matchmaker.league` in each season's last hour, read then. */
+  const standings = new Map<number, Map<string, { season: number; crowns: number; league: number }>>();
   /** Each Challenge game's player and whether it ended without a discard. */
   const games: { id: number; player: Player }[] = [];
 
@@ -91,21 +95,21 @@ describe.skipIf(!enabled)("devnet ranking and records", () => {
       }
       if (from === BigInt(challenge ?? 0) && selector === SCORED) {
         const game = games.find((g) => g.id === Number(BigInt(e.keys[1]!)))!;
-        scores.push({ block: receipt.block_number, player: padded(game.player.address), category: Number(BigInt(e.data[1]!)), points: Number(BigInt(e.data[3]!)) });
+        scores.push({ block: receipt.block_number, player: padded(game.player.address), category: Number(BigInt(e.data[1]!)), points: Number(BigInt(e.data[3]!)), season });
       }
     }
     return receipt;
   };
   const one = (p: Player, to: string, entrypoint: string, calldata: (string | number | bigint)[] = []) => send(p, [{ to, entrypoint, calldata }]);
-  /** A view at a block (the node keeps every block's state). */
-  const callAt = async (to: string, entrypoint: string, calldata: (string | bigint)[], block: number | "latest") =>
+  /** A view at the tip. */
+  const view = async (to: string, entrypoint: string, calldata: (string | bigint)[]) =>
     ((await rpc(node.url, "starknet_call", {
       request: { contract_address: to, entry_point_selector: hash.getSelectorFromName(entrypoint), calldata: calldata.map((f) => `0x${BigInt(f).toString(16)}`) },
-      block_id: block === "latest" ? "latest" : { block_number: block },
+      block_id: "latest",
     })) as string[]).map((f) => Number(BigInt(f)));
-  /** `Matchmaker.league(village)` at a block: season, crowns, league. */
-  const league = async (village: string, block: number) => {
-    const [season, crowns, rank] = await callAt(matchmaker, "league", [village], block);
+  /** `Matchmaker.league(village)` now: season, crowns, league. */
+  const league = async (village: string) => {
+    const [season, crowns, rank] = await view(matchmaker, "league", [village]);
     return { season: season!, crowns: crowns!, league: rank! };
   };
   const tip = async () => (await rpc(node.url, "starknet_blockNumber")) as number;
@@ -142,7 +146,7 @@ describe.skipIf(!enabled)("devnet ranking and records", () => {
       // The first row of the last run of equal counts.
       let first = upTo.length - 1;
       while (first > 0 && upTo[first - 1]!.count === upTo.at(-1)!.count) first--;
-      ranked.push({ crowns: (await league(player, block)).crowns, at: [upTo[first]!.block, upTo[first]!.index], player });
+      ranked.push({ crowns: (await league(player)).crowns, at: [upTo[first]!.block, upTo[first]!.index], player });
     }
     ranked.sort((a, b) => b.crowns - a.crowns || a.at[0] - b.at[0] || a.at[1] - b.at[1] || (a.player < b.player ? -1 : 1));
     return ranked.map((r, i) => ({ place: i + 1, player_id: r.player, crowns: r.crowns, name: null }));
@@ -159,19 +163,15 @@ describe.skipIf(!enabled)("devnet ranking and records", () => {
       const sum = (k: "points" | "closed") => structures.reduce((t, s) => t + s[k], 0);
       return { points: sum("points"), best: Math.max(0, ...structures.map((s) => s.best)), closed: sum("closed"), structures };
     };
-    const mine: (Score & { season: number })[] = [];
-    for (const s of scores.filter((s) => s.player === player && s.block <= block)) {
-      mine.push({ ...s, season: (await league(player, s.block)).season });
-    }
+    const mine = scores.filter((s) => s.player === player && s.block <= block);
     const seasons = [...new Set(mine.map((s) => s.season))].sort((a, b) => a - b);
-    const current = (await league(player, block)).season;
+    const current = (await league(player)).season;
     const hallOfFame: SeasonStanding[] = [];
     const firstRow = (rows.get(player) ?? []).find((r) => r.block <= block);
     for (let season = 1; season <= current && firstRow; season++) {
-      const end = season === current ? block : seasonEnds.get(season)!;
-      if ((await time(firstRow.block)) > (season === current ? now : await time(end))) continue;
-      const standing = await league(player, end);
-      expect(standing.season, `season ${season}'s last block`).toBe(season);
+      const end = season === current ? now : SEASON_STARTS[SEASON_STARTS.indexOf(start) + season]! - 1;
+      if ((await time(firstRow.block)) > end) continue;
+      const standing = season === current ? await league(player) : standings.get(season)!.get(player)!;
       hallOfFame.push({ season, league: standing.league, crowns: standing.crowns });
     }
     return {
@@ -250,22 +250,33 @@ describe.skipIf(!enabled)("devnet ranking and records", () => {
       for (const { receipt } of transactions) {
         for (const e of receipt.events) {
           if (BigInt(e.from_address) !== BigInt(challenge) || BigInt(e.keys[0]!) !== SCORED) continue;
-          scores.push({ block, player: padded(p.address), category: Number(BigInt(e.data[1]!)), points: Number(BigInt(e.data[3]!)) });
+          scores.push({ block, player: padded(p.address), category: Number(BigInt(e.data[1]!)), points: Number(BigInt(e.data[3]!)), season });
         }
       }
     }
-    const view = await p.call(challenge, "game", [id]);
+    const state = await p.call(challenge, "game", [id]);
     const mine = scores.filter((s) => s.block > from - 1 && s.block <= to);
-    if (view[8] === 0n) expect(Number(view[4]), `game ${id}'s score`).toBe(mine.reduce((t, s) => t + (s.player === padded(p.address) ? s.points : 0), 0));
+    if (state[8] === 0n) expect(Number(state[4]), `game ${id}'s score`).toBe(mine.reduce((t, s) => t + (s.player === padded(p.address) ? s.points : 0), 0));
     expect(mine.length, `game ${id} closed a structure`).toBeGreaterThan(0);
     return mine.length;
   };
-  /** Makes a block in the last hour of season `season`, and keeps it as that season's last block. */
-  const endSeason = async (season: number) => {
-    await setTime(SEASON_STARTS[SEASON_STARTS.indexOf(start) + season]! - HOUR);
-    seasonEnds.set(season, await tip());
+  /** Moves the node's time to `t` (a block made then), and reads the season under way. */
+  const moveTo = async (t: number) => {
+    await setTime(t);
+    season = (await league(owner.address)).season;
   };
-  const enterSeason = (season: number) => setTime(SEASON_STARTS[SEASON_STARTS.indexOf(start) + season - 1]! + HOUR);
+  /** Makes a block in the last hour of season `ending`, and keeps every player's standing then. */
+  const endSeason = async (ending: number) => {
+    await moveTo(SEASON_STARTS[SEASON_STARTS.indexOf(start) + ending]! - HOUR);
+    expect(season).toBe(ending);
+    const then = new Map<string, { season: number; crowns: number; league: number }>();
+    for (const p of everyone) then.set(padded(p.address), await league(p.address));
+    standings.set(ending, then);
+  };
+  const enterSeason = async (entering: number) => {
+    await moveTo(SEASON_STARTS[SEASON_STARTS.indexOf(start) + entering - 1]! + HOUR);
+    expect(season).toBe(entering);
+  };
 
   const startIndexer = (name: string, port: number) => {
     const log = openSync(join(work, `${name}.log`), "a");
@@ -277,7 +288,7 @@ describe.skipIf(!enabled)("devnet ranking and records", () => {
   beforeAll(async () => {
     work = mkdtempSync(join(tmpdir(), "paved-devnet-ranking-"));
     committed = readFileSync(COMMITTED, "utf8");
-    node = await startNode(NODE_PORT, 42, true); // archive: views at past blocks, devnet_abortBlocks
+    node = await startNode(NODE_PORT, 42, true); // archive: devnet_abortBlocks
     let written: string | null = null;
     try {
       process.env.PAVED_DEPLOY_UNMERGED ??= "1"; // a pull request's sources
