@@ -224,7 +224,7 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   page of 50, oldest first, without the authors they block, with the standing, `awaits_reply`, the `write_refusal` and
   `next_send_at`. The envelopes are kept a year, then dropped; an unanswered request lapses with them. Migration 13
   counts a message kept from before it as its author's acceptance.
-  Guild epochs (part 4a, `messaging-encryption.md` 6 and 7), each route a member's at the indexer's head
+  Guild epochs and conversation (part 4, `messaging-encryption.md` 6 and 7), each route a member's at the indexer's head
   (`GET /v1/guilds/{id}` and `/log?kinds=membership`, #1230, both answers of one served block, number and hash;
   `not-in-guild` otherwise): `POST /v1/guilds/{id}/epochs` takes an
   `EpochRecord` signed by its creator within 5 minutes, epoch N+1 once (`epoch-taken` after; a number skipped is
@@ -239,7 +239,13 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   the directory takes it, migration 15) and a member's request; a guild with no epoch has its first due from its last
   change. A membership change seen is marked too, so its time stays once the log (its latest 100) drops it; one the log
   dropped unseen, with nothing marked, counts from the earlier of the epoch's acceptance and the oldest change served.
-  The guild's conversation (part 4b) reads it.
+  `GET /v1/conversations/guild:<id>?before=` serves a member a page of 50, oldest first, without the authors they block
+  or mute (`not-found` for another; `chain-unavailable` while the indexer cannot be read). While the next epoch is due,
+  its `write_refusal` is `epoch-stale` (also with no epoch yet), so that a member's client starts the next. `POST /v1/conversations/guild:<id>` (part 4b) takes a `SealedPost` with the private
+  form checks, sealed under the latest epoch (an older one is `epoch-stale`) by a member holding a wrap of the version it
+  names, at most one each `chat_interval_s`; once the next is due it is still taken 60 seconds (#1234's open point 1),
+  then refused `epoch-stale`. The envelopes are kept 90 days; the socket does not serve the guild's or the private
+  conversations' events yet.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
@@ -331,6 +337,11 @@ while open, no event carrying it before the end) and `GET /v1/players/{id}/attac
 `AttackPlayed`, read by the Rust indexer only) come from `attacks.sql`. The v1 routes `/attacks`, `/defences` and
 `/attacks/{n}` keep the TypeScript indexer's bytes. Part 4c compares both on a devnet against `Arena.attack`, `Arena.queue`
 and the moves sent (a skip, an attack played to its end, a surrender: `packages/indexer/test/devnet/attack.test.ts`).
+The players' ranking by crowns (part 5) is `ranking.sql`'s table, kept as the Matchmaker's events are applied (one row
+per player village, no NPC), read as of the served block: each player at the crowns `Matchmaker.league` gives at its time
+(a season ended since a village's last roll resets it), ties by the chain order of the event that brought each to its
+count, then by address. `GET /v1/ranking/players?limit&offset`, `GET /v1/ranking/players/{id}` and
+`GET /v1/ranking/among?players=` (at most 501 players ranked among themselves: the friends' ranking) read it.
 
 I7 (#1229, part 1a) reads `Trial`'s `TrialStarted`, `TrialOver` and `PuzzlePrizeClaimed` (`Trial`, optional in the
 deployment file, a source only the Rust indexer reads, filtered to those three: its engine's game events are not a

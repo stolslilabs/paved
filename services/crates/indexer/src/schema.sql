@@ -2,8 +2,8 @@
 -- schema 22), so that the two indexers' databases can be compared (tests/differential.rs). The schema version is the
 -- store's `SCHEMA_VERSION` (a new series, `r1`, `r2` and `r3` since #1228, `r4` since #1230, `r5` since #1228's shop,
 -- `r6` since #1230's crowns, `r7` since #1228's village, `r8` since #1228's attack, `r9` since #1230's search, `r10` since
--- its lists' activity, `r11` since #1230's keys, `r12` since #1229's Trial, `r13` since its
--- Puzzle): each indexer refuses the other's database.
+-- its lists' activity, `r11` since #1230's keys, `r12` since #1229's Trial, `r13` since its Puzzle, `r14` since #1228's
+-- ranking): each indexer refuses the other's database.
 --
 -- Bounded integers (game id, score, mode, day id, every time: all below 2^53) are INTEGER; felts (player id, price,
 -- referrer) are fixed-width lowercase hex text, 66 characters; Economy's amounts (u256, u128) are decimal text.
