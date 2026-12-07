@@ -1,7 +1,7 @@
 //! Trial (#1229, part 1a; `puzzle-mode.md`, section 8): its seeded games (`TrialStarted`, `TrialOver`) and the prizes
 //! claimed (`PuzzlePrizeClaimed`), read by this indexer only, in `trial.sql`. Routes: a game's result
 //! (`/v1/trial/games/{id}`) and a player's prizes (`/v1/players/{id}/trial/prizes`). The Puzzle's ranking, its checks
-//! against the contract's flags and its bounded past days are part 1b's.
+//! against the contract's flags and its bounded past days are `puzzle.rs`'s (part 1b), applied before these.
 
 use paved_chain::events::Indexed;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
