@@ -16,8 +16,9 @@ use common::{Server, TempFile, Writer, chain_id, fixture, guild_contract, refuse
 use paved_protocol::wire::guild::{GuildRequestRow, InvitationPost, InvitationRow, JoinRequestPost, MyGuild};
 use paved_protocol::wire::social::{ErrorCode, Page};
 use paved_protocol::{Felt, Invitation, JoinRequest, Signature, TypedMessage};
+use paved_social::guild_requests::Kept;
 use paved_social::levels::GuildFacts;
-use paved_social::store::hex;
+use paved_social::store::{Store, hex};
 use serde_json::Value;
 
 const GUILD: u64 = 7;
@@ -500,7 +501,7 @@ fn an_invitation_is_refused_with_its_code() {
 }
 
 #[test]
-fn of_two_requests_or_invitations_sent_at_once_only_the_first_is_kept() {
+fn of_two_sent_at_once_only_the_first_is_kept_and_an_older_nonce_never_replaces_a_newer() {
     let (file, server) = start("races");
     let alice = Writer::new(&server, 0, 5);
     let bob = Writer::new(&server, 1, 5);
@@ -514,28 +515,36 @@ fn of_two_requests_or_invitations_sent_at_once_only_the_first_is_kept() {
     guild(&server, &[(bob.account, 4)], 2, (0, 0));
 
     // The interleaving of two submissions that both read no pending request: the second write keeps nothing.
-    let store = paved_social::store::Store::open(&file.0).unwrap();
+    let store = Store::open(&file.0).unwrap();
     let (to_seven, to_eight) = (
         request(&alice, GUILD, 0, NOW + 3600, "a"),
         request(&alice, GUILD + 1, 0, NOW + 3600, "b"),
     );
-    assert!(store.keep_request(GUILD, 10, &to_seven, NOW).unwrap());
-    assert!(!store.keep_request(GUILD + 1, 10, &to_eight, NOW).unwrap());
-    assert_eq!(
-        store.request_of(alice.account, NOW).unwrap().map(|r| r.guild),
-        Some(GUILD)
-    );
-    // A request whose nonce moved is replaced.
+    assert_eq!(store.keep_request(GUILD, 10, &to_seven, NOW).unwrap(), Kept::Kept);
+    assert_eq!(store.keep_request(GUILD + 1, 10, &to_eight, NOW).unwrap(), Kept::Same);
+    let kept = |store: &Store| {
+        store
+            .request_of(alice.account, NOW)
+            .unwrap()
+            .map(|r| (r.guild, r.nonce))
+    };
+    assert_eq!(kept(&store), Some((GUILD, 0)));
+    // A request whose nonce moved is replaced; a delayed one naming the older nonce (its checks began before a
+    // `cancel_signed`) never replaces it.
     let moved = request(&alice, GUILD + 1, 1, NOW + 3600, "c");
-    assert!(store.keep_request(GUILD + 1, 10, &moved, NOW).unwrap());
-    assert_eq!(
-        store.request_of(alice.account, NOW).unwrap().map(|r| r.guild),
-        Some(GUILD + 1)
-    );
+    assert_eq!(store.keep_request(GUILD + 1, 10, &moved, NOW).unwrap(), Kept::Kept);
+    assert_eq!(kept(&store), Some((GUILD + 1, 1)));
+    assert_eq!(store.keep_request(GUILD, 10, &to_seven, NOW).unwrap(), Kept::Spent);
+    assert_eq!(kept(&store), Some((GUILD + 1, 1)));
     assert!(store.drop_request(alice.account, None, None).unwrap());
-    let invitation = invitation(&bob, alice.account, 0, NOW + 3600);
-    assert!(store.keep_invitation(GUILD, 10, &invitation, NOW).unwrap());
-    assert!(!store.keep_invitation(GUILD, 10, &invitation, NOW).unwrap());
+    let older = invitation(&bob, alice.account, 0, NOW + 3600);
+    let newer = invitation(&bob, alice.account, 1, NOW + 3600);
+    assert_eq!(store.keep_invitation(GUILD, 10, &older, NOW).unwrap(), Kept::Kept);
+    assert_eq!(store.keep_invitation(GUILD, 10, &older, NOW).unwrap(), Kept::Same);
+    assert_eq!(store.keep_invitation(GUILD, 10, &newer, NOW).unwrap(), Kept::Kept);
+    assert_eq!(store.keep_invitation(GUILD, 10, &older, NOW).unwrap(), Kept::Spent);
+    let open = store.invitations(Some(GUILD), Some(alice.account), NOW).unwrap();
+    assert_eq!(open.iter().map(|i| i.nonce).collect::<Vec<_>>(), [1]);
     assert!(store.drop_invitation(GUILD, alice.account, None).unwrap());
 
     // Over HTTP, two requests to two guilds sent at once: one is kept, the other is refused `request-pending`.

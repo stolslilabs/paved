@@ -44,6 +44,11 @@ pub const INVITATIONS_PER_HOUR: Limit = Limit {
 const OPEN: u64 = 1;
 const INVITE_ONLY: u64 = 3;
 
+/// A message naming another nonce than the joining player's on chain.
+fn spent() -> Refusal {
+    invalid("not the player's nonce on chain: spent, or not yet theirs")
+}
+
 fn refused(code: ErrorCode, detail: &str) -> Refusal {
     Refusal::new(code, detail)
 }
@@ -81,6 +86,27 @@ pub struct KeptInvitation {
     pub nonce: u64,
     pub sent_at: u64,
     pub post: InvitationPost,
+}
+
+/// What a write of a request or an invitation did. Nonces only rise, so a kept one of the same joining player naming a
+/// higher nonce proves the one written spent: it is never replaced by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// Written, in place of none or of one naming a lower (spent) nonce.
+    Kept,
+    /// Nothing written: one naming the same nonce is kept (pending, or invited already).
+    Same,
+    /// Nothing written: one naming a higher nonce is kept, so this one's is spent.
+    Spent,
+}
+
+/// How a write compares with the nonce of the one kept in its place (`None`: none).
+fn compare(kept: Option<i64>, nonce: i64) -> Option<Kept> {
+    match kept {
+        Some(k) if k == nonce => Some(Kept::Same),
+        Some(k) if k > nonce => Some(Kept::Spent),
+        _ => None,
+    }
 }
 
 const REQUEST: &str = "SELECT player, guild, message, nonce, sent_at, request, signature FROM guild_requests";
@@ -150,21 +176,22 @@ impl Store {
         })
     }
 
-    /// Keeps `post` as its player's request to `guild`, in place of any other of theirs.
-    /// `head`: the indexer's block the guild was checked at. False, keeping nothing, while the player has a request
-    /// before its expiry that names this nonce: the pending check and the write are one transaction of the one writer,
-    /// so of two requests sent at once only the first is kept.
-    pub fn keep_request(&self, guild: u64, head: u64, post: &JoinRequestPost, now: u64) -> store::Result<bool> {
+    /// Keeps `post` as its player's request to `guild`, in place of one of theirs naming a lower (spent) nonce.
+    /// `head`: the indexer's block the guild was checked at. Nothing is written while the player has a request before
+    /// its expiry that names this nonce or a higher one (`Kept`): the check and the write are one transaction of the one
+    /// writer, so of two requests sent at once only the first is kept, and a delayed one never replaces a newer one.
+    pub fn keep_request(&self, guild: u64, head: u64, post: &JoinRequestPost, now: u64) -> store::Result<Kept> {
         let request = to_json(serde_json::to_string(&post.request))?;
         let signature = to_json(serde_json::to_string(&post.signature))?;
         let nonce = u64::try_from(post.request.nonce).unwrap_or(u64::MAX);
         self.write(|db| {
             let tx = db.transaction()?;
             expire(&tx, now)?;
-            let pending = "SELECT EXISTS (SELECT 1 FROM guild_requests WHERE player = ?1 AND nonce = ?2)";
             let player = hex(post.request.player);
-            if tx.query_row(pending, params![player, nonce_sql(nonce)], |r| r.get::<_, bool>(0))? {
-                return Ok(false);
+            let kept = "SELECT nonce FROM guild_requests WHERE player = ?1";
+            let kept = tx.query_row(kept, [&player], |r| r.get(0)).optional()?;
+            if let Some(refused) = compare(kept, nonce_sql(nonce)) {
+                return Ok(refused);
             }
             tx.prepare_cached("INSERT OR REPLACE INTO guild_requests VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
                 .execute(params![
@@ -179,7 +206,7 @@ impl Store {
                     sql(head)
                 ])?;
             tx.commit()?;
-            Ok(true)
+            Ok(Kept::Kept)
         })
     }
 
@@ -213,10 +240,11 @@ impl Store {
         })
     }
 
-    /// Keeps `post` as `guild`'s invitation of its invitee, in place of an older one.
-    /// `head`: the indexer's block the inviter's rank was checked at. False, keeping nothing, while the guild has an
-    /// invitation of this invitee before its expiry that names this nonce (checked in the write's transaction).
-    pub fn keep_invitation(&self, guild: u64, head: u64, post: &InvitationPost, now: u64) -> store::Result<bool> {
+    /// Keeps `post` as `guild`'s invitation of its invitee, in place of one naming a lower (spent) nonce.
+    /// `head`: the indexer's block the inviter's rank was checked at. Nothing is written while the guild has an
+    /// invitation of this invitee before its expiry that names this nonce or a higher one (`Kept`, checked in the write's
+    /// transaction).
+    pub fn keep_invitation(&self, guild: u64, head: u64, post: &InvitationPost, now: u64) -> store::Result<Kept> {
         let invitation = to_json(serde_json::to_string(&post.invitation))?;
         let signature = to_json(serde_json::to_string(&post.signature))?;
         let i = &post.invitation;
@@ -224,12 +252,12 @@ impl Store {
         self.write(|db| {
             let tx = db.transaction()?;
             expire(&tx, now)?;
-            let open =
-                "SELECT EXISTS (SELECT 1 FROM guild_invitations WHERE guild = ?1 AND invitee = ?2 AND nonce = ?3)";
-            if tx.query_row(open, params![sql(guild), hex(i.invitee), nonce_sql(nonce)], |r| {
-                r.get::<_, bool>(0)
-            })? {
-                return Ok(false);
+            let kept = "SELECT nonce FROM guild_invitations WHERE guild = ?1 AND invitee = ?2";
+            let kept = tx
+                .query_row(kept, params![sql(guild), hex(i.invitee)], |r| r.get(0))
+                .optional()?;
+            if let Some(refused) = compare(kept, nonce_sql(nonce)) {
+                return Ok(refused);
             }
             tx.prepare_cached("INSERT OR REPLACE INTO guild_invitations VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
                 .execute(params![
@@ -244,7 +272,7 @@ impl Store {
                     sql(head)
                 ])?;
             tx.commit()?;
-            Ok(true)
+            Ok(Kept::Kept)
         })
     }
 
@@ -355,7 +383,7 @@ impl Social {
         }
         let current = self.nonce(joining).await?;
         if nonce != u128::from(current) {
-            return Err(invalid("not the player's nonce on chain: spent, or not yet theirs"));
+            return Err(spent());
         }
         Ok(current)
     }
@@ -407,13 +435,14 @@ impl Social {
         let hash = r.message_hash(self.inner.login.chain_id, account);
         self.signed_by(&player, hash, post.signature).await?;
         let head = facts.head;
-        if !self
+        match self
             .db(move |store| store.keep_request(guild, head, &post, now))
             .await?
         {
-            return Err(refused(ErrorCode::RequestPending, "one pending request at a time"));
+            Kept::Kept => Ok(()),
+            Kept::Same => Err(refused(ErrorCode::RequestPending, "one pending request at a time")),
+            Kept::Spent => Err(spent()),
         }
-        Ok(())
     }
 
     /// Takes `player`'s invitation from `guild`, or refuses it (game-core's `inviteRefusal`, in its order, after the
@@ -456,13 +485,14 @@ impl Social {
         let hash = i.message_hash(self.inner.login.chain_id, inviter);
         self.signed_by(&player, hash, post.signature).await?;
         let head = facts.head;
-        if !self
+        match self
             .db(move |store| store.keep_invitation(guild, head, &post, now))
             .await?
         {
-            return Err(refused(ErrorCode::InvitedAlready, "invited by this guild already"));
+            Kept::Kept => Ok(()),
+            Kept::Same => Err(refused(ErrorCode::InvitedAlready, "invited by this guild already")),
+            Kept::Spent => Err(spent()),
         }
-        Ok(())
     }
 
     /// `facts`' member `player`, of rank `right` or above: `rank` otherwise.
