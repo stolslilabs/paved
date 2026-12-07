@@ -121,8 +121,10 @@ describe.skipIf(!enabled)("devnet ranking and records", () => {
     return response.ok ? ((await response.json()) as T) : response.status;
   };
   /**
-   * A route once the indexer serves the node's tip, by number and hash (a replaced block keeps its number: the old one
-   * must not pass); its answer at that block, re-read until it is.
+   * A route once the indexer serves the node's tip, by number and hash; its answer at that block, re-read until it is.
+   * starknet-devnet 0.10 gives a block that replaces another the replaced block's hash (`paved-chain`'s `Header`: the
+   * indexer tells them apart by their commitments, which the API does not serve), so a replaced block is waited for by
+   * its parent first (the test below).
    */
   const ok = async <T extends { head: { number: number; hash: string } }>(port: number, path: string): Promise<T> => {
     const target = await tip();
@@ -376,16 +378,24 @@ describe.skipIf(!enabled)("devnet ranking and records", () => {
     expect(scores.length).toBe(closed0 + closed1 + closed2);
 
     // Erin's block is replaced by one that gives her fewer crowns.
+    // The indexer first goes back to its parent (Erin, with no crowns event left, out of the ranking), then follows the
+    // replacement as a new block.
     const back = await tip();
+    const hashOf = async (n: number) => ((await rpc(node.url, "starknet_getBlockWithTxHashes", { block_id: { block_number: n } })) as { block_hash: string }).block_hash;
+    const abortedHash = await hashOf(back);
     await rpc(node.url, "devnet_abortBlocks", { starting_block_id: { block_number: back } });
     for (const [player, mine] of rows) rows.set(player, mine.filter((r) => r.block < back));
+    expected = (await same()).expected;
+    expect(expected.map((e) => e.player_id)).not.toContain(padded(erin.address));
     const replaced = await send(owner, [at(erin, 900)]);
     expect(replaced.block_number).toBe(back);
     expected = (await same()).expected;
     expect(expected.find((e) => e.player_id === padded(erin.address))!.crowns).toBe(900);
+    const rewinds = readFileSync(join(work, "a.log"), "utf8").split("\n").filter((line) => line.includes("rewind"));
     console.log(
       `ranking and records on devnet: ${expected.length} players ranked, ${scores.length} structures closed in ${games.length} ` +
-        `Challenge games over seasons 0 to 2, head block ${back}`,
+        `Challenge games over seasons 0 to 2, head block ${back}; block ${back} aborted (hash ${abortedHash}) and replaced ` +
+        `(hash ${await hashOf(back)}); the indexer's rewinds:\n${rewinds.join("\n")}`,
     );
   });
 
