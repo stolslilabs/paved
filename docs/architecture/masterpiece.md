@@ -184,9 +184,8 @@ the week +106.4 M (+15.2 %).
   board is placed lower than its exact place: the rule is the kinder side, as the tiers' shares are rounded up. A bucket
   across a tier's last place pays all its boards that tier: with 1,001 counted boards, one above and 1,000 in the next
   bucket, the exact ranking pays the top 1 % to 11 boards and the histogram to 1,001. The strict side (the worst place of the
-  bucket) would pay less than the share instead. **Proposed for the client**: the kinder rule, the client showing a place as
-  "top x %" of the bucket's best place. **It awaits the owner's agreement** (the note's acceptance, escalated); until then
-  the rule stays as implemented.
+  bucket) would pay less than the share instead. **Ranking rule confirmed by the owner on 2026-12-07: a bucket's boards
+  share the bucket's best place.** The client shows a place as "top x %" of the bucket's best place.
 
 ### The claim (proposal 4)
 
