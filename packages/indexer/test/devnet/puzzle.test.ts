@@ -118,7 +118,11 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
     const g = await owner.call(trial, "game", [id]);
     return { player: padded(g[1]!), score: Number(g[4]), over: g[5] === 1n, start: Number(g[13]), end: Number(g[14]) };
   };
-  const seed = async () => padded((await owner.call(trial, "deck_seed", [PUZZLE + day * 256]))[0]!);
+  /** `Trial.deck_seed` of the day's context: 0 (null on the route) until its first start. */
+  const seed = async () => {
+    const [felt] = await owner.call(trial, "deck_seed", [PUZZLE + day * 256]);
+    return felt ? padded(felt) : null;
+  };
 
   /** Every route of the day against the contract and the receipts, at the served block; the answers, without their head. */
   const same = async (port: number = API[0]) => {
