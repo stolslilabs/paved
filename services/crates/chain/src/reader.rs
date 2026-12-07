@@ -42,6 +42,8 @@ impl Header {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawEvent {
     pub source: Source,
+    /// The emitter, canonical: the source's address, or the account of a `Source::Accounts` event.
+    pub address: String,
     pub keys: Vec<String>,
     pub data: Vec<String>,
     pub transaction: String,
@@ -79,7 +81,8 @@ enum Span<'a> {
 pub struct Chain {
     rpc: HttpRpc,
     throttle: Throttle,
-    sources: Vec<(Source, String)>,
+    /// Each source read, with its address (None: any, `Source::Accounts`).
+    sources: Vec<(Source, Option<String>)>,
     calls: Mutex<BTreeMap<&'static str, u64>>,
     range_chunk_size: AtomicU32,
     range_chunk_ceiling: AtomicU32,
@@ -103,11 +106,16 @@ impl Chain {
             Source::Guild => addresses.guild.as_ref(),
             Source::Matchmaker => addresses.matchmaker.as_ref(),
             Source::Village => addresses.village.as_ref(),
+            Source::Trial => addresses.trial.as_ref(),
+            Source::Accounts => None,
         };
-        let sources = Source::ALL
+        let mut sources: Vec<_> = Source::ALL
             .into_iter()
-            .filter_map(|source| Some((source, address(source)?.clone())))
+            .filter_map(|source| Some((source, Some(address(source)?.clone()))))
             .collect();
+        if addresses.key_history {
+            sources.push((Source::Accounts, None));
+        }
         Chain {
             rpc,
             throttle,
@@ -292,7 +300,10 @@ impl Chain {
                 .map(|names| names.iter().map(|n| selector(n)).collect());
             let mut token: Option<String> = None;
             loop {
-                let mut filter = json!({ "from_block": from, "to_block": to, "address": address, "chunk_size": chunk });
+                let mut filter = json!({ "from_block": from, "to_block": to, "chunk_size": chunk });
+                if let Some(address) = address {
+                    filter["address"] = json!(address);
+                }
                 if let Some(asked) = &asked {
                     filter["keys"] = json!([asked]);
                 }
@@ -304,7 +315,13 @@ impl Chain {
                     return bad(format!("a page of events without its list for {}", source.name()));
                 };
                 for event in list {
-                    events.push(Self::event(event, *source, address, asked.as_deref(), &span)?);
+                    events.push(Self::event(
+                        event,
+                        *source,
+                        address.as_deref(),
+                        asked.as_deref(),
+                        &span,
+                    )?);
                 }
                 // Absent, null or empty: the last page. A token that is not a string would end the read early and
                 // return part of the events as all of them: a BadAnswer.
@@ -329,11 +346,12 @@ impl Chain {
         Ok(events)
     }
 
-    /// One event of a page, checked: of the span asked, of the contract asked, of a selector asked, with its position.
+    /// One event of a page, checked: of the span asked, of the contract asked (any for None), of a selector asked, with its
+    /// position.
     fn event(
         event: &Value,
         source: Source,
-        address: &str,
+        address: Option<&str>,
         asked: Option<&[String]>,
         span: &Span<'_>,
     ) -> Result<RawEvent, Error> {
@@ -352,9 +370,10 @@ impl Chain {
                 Span::Range(from, to) => format!("an event of block {shown} in the answer for blocks {from} to {to}"),
             });
         };
-        if felt(event.get("from_address")).as_deref() != Some(address) {
+        let emitter = felt(event.get("from_address"));
+        let Some(emitter) = emitter.filter(|emitter| address.is_none_or(|address| address == emitter)) else {
             return bad(format!("an event of another contract in the answer for {name}"));
-        }
+        };
         let keys = strings(event.get("keys"), "keys")?;
         let data = strings(event.get("data"), "data")?;
         // A node that does not honour `keys` would pass the filtered source's other events to the decoder.
@@ -374,6 +393,7 @@ impl Chain {
         };
         Ok(RawEvent {
             source,
+            address: emitter,
             keys,
             data,
             transaction,

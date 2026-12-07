@@ -308,7 +308,21 @@ inventory), from tables only the Rust indexer has (`services/crates/indexer/src/
 count dropped), and `GET /v1/players/{id}/shop?day` (the day's purchases and their bitmap), from `chests.sql`.
 `GET /v1/players/{id}/village` (`Village.layout` of each slot saved, and the active slot) comes from `village.sql`, of
 `Village`'s `LayoutSaved` and `LayoutActivated` (`Village`, optional in the deployment file, a source only the Rust
-indexer reads, filtered to those two: its engine's game events are not a game's).
+indexer reads, filtered to those two: its engine's game events are not a game's). Part 3c compares it on a devnet against
+`Village.layout` and `Village.active_layout` (`packages/indexer/test/devnet/village.test.ts`).
+`GET /v1/players/{id}/attack` (`Arena.attack` at the served block: the last attack, open, ended or skipped; its game null
+while open, no event carrying it before the end) and `GET /v1/players/{id}/attacks/{n}/moves` (the replay: `Arena`'s
+`AttackPlayed`, read by the Rust indexer only) come from `attacks.sql`. The v1 routes `/attacks`, `/defences` and
+`/attacks/{n}` keep the TypeScript indexer's bytes. Part 4c compares both on a devnet against `Arena.attack`, `Arena.queue`
+and the moves sent (a skip, an attack played to its end, a surrender: `packages/indexer/test/devnet/attack.test.ts`).
+
+I7 (#1229, part 1a) reads `Trial`'s `TrialStarted`, `TrialOver` and `PuzzlePrizeClaimed` (`Trial`, optional in the
+deployment file, a source only the Rust indexer reads, filtered to those three: its engine's game events are not a
+Challenge's) into `trial.sql`: per game one row at its start and one at its end, per prize claimed one row. A game's end is
+its start's player's in its context, once, and a period's prize is claimed once; anything else is a halt. `GET
+/v1/trial/games/{id}` gives a game's context, deck seed, start and end (`recorded` false: it ended past its context's end
+and ranks nowhere); `GET /v1/players/{id}/trial/prizes` the prizes the player claimed. The Puzzle's ranking and its
+bounded past days are part 1b.
 
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
@@ -323,6 +337,37 @@ live at the served block, its settings in force, its members by rank; 404 otherw
 100 events, oldest first, read from the `events` table: no table of its own) and `GET /v1/players/{id}/guild` (the
 membership and rank at the served head, which the social service authorises a write against). Part 1b-c
 compares them on a devnet against `Guild.guild` and `Guild.membership` (`packages/indexer/test/devnet/guild.test.ts`).
+Part 2 serves the search (`guild_lists.rs`, by game-core's rules in `social/guild.ts`, at most 30 guilds): `GET /v1/guilds`
+with `q` by a word's start whatever the case, or by tag (an empty `q` lists the guilds by the ranking's order), then the
+filters `join_type`, `meets` (a player whose level and crowns meet the requirements), `min_members`, `max_members`. A query by
+name reads its candidates from an index kept at write time, `guild_words` (one row per word start of the name, from there
+to its end, lowercased; a prefix range on its key, rewound by block), then only those guilds through the tables' indexes,
+100 first then twice as many each time, in the index's order, until 30 pass the filters; a tag reads its one guild. A
+guild's score is the sum of its members' `league(member).crowns` at the served time. On 100,000 generated guilds of one
+member each (a debug build on a database file, 2026-12-06), `q=Guild` answers in 231 ms, `q=Guild99999` in 0.4 ms,
+`q=Guild&min_members=2` (every candidate read, none kept) in 2.0 s and an empty query, which scores every guild, in 1.0 s.
+Part 2b serves the other lists, at most 30 guilds each, which read every live guild as the ranking's order needs:
+`GET /v1/guilds/suggestions?player=` (the guilds the player may apply to, the most active first), `GET /v1/guilds/ranking`
+and `GET /v1/guilds/{id}/place` (past the 30 too). A guild's activity is its Guild events of the last 7 days, counted on
+`guild_activity` (one row per Guild event with its block's time, kept at write and rewound by block, read by time: the
+block headers are pruned below the final block, so `events` alone cannot date them). Part 2c compares the four routes on a
+devnet against the contracts' state (`Guild`, `Matchmaker.league`, `Account.player_level`, each Guild event's block time)
+put through game-core's rules: four guilds of every join type, a join, a leave, a disband, crowns changed and a week passed
+(`packages/indexer/test/devnet/guild-lists.test.ts`).
+Part 3 reads the accounts' key history (`messaging-encryption.md` 3.3) when the deployment file says `"key_history": true`
+(a network whose accounts are the game's; off by default, so a public network's other accounts are never read): one more
+`starknet_getEvents` filter, with no address, on the keys `OwnerAdded` and `OwnerRemoved` (OpenZeppelin's account
+component), the source `accounts` of `paved-chain`, each event with its emitter. One that is not of OpenZeppelin's shape
+(any contract may emit those names) is skipped, not a halt; the rest go to `keys.sql`, one row per event, unchecked (an
+account's events are its own code's). `GET /v1/accounts/{address}/keys` (`keys.rs`) gives the account's keys at the served
+block in the order added, each with the block it was added and removed at, and `current`; no event, no key (not a 404:
+the account may not be deployed yet). With the key history the indexer reads from the chain's first block, not `deployed_block`: an account
+deployed before the game keeps its first key (the game's contracts have no event before their deployment). Part 3c compares the route on a devnet
+(starknet-devnet 0.10) against the receipts' `OwnerAdded` and `OwnerRemoved` and each account's `get_public_key`: two accounts
+of the node's own class (OpenZeppelin's), one deployed before the game, rotate their keys, one back to its first key, that
+block is replaced, and a second indexer rebuilt from block 0 answers the same (`packages/indexer/test/devnet/keys.test.ts`). The
+node accepts the filter with no address: on 2026-12-06 it read 237 blocks' 8 key events in one page in 2 ms, and the rebuild
+caught up in 1.6 s. The node's predeployed accounts are written into its genesis with no event, so they have no key.
 
 The routes the app does not call are ported as they are by default (#1216, open point 7, settled in I4). The new routes of I6 to
 I8 (v2 village, ranking, records, weekly events, Puzzle, guilds, key history) are the indexer's too.

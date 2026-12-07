@@ -29,7 +29,7 @@ const PRIME: &str = "08000000000000110000000000000000000000000000000000000000000
 type Result<T> = std::result::Result<T, Failure>;
 
 /// A player id: `0x` and 64 hex digits, a felt; returned lowercase.
-fn player_id(value: &str) -> std::result::Result<String, BadRequest> {
+pub(crate) fn player_id(value: &str) -> std::result::Result<String, BadRequest> {
     let digits = value
         .strip_prefix("0x")
         .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -185,6 +185,23 @@ pub fn route(parts: &[&str], query: &str) -> std::result::Result<Option<Read>, B
                 move |db, head, player, now, _| {
                     crate::shop::answer(db, head, player, day.map_or(now.div_euclid(DAY as i64), |d| d as i64))
                 },
+                player,
+            )
+        }
+        (5, Some("attack"), _) => {
+            let player = player_id(a)?;
+            parameters(query, none, none)?;
+            read(
+                |db, head, player, _, _| crate::attacks::answer(db, head, player),
+                player,
+            )
+        }
+        (7, Some("attacks"), Some(id)) if parts.get(6) == Some(&"moves") => {
+            let player = player_id(a)?;
+            let id = integer(Some(id), "id", 0, U32_MAX)?;
+            parameters(query, none, none)?;
+            read(
+                move |db, head, player, _, _| crate::attacks::moves(db, head, player, id),
                 player,
             )
         }

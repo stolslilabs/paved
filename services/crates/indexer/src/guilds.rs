@@ -22,7 +22,7 @@ fn one(db: &Connection, sql: &str, key: impl rusqlite::ToSql) -> rusqlite::Resul
 }
 
 /// Whether the deployment names the Matchmaker, whose Crowns events fill `crowns` (`crowns.sql`).
-fn matchmaker(db: &Connection) -> rusqlite::Result<bool> {
+pub(crate) fn matchmaker(db: &Connection) -> rusqlite::Result<bool> {
     db.prepare_cached("SELECT 1 FROM meta WHERE key = 'addresses' AND json_extract(value, '$.matchmaker') IS NOT NULL")?
         .exists([])
 }
@@ -118,6 +118,9 @@ pub(crate) fn apply(
             .execute(params![at, t, i, guild, e, j, l, c])?;
         Ok(())
     };
+    // Every Guild event counts in its guild's activity (`guild_lists::ACTIVE_S`); a halt rolls it back with the block.
+    tx.prepare_cached("INSERT INTO guild_activity VALUES (?1, ?2, ?3, ?4, ?5)")?
+        .execute(params![at, t, i, guild, time])?;
     if event == GuildCreated {
         let next: i64 = tx.query_row("SELECT COALESCE(MAX(guild_id), 0) + 1 FROM guilds", [], |r| r.get(0))?;
         if guild != next {
@@ -136,6 +139,10 @@ pub(crate) fn apply(
         }
         tx.prepare_cached("INSERT INTO guilds VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL)")?
             .execute(params![guild, name, key, at, time])?;
+        for (word, first) in crate::guild_lists::words(&name) {
+            tx.prepare_cached("INSERT OR IGNORE INTO guild_words VALUES (?1, ?2, ?3, ?4)")?
+                .execute(params![word, guild, first, at])?;
+        }
         settings()?;
         return row(&leader, guild, GUILD_LEADER as i64, time);
     }

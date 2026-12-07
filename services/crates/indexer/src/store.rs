@@ -8,8 +8,8 @@
 //! Pruning forgets the headers below the kept history; the rows stay (they are the state, not a history).
 //!
 //! Each indexed event then fills the read tables of its family (games and podium; quests, achievements and progress;
-//! economy and purchases; cobbles, packs, skins, vault, renames, attacks; guilds, crowns) after its checks (`apply.rs`,
-//! `guilds.rs`).
+//! economy and purchases; cobbles, packs, skins, vault, renames, attacks; guilds, crowns; the accounts' keys) after its
+//! checks (`apply.rs`, `guilds.rs`).
 
 use std::fmt;
 use std::path::Path;
@@ -24,17 +24,20 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r7";
+pub const SCHEMA_VERSION: &str = "r12";
 
 const SCHEMA: &str = include_str!("schema.sql");
-/// The tables only this indexer has (#1228: the estates, the chests, the shop, the village; #1230: the guilds, the
-/// crowns), beside the TypeScript store's.
-const RUST_SCHEMA: [&str; 5] = [
+/// The tables only this indexer has (#1228: the estates, the chests, the shop, the village, the attacks' moves; #1230:
+/// the guilds, the crowns, the accounts' keys; #1229: Trial), beside the TypeScript store's.
+const RUST_SCHEMA: [&str; 8] = [
     include_str!("estate.sql"),
     include_str!("chests.sql"),
     include_str!("village.sql"),
+    include_str!("attacks.sql"),
     include_str!("guilds.sql"),
     include_str!("crowns.sql"),
+    include_str!("keys.sql"),
+    include_str!("trial.sql"),
 ];
 const DAY_SECONDS: u64 = 86_400;
 
@@ -68,8 +71,8 @@ pub const TABLES: &[(&str, &str)] = &[
     ("blocks", "number"),
 ];
 
-/// The tables only this indexer has (`estate.sql`, `chests.sql`, `village.sql`, #1228; `guilds.sql`, `crowns.sql`, #1230),
-/// dumped after `TABLES`.
+/// The tables only this indexer has (`estate.sql`, `chests.sql`, `village.sql`, `attacks.sql`, #1228; `guilds.sql`,
+/// `crowns.sql`, `keys.sql`, #1230; `trial.sql`, #1229), dumped after `TABLES`.
 pub const RUST_TABLES: &[(&str, &str)] = &[
     ("estates", "player_id"),
     ("estate_upgrades", "block, tx, idx"),
@@ -79,11 +82,19 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("shop_purchases", "block, tx, idx"),
     ("layouts", "block, tx, idx"),
     ("layout_activations", "block, tx, idx"),
+    ("attack_moves", "block, tx, idx"),
+    ("attack_ends", "block, tx, idx"),
     ("guilds", "guild_id"),
     ("guild_settings", "block, tx, idx"),
     ("guild_members", "player_id, block, tx, idx"),
+    ("guild_words", "word, guild_id"),
+    ("guild_activity", "block, tx, idx"),
     ("crowns", "player_id, block, tx, idx"),
     ("season_clocks", "block, tx, idx"),
+    ("account_keys", "block, tx, idx"),
+    ("trial_games", "game_id"),
+    ("trial_ends", "game_id"),
+    ("trial_prizes", "kind, period"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -130,8 +141,14 @@ const REWIND: &[&str] = &[
     "UPDATE guilds SET disbanded_block = NULL, disbanded_time = NULL WHERE disbanded_block > ?1",
     "DELETE FROM guild_settings WHERE block > ?1",
     "DELETE FROM guild_members WHERE block > ?1",
+    "DELETE FROM guild_words WHERE block > ?1",
+    "DELETE FROM guild_activity WHERE block > ?1",
     "DELETE FROM crowns WHERE block > ?1",
     "DELETE FROM season_clocks WHERE block > ?1",
+    "DELETE FROM account_keys WHERE block > ?1",
+    "DELETE FROM trial_games WHERE block > ?1",
+    "DELETE FROM trial_ends WHERE block > ?1",
+    "DELETE FROM trial_prizes WHERE block > ?1",
     "DELETE FROM chests WHERE block > ?1",
     "UPDATE chests SET claimed_block = NULL, claimed_tx = NULL, claimed_idx = NULL, plan = NULL, claimed_time = NULL \
      WHERE claimed_block > ?1",
@@ -141,6 +158,8 @@ const REWIND: &[&str] = &[
     "DELETE FROM shop_purchases WHERE block > ?1",
     "DELETE FROM layouts WHERE block > ?1",
     "DELETE FROM layout_activations WHERE block > ?1",
+    "DELETE FROM attack_moves WHERE block > ?1",
+    "DELETE FROM attack_ends WHERE block > ?1",
     "DELETE FROM events WHERE block > ?1",
     "DELETE FROM blocks WHERE number > ?1",
 ];
@@ -223,6 +242,7 @@ impl Config {
             ("guild", &a.guild),
             ("matchmaker", &a.matchmaker),
             ("village", &a.village),
+            ("trial", &a.trial),
         ] {
             if let Some(address) = address {
                 addresses.push_str(&format!(r#","{name}":{}"#, json!(felt(address))));

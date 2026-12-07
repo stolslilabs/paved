@@ -47,6 +47,10 @@ fn addresses(scenario: &Value) -> Addresses {
         guild: named("guild", fake::GUILD),
         matchmaker: named("matchmaker", fake::MATCHMAKER),
         village: named("village", fake::VILLAGE),
+        trial: named("trial", fake::TRIAL),
+        key_history: scenario["options"]["contracts"]
+            .as_array()
+            .is_some_and(|n| n.iter().any(|n| n == "accounts")),
     }
 }
 
@@ -93,6 +97,7 @@ fn transactions(block: &Value) -> Vec<Transaction> {
         .chain(event["keys"].as_array().unwrap().iter().map(text))
         .collect(),
         data: event["data"].as_array().unwrap().iter().map(text).collect(),
+        account: event["account"].as_str().map(str::to_owned),
     };
     let list = |value: &Value| value.as_array().unwrap().iter().map(event).collect();
     block.as_array().unwrap().iter().map(list).collect()

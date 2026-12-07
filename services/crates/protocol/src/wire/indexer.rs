@@ -70,6 +70,8 @@ wire! {
         pub matchmaker: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
         pub village: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub trial: Option<String>,
     }
 
     pub struct HeadChecks { pub definitions_excluded: u64 }
@@ -543,6 +545,58 @@ wire! {
         pub layouts: Vec<VillageLayout>,
     }
 
+    /// A player's last attack as `Arena.attack` gives it (#1228, Rust indexer only): `status` 1 open, 2 finished, 3
+    /// surrendered, 4 skipped; `target` the snapshot's score (the stars' 100 %), `size` the deck's tiles, `played` the moves
+    /// so far, `score` the running score (the final one once ended), `started_at` the start's time. `game` is the engine's
+    /// game of its moves: null while open (no event carries it before the end), 0 when skipped.
+    pub struct ArenaAttack {
+        pub id: u64,
+        pub status: u64,
+        pub defender: String,
+        pub npc: bool,
+        pub target: u64,
+        pub game: Option<u64>,
+        pub size: u64,
+        pub played: u64,
+        pub started_at: u64,
+        pub score: u64,
+        pub stars: u64,
+    }
+
+    /// `GET /v1/players/{id}/attack` (#1228, Rust indexer only): the player's last attack at the served block, null
+    /// before any.
+    pub struct PlayerArenaAttackAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub attack: Option<ArenaAttack>,
+    }
+
+    /// A move of an attack (`AttackPlayed`): `index` from 0, the tile's `plan`, discarded (orientation and cell 0) or
+    /// built turned to `orientation` (1 North to 4 West) at `(x, y)` on the engine's board, the running score after it,
+    /// its block and time.
+    pub struct AttackMove {
+        pub index: u64,
+        pub plan: u64,
+        pub discard: bool,
+        pub orientation: u64,
+        pub x: u64,
+        pub y: u64,
+        pub score: u64,
+        pub block: u64,
+        pub time: u64,
+    }
+
+    /// `GET /v1/players/{id}/attacks/{n}/moves` (#1228, Rust indexer only): the replay of the player's attack `n`, open
+    /// or ended, its moves in order at the served block; `game` null while open. 404 for an attack unknown or skipped.
+    pub struct AttackMovesAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub attacker: String,
+        pub id: u64,
+        pub defender: String,
+        pub game: Option<u64>,
+        pub moves: Vec<AttackMove>,
+    }
+
     /// A live guild at the served block (#1230, Rust indexer only), as `Guild.guild` and its creation's event give it: the
     /// settings in force (`join_type` 1 Open, 2 By request, 3 Invite only; `emblem` its four bytes), the leader (the member
     /// of rank 4), the member count and the creation time.
@@ -593,5 +647,84 @@ wire! {
         #[serde(flatten)] pub envelope: Envelope,
         pub player_id: String,
         pub membership: Option<Membership>,
+    }
+
+    /// A guild as the search, the suggestions and the ranking list it (#1230, part 2): its settings in force, its member
+    /// count, `score` the sum of its members' crowns at the served time, `active` its Guild events of the last week.
+    pub struct GuildListingRow {
+        pub guild_id: u64, pub name: String, pub emblem: u64, pub join_type: u64, pub min_level: u64, pub min_crowns: u64,
+        pub members: u64, pub score: u64, pub active: u64,
+    }
+
+    /// `GET /v1/guilds?q=&join_type=&meets=&min_members=&max_members=`: by tag (`#` and its digits), the one guild; by
+    /// name, from a word's start whatever the case, those it starts first, then by ID; an empty query, every guild by
+    /// the ranking's order. Then the filters (`meets`: a player whose level and crowns meet the requirements), at most 30.
+    pub struct GuildSearchAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub guilds: Vec<GuildListingRow>,
+    }
+
+    /// `GET /v1/guilds/suggestions?player=`: the guilds the player may apply to (not theirs, not Invite only, not full,
+    /// the requirements met), the most active first, then by score, then the lowest ID; at most 30.
+    pub struct GuildSuggestionsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub guilds: Vec<GuildListingRow>,
+    }
+
+    /// `GET /v1/guilds/ranking`: the first 30 guilds by score, then by members, then the lowest ID.
+    pub struct GuildRankingAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub guilds: Vec<GuildListingRow>,
+    }
+
+    /// `GET /v1/guilds/{id}/place`: the guild's place in the whole ranking (1 first), past its 30; 404 for no live guild.
+    pub struct GuildPlaceAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub place: u64,
+        pub guild: GuildListingRow,
+    }
+
+    /// A key an account had (#1230, part 3): OpenZeppelin's account's public key, added at `added_block` (its
+    /// initialisation or a `set_public_key`) and removed at `removed_block` (null: still its key at the served block).
+    pub struct AccountKey { pub key: String, pub added_block: u64, pub removed_block: Option<u64> }
+
+    /// `GET /v1/accounts/{address}/keys`: the account's keys at the served block in the order added, `current` the one in
+    /// force (null and no keys for an account with no key event, as one not deployed yet). The head is the block the
+    /// social service checks a session's key against.
+    pub struct AccountKeysAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub account: String,
+        pub current: Option<String>,
+        pub keys: Vec<AccountKey>,
+    }
+
+    /// A seeded game's end (#1229, Rust indexer only): its score, `recorded` when it ended before its context's end (a
+    /// late game ranks nowhere), its time.
+    pub struct TrialGameEnd { pub score: u64, pub recorded: bool, pub ended_at: u64 }
+
+    /// `GET /v1/trial/games/{id}` (#1229, Rust indexer only): a game of `Trial` at the served block, its player, its
+    /// context (`kind` 1 the Puzzle, 2 the Joust, 3 the Tournament; `period` the Puzzle's day; `round`), its context's deck
+    /// seed, its start and its end (null while open). 404 for a game unknown there.
+    pub struct TrialGameAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub game_id: u64,
+        pub player_id: String,
+        pub kind: u64,
+        pub period: u64,
+        pub round: u64,
+        pub deck_seed: String,
+        pub started_at: u64,
+        pub end: Option<TrialGameEnd>,
+    }
+
+    /// A prize claimed from `Trial` (`PuzzlePrizeClaimed`): the kind and period won, the Cobbles, the claim's block and time.
+    pub struct TrialPrize { pub kind: u64, pub period: u64, pub cobbles: u64, pub block: u64, pub time: u64 }
+
+    /// `GET /v1/players/{id}/trial/prizes` (#1229, Rust indexer only): the prizes the player claimed, the newest first.
+    pub struct PlayerTrialPrizesAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub prizes: Vec<TrialPrize>,
     }
 }
