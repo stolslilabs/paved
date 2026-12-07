@@ -65,8 +65,10 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
   const indexers: ChildProcess[] = [];
   const records: Record[] = [];
   const claims: { player: string; day: number; cobbles: number; block: number; time: number }[] = [];
-  /** Every game started, in order: its id and its player. */
-  const games: { id: number; player: Player }[] = [];
+  /** Every game started, in order: its id, its player, the times of its start's and its end's blocks. */
+  const games: { id: number; player: Player; started: number; ended?: number }[] = [];
+  /** The largest gap seen between a block's time and the time its transactions read (`Trial.game`'s). */
+  let skew = 0;
   const timeOf = async (block: number) =>
     ((await rpc(node.url, "starknet_getBlockWithTxHashes", { block_id: { block_number: block } })) as { timestamp: number }).timestamp;
   /** Sends as `p` to `Trial` and keeps the receipt's records and claims. */
@@ -162,8 +164,11 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
       expect(paid.prizes).toEqual(mine.map(({ day, cobbles, block, time }) => ({ kind: PUZZLE, period: day, cobbles, block, time })));
       out.push(prizes, paid);
     }
-    for (const { id, player } of games) {
+    for (const { id, player, started, ended } of games) {
       const g = await view(id);
+      // The routes give the blocks' times; the node's execution reads an earlier one (its block's, before it is mined).
+      expect(g.start).toBeLessThanOrEqual(started);
+      skew = Math.max(skew, started - g.start, g.over ? ended! - g.end : 0);
       const record = records.find((r) => r.game === id);
       const game = answer(await get<TrialGameAnswer>(port, `/v1/trial/games/${id}`), `game ${id}`);
       expect(game).toEqual({
@@ -173,8 +178,8 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
         period: day,
         round: 0,
         deck_seed: await seed(),
-        started_at: g.start,
-        end: g.over ? { score: g.score, recorded: record !== undefined, ended_at: g.end } : null,
+        started_at: started,
+        end: g.over ? { score: g.score, recorded: record !== undefined, ended_at: ended } : null,
       });
       expect(g.player).toBe(padded(player.address));
       if (record) expect(record.score).toBe(g.score);
@@ -209,13 +214,17 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
 
   /** `p` starts today's Puzzle, builds up to `builds` tiles (the first legal placement each), and surrenders. */
   const play = async (p: Player, builds: number, end = true) => {
-    await send(p, "start", [PUZZLE + day * 256]);
+    const begun = await send(p, "start", [PUZZLE + day * 256]);
     const id = Number((await owner.call(trial, "open_game", [p.address]))[0]);
-    games.push({ id, player: p });
+    games.push({ id, player: p, started: await timeOf(begun.block_number) });
     const game = new Game(p, trial, id);
     for (let i = 0; i < builds; i++) if (!(await game.build())) break;
-    if (end) await send(p, "surrender", [id]);
+    if (end) await surrender(p, id);
     return id;
+  };
+  const surrender = async (p: Player, id: number) => {
+    const done = await send(p, "surrender", [id]);
+    games.find((g) => g.id === id)!.ended = await timeOf(done.block_number);
   };
 
   const startIndexer = (name: string, port: number, extra: string[] = []) => {
@@ -278,13 +287,13 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
     await play(alice, 4); // her second try: a best or not, the contract's flag says
     const open = await play(carol, 2, false);
     await same(); // Carol's game open: no end, its result a 404
-    await send(carol, "surrender", [open]);
+    await surrender(carol, open);
     const late = await play(carol, 1, false);
     expect(records.length).toBe(4);
 
     // The day ends: Carol's last game is late, no record; the day's first wins it.
     await rpc(node.url, "devnet_increaseTime", { time: DAY });
-    await send(carol, "surrender", [late]);
+    await surrender(carol, late);
     expect(records.length).toBe(4);
     const results = await same();
     const winner = people.find((p) => padded(p.address) === ranking()[0]!.player)!;
@@ -326,7 +335,7 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
       `trial and puzzle on devnet: day ${day}, ${games.length} games, ${records.length} records, scores ` +
         `${JSON.stringify(records.map((r) => [r.order, r.score, r.best, r.leader]))}, winner's prize claimed at block ` +
         `${claims[0]!.block}; ${followed.length} answers equal; a second indexer (depth 1) reached block ${head.head.number} in ` +
-        `${catchUp} ms and keeps ${kept.size} of ${games.length} games`,
+        `${catchUp} ms and keeps ${kept.size} of ${games.length} games; blocks' times up to ${skew} s after the times read`,
     );
   });
 });
