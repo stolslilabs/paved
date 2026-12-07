@@ -347,6 +347,16 @@ from `records.sql`'s `scores`, one row per structure a Challenge game closes (`S
 indexer only; Arena's are an attack's replay, skipped), for the game's player, in the season of its block: by season and
 in all, the points, the best closing and the structures closed, per structure type. The Hall of Fame comes from
 `crowns`: each season's crowns at its last second (a `time` column places each count in its season) and their league.
+Part 5c compares the four routes on a devnet (starknet-devnet 0.10, `packages/indexer/test/devnet/ranking.test.ts`)
+against `Matchmaker.league` and the receipts' `Scored` and crowns events. Setup:
+- five players and an NPC village get crowns, with ties set in one transaction and in separate ones;
+- the node's time crosses four seasons, one with no transaction, so a count that no call rolls is reset;
+- whole Challenge games are played in seasons 0, 1 and 2;
+- a block is replaced, and a second indexer is rebuilt from block 0.
+
+The contract's views are read at the tip as the steps go: the node runs a call at a past block with its current time.
+It also gives a replacement block the replaced block's hash, so the test waits for the indexer to go back to the parent
+first. On 2026-12-07 every answer was equal, the rewind took 1.7 ms, and the rebuild answered every route in 2.7 s.
 
 I7 (#1229, part 1a) reads `Trial`'s `TrialStarted`, `TrialOver` and `PuzzlePrizeClaimed` (`Trial`, optional in the
 deployment file, a source only the Rust indexer reads, filtered to those three: its engine's game events are not a
