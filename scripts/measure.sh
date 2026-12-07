@@ -76,6 +76,7 @@ COVERAGE_GROUPS=(
   "differential|paved::tests::differential|"
   "oracle|paved::tests::oracle|"
   "tests-arena|paved::tests::arena|"
+  "tests-assembly|paved::tests::assembly|"
   "tests-campaigns-component|paved::tests::campaigns_component|"
   "tests-challenge-component|paved::tests::challenge_component|"
   "tests-challenge-vrf|paved::tests::challenge_vrf|"
