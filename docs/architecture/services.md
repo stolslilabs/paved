@@ -337,6 +337,11 @@ while open, no event carrying it before the end) and `GET /v1/players/{id}/attac
 `AttackPlayed`, read by the Rust indexer only) come from `attacks.sql`. The v1 routes `/attacks`, `/defences` and
 `/attacks/{n}` keep the TypeScript indexer's bytes. Part 4c compares both on a devnet against `Arena.attack`, `Arena.queue`
 and the moves sent (a skip, an attack played to its end, a surrender: `packages/indexer/test/devnet/attack.test.ts`).
+The players' ranking by crowns (part 5) is `ranking.sql`'s table, kept as the Matchmaker's events are applied (one row
+per player village, no NPC), read as of the served block: each player at the crowns `Matchmaker.league` gives at its time
+(a season ended since a village's last roll resets it), ties by the chain order of the event that brought each to its
+count, then by address. `GET /v1/ranking/players?limit&offset`, `GET /v1/ranking/players/{id}` and
+`GET /v1/ranking/among?players=` (at most 501 players ranked among themselves: the friends' ranking) read it.
 
 I7 (#1229, part 1a) reads `Trial`'s `TrialStarted`, `TrialOver` and `PuzzlePrizeClaimed` (`Trial`, optional in the
 deployment file, a source only the Rust indexer reads, filtered to those three: its engine's game events are not a
