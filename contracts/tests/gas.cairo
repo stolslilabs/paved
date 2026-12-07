@@ -4762,3 +4762,466 @@ fn test_gas_j6_joust_claim() {
     assert(cobbles == 50, 'Gas: a win');
     report("j6_joust_claim", gas, CEILING_JOUST_CLAIM);
 }
+
+// C7 (#1199, `Colossus`): cl1 the week's open (the VRF word, the size), cl2 and cl3 a district's
+// and the heart's raise (the start drawn, its closed structures walked), cl4 the fixture's first
+// tile closing and sealing nothing, cl5 the fixture's tile setting the most stones on a district,
+// cl6 the fixture's tile that seals (three holes at once, then the holes around them searched
+// again), cl7 the worst closing: the heart one forest of 255 tiles closed by its last hole, cl8 a
+// claim (four tiers, one call to `Account`); cl9 and cl10 a round of a seal's search
+// (`GridTrait::dead_near`, every hole within 3 steps of a cell) at the middle of a district's and
+// of the heart's start (36 and 144 holes, the most a board has). cl4 to cl6 and cl8 start from the
+// fixture's checkpoint before their tile.
+// Measured on the Colossus's modules built alone with these tests (test profile, snforge 0.64.0;
+// the whole crate's test build does not fit the build machine's memory rule, 2026-12-07): cl1
+// 1,241,073, cl2 46,447,876, cl3 174,250,282, cl4 26,464,869, cl5 21,291,770, cl6 57,741,576, cl7
+// 157,813,854, cl8 1,259,058, cl9 13,970,364, cl10 13,946,667 (`docs/architecture/colossus.md`,
+// "Measures", with the release figures); + 5 %, rounded up.
+use paved::colossus::draw::draw_board;
+use paved::colossus::grid::{GridTrait, code_of};
+use paved::colossus::packing::{
+    Board as ColossusBoardState, BoardPacking as ColossusBoardPacking,
+    Builder as ColossusBuilderState, BuilderPacking as ColossusBuilderPacking, Site as ColossusSite,
+    SitePacking as ColossusSitePacking, score_word,
+};
+use paved::colossus::rules::hand_plan;
+use paved::systems::colossus::{IColossusAdminDispatcherTrait, IColossusDispatcherTrait};
+
+pub const CEILING_CL_OPEN: u128 = 1303127;
+pub const CEILING_CL_RAISE: u128 = 48770270;
+pub const CEILING_CL_RAISE_HEART: u128 = 182962797;
+pub const CEILING_CL_PLACE: u128 = 27788113;
+pub const CEILING_CL_PLACE_STONES: u128 = 22356359;
+pub const CEILING_CL_PLACE_SEAL: u128 = 60628655;
+pub const CEILING_CL_PLACE_FOREST: u128 = 165704547;
+pub const CEILING_CL_CLAIM: u128 = 1322011;
+pub const CEILING_CL_DEAD_DISTRICT: u128 = 14668883;
+pub const CEILING_CL_DEAD_HEART: u128 = 14644001;
+
+/// The Colossus's week of the gas tests (a winter: the city), the fixture's.
+const CL_WEEK: u32 = 2_980;
+
+fn cl_start() -> u64 {
+    paved::schedule::clock::FIRST_MONDAY_S + CL_WEEK.into() * paved::schedule::clock::WEEK_S.into()
+}
+
+fn cl_seed() -> felt252 {
+    core::poseidon::poseidon_hash_span(array![CL_WEEK.into(), 'COLOSSUS'].span())
+}
+
+fn cl_of(colossus: ContractAddress) -> paved::systems::colossus::IColossusDispatcher {
+    paved::systems::colossus::IColossusDispatcher { contract_address: colossus }
+}
+
+/// `Colossus` and a VRF provider of the fixture's word, its `Account` set (a reporter of it), at
+/// the week's start.
+fn cl_world() -> (ContractAddress, ContractAddress) {
+    start_cheat_block_timestamp_global(cl_start() + 100);
+    let account = mp_deploy("Account", array![OWNER().into()]);
+    let colossus = mp_deploy("Colossus", array![OWNER().into()]);
+    let vrf = mp_deploy("FixedVrfProvider", array![cl_seed()]);
+    start_cheat_caller_address(colossus, OWNER());
+    let admin = paved::systems::colossus::IColossusAdminDispatcher { contract_address: colossus };
+    admin.set_vrf_provider(vrf);
+    admin.set_account(account);
+    stop_cheat_caller_address(colossus);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(colossus, true);
+    stop_cheat_caller_address(account);
+    (colossus, account)
+}
+
+fn cl_open(colossus: ContractAddress) -> u128 {
+    start_cheat_transaction_hash_global('CL_OPEN');
+    let before = get_available_gas();
+    cl_of(colossus).open(CL_WEEK);
+    let gas = before - get_available_gas();
+    start_cheat_transaction_hash_global('CL_AFTER');
+    gas
+}
+
+fn cl_place(
+    colossus: ContractAddress, who: ContractAddress, board: u32, card: u8, o: u8, x: u32, y: u32,
+) -> (u128, u32) {
+    start_cheat_caller_address(colossus, who);
+    let before = get_available_gas();
+    let stones = cl_of(colossus).place(board, card, o, x, y);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(colossus);
+    (gas, stones)
+}
+
+#[derive(Drop, Serde)]
+struct ColossusGasFixture {
+    attempts: Array<u64>,
+    checkpoints: Array<u64>,
+    claims: Array<u32>,
+    ends: Array<u32>,
+    starts: Array<u32>,
+    top: Array<u64>,
+    version: u32,
+    week: u32,
+}
+
+fn cl_fixture() -> ColossusGasFixture {
+    FileParser::<ColossusGasFixture>::parse_json(@FileTrait::new("fixtures/colossus.json")).unwrap()
+}
+
+fn cl_builder(index: u64) -> ContractAddress {
+    let felt: felt252 = (0x1000 + index).into();
+    felt.try_into().unwrap()
+}
+
+/// The words of a checkpoint of the fixture (`paved::tests::colossus`, `load_checkpoint`).
+const CL_CHECKPOINT_WORDS: u32 = 4 + 171 + 30 * 4 + 10 * 3;
+
+fn cl_store(colossus: ContractAddress, name: felt252, keys: Array<felt252>, value: felt252) {
+    store_felts(colossus, map_entry_address(name, keys.span()), array![value].span());
+}
+
+/// The fixture's state at its last checkpoint before word `until`, written in storage for board
+/// `board` (the site, that board's cells and counters, the builders, the top ten); then the
+/// board's tiles laid from the checkpoint, laid again, and the attempt at `until`: its gas, its
+/// stones checked against the fixture's.
+fn cl_replay(
+    colossus: ContractAddress, fixture: @ColossusGasFixture, board: u32, until: u32,
+) -> u128 {
+    let attempts = fixture.attempts.span();
+    let checkpoints = fixture.checkpoints.span();
+    let mut c: u32 = 0;
+    while c
+        + CL_CHECKPOINT_WORDS < checkpoints.len()
+            && *checkpoints.at(c + CL_CHECKPOINT_WORDS) <= until.into() {
+        c += CL_CHECKPOINT_WORDS;
+    }
+    let checkpoint = checkpoints.slice(c, CL_CHECKPOINT_WORDS);
+    let word = |at: u32| -> u64 {
+        *checkpoint.at(at)
+    };
+    // [Setup] The site and the board
+    let site = ColossusSite {
+        opened: true,
+        rings: 1,
+        stones: word(1).try_into().unwrap(),
+        builders: word(2).try_into().unwrap(),
+        tiers: word(3).try_into().unwrap(),
+        raised: 13,
+    };
+    cl_store(
+        colossus, selector!("col_sites"), array![CL_WEEK.into()], ColossusSitePacking::pack(site),
+    );
+    let size: u32 = if board == 0 {
+        16
+    } else {
+        8
+    };
+    let first: u32 = if board == 0 {
+        0
+    } else {
+        256 + (board - 1) * 64
+    };
+    // [Setup] The board's cells, six a word in the checkpoint
+    let mut cells: Array<u8> = array![];
+    let mut w = first / 6;
+    while w * 6 < first + size * size {
+        let mut packed = word(4 + w);
+        let mut j: u32 = 0;
+        while j < 6 {
+            cells.append((packed % 0x100).try_into().unwrap());
+            packed = packed / 0x100;
+            j += 1;
+        }
+        w += 1;
+    }
+    let skip = first % 6;
+    let mut grid = GridTrait::new(size);
+    let mut holes: u16 = 0;
+    let mut stones: u16 = 0;
+    let mut cell: u32 = 0;
+    while cell < size * size {
+        let code = *cells.at(skip + cell);
+        grid.set(cell, code);
+        if code == 0 {
+            holes += 1;
+        }
+        if code & 0x80 != 0 {
+            stones += 1;
+        }
+        cell += 1;
+    }
+    let mut i: u32 = 0;
+    for felt in grid.felts() {
+        cl_store(
+            colossus, selector!("col_cells"), array![CL_WEEK.into(), board.into(), i.into()], felt,
+        );
+        i += 1;
+    }
+    let state = ColossusBoardState { raised: true, holes, stones };
+    cl_store(
+        colossus,
+        selector!("col_boards"),
+        array![CL_WEEK.into(), board.into()],
+        ColossusBoardPacking::pack(state),
+    );
+    // [Setup] The top ten and the builders
+    let top = 4 + 171 + 30 * 4;
+    let mut in_top: Array<u64> = array![];
+    let mut place: u32 = 0;
+    while place < 10 {
+        let who = word(top + 3 * place);
+        if who != 255 {
+            in_top.append(who);
+            let keys = array![CL_WEEK.into(), place.into()];
+            cl_store(colossus, selector!("col_top_players"), keys.clone(), cl_builder(who).into());
+            let score = score_word(
+                word(top + 3 * place + 1).try_into().unwrap(),
+                cl_start() + word(top + 3 * place + 2),
+            );
+            cl_store(colossus, selector!("col_top_scores"), keys, score);
+        }
+        place += 1;
+    }
+    let mut b: u64 = 0;
+    while b < 30 {
+        let at = 4 + 171 + 4 * b.try_into().unwrap();
+        let stones: u32 = word(at + 2).try_into().unwrap();
+        let tiles: u16 = word(at + 1).try_into().unwrap();
+        let mut listed = false;
+        for who in in_top.span() {
+            if *who == b {
+                listed = true;
+            }
+        }
+        let state = ColossusBuilderState {
+            used: word(at).try_into().unwrap(),
+            tiles,
+            stones,
+            at: if tiles == 0 {
+                0
+            } else {
+                cl_start() + word(at + 3)
+            },
+            claimed: 0,
+            top_claimed: false,
+            in_top: listed,
+        };
+        cl_store(
+            colossus,
+            selector!("col_builders"),
+            array![cl_builder(b).into(), CL_WEEK.into()],
+            ColossusBuilderPacking::pack(state),
+        );
+        b += 1;
+    }
+    // [Effect] The board's tiles from the checkpoint, then the attempt measured
+    let mut i: u32 = word(0).try_into().unwrap();
+    let mut gas = 0;
+    while i <= until {
+        let k: u32 = (*attempts.at(i + 10)).try_into().unwrap();
+        let on: u32 = (*attempts.at(i + 3)).try_into().unwrap();
+        if on == board && *attempts.at(i + 7) == 0 {
+            start_cheat_block_timestamp_global(cl_start() + *attempts.at(i));
+            let (spent, stones) = cl_place(
+                colossus,
+                cl_builder(*attempts.at(i + 1)),
+                board,
+                (*attempts.at(i + 2)).try_into().unwrap(),
+                (*attempts.at(i + 4)).try_into().unwrap(),
+                (*attempts.at(i + 5)).try_into().unwrap(),
+                (*attempts.at(i + 6)).try_into().unwrap(),
+            );
+            assert(stones.into() == *attempts.at(i + 8), 'Gas: the fixture\'s stones');
+            gas = spent;
+        }
+        i += 11 + k;
+    }
+    gas
+}
+
+/// The word index of the fixture's attempt on a district chosen by `pick`: 0 the first tile laid
+/// that sets no stone and seals nothing, 1 the tile setting the most stones, 2 the first that
+/// seals.
+fn cl_find(fixture: @ColossusGasFixture, pick: u8) -> (u32, u32) {
+    let attempts = fixture.attempts.span();
+    let mut i: u32 = 0;
+    let mut best: u64 = 0;
+    let mut found: (u32, u32) = (0, 0);
+    while i < attempts.len() {
+        let k = *attempts.at(i + 10);
+        let board: u32 = (*attempts.at(i + 3)).try_into().unwrap();
+        let laid = *attempts.at(i + 7) == 0 && board != 0;
+        let stones = *attempts.at(i + 8);
+        if laid && pick == 0 && stones == 0 && k == 0 {
+            return (board, i);
+        }
+        if laid && pick == 1 && stones > best {
+            best = stones;
+            found = (board, i);
+        }
+        if laid && pick == 2 && k != 0 {
+            return (board, i);
+        }
+        i += 11 + k.try_into().unwrap();
+    }
+    found
+}
+
+/// cl1. The week's open: the VRF word, the size from the last builders.
+#[test]
+fn test_gas_cl1_colossus_open() {
+    let (colossus, _) = cl_world();
+    report("cl1_colossus_open", cl_open(colossus), CEILING_CL_OPEN);
+}
+
+/// cl2. A district's raise: 64 cells drawn, 36 holes, the closed structures walked.
+#[test]
+fn test_gas_cl2_colossus_raise_district() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let before = get_available_gas();
+    cl_of(colossus).raise(CL_WEEK, 1);
+    let gas = before - get_available_gas();
+    report("cl2_colossus_raise_district", gas, CEILING_CL_RAISE);
+}
+
+/// cl3. The heart's raise: 256 cells drawn, 144 holes.
+#[test]
+fn test_gas_cl3_colossus_raise_heart() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let before = get_available_gas();
+    cl_of(colossus).raise(CL_WEEK, 0);
+    let gas = before - get_available_gas();
+    report("cl3_colossus_raise_heart", gas, CEILING_CL_RAISE_HEART);
+}
+
+/// cl4. The fixture's first tile that closes nothing and seals nothing.
+#[test]
+fn test_gas_cl4_colossus_place() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let fixture = cl_fixture();
+    let (board, at) = cl_find(@fixture, 0);
+    report("cl4_colossus_place", cl_replay(colossus, @fixture, board, at), CEILING_CL_PLACE);
+}
+
+/// cl5. The fixture's tile setting the most stones on a district, its board replayed to it.
+#[test]
+fn test_gas_cl5_colossus_place_stones() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let fixture = cl_fixture();
+    let (board, at) = cl_find(@fixture, 1);
+    let gas = cl_replay(colossus, @fixture, board, at);
+    report("cl5_colossus_place_stones", gas, CEILING_CL_PLACE_STONES);
+}
+
+/// cl6. The fixture's tile that seals, its board replayed to it.
+#[test]
+fn test_gas_cl6_colossus_place_seal() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let fixture = cl_fixture();
+    let (board, at) = cl_find(@fixture, 2);
+    assert(at != 0, 'Gas: a seal in the fixture');
+    let gas = cl_replay(colossus, @fixture, board, at);
+    report("cl6_colossus_place_seal", gas, CEILING_CL_PLACE_SEAL);
+}
+
+/// cl7. The worst closing: the heart filled with `WFFFFFFFF` (a forest on every edge, one forest
+/// over every tile), its centre hole laid last by a forest tile: 255 tiles walked and set as
+/// stones, nine wonders checked. A state written to the bound (the holes' counter left at 2, so
+/// the move walks instead of taking the full board's path).
+#[test]
+fn test_gas_cl7_colossus_place_forest() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    cl_of(colossus).raise(CL_WEEK, 0);
+    let site = ColossusSite {
+        opened: true, rings: 1, stones: 512, builders: 0, tiers: 0x3, raised: 13,
+    };
+    store_felts(
+        colossus,
+        map_entry_address(selector!("col_sites"), array![CL_WEEK.into()].span()),
+        array![ColossusSitePacking::pack(site)].span(),
+    );
+    let mut grid = GridTrait::new(16);
+    let mut cell: u32 = 0;
+    while cell < 256 {
+        if cell != 8 * 16 + 8 {
+            grid.set(cell, code_of(18, 1));
+        }
+        cell += 1;
+    }
+    let felts = grid.felts();
+    let mut i: u32 = 0;
+    for felt in felts {
+        store_felts(
+            colossus,
+            map_entry_address(selector!("col_cells"), array![CL_WEEK.into(), 0, i.into()].span()),
+            array![felt].span(),
+        );
+        i += 1;
+    }
+    let state = ColossusBoardState { raised: true, holes: 2, stones: 0 };
+    store_felts(
+        colossus,
+        map_entry_address(selector!("col_boards"), array![CL_WEEK.into(), 0].span()),
+        array![ColossusBoardPacking::pack(state)].span(),
+    );
+    // [Setup] A builder whose first card is `WFFFFFFFF`
+    let mut player: felt252 = 1;
+    while hand_plan(cl_seed(), player, 0) != 18 {
+        player += 1;
+    }
+    let (gas, stones) = cl_place(colossus, player.try_into().unwrap(), 0, 0, 1, 8, 8);
+    assert(stones == 256, 'Gas: the whole forest');
+    report("cl7_colossus_place_forest", gas, CEILING_CL_PLACE_FOREST);
+}
+
+/// cl8. A claim after the week: four tiers (and its place, in the top ten), one call to `Account`.
+#[test]
+fn test_gas_cl8_colossus_claim() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let fixture = cl_fixture();
+    let (board, at) = cl_find(@fixture, 1);
+    cl_replay(colossus, @fixture, board, at);
+    let who = cl_builder(*fixture.attempts.at(at + 1));
+    let site = cl_of(colossus).site(CL_WEEK);
+    store_felts(
+        colossus,
+        map_entry_address(selector!("col_sites"), array![CL_WEEK.into()].span()),
+        array![ColossusSitePacking::pack(ColossusSite { tiers: 0xf, ..site })].span(),
+    );
+    start_cheat_block_timestamp_global(cl_start() + paved::schedule::clock::WEEK_S.into() + 100);
+    start_cheat_caller_address(colossus, who);
+    let before = get_available_gas();
+    let cobbles = cl_of(colossus).claim(array![CL_WEEK]);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(colossus);
+    assert(cobbles >= 75, 'Gas: the four tiers');
+    report("cl8_colossus_claim", gas, CEILING_CL_CLAIM);
+}
+
+/// cl9. A seal search's round at the middle of a district's start: every hole within 3 steps.
+#[test]
+fn test_gas_cl9_colossus_dead_district() {
+    let mut grid = draw_board(cl_seed(), 1, 8, 36, 0);
+    let before = get_available_gas();
+    let dead = grid.dead_near(array![3 * 8 + 3].span());
+    let gas = before - get_available_gas();
+    assert(dead.len() == 0, 'Gas: no dead hole at start');
+    report("cl9_colossus_dead_district", gas, CEILING_CL_DEAD_DISTRICT);
+}
+
+/// cl10. The same at the middle of the heart's start.
+#[test]
+fn test_gas_cl10_colossus_dead_heart() {
+    let mut grid = draw_board(cl_seed(), 0, 16, 144, 0);
+    let before = get_available_gas();
+    let dead = grid.dead_near(array![8 * 16 + 8].span());
+    let gas = before - get_available_gas();
+    assert(dead.len() == 0, 'Gas: no dead hole at start');
+    report("cl10_colossus_dead_heart", gas, CEILING_CL_DEAD_HEART);
+}

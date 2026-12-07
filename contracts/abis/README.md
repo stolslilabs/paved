@@ -53,6 +53,12 @@ calendar's `schedule`, `clock_at`, `set_schedule`; `DayBagDrawn`, `MasterpieceOp
 `Voyage.json` gains the event `DayBagDrawn` of their shared `RationComponent`; no deployment and no client reads it yet
 (#1200, D1).
 
+Since #1199 (Contracts v2 C7) `Colossus.json` is the weekly Colossus (`open(period)`, `raise`, `place`, `claim(periods)`; the
+views `site`, `seed`, `board`, `cells`, `builder`, `top`, `hand`, `draw_salt`; the wiring `set_vrf_provider`, `set_account`; the
+calendar's `schedule`, `clock_at`, `set_schedule`; `ColossusOpened`, `BoardRaised`, `TilePlaced`, `TierReached`,
+`ColossusCompleted`, `ColossusClaimed`), a class of its own with no `Engine` call (`docs/architecture/colossus.md`, "On chain");
+no deployment and no client reads it yet (#1200, D1).
+
 Since #1194 (Contracts v2 C2) `Tournament.json` is the weekly Tournament (`register`, `draw`, `claim`; the views `entrant`,
 `place_of`, `count`, `word`, `group_draw`, `duel`, `draw_salt`; `IOrganiser`'s `enter` and `record` for `Trial`; the wiring
 `set_trial`, `set_matchmaker`, `set_account`, `set_vrf_provider`; the calendar's `schedule`, `clock_at`, `set_schedule`;
