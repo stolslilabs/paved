@@ -18,6 +18,7 @@ pub mod keys;
 pub mod names;
 pub mod player_name;
 pub mod players;
+pub mod puzzle;
 pub mod queries;
 pub mod quests;
 pub mod ranking;
