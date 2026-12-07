@@ -375,6 +375,40 @@ export type RankingPlaceAnswer = { player_id: string, entry: RankingEntry | null
 export type RankingAmongAnswer = { entries: Array<RankingEntry>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A structure type that scores, as the profile's Stats name it (`Scored`'s category: 3, 2, 1, 5).
+ */
+export type StructureCategory = "City" | "Road" | "Forest" | "Wonder";
+
+/**
+ * A structure type's figures over a span (#1228, Rust indexer only): the points its closings scored, the best
+ * closing's points, the structures closed.
+ */
+export type StructureRecord = { category: StructureCategory, points: number, best: number, closed: number, };
+
+/**
+ * A player's figures over all time: the same three in all, then per structure type (City, Road, Forest, Wonder).
+ */
+export type RecordSpan = { points: number, best: number, closed: number, structures: Array<StructureRecord>, };
+
+/**
+ * A player's figures over a season of the Matchmaker's clock (0: before season 1, or no clock).
+ */
+export type SeasonRecord = { season: number, points: number, best: number, closed: number, structures: Array<StructureRecord>, };
+
+/**
+ * A season of the Hall of Fame: the crowns `Matchmaker.league` gave at its last second (the season under way's so
+ * far) and their league (0 Unranked to 22 Grand Master).
+ */
+export type SeasonStanding = { season: number, league: number, crowns: number, };
+
+/**
+ * `GET /v1/players/{id}/records` (#1228, Rust indexer only): the profile's Stats from the structures the player's
+ * Challenge games closed (`season` the one under way; `seasons` those with a closing, in order) and its Hall of Fame
+ * (each season from 1 since the player's first count).
+ */
+export type PlayerRecordsAnswer = { player_id: string, season: number, seasons: Array<SeasonRecord>, all_time: RecordSpan, hall_of_fame: Array<SeasonStanding>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * A guild as the search, the suggestions and the ranking list it (#1230, part 2): its settings in force, its member
  * count, `score` the sum of its members' crowns at the served time, `active` its Guild events of the last week.
  */

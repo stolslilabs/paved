@@ -1,6 +1,6 @@
 //! The indexer (docs/architecture/services.md, section 2): its store (`store`, #1225), its follow loop (`follow`, #1225)
-//! and its read API (`api`, `players` and `routes`, #1226; the ranking, `ranking`, #1228), with the guilds and the key
-//! history (`guilds`, `keys`, #1230). `service` runs them together: the binary's `indexer` role.
+//! and its read API (`api`, `players` and `routes`, #1226; the ranking and the records, `ranking`, `records`, #1228), with
+//! the guilds and the key history (`guilds`, `keys`, #1230). `service` runs them together: the binary's `indexer` role.
 
 pub mod api;
 mod apply;
@@ -23,6 +23,7 @@ pub mod queries;
 pub mod quests;
 pub mod ranking;
 pub mod ratelimit;
+pub mod records;
 pub mod routes;
 pub mod seasons;
 pub mod service;
