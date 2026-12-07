@@ -823,7 +823,8 @@ export type InvitationPost = { invitation: Invitation, signature: Signature, };
 export type InvitationRow = { guild: number, inviter: PublicProfile, invitee: PublicProfile, sent_at: number, expires_at: number, invitation: Invitation, signature: Signature, };
 
 /**
- * `GET /v1/guilds/{id}/description`, and `PUT` its `text` (the ranks with the settings' right).
+ * `GET /v1/guilds/{id}/description`; `PUT` writes it with an `AnnouncementPost` (the ranks with the settings'
+ * right).
  */
 export type GuildDescription = { text: string, edited_at: number | null, };
 
@@ -839,10 +840,14 @@ export type Announcement = { id: number, author: string, author_name: string | n
 export type Announcements = { announcements: Array<Announcement>, unread: number, };
 
 /**
- * `POST /v1/guilds/{id}/announcements`, answered with the `Announcement`, and `PUT .../{n}` an edit by its author;
- * `POST .../{n}/delete` removes one.
+ * A guild text signed by its author (`social.md` 6.3): `POST /v1/guilds/{id}/announcements`, answered with the
+ * `Announcement`, `PUT .../{n}` an edit by its author or the Leader, `POST .../{n}/delete` a deletion (`text` ""),
+ * and `PUT /v1/guilds/{id}/description`. `message` is a `WorldMessage` whose `conversation` is
+ * `guild:<id>:announcements` (`guild:<id>:description` for the description), `sender` the author, `text_hash`
+ * the `string_hash` of `text`, `reply_to` the announcement's id for an edit or a deletion (0 otherwise), `at`
+ * within 5 minutes of the service's clock, and `counter` rising for each author and guild.
  */
-export type AnnouncementPost = { text: string, };
+export type AnnouncementPost = { text: string, message: WorldMessage, signature: Signature, };
 
 /**
  * `GET /v1/me/guild`: `me`'s guild state on the service's side: the pending request, the open invitations newest

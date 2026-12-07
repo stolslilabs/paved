@@ -4,7 +4,7 @@
 
 use super::indexer::GuildAnswer;
 use super::players::PublicProfile;
-use crate::{Invitation, JoinRequest, Signature};
+use crate::{Invitation, JoinRequest, Signature, WorldMessage};
 
 wire! {
     /// `POST /v1/guilds/{id}/requests`: the player's signed request and its message; one pending at a time,
@@ -36,7 +36,8 @@ wire! {
         pub signature: Signature,
     }
 
-    /// `GET /v1/guilds/{id}/description`, and `PUT` its `text` (the ranks with the settings' right).
+    /// `GET /v1/guilds/{id}/description`; `PUT` writes it with an `AnnouncementPost` (the ranks with the settings'
+    /// right).
     pub struct GuildDescription { pub text: String, pub edited_at: Option<u64> }
 
     /// An announcement, plain text, pinned at the top of the guild's page; `author_name` as when posted.
@@ -53,9 +54,13 @@ wire! {
     /// `POST /v1/guilds/{id}/announcements/read`.
     pub struct Announcements { pub announcements: Vec<Announcement>, pub unread: u64 }
 
-    /// `POST /v1/guilds/{id}/announcements`, answered with the `Announcement`, and `PUT .../{n}` an edit by its author;
-    /// `POST .../{n}/delete` removes one.
-    pub struct AnnouncementPost { pub text: String }
+    /// A guild text signed by its author (`social.md` 6.3): `POST /v1/guilds/{id}/announcements`, answered with the
+    /// `Announcement`, `PUT .../{n}` an edit by its author or the Leader, `POST .../{n}/delete` a deletion (`text` ""),
+    /// and `PUT /v1/guilds/{id}/description`. `message` is a `WorldMessage` whose `conversation` is
+    /// `guild:<id>:announcements` (`guild:<id>:description` for the description), `sender` the author, `text_hash`
+    /// the `string_hash` of `text`, `reply_to` the announcement's id for an edit or a deletion (0 otherwise), `at`
+    /// within 5 minutes of the service's clock, and `counter` rising for each author and guild.
+    pub struct AnnouncementPost { pub text: String, pub message: WorldMessage, pub signature: Signature }
 
     /// `GET /v1/me/guild`: `me`'s guild state on the service's side: the pending request, the open invitations newest
     /// first, the unread announcements, and the Guild tab's badge (for the ranks that answer, the requests too).
