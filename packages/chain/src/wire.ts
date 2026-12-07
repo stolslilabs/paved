@@ -513,11 +513,12 @@ export type PlayerPuzzlePrizesAnswer = { player_id: string, prizes: Array<Puzzle
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */
-export type ErrorCode = "empty" | "too-long" | "level-low" | "too-fast" | "per-minute" | "repeat" | "not-in-guild" | "not-yours" | "blocking" | "blocked" | "declined" | "not-author" | "rank-not-above" | "deleted" | "self" | "reported-already" | "reason" | "not-a-request" | "not-found" | "limit" | "unknown-player" | "in-guild" | "member-already" | "name-length" | "name-chars" | "name-taken" | "description-length" | "emblem" | "join-type" | "requirements" | "full" | "crowns-low" | "open" | "by-request" | "invite-only" | "request-pending" | "no-request" | "message-length" | "rank" | "kick-cooldown" | "reason-length" | "top-rank" | "bottom-rank" | "leader-must-transfer" | "announcement-empty" | "announcement-length" | "invited-already" | "invite-expired" | "create-too-soon" | "unauthenticated" | "chain-behind" | "chain-unavailable" | "invalid" | "rate-limited" | "no-key" | "epoch-taken" | "epoch-stale" | "internal" | "challenge-expired" | "challenge-unknown" | "wrong-origin" | "wrong-chain" | "bad-signature";
+export type ErrorCode = "empty" | "too-long" | "level-low" | "too-fast" | "per-minute" | "repeat" | "not-in-guild" | "not-yours" | "blocking" | "blocked" | "declined" | "not-author" | "rank-not-above" | "deleted" | "self" | "reported-already" | "reason" | "not-a-request" | "not-found" | "limit" | "unknown-player" | "in-guild" | "member-already" | "name-length" | "name-chars" | "name-taken" | "description-length" | "emblem" | "join-type" | "requirements" | "full" | "crowns-low" | "open" | "by-request" | "invite-only" | "request-pending" | "no-request" | "message-length" | "rank" | "kick-cooldown" | "reason-length" | "top-rank" | "bottom-rank" | "leader-must-transfer" | "announcement-empty" | "announcement-length" | "invited-already" | "invite-expired" | "create-too-soon" | "unauthenticated" | "chain-behind" | "chain-unavailable" | "invalid" | "rate-limited" | "no-key" | "epoch-taken" | "epoch-stale" | "internal" | "challenge-expired" | "challenge-unknown" | "wrong-origin" | "wrong-chain" | "bad-signature" | "banned" | "muted";
 
 /**
  * Every refusal of the social service (a 4xx or 5xx, and the socket's `error` frame): `code` is stable, `detail`
- * is for a human and never parsed; `retry_at` (seconds) when a rate limit lets the player try again.
+ * is for a human and never parsed; `retry_at` (seconds) when a rate limit lets the player try again, or when their ban
+ * or World mute ends.
  */
 export type SocialError = { code: ErrorCode, detail: string, retry_at?: number, };
 

@@ -27,6 +27,8 @@ use paved_social::{LoginSetup, Social, WorldSetup, accounts, levels};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
+pub mod admin;
+
 /// The indexer's port when `--port` is not given (as the TypeScript indexer's).
 pub const INDEXER_PORT: u16 = 8787;
 /// The social service's port when `--port` is not given.

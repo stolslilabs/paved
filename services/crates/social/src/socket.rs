@@ -26,6 +26,7 @@ use tokio::time::timeout;
 use crate::Social;
 use crate::events::{self, Kind, Stored};
 use crate::levels::LEVEL_KEPT_S;
+use crate::moderation::{MUTE, sanction};
 use crate::reads::{self, Seen};
 use crate::refusal::Refusal;
 use crate::rules::CHAT_WORLD_MIN_LEVEL;
@@ -216,14 +217,19 @@ impl Reader {
                     .and(Err("refused"));
             }
         };
-        self.write_refusal = match self.social.level(account).await {
-            Ok(level) => (level < u64::from(CHAT_WORLD_MIN_LEVEL)).then_some(ErrorCode::LevelLow),
-            Err(refusal) => Some(refusal.0.code),
-        };
         let me = hex(account);
         let owned = me.clone();
-        let sent = self.social.db(move |s| s.read(|db| Ok(world::sent(db, &owned)?))).await;
-        self.next_send_at = sent.map_or(0, |sent| world::next_send_at(&sent, now));
+        let sent = self
+            .social
+            .db(move |s| s.read(|db| Ok((world::sent(db, &owned)?, sanction(db, &owned, MUTE, now)?.flatten()))))
+            .await;
+        let muted = sent.as_ref().ok().and_then(|(_, muted)| *muted);
+        self.write_refusal = match self.social.level(account).await {
+            Ok(level) if level < u64::from(CHAT_WORLD_MIN_LEVEL) => Some(ErrorCode::LevelLow),
+            Ok(_) => muted.map(|_| ErrorCode::Muted),
+            Err(refusal) => Some(refusal.0.code),
+        };
+        self.next_send_at = sent.map_or(0, |(sent, _)| world::next_send_at(&sent, now).max(muted.unwrap_or(0)));
         (self.me, self.checked_at) = (me, now);
         Ok(())
     }

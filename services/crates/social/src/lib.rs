@@ -7,7 +7,8 @@
 //! deleting and reporting, the events a socket resumes from, the socket, and the read marks and the overview; the key
 //! directory (S4, #1234 part 1), the private conversations' messages (part 2), their requests and page (part 3),
 //! the guilds' epochs and conversations (part 4); the guilds' join requests and invitations (S5, #1235 part 1), their
-//! descriptions, announcements and the joined read of their page (part 2).
+//! descriptions, announcements and the joined read of their page (part 2); the reports' queue and the moderators'
+//! actions (S6, #1236 part 1).
 
 pub mod accounts;
 pub mod auth;
@@ -20,6 +21,7 @@ pub mod keys;
 pub mod levels;
 pub mod limits;
 pub mod login;
+pub mod moderation;
 pub mod presence;
 pub mod private;
 pub mod profiles;
@@ -87,17 +89,19 @@ impl Social {
     /// The service on the database file at `path`, migrated to this build's version, its logins checked against `login`, the World's
     /// levels and words from `world`.
     pub fn open(path: impl AsRef<Path>, login: LoginSetup, world: WorldSetup) -> store::Result<Social> {
-        Ok(Social::new(Store::open(path)?, login, world, system_now))
+        Social::new(Store::open(path)?, login, world, system_now)
     }
 
-    /// The service on `store`, its time read from `clock` (the tests').
+    /// The service on `store`, its time read from `clock` (the tests'); `world`'s words seed the database's list while
+    /// it has none (`moderation::seed_words`).
     pub fn new(
         store: Store,
         login: LoginSetup,
         world: WorldSetup,
         clock: impl Fn() -> u64 + Send + Sync + 'static,
-    ) -> Social {
-        Social {
+    ) -> store::Result<Social> {
+        moderation::seed_words(&store, &world.words)?;
+        Ok(Social {
             inner: Arc::new(Inner {
                 store,
                 limits: Limits::default(),
@@ -110,7 +114,7 @@ impl Social {
                 hub: socket::Hub::default(),
                 clock: Box::new(clock),
             }),
-        }
+        })
     }
 
     /// Now, in seconds.
@@ -121,6 +125,11 @@ impl Social {
     /// The rate limits' counts.
     pub fn limits(&self) -> &Limits {
         &self.inner.limits
+    }
+
+    /// The World's word list, as the moderators keep it.
+    pub async fn words(&self) -> Result<Vec<String>, Refusal> {
+        self.db(|store| store.read(|db| Ok(moderation::words(db)?))).await
     }
 
     /// Runs `f` on the store, off the async workers; a failure is answered `internal`.
@@ -217,8 +226,8 @@ async fn health() -> Response {
 }
 
 async fn config(State(social): State<Social>) -> Result<Response, Refusal> {
-    let body =
-        serde_json::to_string(&rules::config(social.inner.world.version())).map_err(|e| Refusal::internal(&e))?;
+    let version = moderation::version(&social.words().await?);
+    let body = serde_json::to_string(&rules::config(version)).map_err(|e| Refusal::internal(&e))?;
     Ok(json(StatusCode::OK, body))
 }
 

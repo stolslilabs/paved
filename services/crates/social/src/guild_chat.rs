@@ -367,7 +367,7 @@ impl Social {
                 })
             })
             .await??;
-        Ok(row(&id, stored, address, now, Box::new(envelope)))
+        Ok(row(&id, stored, address, now, Some(Box::new(envelope))))
     }
 
     /// A page of `guild`'s conversation for one of its members (`not-found` for another; `chain-unavailable` while the

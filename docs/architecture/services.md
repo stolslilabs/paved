@@ -246,6 +246,26 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   names, at most one each `chat_interval_s`; once the next is due it is still taken 60 seconds (#1234's open point 1),
   then refused `epoch-stale`. The envelopes are kept 90 days; the socket does not serve the guild's or the private
   conversations' events yet.
+- **Moderation** (S6, #1236 part 1, `social.md` 5.2, `messaging-encryption.md` 8). `POST /v1/reports` also takes a
+  guild's or a private conversation's message, from a reader of it (any other is `not-found`), with `revealed`: the
+  reported message and up to the 5 before it, each with its text and franking key. Every one must give the commitment
+  its sender signed (the stored envelope, whose signature the service checked when it took it), the reported one
+  included, none outside that window nor twice; one that does not refuses the whole report (`invalid`), so nothing forged
+  enters the queue. The queue keeps the revealed texts, never the keys, and nothing else of the conversation. A World
+  report reveals nothing: the service holds the original signed text. The rows of those conversations now say
+  `may_report` for another's message. The moderators' tools are a command line on the host, on the database file
+  (`paved-services admin --social-db <file> --moderator <name> ...`, never over the network), answering JSON lines:
+  `reports [--all]` and `report <id>` (a World message's original text, its signature and signed fields, its filtered
+  text and the 5 messages on each side; a sealed report's revealed messages only), `handle <id>`,
+  `delete <conversation> <id>` (served "Message deleted"; a reported World message keeps its original and signature for
+  review), `mute <address> --for <duration>` and `unmute` (the World refuses the account's messages, `muted`, with the
+  end as `retry_at`; its page says `write_refusal` `muted` and `next_send_at` the end), `ban <address> [--for <duration>]`
+  and `unban` (its sessions end, a login is refused `banned` with the end, none for a ban with no end), `words`,
+  `words add <word>` and `words remove <word>` (the World's list is the database's from migration 18: `--social-words`
+  seeds it once, while it holds no word and no moderator changed it), and `log`. Each action is appended to the
+  moderation log with its moderator in the same transaction; the database refuses to edit or delete a log entry. The
+  running service reads the changes from the file: a ban at the next request, a mute and the word list at the next
+  message; a deletion reaches open sockets when they resume from the World's events.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in

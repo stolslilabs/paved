@@ -447,7 +447,11 @@ fn the_follow_cap_and_rate_hold_under_50_concurrent_follows_and_a_restart() {
     let signature = serde_json::from_value(json!({ "r": "0x1", "s": "0x2" })).unwrap();
     let written = server.runtime.block_on(server.social.db(move |store| {
         let target = |n| Felt::from(5_000 + n);
-        (0..filled + 50).try_for_each(|n| store.create_session(&format!("t{n}"), target(n), Felt::ONE, 0, 1))?;
+        (0..filled + 50).try_for_each(|n| {
+            store
+                .create_session(&format!("t{n}"), target(n), Felt::ONE, 0, 1)
+                .map(drop)
+        })?;
         // A minute apart: the rate lets each through.
         let at = |n| START - 100_000 + n * 61;
         (0..filled)

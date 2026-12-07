@@ -43,7 +43,7 @@ pub(crate) fn not_found() -> Refusal {
 
 /// The other player of the private conversation `id` (`dm:<a>:<b>`, game-core's `privateConversation`: two distinct
 /// player keys, sorted) when `me` is one of its two; `not-found` otherwise.
-fn other_player(id: &str, me: Felt) -> Result<Felt, Refusal> {
+pub(crate) fn other_player(id: &str, me: Felt) -> Result<Felt, Refusal> {
     let mut keys = id.strip_prefix("dm:").ok_or_else(not_found)?.split(':');
     let key = |k: Option<&str>| k.and_then(|k| Felt::from_hex(k).ok().filter(|f| player_key(*f) == k));
     let (Some(a), Some(b), None) = (key(keys.next()), key(keys.next()), keys.next()) else {
@@ -177,23 +177,38 @@ pub(crate) fn rows(
     muted: bool,
 ) -> rusqlite::Result<Vec<ChatRow>> {
     let sql = if muted {
-        "SELECT id, author, at, envelope FROM envelopes WHERE conversation = ?1 AND id < ?2 AND at > ?3 AND \
+        "SELECT id, author, at, envelope, deleted_at IS NOT NULL FROM envelopes WHERE conversation = ?1 AND id < ?2 AND at > ?3 AND \
         (author = ?4 OR author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?4 \
         UNION ALL SELECT muted FROM mutes WHERE muter = ?4)) ORDER BY id DESC LIMIT ?5"
     } else {
-        "SELECT id, author, at, envelope FROM envelopes WHERE conversation = ?1 AND id < ?2 AND at > ?3 AND \
+        "SELECT id, author, at, envelope, deleted_at IS NOT NULL FROM envelopes WHERE conversation = ?1 AND id < ?2 AND at > ?3 AND \
         author NOT IN (SELECT blocked FROM blocks WHERE blocker = ?4) ORDER BY id DESC LIMIT ?5"
     };
     let mut query = db.prepare_cached(sql)?;
     let rows = query.query_map(params![id, before, since, me, limit], |r| {
-        let envelope = serde_json::from_str(&r.get::<_, String>(3)?)
-            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(3, Type::Text, e.into()))?;
-        Ok(row(id, r.get(0)?, r.get(1)?, time(r.get(2)?), envelope))
+        let (author, deleted): (String, bool) = (r.get(1)?, r.get(4)?);
+        // A message a moderator deleted is served with no body ("Message deleted"); a reader reports another's.
+        let envelope = match deleted {
+            true => None,
+            false => Some(
+                serde_json::from_str(&r.get::<_, String>(3)?)
+                    .map_err(|e| rusqlite::Error::FromSqlConversionFailure(3, Type::Text, e.into()))?,
+            ),
+        };
+        let mut row = row(id, r.get(0)?, author, time(r.get(2)?), envelope);
+        row.may_report = !deleted && row.author.address != me;
+        Ok(row)
     })?;
     rows.collect()
 }
 
-pub(crate) fn row(conversation: &str, id: i64, address: String, at: u64, envelope: Box<SealedEnvelope>) -> ChatRow {
+pub(crate) fn row(
+    conversation: &str,
+    id: i64,
+    address: String,
+    at: u64,
+    envelope: Option<Box<SealedEnvelope>>,
+) -> ChatRow {
     ChatRow {
         id: id.to_string(),
         conversation: conversation.into(),
@@ -206,8 +221,8 @@ pub(crate) fn row(conversation: &str, id: i64, address: String, at: u64, envelop
             guild_tag: None,
         },
         at,
-        body: Some(ChatBody::Sealed { envelope }),
-        // Deleting and reporting a sealed message are later parts (#1236).
+        body: envelope.map(|envelope| ChatBody::Sealed { envelope }),
+        // A sender's own deletion of a sealed message is a later part (#1236); the moderators' is `moderation`'s.
         may_delete: false,
         may_report: false,
     }
@@ -266,7 +281,7 @@ impl Social {
                 })
             })
             .await??;
-        Ok(row(&row_id, stored, address, now, Box::new(envelope)))
+        Ok(row(&row_id, stored, address, now, Some(Box::new(envelope))))
     }
 
     /// `player` accepts or declines the other's request in `id` (`answerRequestRefusal`).
