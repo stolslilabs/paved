@@ -1,0 +1,173 @@
+//! A guild's epochs (#1234 part 4a1; `messaging-encryption.md` 6 and 7). An epoch (`EpochRecord`) names the block of the
+//! membership it covers; the service takes epoch N+1 once, the first valid one (`epoch-taken` after), when its creator is
+//! a member at the indexer's head, its block is at or after the guild's last membership change (`epoch-stale`) and not
+//! past the head (`chain-behind`), and its wraps are exactly the members then (the chain's set: no membership change lies
+//! between its block and the head). Reading them is part 4a1b, the wraps' key versions against the directory and the
+//! requests for the next epoch part 4a2, the guild's conversation part 4b.
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use paved_protocol::epoch::{Wrap, check_record, guild_conversation};
+use paved_protocol::hpke::ENC_BYTES;
+use paved_protocol::wire::chat::EpochRecord;
+use paved_protocol::wire::social::ErrorCode;
+use paved_protocol::{Felt, TypedMessage};
+use rusqlite::params;
+
+use crate::levels::GuildFacts;
+use crate::refusal::Refusal;
+use crate::store::{hex, sql};
+use crate::world::SKEW_S;
+use crate::{Player, Social};
+
+/// The guild of the conversation `guild:<id>` (an id from 1, as the indexer takes it, written without a leading zero).
+pub fn guild_of(id: &str) -> Option<u64> {
+    let guild = id.strip_prefix("guild:")?.parse::<u64>().ok();
+    let guild = guild.filter(|g| (1..=u64::from(u32::MAX)).contains(g))?;
+    (guild_conversation(guild.into()) == id).then_some(guild)
+}
+
+fn invalid(detail: &str) -> Refusal {
+    Refusal::new(ErrorCode::Invalid, detail)
+}
+
+/// A number from 1, as SQLite's integer.
+fn from_one(n: u128) -> Option<i64> {
+    i64::try_from(n).ok().filter(|n| *n >= 1)
+}
+
+fn stale(detail: &str) -> Refusal {
+    Refusal::new(ErrorCode::EpochStale, detail)
+}
+
+fn sql_guild(guild: u64) -> i64 {
+    i64::try_from(guild).unwrap_or(i64::MAX)
+}
+
+/// The record's wraps as `protocol` checks them; a member kept as the database keeps an address.
+fn wraps(record: &mut EpochRecord) -> Result<Vec<Wrap>, Refusal> {
+    let bad = || invalid("a wrap: a member's address, a key version, 32 bytes of enc and a ciphertext, in base64");
+    let mut out = Vec::with_capacity(record.wraps.len());
+    for w in &mut record.wraps {
+        let member = Some(&w.member)
+            .filter(|m| m.starts_with("0x"))
+            .and_then(|m| Felt::from_hex(m).ok());
+        let enc = STANDARD
+            .decode(&w.enc)
+            .ok()
+            .and_then(|b| <[u8; ENC_BYTES]>::try_from(b).ok());
+        let ciphertext = STANDARD.decode(&w.ciphertext).ok();
+        let (Some(member), Ok(version), Some(enc), Some(ciphertext)) =
+            (member, u64::try_from(w.key_version), enc, ciphertext)
+        else {
+            return Err(bad());
+        };
+        w.member = hex(member);
+        out.push(Wrap {
+            member,
+            version,
+            enc,
+            ciphertext,
+        });
+    }
+    Ok(out)
+}
+
+impl Social {
+    /// The guild's members and last membership change at the indexer's head; `not-found` for no live guild.
+    async fn guild(&self, guild: u64) -> Result<GuildFacts, Refusal> {
+        match self.inner.world.levels.guild(guild).await {
+            Ok(Some(facts)) => Ok(facts),
+            Ok(None) => Err(Refusal::new(ErrorCode::NotFound, "no such guild")),
+            Err(e) => {
+                tracing::warn!(error = %e, "a guild could not be read from the indexer");
+                Err(Refusal::new(
+                    ErrorCode::ChainUnavailable,
+                    "the chain cannot be read: try again later",
+                ))
+            }
+        }
+    }
+
+    /// The same, for one of its members at the head: `not-in-guild` otherwise.
+    async fn member_of(&self, player: &Player, guild: u64) -> Result<GuildFacts, Refusal> {
+        let facts = self.guild(guild).await?;
+        match facts.members.binary_search(&player.account) {
+            Ok(_) => Ok(facts),
+            Err(_) => Err(Refusal::new(ErrorCode::NotInGuild, "not a member of this guild")),
+        }
+    }
+
+    /// Takes `player`'s epoch of `guild`, or refuses it.
+    pub async fn publish_epoch(&self, player: Player, guild: u64, mut record: EpochRecord) -> Result<(), Refusal> {
+        let now = self.now();
+        let wraps = wraps(&mut record)?;
+        let epoch = &record.epoch;
+        if epoch.guild != u128::from(guild) || epoch.creator != player.account {
+            return Err(invalid("an epoch of this guild signed by the session's account"));
+        }
+        if epoch.at.abs_diff(now) > SKEW_S {
+            return Err(invalid("the epoch's time is not within 5 minutes of the service's"));
+        }
+        check_record(epoch, &wraps).map_err(|_| invalid("one wrap per member, in their order, as signed"))?;
+        let (Some(number), Ok(block)) = (from_one(epoch.number), u64::try_from(epoch.block)) else {
+            return Err(invalid("a number from 1 and a block"));
+        };
+        let hash = epoch.message_hash(self.inner.login.chain_id, player.account);
+        self.signed_by(&player, hash, record.signature).await?;
+        let facts = self.member_of(&player, guild).await?;
+        if block > facts.head {
+            return Err(Refusal::new(
+                ErrorCode::ChainBehind,
+                "the indexer has not reached the epoch's block",
+            ));
+        }
+        if block < facts.changed.0 {
+            return Err(stale("the epoch's block is before the guild's last membership change"));
+        }
+        if !wraps.iter().map(|w| w.member).eq(facts.members.iter().copied()) {
+            return Err(invalid("the epoch's members are not the guild's at its block"));
+        }
+        let json = serde_json::to_string(&record).map_err(|e| Refusal::internal(&e))?;
+        self.db(move |store| {
+            store.write(|db| {
+                let tx = db.transaction()?;
+                let last = "SELECT coalesce(max(number), 0) FROM epochs WHERE guild = ?1";
+                let last: i64 = tx.query_row(last, [sql_guild(guild)], |r| r.get(0))?;
+                if number <= last {
+                    return Ok(Err(Refusal::new(ErrorCode::EpochTaken, "another epoch came first")));
+                }
+                if number > last + 1 {
+                    return Ok(Err(invalid("an epoch's number is the latest's plus one")));
+                }
+                tx.execute(
+                    "INSERT INTO epochs (guild, number, record, accepted_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![sql_guild(guild), number, json, sql(now)],
+                )?;
+                tx.commit()?;
+                Ok(Ok(()))
+            })
+        })
+        .await?
+    }
+}
+
+/// A guild's id in a path.
+fn guild_path(text: &str) -> Result<u64, Refusal> {
+    guild_of(&format!("guild:{text}")).ok_or_else(|| Refusal::new(ErrorCode::NotFound, "no such guild"))
+}
+
+/// `POST /v1/guilds/{id}/epochs`: an `EpochRecord`.
+pub async fn publish(
+    State(social): State<Social>,
+    player: Player,
+    Path(id): Path<String>,
+    body: String,
+) -> Result<StatusCode, Refusal> {
+    let guild = guild_path(&id)?;
+    let record: EpochRecord = serde_json::from_str(&body).map_err(|_| invalid("not an epoch"))?;
+    social.publish_epoch(player, guild, record).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
