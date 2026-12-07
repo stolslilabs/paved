@@ -279,6 +279,7 @@ more reason to keep every text off chain.
 - The actions: delete a message; mute a player in the World for a time; ban an address from the service (it can still play,
   but not write in the service). Each action is logged with its moderator.
 - The tools: a small admin page behind the owner's login (phase C of `accounts.md`), or a command line on the host first.
+  As built (#1236 part 1): the command line, `paved-services admin` (`services.md`, section 7, "Moderation").
 - **The word filter, in the World**, runs in the service, which is the one that counts: listed words are replaced with
   "•••" when the message is written, so every reader gets the same text. The service stores both: the **original signed
   text with its signature**, which only moderators read (it is the preimage the signature covers, section 5.4), and the

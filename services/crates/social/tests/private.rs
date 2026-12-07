@@ -170,9 +170,11 @@ fn two_clients_talk_in_private_a_strangers_message_waits_as_a_request_and_no_tex
     let first = seal(&mut alice, &bob, (&ka, &kb), "hello bob", START);
     let (status, body) = send(&server, &alice, first.clone());
     assert_eq!(status, 200, "{body}");
-    let row: ChatRow = serde_json::from_str(&body).unwrap();
+    let mut row: ChatRow = serde_json::from_str(&body).unwrap();
+    assert!(!row.may_report, "one's own");
 
     let theirs = page(&server, &bob, &alice);
+    row.may_report = true;
     assert_eq!(
         (theirs.standing, theirs.awaits_reply),
         (Some(PrivateStanding::Request), false)
@@ -334,7 +336,10 @@ fn a_request_pages_back_lapses_after_a_year_and_once_accepted_is_open() {
         let message = seal(&mut alice, &bob, (&ka, &kb), &format!("m{i}"), START + 2 * i);
         let (status, body) = send(&server, &alice, message);
         assert_eq!(status, 200, "{body}");
-        sent.push(serde_json::from_str::<ChatRow>(&body).unwrap());
+        let mut row = serde_json::from_str::<ChatRow>(&body).unwrap();
+        // Bob may report Alice's messages.
+        row.may_report = true;
+        sent.push(row);
     }
 
     // Bob reads the request 50 at a time, oldest first, back to the first message.
