@@ -8,50 +8,18 @@
 mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use common::{START, Server, TempFile, Writer, chain_id, refused};
+use common::{START, Server, TempFile, Writer, binding, chain_id, publish, refused};
 use paved_protocol::e2e::{self, Header, KeyPair, Scope, Sealed};
 use paved_protocol::franking::sealed_hash;
 use paved_protocol::wire::chat::{
     ChatBody, ChatRow, ConversationPage, KeyBinding, KeyBindings, PrivateStanding, SealedEnvelope, SealedPost,
 };
 use paved_protocol::wire::social::ErrorCode;
-use paved_protocol::{Felt, Message, MessagingKey, TypedMessage, U256};
-
-fn now(server: &Server) -> u64 {
-    server.clock.load(Ordering::SeqCst)
-}
-
-fn binding(writer: &Writer, key: &KeyPair, time: u64) -> String {
-    let binding = MessagingKey {
-        account: writer.account,
-        public_key: U256::from_be_bytes(&key.public().bytes),
-        key_version: key.public().version.into(),
-        time,
-    };
-    let signature = writer.sign(binding.message_hash(chain_id(), writer.account));
-    let accepted_at = None;
-    serde_json::to_string(&KeyBinding {
-        binding,
-        signature,
-        accepted_at,
-    })
-    .unwrap()
-}
-
-fn publish(server: &Server, writer: &Writer, key: &KeyPair) -> u16 {
-    server
-        .send(
-            "POST",
-            "/v1/keys",
-            Some(&writer.token),
-            &binding(writer, key, now(server)),
-        )
-        .0
-}
+use paved_protocol::{Felt, Message, TypedMessage, U256};
 
 fn conversation(a: &Writer, b: &Writer) -> String {
     let [x, y] = [e2e::player_key(a.account), e2e::player_key(b.account)];

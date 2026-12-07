@@ -1,7 +1,9 @@
 //! `Voyage` (#1197, C5; `docs/architecture/expedition.md`, "On chain"): the week-long boards fed
 //! day by day, one per player and week, on the `Engine` class: the Expedition
 //! (`ExpeditionComponent`), its bags (`RationComponent`) and its calendar (`SchedulableComponent`,
-//! kind `KIND_EXPEDITION`). The Masterpiece (#1198, C6) joins the class.
+//! kind `KIND_EXPEDITION`). The Masterpiece (#1198, C6) has a class of its own on the same
+//! components (`systems/masterpiece.cairo`): both events in one class measured 77,957 CASM felts,
+//! above the 73,728 line.
 //!
 //! Ports: `Replay` and `Draw` local (the `Engine` class, the VRF provider); `PurseClaim` remote
 //! (`Account`, which must allow `Voyage` as a reporter: a tier's claim, one call).

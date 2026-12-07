@@ -60,8 +60,9 @@ engine itself is unchanged.
 
 The class of the week-long boards fed day by day (#1178's map): `Voyage` holds the Expedition (`ExpeditionComponent`), the
 bags (`RationComponent`) and the calendar (`SchedulableComponent`, kind `KIND_EXPEDITION`), on the `Engine` class; the
-Masterpiece (#1198) joins it. The pure rules are `contracts/src/expedition/` (the maps, the score, the tiers, the board's felt)
-and `contracts/src/ration/rules.cairo` (the bag, the daily draw). Its ports: `Replay` and `Draw` local; `PurseClaim` remote
+Masterpiece (#1198) has a class of its own on the same components (`masterpiece.md`, "On chain"). The pure rules are
+`contracts/src/expedition/` (the maps, the score, the tiers, the board's felt) and `contracts/src/ration/rules.cairo` (the
+bag, the daily draw). Its ports: `Replay` and `Draw` local; `PurseClaim` remote
 (`Account.credit_at_level`, `Voyage` a reporter of `Account`).
 
 ### The board

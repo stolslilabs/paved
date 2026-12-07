@@ -1144,12 +1144,44 @@
   },
   {
     "type": "event",
+    "name": "paved::components::ration::RationComponent::DayBagDrawn",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "bag",
+        "type": "core::felt252",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::components::ration::RationComponent::Event",
     "kind": "enum",
     "variants": [
       {
         "name": "BagDrawn",
         "type": "paved::components::ration::RationComponent::BagDrawn",
+        "kind": "nested"
+      },
+      {
+        "name": "DayBagDrawn",
+        "type": "paved::components::ration::RationComponent::DayBagDrawn",
         "kind": "nested"
       }
     ]

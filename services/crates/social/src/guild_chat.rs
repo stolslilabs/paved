@@ -1,9 +1,13 @@
-//! A guild's epochs (#1234 part 4a1; `messaging-encryption.md` 6 and 7). An epoch (`EpochRecord`) names the block of the
-//! membership it covers; the service takes epoch N+1 once, the first valid one (`epoch-taken` after), when its creator is
-//! a member at the indexer's head, its block is at or after the guild's last membership change (`epoch-stale`) and not
-//! past the head (`chain-behind`), and its wraps are exactly the members then (the chain's set: no membership change lies
-//! between its block and the head). Members read them in pages, or the latest alone. The wraps' key versions against the directory and the
-//! requests for the next epoch are part 4a2, the guild's conversation part 4b.
+//! A guild's epochs (#1234 parts 4a1 and 4a2; `messaging-encryption.md` 6 and 7). An epoch (`EpochRecord`) names the
+//! block of the membership it covers; the service takes epoch N+1 once, the first valid one (`epoch-taken` after), when
+//! its creator is a member at the indexer's head, its block is at or after the guild's last membership change
+//! (`epoch-stale`) and not past the head (`chain-behind`), its wraps are exactly the members then (the chain's set: no
+//! membership change lies between its block and the head) and each names the member's current key version in the
+//! directory. Members read them in pages, or the latest alone, and ask for the next (a change their client saw).
+//! The next epoch falls due (6.2) at the first of: a joining, a leave or a kick after the latest's block (the indexer's
+//! membership log), a binding taken of a member it wraps (a new key version, or the same key signed again by a rotated
+//! account key; marked on the epoch as the directory takes it) and a member's request; a guild with no epoch has its
+//! first due from its last change. The guild's conversation (part 4b) reads it.
 
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
@@ -15,13 +19,13 @@ use paved_protocol::hpke::ENC_BYTES;
 use paved_protocol::wire::chat::EpochRecord;
 use paved_protocol::wire::social::{ErrorCode, Page};
 use paved_protocol::{Felt, TypedMessage};
-use rusqlite::params;
 use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::levels::GuildFacts;
 use crate::refusal::Refusal;
 use crate::rules::CHAT_PAGE_SIZE;
-use crate::store::{hex, sql};
+use crate::store::{hex, sql, time};
 use crate::world::{SKEW_S, answer};
 use crate::{Player, Social};
 
@@ -80,6 +84,64 @@ fn wraps(record: &mut EpochRecord) -> Result<Vec<Wrap>, Refusal> {
         });
     }
     Ok(out)
+}
+
+/// When `guild`'s next epoch fell due, `None` while its latest is current: the earlier of its first membership change
+/// after the latest's block (`facts.changes`, oldest first) and the first trigger marked on it (`due_at`). A change seen
+/// is marked too, so its time stays when the indexer's log (its latest 100 changes) drops it; when the log may already
+/// have dropped the first (it does not reach the creation, and its oldest change is after the block) and nothing is
+/// marked yet, the earlier of the epoch's acceptance and that oldest change stands for it. A time marked never moves
+/// later: only a served change before it moves it.
+fn due(db: &mut Connection, guild: u64, facts: &GuildFacts) -> rusqlite::Result<Option<u64>> {
+    let tx = db.transaction()?;
+    let latest = "SELECT number, record, accepted_at, due_at FROM epochs WHERE guild = ?1 ORDER BY number DESC LIMIT 1";
+    let latest = tx
+        .prepare_cached(latest)?
+        .query_row([sql_guild(guild)], |r| {
+            let (number, record): (i64, String) = (r.get(0)?, r.get(1)?);
+            Ok((
+                number,
+                parse(&record)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, Option<i64>>(3)?,
+            ))
+        })
+        .optional()?;
+    let Some((number, record, accepted_at, due_at)) = latest else {
+        return Ok(Some(facts.changed.1));
+    };
+    let first = facts
+        .changes
+        .iter()
+        .position(|(block, _)| u128::from(*block) > record.epoch.block);
+    let changed = match first {
+        Some(i) => facts.changes.get(i).map(|c| match i {
+            0 if !facts.whole && due_at.is_none() => c.1.min(time(accepted_at)),
+            _ => c.1,
+        }),
+        None => None,
+    };
+    let Some(changed) = changed.filter(|at| due_at.is_none_or(|d| *at < time(d))) else {
+        return Ok(due_at.map(time));
+    };
+    tx.execute(
+        "UPDATE epochs SET due_at = ?3 WHERE guild = ?1 AND number = ?2",
+        params![sql_guild(guild), number, sql(changed)],
+    )?;
+    tx.commit()?;
+    Ok(Some(changed))
+}
+
+/// Marks the latest epoch of each guild that wraps `account` due from `now` (a binding of theirs taken), unless it is
+/// already: so a rotation in the epoch's own second is still seen, and the first trigger kept.
+pub(crate) fn binding_taken(db: &Connection, account: &str, now: u64) -> rusqlite::Result<()> {
+    db.prepare_cached(
+        "UPDATE epochs SET due_at = ?2 WHERE due_at IS NULL \
+         AND (guild, number) IN (SELECT guild, max(number) FROM epochs GROUP BY guild) \
+         AND EXISTS (SELECT 1 FROM json_each(record, '$.wraps') WHERE json_extract(value, '$.member') = ?1)",
+    )?
+    .execute(params![account, sql(now)])?;
+    Ok(())
 }
 
 impl Social {
@@ -149,6 +211,18 @@ impl Social {
                 if number > last + 1 {
                     return Ok(Err(invalid("an epoch's number is the latest's plus one")));
                 }
+                let mut current = tx.prepare_cached("SELECT max(version) FROM keys WHERE account = ?1")?;
+                for wrap in &wraps {
+                    let version: Option<i64> = current.query_row([hex(wrap.member)], |r| r.get(0))?;
+                    match version {
+                        None => return Ok(Err(Refusal::new(ErrorCode::NoKey, "a member has no messaging key"))),
+                        Some(v) if Ok(v) != i64::try_from(wrap.version) => {
+                            return Ok(Err(invalid("a wrap's key version is not the member's current one")));
+                        }
+                        Some(_) => {}
+                    }
+                }
+                drop(current);
                 tx.execute(
                     "INSERT INTO epochs (guild, number, record, accepted_at) VALUES (?1, ?2, ?3, ?4)",
                     params![sql_guild(guild), number, json, sql(now)],
@@ -194,6 +268,31 @@ impl Social {
             })
             .await?;
         record.ok_or_else(|| Refusal::new(ErrorCode::NotFound, "the guild has no epoch yet"))
+    }
+
+    /// When `guild`'s next epoch fell due (a joining, leave or kick after its latest's block, a member's binding taken
+    /// after it, a member's request; from the guild's last change while it has none), `None` while its latest is current.
+    pub async fn epoch_due(&self, guild: u64) -> Result<Option<u64>, Refusal> {
+        let facts = self.guild(guild).await?;
+        self.db(move |store| store.write(|db| Ok(due(db, guild, &facts)?)))
+            .await
+    }
+
+    /// A member asks for the next epoch: the latest is stale from now (a change their client saw first).
+    pub async fn request_epoch(&self, player: Player, guild: u64) -> Result<(), Refusal> {
+        self.member_of(&player, guild).await?;
+        let now = self.now();
+        self.db(move |store| {
+            store.write(|db| {
+                db.execute(
+                    "UPDATE epochs SET due_at = ?2 WHERE guild = ?1 AND due_at IS NULL \
+                     AND number = (SELECT max(number) FROM epochs WHERE guild = ?1)",
+                    params![sql_guild(guild), sql(now)],
+                )?;
+                Ok(())
+            })
+        })
+        .await
     }
 }
 
@@ -243,4 +342,14 @@ pub async fn current(
 ) -> Result<Response, Refusal> {
     let guild = guild_path(&id)?;
     answer(serde_json::to_string(&social.current_epoch(player, guild).await?))
+}
+
+/// `POST /v1/guilds/{id}/epochs/request`: a member asks for the next epoch.
+pub async fn request(
+    State(social): State<Social>,
+    player: Player,
+    Path(id): Path<String>,
+) -> Result<StatusCode, Refusal> {
+    social.request_epoch(player, guild_path(&id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

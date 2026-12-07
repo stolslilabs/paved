@@ -3417,6 +3417,425 @@ fn test_gas_x6_voyage_claim() {
     report("x6_voyage_claim", gas, CEILING_VOYAGE_CLAIM);
 }
 
+// C6 (#1198, `Masterpiece`): mp1 the week's first open (a board made, the day's cards drawn), mp2 a
+// new board's open on a day whose cards are drawn, mp3 a board's next day, mp4 a move closing
+// nothing (a0's straight road east of the starter, as x4), mp5 a move closing the starter's city
+// (the best read from the closing, improved; not counted: the histogram untouched), mp6 the same
+// move on a board whose counted best it beats (its counter taken out of the histogram), mp7 a
+// discard whose bucket stays (asserted: no histogram felt touched), mp8 a discard whose bucket
+// moves to the felt below (two counters, two felts), mp9 a claim (the 8 felts read, one call to
+// `Account`), mp10 to mp13 the costliest move of each week of `contracts/fixtures/masterpiece.json`
+// (a city, a road, a crowned wonder, a forest), replayed from the fixture's words. Measured on the
+// Masterpiece's modules built alone with these tests (test profile, snforge 0.64.0; the whole
+// crate's test build does not fit the build machine's memory rule, 2026-12-05): mp1 11,661,182, mp2
+// 3,052,419, mp3 1,334,359, mp4 5,325,685 (`Challenge`'s same move, a0, 5,792,000 in #1275's run;
+// `Voyage`'s x4 6,202,718), mp5 6,137,961, mp6 6,360,414 (mp5 + 222,453: one felt of the
+// histogram), mp7 1,459,462 (2026-12-07), mp8 2,178,748 (mp7 + 719,286: two counters, two felts),
+// mp9 4,988,079, mp10 11,525,504, mp11 12,768,324, mp12 24,150,330, mp13 24,265,578 (the weeks:
+// 679,235,118, 688,940,432, 807,787,229 and 736,764,922 in all); + 5 %, rounded up.
+use paved::systems::masterpiece::{IMasterpieceAdminDispatcherTrait, IMasterpieceDispatcherTrait};
+
+pub const CEILING_MP_OPEN_FIRST: u128 = 12244242;
+pub const CEILING_MP_OPEN_BOARD: u128 = 3205040;
+pub const CEILING_MP_OPEN_DAY: u128 = 1401077;
+pub const CEILING_MP_MOVE: u128 = 5591970;
+pub const CEILING_MP_CLOSE: u128 = 6444860;
+pub const CEILING_MP_CLOSE_COUNTED: u128 = 6678435;
+pub const CEILING_MP_DISCARD: u128 = 1532436;
+pub const CEILING_MP_DISCARD_BUCKET: u128 = 2287686;
+pub const CEILING_MP_CLAIM: u128 = 5237483;
+pub const CEILING_MP_WEEK_CITY: u128 = 12101780;
+pub const CEILING_MP_WEEK_ROAD: u128 = 13406741;
+pub const CEILING_MP_WEEK_WONDER: u128 = 25357847;
+pub const CEILING_MP_WEEK_FOREST: u128 = 25478857;
+pub const CEILING_MP_NINE_WONDERS: u128 = 59836117;
+pub const CEILING_MP_CLOSING_CHECKED: u128 = 73251793;
+
+/// The Masterpiece's week of the gas tests (a winter: the city).
+const MP_WEEK: u32 = 2_976;
+
+fn mp_time(week: u32, day: u32) -> u64 {
+    paved::schedule::clock::FIRST_MONDAY_S
+        + week.into() * paved::schedule::clock::WEEK_S.into()
+        + day.into() * paved::schedule::clock::DAY_S
+        + 100
+}
+
+/// `Masterpiece` on `Engine` and a VRF provider of one word, its `Account` set (a reporter of
+/// it), at `week`'s first day.
+fn mp_world(week: u32) -> (ContractAddress, ContractAddress, ContractAddress) {
+    start_cheat_block_timestamp_global(mp_time(week, 0));
+    let account = mp_deploy("Account", array![OWNER().into()]);
+    let engine = (*declare("Engine").unwrap().contract_class().class_hash).into();
+    let masterpiece = mp_deploy("Masterpiece", array![OWNER().into(), engine]);
+    let vrf = mp_deploy("FixedVrfProvider", array!['MASTERPIECE WORD']);
+    start_cheat_caller_address(masterpiece, OWNER());
+    let admin = paved::systems::masterpiece::IMasterpieceAdminDispatcher {
+        contract_address: masterpiece,
+    };
+    admin.set_vrf_provider(vrf);
+    admin.set_account(account);
+    stop_cheat_caller_address(masterpiece);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(masterpiece, true);
+    stop_cheat_caller_address(account);
+    (masterpiece, account, vrf)
+}
+
+fn mp_deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
+    let (address, _) = declare(name).unwrap().contract_class().deploy(@calldata).unwrap();
+    address
+}
+
+fn mp_of(masterpiece: ContractAddress) -> paved::systems::masterpiece::IMasterpieceDispatcher {
+    paved::systems::masterpiece::IMasterpieceDispatcher { contract_address: masterpiece }
+}
+
+/// `who` opens its board of `week`, in a transaction of its own; the gas of the call.
+fn mp_open(masterpiece: ContractAddress, who: ContractAddress, week: u32) -> u128 {
+    next_tx();
+    start_cheat_caller_address(masterpiece, who);
+    let before = get_available_gas();
+    mp_of(masterpiece).open(week);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(masterpiece);
+    next_tx();
+    gas
+}
+
+/// `who`'s move on its board; the gas of the call.
+fn mp_play(
+    masterpiece: ContractAddress, who: ContractAddress, orientation: u8, x: u32, y: u32,
+) -> u128 {
+    start_cheat_caller_address(masterpiece, who);
+    let before = get_available_gas();
+    mp_of(masterpiece).play(orientation, x, y);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(masterpiece);
+    gas
+}
+
+/// Writes Monday's cards: twelve of `plan` (before their first draw, so the open keeps them).
+fn mp_cards(masterpiece: ContractAddress, plan: u8) {
+    let mut codes: Array<u8> = array![];
+    let mut n: u32 = 0;
+    while n != 12 {
+        codes.append(plan);
+        n += 1;
+    }
+    let slot = map_entry_address(
+        selector!("day_bags"),
+        array![paved::schedule::clock::KIND_MASTERPIECE.into(), MP_WEEK.into(), 0].span(),
+    );
+    store_felts(masterpiece, slot, array![paved::ration::rules::pack(codes.span())].span());
+}
+
+/// Writes `who`'s board with a counted best of `points` (size 9) and its counter in the histogram.
+fn mp_counted(masterpiece: ContractAddress, who: ContractAddress, points: u32) {
+    let mut board = mp_of(masterpiece).board(who, MP_WEEK);
+    let bucket = paved::masterpiece::rules::bucket_of(points);
+    board.points = points;
+    board.size = 9;
+    board.bucket = bucket + 1;
+    let slot = map_entry_address(
+        selector!("masterpieces"), array![who.into(), MP_WEEK.into()].span(),
+    );
+    store_felts(
+        masterpiece, slot, array![paved::masterpiece::packing::BoardPacking::pack(board)].span(),
+    );
+    let (index, _, _) = paved::masterpiece::histogram::slot_of(bucket);
+    let slot = map_entry_address(
+        selector!("histograms"), array![MP_WEEK.into(), index.into()].span(),
+    );
+    store_felts(
+        masterpiece, slot, array![paved::masterpiece::histogram::moved(0, bucket, true)].span(),
+    );
+}
+
+#[test]
+fn test_gas_mp1_masterpiece_open_first_of_week() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    report(
+        "mp1_masterpiece_open_first",
+        mp_open(masterpiece, PLAYER(), MP_WEEK),
+        CEILING_MP_OPEN_FIRST,
+    );
+}
+
+#[test]
+fn test_gas_mp2_masterpiece_open_board() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_open(masterpiece, 'OTHER'.try_into().unwrap(), MP_WEEK);
+    report(
+        "mp2_masterpiece_open_board",
+        mp_open(masterpiece, PLAYER(), MP_WEEK),
+        CEILING_MP_OPEN_BOARD,
+    );
+}
+
+#[test]
+fn test_gas_mp3_masterpiece_open_day() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    mp_open(masterpiece, 'OTHER'.try_into().unwrap(), MP_WEEK);
+    start_cheat_block_timestamp_global(mp_time(MP_WEEK, 1));
+    mp_open(masterpiece, 'OTHER'.try_into().unwrap(), MP_WEEK);
+    report(
+        "mp3_masterpiece_open_day", mp_open(masterpiece, PLAYER(), MP_WEEK), CEILING_MP_OPEN_DAY,
+    );
+}
+
+/// mp4. a0's move on a board (a straight road east of the starter, closing nothing).
+#[test]
+fn test_gas_mp4_masterpiece_move() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_cards(masterpiece, 10);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    report(
+        "mp4_masterpiece_move",
+        mp_play(masterpiece, PLAYER(), 1, CENTER + 1, CENTER),
+        CEILING_MP_MOVE,
+    );
+}
+
+/// mp5. `FFFFFFCFF` north of the starter closes its city (2 nodes, 419 points): the best improves,
+/// not counted.
+#[test]
+fn test_gas_mp5_masterpiece_close() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_cards(masterpiece, 8);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    let gas = mp_play(masterpiece, PLAYER(), 1, CENTER, CENTER + 1);
+    assert_eq!(mp_of(masterpiece).board(PLAYER(), MP_WEEK).points, 419);
+    report("mp5_masterpiece_close", gas, CEILING_MP_CLOSE);
+}
+
+/// mp6. mp5's move on a board whose counted best (100 points, 9 tiles) it beats: the best
+/// improves, its counter leaves the histogram (one felt read and written).
+#[test]
+fn test_gas_mp6_masterpiece_close_counted() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_cards(masterpiece, 8);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    mp_counted(masterpiece, PLAYER(), 100);
+    let gas = mp_play(masterpiece, PLAYER(), 1, CENTER, CENTER + 1);
+    assert_eq!(mp_of(masterpiece).board(PLAYER(), MP_WEEK).bucket, 0);
+    report("mp6_masterpiece_close_counted", gas, CEILING_MP_CLOSE_COUNTED);
+}
+
+/// mp7. A discard on a counted board of 2,120 points (bucket 35, from 2,070): a score of 2,070
+/// after it, the same bucket, so no histogram felt is read or written. The baseline of mp8.
+#[test]
+fn test_gas_mp7_masterpiece_discard() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    mp_counted(masterpiece, PLAYER(), 2_120);
+    let kept = mp_of(masterpiece).board(PLAYER(), MP_WEEK).bucket;
+    assert_eq!(kept, paved::masterpiece::rules::bucket_of(2_120) + 1);
+    let gas = mp_play(masterpiece, PLAYER(), 0, 0, 0);
+    let board = mp_of(masterpiece).board(PLAYER(), MP_WEEK);
+    assert_eq!(paved::masterpiece::rules::score_of(board.points, board.discards), 2_070);
+    assert_eq!(board.bucket, kept);
+    report("mp7_masterpiece_discard", gas, CEILING_MP_DISCARD);
+}
+
+/// mp8. A discard on a counted board at bucket 12's bound (680 points, the second felt): 630,
+/// bucket 10, in the first felt (two counters, two felts).
+#[test]
+fn test_gas_mp8_masterpiece_discard_bucket() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    let bound = paved::masterpiece::rules::bound_of(12);
+    mp_counted(masterpiece, PLAYER(), bound);
+    let gas = mp_play(masterpiece, PLAYER(), 0, 0, 0);
+    assert_eq!(mp_of(masterpiece).board(PLAYER(), MP_WEEK).bucket, 11);
+    report("mp8_masterpiece_discard_bucket", gas, CEILING_MP_DISCARD_BUCKET);
+}
+
+/// mp9. A counted board's claim the next week: the 8 felts read, one call to `Account`.
+#[test]
+fn test_gas_mp9_masterpiece_claim() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    mp_counted(masterpiece, PLAYER(), 1_000);
+    start_cheat_block_timestamp_global(mp_time(MP_WEEK + 1, 0));
+    start_cheat_caller_address(masterpiece, PLAYER());
+    let before = get_available_gas();
+    mp_of(masterpiece).claim(MP_WEEK);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(masterpiece);
+    report("mp9_masterpiece_claim", gas, CEILING_MP_CLAIM);
+}
+
+#[derive(Drop, Serde)]
+struct MasterpieceGasFixture {
+    buckets: Array<u32>,
+    ranks: Array<u32>,
+    tiers: Array<u32>,
+    version: u32,
+    weeks: Array<u64>,
+}
+
+/// Week `which` of the fixture replayed (its words, opens and moves): the gas of its costliest
+/// move, and of all its moves. The week's figures (the costliest move's index, the sum) are
+/// printed beside it.
+fn mp_week(which: u32) -> u128 {
+    let fixture = FileParser::<
+        MasterpieceGasFixture,
+    >::parse_json(@FileTrait::new("fixtures/masterpiece.json"))
+        .unwrap();
+    let weeks = fixture.weeks.span();
+    let mut pos: u32 = 0;
+    let mut count: u32 = 0;
+    while count != which {
+        let n: u32 = (*weeks[pos + 2]).try_into().unwrap();
+        pos += 3 + 9 * n;
+        count += 1;
+    }
+    let week: u32 = (*weeks[pos]).try_into().unwrap();
+    let trial: felt252 = (*weeks[pos + 1]).into();
+    let n: u32 = (*weeks[pos + 2]).try_into().unwrap();
+    let (masterpiece, _, vrf) = mp_world(week);
+    let mut worst: u128 = 0;
+    let mut worst_at: u32 = 0;
+    let mut sum: u128 = 0;
+    let mut index: u32 = 0;
+    while index != n {
+        let e = pos + 3 + 9 * index;
+        if *weeks[e] == 0 {
+            let day: u32 = (*weeks[e + 1]).try_into().unwrap();
+            start_cheat_block_timestamp_global(mp_time(week, day));
+            let word = core::poseidon::poseidon_hash_span(
+                array![week.into(), day.into(), trial].span(),
+            );
+            store_felts(vrf, selector!("word"), array![word].span());
+            sum += mp_open(masterpiece, PLAYER(), week);
+        } else {
+            let gas = mp_play(
+                masterpiece,
+                PLAYER(),
+                (*weeks[e + 1]).try_into().unwrap(),
+                (*weeks[e + 2]).try_into().unwrap(),
+                (*weeks[e + 3]).try_into().unwrap(),
+            );
+            sum += gas;
+            if gas > worst {
+                worst = gas;
+                worst_at = index;
+            }
+        }
+        index += 1;
+    }
+    println!("GAS mp_week_{}: the costliest move, entry {}; the week, {}", which, worst_at, sum);
+    worst
+}
+
+#[test]
+fn test_gas_mp10_masterpiece_week_city() {
+    report("mp10_masterpiece_week_city", mp_week(0), CEILING_MP_WEEK_CITY);
+}
+
+#[test]
+fn test_gas_mp11_masterpiece_week_road() {
+    report("mp11_masterpiece_week_road", mp_week(1), CEILING_MP_WEEK_ROAD);
+}
+
+#[test]
+fn test_gas_mp12_masterpiece_week_wonder() {
+    report("mp12_masterpiece_week_wonder", mp_week(2), CEILING_MP_WEEK_WONDER);
+}
+
+#[test]
+fn test_gas_mp13_masterpiece_week_forest() {
+    report("mp13_masterpiece_week_forest", mp_week(3), CEILING_MP_WEEK_FOREST);
+}
+
+// The crowned wonder's constructs on real moves (#1198, proposal 2; `masterpiece.md`, "The crowned
+// wonder"; the proved bounds are `masterpiece::crowns`'s `test_bound_*`): a summer board, each
+// move's card written in hand. A week holds at most 42 wonder tiles (the deck's 6, twelve cards a
+// day drawn without repeat): a connector south of the starter, then a block of 7 x 6 `WFFFFFFFF` (x
+// -3 to 3, y -7 to -2), its cell (0, -4) laid last: mp14, the move that completes 9 wonders at once
+// (the laid one and the 8 around it, each crowned from its nine tiles) with 42 stored, 20 complete.
+// Then a road along the starter's row, closed by its west cap: mp15, a closing of 9 nodes that
+// would lift the best, on no wonder's tiles, checked against the 17 complete wonders within its
+// reach (9 tiles each). The board's best stays (900, 9): the parity of the construct with
+// game-core's `masterpieceOf`. Measured as mp1 to mp13: mp14 56,986,778 (22,595,690 with the crowns
+// read as none: 3.80 M a crown here), mp15 69,763,612 (14,378,445 with no wonder checked: 3.26 M a
+// check here); + 5 %, rounded up.
+const MP_SUMMER: u32 = 2_978;
+
+/// The construct's moves: plan code, orientation, x + 10, y + 10 (from the starter).
+fn mp_worst_moves() -> Span<u32> {
+    array![
+        4, 1, 10, 9, 18, 1, 10, 8, 18, 1, 11, 8, 18, 1, 9, 8, 18, 1, 10, 7, 18, 1, 12, 8, 18, 1, 11,
+        7, 18, 1, 8, 8, 18, 1, 9, 7, 18, 1, 13, 8, 18, 1, 12, 7, 18, 1, 11, 6, 18, 1, 7, 8, 18, 1,
+        8, 7, 18, 1, 9, 6, 18, 1, 13, 7, 18, 1, 12, 6, 18, 1, 11, 5, 18, 1, 7, 7, 18, 1, 8, 6, 18,
+        1, 9, 5, 18, 1, 13, 6, 18, 1, 12, 5, 18, 1, 10, 5, 18, 1, 11, 4, 18, 1, 7, 6, 18, 1, 8, 5,
+        18, 1, 9, 4, 18, 1, 13, 5, 18, 1, 12, 4, 18, 1, 10, 4, 18, 1, 11, 3, 18, 1, 7, 5, 18, 1, 8,
+        4, 18, 1, 9, 3, 18, 1, 13, 4, 18, 1, 12, 3, 18, 1, 10, 3, 18, 1, 7, 4, 18, 1, 8, 3, 18, 1,
+        13, 3, 18, 1, 7, 3, 18, 1, 10, 6, 10, 1, 11, 10, 10, 1, 12, 10, 10, 1, 13, 10, 10, 1, 9, 10,
+        10, 1, 8, 10, 10, 1, 7, 10, 3, 2, 14, 10, 3, 4, 6, 10,
+    ]
+        .span()
+}
+
+/// Lays `plan` from the hand of `who`'s summer board (the card written in hand, Monday's cards all
+/// `plan`); the gas of the move.
+fn mp_lay(
+    masterpiece: ContractAddress, who: ContractAddress, plan: u8, o: u8, x: u32, y: u32,
+) -> u128 {
+    let mut codes: Array<u8> = array![];
+    let mut n: u32 = 0;
+    while n != 12 {
+        codes.append(plan);
+        n += 1;
+    }
+    let cards = map_entry_address(
+        selector!("day_bags"),
+        array![paved::schedule::clock::KIND_MASTERPIECE.into(), MP_SUMMER.into(), 0].span(),
+    );
+    store_felts(masterpiece, cards, array![paved::ration::rules::pack(codes.span())].span());
+    let mut board = mp_of(masterpiece).board(who, MP_SUMMER);
+    board.hand = 1;
+    board.gone = 1;
+    let slot = map_entry_address(
+        selector!("masterpieces"), array![who.into(), MP_SUMMER.into()].span(),
+    );
+    store_felts(
+        masterpiece, slot, array![paved::masterpiece::packing::BoardPacking::pack(board)].span(),
+    );
+    mp_play(masterpiece, who, o, CENTER + x - 10, CENTER + y - 10)
+}
+
+/// The construct played up to move `upto` (excluded); the gas of move `upto`.
+fn mp_worst(upto: u32) -> u128 {
+    let (masterpiece, _, _) = mp_world(MP_SUMMER);
+    mp_open(masterpiece, PLAYER(), MP_SUMMER);
+    let moves = mp_worst_moves();
+    let mut at: u32 = 0;
+    let mut gas: u128 = 0;
+    while at <= upto {
+        let m = 4 * at;
+        let plan: u8 = (*moves[m]).try_into().unwrap();
+        let o: u8 = (*moves[m + 1]).try_into().unwrap();
+        gas = mp_lay(masterpiece, PLAYER(), plan, o, *moves[m + 2], *moves[m + 3]);
+        at += 1;
+    }
+    let board = mp_of(masterpiece).board(PLAYER(), MP_SUMMER);
+    assert_eq!((board.points, board.size), (900, 9));
+    gas
+}
+
+#[test]
+fn test_gas_mp14_masterpiece_nine_wonders_completed() {
+    report("mp14_masterpiece_nine_wonders_completed", mp_worst(42), CEILING_MP_NINE_WONDERS);
+}
+
+#[test]
+fn test_gas_mp15_masterpiece_closing_checked_against_wonders() {
+    report("mp15_masterpiece_closing_checked", mp_worst(50), CEILING_MP_CLOSING_CHECKED);
+}
+
 // C2 (#1194, `Tournament`): v1 a registration (the league read once, the group's counter), v2 the
 // draw of a week of nine groups of 16 (nine blocks: nine shuffles, nine group slots), v3 an
 // entry in round 1 (the seat from the index, no match to resolve), v4 an entry in round 2 (the
