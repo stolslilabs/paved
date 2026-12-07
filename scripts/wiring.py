@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""The wiring of the Contracts v2 set as data (#1200, D1): contracts/deployments/set/wiring.json and schedules.json.
+
+Usage (python3 -I scripts/wiring.py <command>):
+  check                    static, no build: every row names a setter and a view of the committed ABIs with the right
+                           number of arguments; every address setter of an ABI (a `set_*` that takes a ContractAddress)
+                           is in a row or in `elsewhere`; every ABI is a contract of the table or in `elsewhere`; every
+                           holder of a schedule has `set_schedule` and every ABI with `set_schedule` holds a kind; the
+                           generated Cairo table (contracts/src/tests/assembly/wiring.cairo) is up to date (that part
+                           needs scarb, for `scarb fmt`; skipped and said without it). Exit 1 with each problem on
+                           stderr.
+  cairo                    rewrites contracts/src/tests/assembly/wiring.cairo from the JSON, through `scarb fmt` (so
+                           `scarb fmt --check` passes on it).
+  rows <mode> NAME=ADDR... the rows a deployment of <mode> (`economy`: the whole set, `no-economy`: without the economy's
+                           contracts and rows) sets, resolved against the addresses given (`VrfProvider=` included), one
+                           per line, tab-separated: label, the view's call (address, view, arguments), the index of the
+                           first felt compared, the expected felts, the setter's call (address, setter, arguments).
+  schedules NAME=ADDR...   the schedules to set, one line per holder present: address, kind, then the schedule's
+                           fields after origin and since (period, window_days, the four phase days, every,
+                           phase_of_cycle).
+  names <mode>             the contracts a deployment of <mode> holds, in deploy order.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WIRING = os.path.join(ROOT, "contracts", "deployments", "set", "wiring.json")
+SCHEDULES = os.path.join(ROOT, "contracts", "deployments", "set", "schedules.json")
+ABIS = os.path.join(ROOT, "contracts", "abis")
+CAIRO = os.path.join(ROOT, "contracts", "src", "tests", "assembly", "wiring.cairo")
+VRF = "VrfProvider"
+GROUPS = {"core": 0, "economy": 1, "no-economy": 2}
+
+
+def load():
+    with open(WIRING) as f:
+        wiring = json.load(f)
+    with open(SCHEDULES) as f:
+        schedules = json.load(f)
+    return wiring, schedules
+
+
+def functions(name):
+    """The functions of an ABI by name: (inputs, outputs, mutability)."""
+    with open(os.path.join(ABIS, name + ".json")) as f:
+        abi = json.load(f)
+    out = {}
+
+    def walk(items):
+        for item in items:
+            if item.get("type") == "interface":
+                walk(item["items"])
+            elif item.get("type") == "function":
+                out[item["name"]] = (item["inputs"], item.get("outputs", []), item.get("state_mutability"))
+
+    walk(abi)
+    return out
+
+
+def expected(row):
+    return row["expect_all"] if "expect_all" in row else [row["expect"]]
+
+
+def in_mode(group, mode):
+    return group == "core" or group == mode
+
+
+def check():
+    wiring, schedules = load()
+    errors = []
+    names = [c["name"] for c in wiring["contracts"]]
+    elsewhere = wiring.get("elsewhere", {})
+    abi_names = sorted(f[:-5] for f in os.listdir(ABIS) if f.endswith(".json"))
+    for name in abi_names:
+        if name not in names and name not in elsewhere:
+            errors.append(f"contracts/abis/{name}.json: a contract of no row of `contracts` and not in `elsewhere`")
+    for c in wiring["contracts"]:
+        if c["name"] not in abi_names:
+            errors.append(f"contract {c['name']}: no ABI in contracts/abis")
+        if c["group"] not in ("core", "economy"):
+            errors.append(f"contract {c['name']}: group {c['group']} is neither core nor economy")
+    covered = set()
+    groups = {c["name"]: c["group"] for c in wiring["contracts"]}
+    for i, row in enumerate(wiring["wiring"]):
+        label = f"row {i + 1} ({row['contract']}.{row['set']})"
+        if row["contract"] not in names:
+            errors.append(f"{label}: {row['contract']} is not a contract of the table")
+            continue
+        if row.get("group") not in GROUPS:
+            errors.append(f"{label}: group {row.get('group')} unknown")
+        fns = functions(row["contract"])
+        covered.add(f"{row['contract']}.{row['set']}")
+        for key, args_key in (("set", "args"), ("get", "get_args")):
+            fn = fns.get(row[key])
+            args = row.get(args_key, [])
+            if fn is None:
+                errors.append(f"{label}: {row['contract']} has no function {row[key]}")
+            elif len(fn[0]) != len(args):
+                errors.append(f"{label}: {row[key]} takes {len(fn[0])} arguments, the row gives {len(args)}")
+            elif key == "get" and fn[2] != "view":
+                errors.append(f"{label}: {row[key]} is not a view")
+        for token in row.get("args", []) + row.get("get_args", []) + expected(row):
+            if isinstance(token, str) and token != VRF:
+                if token not in names:
+                    errors.append(f"{label}: {token} is not a contract of the table")
+                elif groups[token] == "economy" and row.get("group") != "economy":
+                    errors.append(f"{label}: names {token}, an economy contract, in a row of group {row.get('group')}")
+        if groups[row["contract"]] == "economy" and row.get("group") != "economy":
+            errors.append(f"{label}: a row of an economy contract must be of group economy")
+    for name in names:
+        if name not in abi_names:
+            continue
+        for fname, (inputs, _, mut) in functions(name).items():
+            takes_address = any(i["type"].endswith("ContractAddress") for i in inputs)
+            if fname.startswith("set_") and takes_address and mut == "external":
+                key = f"{name}.{fname}"
+                if key not in covered and key not in elsewhere:
+                    errors.append(f"{key}: an address setter in no row of contracts/deployments/set/wiring.json and not in `elsewhere`")
+    holders = set()
+    for k in schedules["kinds"]:
+        s = k["schedule"]
+        if len(s["phase_days"]) != 4:
+            errors.append(f"schedule {k['name']}: phase_days holds {len(s['phase_days'])} days, not 4")
+        for holder in k["holders"]:
+            holders.add(holder)
+            if holder not in names or "set_schedule" not in functions(holder):
+                errors.append(f"schedule {k['name']}: holder {holder} has no set_schedule")
+    for name in names:
+        if name in abi_names and "set_schedule" in functions(name) and name not in holders:
+            errors.append(f"{name}: has set_schedule but holds no kind of contracts/deployments/set/schedules.json")
+    table = formatted()
+    try:
+        with open(CAIRO) as f:
+            if table is not None and f.read() != table:
+                errors.append("contracts/src/tests/assembly/wiring.cairo is stale: run python3 -I scripts/wiring.py cairo")
+    except FileNotFoundError:
+        errors.append("contracts/src/tests/assembly/wiring.cairo is missing: run python3 -I scripts/wiring.py cairo")
+    for e in errors:
+        print(f"wiring.py: {e}", file=sys.stderr)
+    if errors:
+        return 1
+    print(f"wiring.py: {len(wiring['wiring'])} rows, {len(names)} contracts, {len(schedules['kinds'])} schedules: every "
+          "address setter of the ABIs is wired or listed, " + (
+              "the Cairo table is up to date" if table is not None else "the Cairo table not compared (scarb absent)"))
+    return 0
+
+
+def felt(token, addresses):
+    if isinstance(token, bool):
+        return "0x1" if token else "0x0"
+    if isinstance(token, int):
+        return hex(token)
+    if token not in addresses:
+        raise SystemExit(f"wiring.py: no address given for {token}")
+    return addresses[token]
+
+
+def parse_addresses(args):
+    out = {}
+    for a in args:
+        name, _, address = a.partition("=")
+        if address:
+            out[name] = address
+    return out
+
+
+def rows(mode, args):
+    if mode not in ("economy", "no-economy"):
+        raise SystemExit("wiring.py rows: mode is economy or no-economy")
+    wiring, _ = load()
+    addresses = parse_addresses(args)
+    for row in wiring["wiring"]:
+        if not in_mode(row["group"], mode):
+            continue
+        target = felt(row["contract"], addresses)
+        get = " ".join([target, row["get"]] + [felt(t, addresses) for t in row.get("get_args", [])])
+        expect = " ".join(felt(t, addresses) for t in expected(row))
+        sets = " ".join([target, row["set"]] + [felt(t, addresses) for t in row["args"]])
+        label = f"{row['contract']}.{row['set']}({', '.join(str(t) for t in row['args'])})"
+        print("\t".join([label, get, str(row.get("at", 0)), expect, sets]))
+
+
+def schedule_lines(args):
+    _, schedules = load()
+    addresses = parse_addresses(args)
+    for k in schedules["kinds"]:
+        s = k["schedule"]
+        fields = [s["period"], s["window_days"], *s["phase_days"], s["every"], s["phase_of_cycle"]]
+        for holder in k["holders"]:
+            if holder in addresses:
+                print(" ".join([addresses[holder], str(k["kind"])] + [str(x) for x in fields]))
+
+
+def names(mode):
+    wiring, _ = load()
+    for c in wiring["contracts"]:
+        if in_mode(c["group"], mode):
+            print(c["name"])
+
+
+def formatted():
+    """cairo() through `scarb fmt`, in a package of its own (the contracts' edition): None without scarb."""
+    scarb = shutil.which("scarb")
+    if scarb is None:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, "src"))
+        with open(os.path.join(tmp, "Scarb.toml"), "w") as f:
+            f.write('[package]\nname = "wiring_fmt"\nversion = "0.1.0"\nedition = "2023_11"\n')
+        with open(os.path.join(tmp, "src", "lib.cairo"), "w") as f:
+            f.write(cairo())
+        # Exit 1 means the formatter changed the file; its output is the formatted file either way.
+        run = subprocess.run([scarb, "fmt", "--emit", "stdout", "src/lib.cairo"], cwd=tmp, capture_output=True,
+                             text=True)
+        if run.returncode not in (0, 1) or not run.stdout.startswith("//!"):
+            raise SystemExit(f"wiring.py: scarb fmt failed: {run.stderr.strip()}")
+        return run.stdout
+
+
+def const(name):
+    out = ""
+    for i, ch in enumerate(name):
+        if ch.isupper() and i:
+            out += "_"
+        out += ch.upper()
+    return out
+
+
+def cairo():
+    wiring, schedules = load()
+    names_ = [c["name"] for c in wiring["contracts"]]
+    index = {n: i for i, n in enumerate(names_)}
+    index[VRF] = len(names_)
+
+    def arg(token):
+        if isinstance(token, bool):
+            return f"Arg::Value({1 if token else 0})"
+        if isinstance(token, int):
+            return f"Arg::Value({token})"
+        return f"Arg::Contract({const(token)})"
+
+    def span(tokens):
+        return "array![" + ", ".join(arg(t) for t in tokens) + "].span()"
+
+    lines = [
+        "//! The wiring of the Contracts v2 set (#1200, D1), generated by `scripts/wiring.py cairo` from",
+        "//! `contracts/deployments/set/wiring.json` and `schedules.json`: do not edit, change the JSON and regenerate",
+        "//! (`scripts/wiring.py check` fails on a stale copy).",
+        "",
+        "/// A row's argument: a contract of the table (its index below) or a literal felt.",
+        "#[derive(Copy, Drop, Debug, PartialEq)]",
+        "pub enum Arg {",
+        "    Contract: u8,",
+        "    Value: felt252,",
+        "}",
+        "",
+        "/// One address or allow-list: the setter its owner calls on `contract`, and the view that reads it",
+        "/// back (`expect`, compared from the felt `at` of the view's answer).",
+        "#[derive(Copy, Drop, Debug)]",
+        "pub struct Row {",
+        "    pub contract: u8,",
+        "    pub set: felt252,",
+        "    pub args: Span<Arg>,",
+        "    pub get: felt252,",
+        "    pub get_args: Span<Arg>,",
+        "    pub at: u32,",
+        "    pub expect: Span<Arg>,",
+        "    pub group: u8,",
+        "}",
+        "",
+        "/// One schedule to set on a holder: `set_schedule(kind, origin, since, fields...)`, the origin and",
+        "/// `since` derived from the holder's clock.",
+        "#[derive(Copy, Drop, Debug)]",
+        "pub struct ScheduleRow {",
+        "    pub holder: u8,",
+        "    pub kind: u8,",
+        "    pub fields: Span<felt252>,",
+        "}",
+        "",
+        "pub const GROUP_CORE: u8 = 0;",
+        "pub const GROUP_ECONOMY: u8 = 1;",
+        "pub const GROUP_NO_ECONOMY: u8 = 2;",
+        "",
+        "/// The contracts, in deploy order, then the VRF provider.",
+    ]
+    for n in names_:
+        lines.append(f"pub const {const(n)}: u8 = {index[n]};")
+    lines.append(f"pub const {const(VRF)}: u8 = {index[VRF]};")
+    lines.append(f"pub const CONTRACT_COUNT: u8 = {len(names_)};")
+    lines += ["", "/// Whether each contract belongs to the economy (left out of a deployment without it).",
+              "pub fn economy_contracts() -> Span<bool> {"]
+    lines.append("    array![" + ", ".join("true" if c["group"] == "economy" else "false" for c in wiring["contracts"]) + "].span()")
+    lines += ["}", "", "pub fn rows() -> Array<Row> {", "    array!["]
+    for row in wiring["wiring"]:
+        lines += [
+            "        Row {",
+            f"            contract: {const(row['contract'])},",
+            f"            set: selector!(\"{row['set']}\"),",
+            f"            args: {span(row['args'])},",
+            f"            get: selector!(\"{row['get']}\"),",
+            f"            get_args: {span(row.get('get_args', []))},",
+            f"            at: {row.get('at', 0)},",
+            f"            expect: {span(expected(row))},",
+            f"            group: GROUP_{const(row['group'].replace('-', '_').title().replace('_', ''))},",
+            "        },",
+        ]
+    lines += ["    ]", "}", "", "pub fn schedules() -> Array<ScheduleRow> {", "    array!["]
+    for k in schedules["kinds"]:
+        s = k["schedule"]
+        fields = [s["period"], s["window_days"], *s["phase_days"], s["every"], s["phase_of_cycle"]]
+        for holder in k["holders"]:
+            lines.append(
+                f"        ScheduleRow {{ holder: {const(holder)}, kind: {k['kind']}, fields: array!["
+                + ", ".join(str(x) for x in fields) + "].span() },"
+            )
+    lines += ["    ]", "}", ""]
+    return "\n".join(lines)
+
+
+def main():
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    cmd, args = sys.argv[1], sys.argv[2:]
+    if cmd == "check":
+        return check()
+    if cmd == "cairo":
+        os.makedirs(os.path.dirname(CAIRO), exist_ok=True)
+        table = formatted()
+        if table is None:
+            raise SystemExit("wiring.py cairo: needs scarb (scarb fmt)")
+        with open(CAIRO, "w") as f:
+            f.write(table)
+        return 0
+    if cmd == "rows":
+        rows(args[0] if args else "", args[1:])
+        return 0
+    if cmd == "schedules":
+        schedule_lines(args)
+        return 0
+    if cmd == "names":
+        names(args[0] if args else "economy")
+        return 0
+    raise SystemExit(__doc__)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
