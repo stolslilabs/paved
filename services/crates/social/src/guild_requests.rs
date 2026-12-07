@@ -151,15 +151,24 @@ impl Store {
     }
 
     /// Keeps `post` as its player's request to `guild`, in place of any other of theirs.
-    /// `head`: the indexer's block the guild was checked at.
-    pub fn keep_request(&self, guild: u64, head: u64, post: &JoinRequestPost, now: u64) -> store::Result<()> {
+    /// `head`: the indexer's block the guild was checked at. False, keeping nothing, while the player has a request
+    /// before its expiry that names this nonce: the pending check and the write are one transaction of the one writer,
+    /// so of two requests sent at once only the first is kept.
+    pub fn keep_request(&self, guild: u64, head: u64, post: &JoinRequestPost, now: u64) -> store::Result<bool> {
         let request = to_json(serde_json::to_string(&post.request))?;
         let signature = to_json(serde_json::to_string(&post.signature))?;
         let nonce = u64::try_from(post.request.nonce).unwrap_or(u64::MAX);
         self.write(|db| {
-            db.prepare_cached("INSERT OR REPLACE INTO guild_requests VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
+            let tx = db.transaction()?;
+            expire(&tx, now)?;
+            let pending = "SELECT EXISTS (SELECT 1 FROM guild_requests WHERE player = ?1 AND nonce = ?2)";
+            let player = hex(post.request.player);
+            if tx.query_row(pending, params![player, nonce_sql(nonce)], |r| r.get::<_, bool>(0))? {
+                return Ok(false);
+            }
+            tx.prepare_cached("INSERT OR REPLACE INTO guild_requests VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
                 .execute(params![
-                    hex(post.request.player),
+                    player,
                     sql(guild),
                     post.message,
                     nonce_sql(nonce),
@@ -169,7 +178,8 @@ impl Store {
                     signature,
                     sql(head)
                 ])?;
-            Ok(())
+            tx.commit()?;
+            Ok(true)
         })
     }
 
@@ -204,14 +214,24 @@ impl Store {
     }
 
     /// Keeps `post` as `guild`'s invitation of its invitee, in place of an older one.
-    /// `head`: the indexer's block the inviter's rank was checked at.
-    pub fn keep_invitation(&self, guild: u64, head: u64, post: &InvitationPost, now: u64) -> store::Result<()> {
+    /// `head`: the indexer's block the inviter's rank was checked at. False, keeping nothing, while the guild has an
+    /// invitation of this invitee before its expiry that names this nonce (checked in the write's transaction).
+    pub fn keep_invitation(&self, guild: u64, head: u64, post: &InvitationPost, now: u64) -> store::Result<bool> {
         let invitation = to_json(serde_json::to_string(&post.invitation))?;
         let signature = to_json(serde_json::to_string(&post.signature))?;
         let i = &post.invitation;
         let nonce = u64::try_from(i.nonce).unwrap_or(u64::MAX);
         self.write(|db| {
-            db.prepare_cached("INSERT OR REPLACE INTO guild_invitations VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
+            let tx = db.transaction()?;
+            expire(&tx, now)?;
+            let open =
+                "SELECT EXISTS (SELECT 1 FROM guild_invitations WHERE guild = ?1 AND invitee = ?2 AND nonce = ?3)";
+            if tx.query_row(open, params![sql(guild), hex(i.invitee), nonce_sql(nonce)], |r| {
+                r.get::<_, bool>(0)
+            })? {
+                return Ok(false);
+            }
+            tx.prepare_cached("INSERT OR REPLACE INTO guild_invitations VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
                 .execute(params![
                     sql(guild),
                     hex(i.invitee),
@@ -223,7 +243,8 @@ impl Store {
                     signature,
                     sql(head)
                 ])?;
-            Ok(())
+            tx.commit()?;
+            Ok(true)
         })
     }
 
@@ -386,7 +407,13 @@ impl Social {
         let hash = r.message_hash(self.inner.login.chain_id, account);
         self.signed_by(&player, hash, post.signature).await?;
         let head = facts.head;
-        self.db(move |store| store.keep_request(guild, head, &post, now)).await
+        if !self
+            .db(move |store| store.keep_request(guild, head, &post, now))
+            .await?
+        {
+            return Err(refused(ErrorCode::RequestPending, "one pending request at a time"));
+        }
+        Ok(())
     }
 
     /// Takes `player`'s invitation from `guild`, or refuses it (game-core's `inviteRefusal`, in its order, after the
@@ -429,8 +456,13 @@ impl Social {
         let hash = i.message_hash(self.inner.login.chain_id, inviter);
         self.signed_by(&player, hash, post.signature).await?;
         let head = facts.head;
-        self.db(move |store| store.keep_invitation(guild, head, &post, now))
-            .await
+        if !self
+            .db(move |store| store.keep_invitation(guild, head, &post, now))
+            .await?
+        {
+            return Err(refused(ErrorCode::InvitedAlready, "invited by this guild already"));
+        }
+        Ok(())
     }
 
     /// `facts`' member `player`, of rank `right` or above: `rank` otherwise.

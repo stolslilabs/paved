@@ -498,3 +498,65 @@ fn an_invitation_is_refused_with_its_code() {
     let later = invitation(&dave, Felt::from(0x2000u32), 0, NOW + 7200);
     assert_eq!(invite(&server, &dave.token, &later).0, 204);
 }
+
+#[test]
+fn of_two_requests_or_invitations_sent_at_once_only_the_first_is_kept() {
+    let (file, server) = start("races");
+    let alice = Writer::new(&server, 0, 5);
+    let bob = Writer::new(&server, 1, 5);
+    let eight = GuildFacts {
+        members: vec![bob.account],
+        ranks: vec![4],
+        join_type: 2,
+        ..GuildFacts::default()
+    };
+    server.indexer.5.lock().unwrap().insert(GUILD + 1, eight);
+    guild(&server, &[(bob.account, 4)], 2, (0, 0));
+
+    // The interleaving of two submissions that both read no pending request: the second write keeps nothing.
+    let store = paved_social::store::Store::open(&file.0).unwrap();
+    let (to_seven, to_eight) = (
+        request(&alice, GUILD, 0, NOW + 3600, "a"),
+        request(&alice, GUILD + 1, 0, NOW + 3600, "b"),
+    );
+    assert!(store.keep_request(GUILD, 10, &to_seven, NOW).unwrap());
+    assert!(!store.keep_request(GUILD + 1, 10, &to_eight, NOW).unwrap());
+    assert_eq!(
+        store.request_of(alice.account, NOW).unwrap().map(|r| r.guild),
+        Some(GUILD)
+    );
+    // A request whose nonce moved is replaced.
+    let moved = request(&alice, GUILD + 1, 1, NOW + 3600, "c");
+    assert!(store.keep_request(GUILD + 1, 10, &moved, NOW).unwrap());
+    assert_eq!(
+        store.request_of(alice.account, NOW).unwrap().map(|r| r.guild),
+        Some(GUILD + 1)
+    );
+    assert!(store.drop_request(alice.account, None, None).unwrap());
+    let invitation = invitation(&bob, alice.account, 0, NOW + 3600);
+    assert!(store.keep_invitation(GUILD, 10, &invitation, NOW).unwrap());
+    assert!(!store.keep_invitation(GUILD, 10, &invitation, NOW).unwrap());
+    assert!(store.drop_invitation(GUILD, alice.account, None).unwrap());
+
+    // Over HTTP, two requests to two guilds sent at once: one is kept, the other is refused `request-pending`.
+    for round in 0..10 {
+        let answers = std::thread::scope(|scope| {
+            let sends = [(GUILD, &to_seven), (GUILD + 1, &to_eight)].map(|(id, sent)| {
+                let (server, token) = (&server, &alice.token);
+                scope.spawn(move || {
+                    let path = format!("/v1/guilds/{id}/requests");
+                    post(server, &path, token, serde_json::to_value(sent).unwrap())
+                })
+            });
+            sends.map(|s| s.join().unwrap())
+        });
+        let kept: Vec<_> = answers.iter().filter(|a| a.0 == 204).collect();
+        assert_eq!(kept.len(), 1, "round {round}: {answers:?}");
+        let other = answers.into_iter().find(|a| a.0 != 204).unwrap();
+        assert_eq!(refused(other), (422, ErrorCode::RequestPending), "round {round}");
+        assert_eq!(
+            server.request("POST", "/v1/me/request/cancel", Some(&alice.token)).0,
+            204
+        );
+    }
+}
