@@ -36,7 +36,7 @@ pub mod world;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -75,6 +75,9 @@ struct Inner {
     seen: Mutex<HashMap<Felt, u64>>,
     /// The World's events, as they are written, for the sockets.
     hub: socket::Hub,
+    /// The World's last event `seq` in the file and when it was read (`world_head`): an event another process wrote
+    /// (a moderator's deletion) is broadcast by no hub, so the sockets compare their cursor with it.
+    world_head: Mutex<Option<(Instant, u64)>>,
     clock: Box<Clock>,
 }
 
@@ -112,6 +115,7 @@ impl Social {
                 head: Mutex::default(),
                 seen: Mutex::default(),
                 hub: socket::Hub::default(),
+                world_head: Mutex::default(),
                 clock: Box::new(clock),
             }),
         })
@@ -125,6 +129,20 @@ impl Social {
     /// The rate limits' counts.
     pub fn limits(&self) -> &Limits {
         &self.inner.limits
+    }
+
+    /// The World's last event `seq` in the file, read at most once a second for every socket together.
+    pub(crate) async fn world_head(&self) -> Result<u64, Refusal> {
+        // The machine's monotonic time, not the service's clock: the tests' clock stands still.
+        let cached = *self.inner.world_head.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((_, head)) = cached.filter(|(at, _)| at.elapsed() < Duration::from_secs(1)) {
+            return Ok(head);
+        }
+        let head = self
+            .db(|store| store.read(|db| Ok(events::head(db, world::WORLD)?)))
+            .await?;
+        *self.inner.world_head.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), head));
+        Ok(head)
     }
 
     /// The World's word list, as the moderators keep it.

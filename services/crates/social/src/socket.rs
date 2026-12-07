@@ -37,6 +37,8 @@ use crate::world::{self, WORLD};
 pub const BACKLOG: usize = 256;
 /// The first frame comes within this, and a frame goes within this.
 const WAIT: Duration = Duration::from_secs(10);
+/// How often a socket looks for the World's events another process wrote (a moderator's deletion).
+const CATCH_UP_EVERY: Duration = Duration::from_secs(2);
 /// A client's frame, at most (bytes).
 const FRAME_MAX: usize = 4_096;
 
@@ -130,6 +132,8 @@ struct Reader {
     seen: (Seen, (u64, u64)),
     followed: HashMap<String, u64>,
     streamed: HashSet<String>,
+    /// The World's last sent `seq` when a tick found the file's head past it.
+    behind: Option<u64>,
 }
 
 async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
@@ -148,8 +152,11 @@ async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
         seen: Default::default(),
         followed: HashMap::new(),
         streamed: HashSet::new(),
+        behind: None,
     };
     let mut events = Events::new();
+    let mut catch_up = tokio::time::interval(CATCH_UP_EVERY);
+    catch_up.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     reader.check(&mut ws, true).await?;
     if let Some(frame) = first {
         reader.handle(&mut ws, &mut events, frame).await?;
@@ -164,6 +171,7 @@ async fn run(social: Social, mut ws: WebSocket) -> Result<(), &'static str> {
                     reader.handle(&mut ws, &mut events, frame).await?;
                 }
             }
+            _ = catch_up.tick() => reader.tick(&mut ws).await?,
             event = events.next(), if !events.is_empty() => match event {
                 Some(Ok(event)) => reader.forward(&mut ws, &event).await?,
                 Some(Err(RecvError::Lagged(_))) => return Err("a slow reader"),
@@ -309,10 +317,68 @@ impl Reader {
         (store.blocks_changed.load(Ordering::SeqCst), store.marks_of(&self.me))
     }
 
+    /// Sends `event`, first the World's events between the last sent and it when it skips some: those another process
+    /// wrote (a moderator's deletion, `paved-services admin`), which no broadcast carries.
+    async fn forward(&mut self, ws: &mut WebSocket, event: &Event) -> Result<(), &'static str> {
+        if self
+            .followed
+            .get(&event.conversation)
+            .is_some_and(|sent| event.seq > sent + 1)
+        {
+            self.catch_up(ws).await?;
+        }
+        self.deliver(ws, event).await
+    }
+
+    /// Sends the World's events after the last sent, read from the store (`resync` when they are no longer kept).
+    async fn catch_up(&mut self, ws: &mut WebSocket) -> Result<(), &'static str> {
+        let Some(&after) = self.followed.get(WORLD) else {
+            return Ok(());
+        };
+        let read = self
+            .social
+            .db(move |s| s.read(|db| Ok(events::world_since(db, after)?)));
+        let Some(missed) = read.await.map_err(|_| "the store failed")? else {
+            self.followed.remove(WORLD);
+            return send(
+                ws,
+                &ServerFrame::Resync {
+                    conversation: WORLD.into(),
+                },
+            )
+            .await;
+        };
+        for Stored { seq, kind } in missed {
+            let event = Event {
+                conversation: WORLD.into(),
+                seq,
+                kind,
+                next_send_at: None,
+            };
+            self.deliver(ws, &event).await?;
+        }
+        Ok(())
+    }
+
+    /// Every `CATCH_UP_EVERY`: the World's events written by another process since the last sent, once the reader stayed
+    /// behind the file's head a whole tick (an event of this process is broadcast at once: it is not read twice).
+    async fn tick(&mut self, ws: &mut WebSocket) -> Result<(), &'static str> {
+        let Some(&sent) = self.followed.get(WORLD) else {
+            return Ok(());
+        };
+        let behind = matches!(self.social.world_head().await, Ok(head) if head > sent);
+        let stalled = behind && self.behind == Some(sent);
+        self.behind = behind.then_some(sent);
+        match stalled {
+            true => self.catch_up(ws).await,
+            false => Ok(()),
+        }
+    }
+
     /// Sends `event` if its conversation is followed, it is past the last sent and its author (a deletion's too) is not
     /// hidden; what the player is shown is read again first when a block, or a mute or read mark of theirs, was
     /// written since. An event after the snapshot moves the unread count: another's message up, its deletion down.
-    async fn forward(&mut self, ws: &mut WebSocket, event: &Event) -> Result<(), &'static str> {
+    async fn deliver(&mut self, ws: &mut WebSocket, event: &Event) -> Result<(), &'static str> {
         let fresh = self.followed.get_mut(&event.conversation);
         let Some(sent) = fresh.filter(|sent| event.seq > **sent) else {
             return Ok(());

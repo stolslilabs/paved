@@ -257,15 +257,17 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   (`paved-services admin --social-db <file> --moderator <name> ...`, never over the network), answering JSON lines:
   `reports [--all]` and `report <id>` (a World message's original text, its signature and signed fields, its filtered
   text and the 5 messages on each side; a sealed report's revealed messages only), `handle <id>`,
-  `delete <conversation> <id>` (served "Message deleted"; a reported World message keeps its original and signature for
-  review), `mute <address> --for <duration>` and `unmute` (the World refuses the account's messages, `muted`, with the
+  `delete <conversation> <id>` (served "Message deleted"; a reported World message keeps its original, filtered text and
+  signature for review, which only the report shows), `mute <address> --for <duration>` and `unmute` (the World refuses the account's messages, `muted`, with the
   end as `retry_at`; its page says `write_refusal` `muted` and `next_send_at` the end), `ban <address> [--for <duration>]`
   and `unban` (its sessions end, a login is refused `banned` with the end, none for a ban with no end), `words`,
   `words add <word>` and `words remove <word>` (the World's list is the database's from migration 18: `--social-words`
   seeds it once, while it holds no word and no moderator changed it), and `log`. Each action is appended to the
   moderation log with its moderator in the same transaction; the database refuses to edit or delete a log entry. The
   running service reads the changes from the file: a ban at the next request, a mute and the word list at the next
-  message; a deletion reaches open sockets when they resume from the World's events.
+  message. A World deletion is numbered as the World's event in the file, which no broadcast carries: a socket sends the
+  events it skipped before the next one it is broadcast, and one left behind the file's head for a whole tick (2 seconds;
+  the head read at most once a second for every socket together) reads them from the file; a resume replays them.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in

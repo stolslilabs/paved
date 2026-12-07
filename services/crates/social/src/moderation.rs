@@ -379,15 +379,15 @@ impl<'a> Moderator<'a> {
         })
     }
 
-    /// Deletes message `message` of `conversation`: a World message's texts and signature go (but for a reported one's
-    /// original and signature, kept for review), its deletion numbered as the World's event; a sealed message's envelope is
+    /// Deletes message `message` of `conversation`: a World message's texts and signature go (but for a reported one's:
+    /// its original, filtered text and signature are kept for review), its deletion numbered as the World's event; a sealed message's envelope is
     /// emptied. Its readers are served "Message deleted" either way. `report` names the report it answers, if any.
     pub fn delete(&self, conversation: &str, message: i64, report: Option<i64>) -> store::Result<Outcome> {
         let target = format!("{conversation}#{message}");
         self.act(|tx, (now, me)| {
             let deleted = if conversation == WORLD {
                 let done = tx.execute(
-                    "UPDATE messages SET text = NULL, deleted_at = ?2, original = iif(reported, original, NULL), \
+                    "UPDATE messages SET text = iif(reported, text, NULL), deleted_at = ?2, original = iif(reported, original, NULL), \
                      signature_r = iif(reported, signature_r, NULL), signature_s = iif(reported, signature_s, NULL) \
                      FROM (SELECT EXISTS (SELECT 1 FROM reports WHERE conversation = 'world' AND message = ?1) AS reported) \
                      WHERE id = ?1 AND conversation = 'world' AND deleted_at IS NULL",

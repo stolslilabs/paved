@@ -1,6 +1,7 @@
 -- 18 (S6, #1236 part 1): moderation (`social.md` 5.2). The reports gain their conversation (a sealed conversation's
 -- message ids are the envelopes', another sequence than the World's), an id the moderators name them by, and their
--- handling; the World's reports kept so far are copied in order.
+-- handling; the World's reports kept so far are copied in order. From this version a deletion keeps a reported World
+-- message's filtered `text` too (with its original and signature, migration 3's rule), which only a report shows.
 ALTER TABLE reports RENAME TO reports_world;
 CREATE TABLE reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -332,7 +332,7 @@ fn a_world_report_shows_the_original_signed_text_and_the_messages_around_it() {
         .collect();
     assert_eq!(around, ["hello 0", "hello 1", "hello 2", "hello 3", "after"]);
 
-    // Deleted by a moderator: served deleted, its original and signature kept for the report.
+    // Deleted by a moderator: served deleted, its original, filtered text and signature kept for the open report.
     let ops = Moderator::new(&store, "ops", now(&server)).unwrap();
     let message: i64 = reported.id.parse().unwrap();
     assert!(ops.delete("world", message, Some(id)).unwrap().is_ok());
@@ -342,7 +342,7 @@ fn a_world_report_shows_the_original_signed_text_and_the_messages_around_it() {
     let kept = &moderation::report(&store, id).unwrap().unwrap()["reported"];
     assert_eq!(
         (&kept["original"], &kept["text"]),
-        (&json!("a scam link"), &Value::Null)
+        (&json!("a scam link"), &json!("a ••• link"))
     );
     assert!(kept["deleted_at"].is_u64() && kept["signature"]["r"].is_string());
 }

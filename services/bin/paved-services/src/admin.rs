@@ -3,8 +3,8 @@
 //! message, mutes an account in the World or bans an address (and lifts either), manages the World's word list and
 //! reads the moderation log. Each action is logged with its moderator (`--moderator`). Its answers are JSON, one value a
 //! line. The running service reads the changes from the same file: a ban's sessions end at their next request, a mute
-//! and the word list hold from the next message; a deletion reaches the open sockets when they resume from the World's
-//! events.
+//! and the word list hold from the next message; a World deletion is numbered as the World's event, which the open
+//! sockets read from the file within a few seconds (before the next event at the latest) and a resume replays.
 
 use std::io::Write;
 use std::path::PathBuf;

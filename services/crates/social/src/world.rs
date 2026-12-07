@@ -405,7 +405,7 @@ impl Social {
                     return Ok(Err(refused));
                 }
                 db.execute(
-                    "UPDATE messages SET text = NULL, deleted_at = ?2, original = iif(reported, original, NULL), \
+                    "UPDATE messages SET text = iif(reported, text, NULL), deleted_at = ?2, original = iif(reported, original, NULL), \
                      signature_r = iif(reported, signature_r, NULL), signature_s = iif(reported, signature_s, NULL) \
                      FROM (SELECT EXISTS (SELECT 1 FROM reports WHERE conversation = 'world' AND message = ?1) AS reported) WHERE id = ?1",
                     params![id, sql(now)],
