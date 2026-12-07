@@ -6,13 +6,15 @@
 //! suggestions (part 4); and the World's rules (S3, #1233): its levels and word list, writing in it, then reading,
 //! deleting and reporting, the events a socket resumes from, the socket, and the read marks and the overview; the key
 //! directory (S4, #1234 part 1), the private conversations' messages (part 2), their requests and page (part 3),
-//! the guilds' epochs and conversations (part 4); the guilds' join requests and invitations (S5, #1235 part 1).
+//! the guilds' epochs and conversations (part 4); the guilds' join requests and invitations (S5, #1235 part 1), their
+//! descriptions, announcements and the joined read of their page (part 2).
 
 pub mod accounts;
 pub mod auth;
 pub mod events;
 pub mod follows;
 pub mod guild_chat;
+pub mod guild_news;
 pub mod guild_requests;
 pub mod keys;
 pub mod levels;
@@ -36,7 +38,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Router, extract::State};
 use paved_protocol::Felt;
 use paved_protocol::wire::social::ErrorCode;
@@ -189,6 +191,18 @@ pub fn routes(social: Social) -> Router {
             post(guild_requests::answer_invitation),
         )
         .route("/me/guild", get(guild_requests::me))
+        .route("/guilds/{id}", get(guild_news::page))
+        .route(
+            "/guilds/{id}/description",
+            get(guild_news::description).put(guild_news::describe),
+        )
+        .route(
+            "/guilds/{id}/announcements",
+            get(guild_news::announcements).post(guild_news::post),
+        )
+        .route("/guilds/{id}/announcements/read", post(guild_news::read))
+        .route("/guilds/{id}/announcements/{n}", put(guild_news::edit))
+        .route("/guilds/{id}/announcements/{n}/delete", post(guild_news::delete))
         .route("/chat", get(reads::overview))
         .route("/conversations/world/read", post(reads::read))
         .route("/me/notice-seen", post(reads::notice_seen))

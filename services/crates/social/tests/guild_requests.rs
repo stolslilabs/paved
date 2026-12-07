@@ -57,6 +57,7 @@ fn guild(server: &Server, members: &[(Felt, u8)], join_type: u64, requirements: 
         changed: (1, 1),
         changes: vec![(1, 1)],
         whole: true,
+        answer: None,
     };
     server.indexer.5.lock().unwrap().insert(GUILD, facts);
 }
