@@ -6,7 +6,9 @@
 //! - **`open(period)`**, anyone, once a week: one VRF word (`Draw`), the week's seed; the site's
 //!   size from the builders of the last Colossus opened (`rules::rings_for`).
 //! - **`raise(period, board)`**, anyone, once a board: its start drawn from the week's seed
-//!   (`colossus::draw`), the structures it closes set as stones of nobody.
+//!   (`colossus::draw`), the structures it closes set as stones of nobody. Every board of the
+//!   site is raised before the week's first tile, so the gauge counts every start as the
+//!   client's does.
 //! - **`place(board, card, orientation, x, y)`**: a card of the caller's hand (Poseidon of the
 //!   week's seed, the day and the address: no draw) laid in a hole under the placing rules and the
 //!   two fair-play rules (`colossus::grid`); the structures it closes set their stones, the
@@ -205,6 +207,7 @@ pub mod ColossusComponent {
             state.stones = stones.try_into().unwrap();
             self.col_boards.write((period, board), state);
             site.stones += stones;
+            site.raised += 1;
             self.reach(period, ref site, get_block_timestamp());
             self.col_sites.write(period, site);
             self.emit(BoardRaised { period, board, stones });
@@ -234,13 +237,14 @@ pub mod ColossusComponent {
             let key = (player_id, period);
             let mut builder = self.col_builders.read(key);
             assert(in_hand(card, day, builder.used), errors::NOT_IN_HAND);
-            // [Check] The board: one of the site's, the heart open, raised
+            // [Check] The board: one of the site's, the heart open; every board raised (the
+            // client's gauge counts every board's start from the week's start)
             assert(board <= districts(site.rings), errors::NO_BOARD);
             if board == 0 {
                 assert(site.stones >= stones_for(site_cells, HEART_SHARE), errors::HEART_CLOSED);
             }
+            assert(site.raised.into() == districts(site.rings) + 1, errors::NOT_RAISED);
             let mut state = self.col_boards.read((period, board));
-            assert(state.raised, errors::NOT_RAISED);
             // [Check] The placement: a hole, its edges, the two fair-play rules
             let size = size_of(board);
             assert(x < size && y < size, errors::NOT_A_HOLE);
@@ -293,10 +297,13 @@ pub mod ColossusComponent {
             // [Effect] The builder: the card used, the tile, the stones and the top ten
             builder.used = builder.used | card_bit(card);
             builder.tiles += 1;
-            if builder.tiles == 1 {
+            let first = builder.tiles == 1;
+            if first {
                 site.builders += 1;
             }
-            if stones != 0 {
+            // A builder is ranked from their first tile, with no stone too (the client's ranking
+            // holds every builder who laid a tile); their time moves only with their stones
+            if stones != 0 || first {
                 builder.stones += stones;
                 builder.at = now;
                 self.rank(period, player_id, ref builder);
@@ -410,8 +417,9 @@ pub mod ColossusComponent {
             }
         }
 
-        /// The builder's place in the top ten after their stones grew: compared with the last place
-        /// if they are not in it (one read), else moved up from their place.
+        /// The builder's place in the top ten after their first tile or after their stones grew:
+        /// compared with the last place if they are not in it (one read), else moved up from their
+        /// place.
         fn rank(
             ref self: ComponentState<TContractState>,
             period: u32,

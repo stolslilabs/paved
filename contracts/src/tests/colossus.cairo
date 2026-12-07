@@ -188,6 +188,13 @@ fn write_site(world: World, period: u32, site: Site) {
     store(world.colossus, slot, array![SitePacking::pack(site)].span());
 }
 
+/// Marks every board of `WEEK`'s site raised: stands for the raises of the boards a test does not
+/// play (each raise is checked by the start tests; thirteen do not fit one test's steps).
+fn raised_all(world: World) {
+    let site = colossus(world).site(WEEK);
+    write_site(world, WEEK, Site { raised: 13, ..site });
+}
+
 /// A card of `who`'s hand on `day` whose plan is `plan` (`3 day + s`), if any.
 fn card_of(world: World, who: ContractAddress, period: u32, day: u8, plan: u8) -> Option<u8> {
     let plans = colossus(world).hand(who, period, day);
@@ -284,21 +291,30 @@ fn unpack_cells(words: Span<u64>) -> Array<u8> {
 /// The parts of the fixture's week, one a checkpoint.
 const PARTS: u32 = 42;
 
-/// Writes checkpoint `checkpoint` of the fixture in `Colossus`'s storage: the site, the boards
-/// (raised, their cells and counters), the builders and the top ten, as the contract stores them.
-fn load_checkpoint(world: World, checkpoint: Span<u64>) {
+/// The storage slots of checkpoint `checkpoint` of the fixture and their values, as the contract
+/// stores them: the site (every board raised), the boards (their cells and counters), the top ten
+/// (an empty place 0), and the builders (whether each is in the top ten).
+fn checkpoint_slots(checkpoint: Span<u64>) -> Array<(felt252, felt252)> {
     let words = |at: u32| -> u32 {
         u32_of(*checkpoint.at(at))
     };
+    let mut slots: Array<(felt252, felt252)> = array![];
     let site = Site {
         opened: true,
         rings: 1,
         stones: words(1),
         builders: words(2),
         tiers: words(3).try_into().unwrap(),
+        raised: 13,
     };
-    write_site(world, WEEK, site);
-    // [Effect] The boards
+    slots
+        .append(
+            (
+                map_entry_address(selector!("col_sites"), array![WEEK.into()].span()),
+                SitePacking::pack(site),
+            ),
+        );
+    // The boards
     let cells = unpack_cells(checkpoint.slice(4, 171));
     let mut index: u32 = 0;
     let mut board: u32 = 0;
@@ -327,58 +343,52 @@ fn load_checkpoint(world: World, checkpoint: Span<u64>) {
         let mut i: u8 = 0;
         for felt in grid.felts() {
             let keys = array![WEEK.into(), board.into(), i.into()];
-            store(
-                world.colossus,
-                map_entry_address(selector!("col_cells"), keys.span()),
-                array![felt].span(),
-            );
+            slots.append((map_entry_address(selector!("col_cells"), keys.span()), felt));
             i += 1;
         }
         let state = BoardState { raised: true, holes, stones };
         let keys = array![WEEK.into(), board.into()];
-        store(
-            world.colossus,
-            map_entry_address(selector!("col_boards"), keys.span()),
-            array![BoardPacking::pack(state)].span(),
-        );
+        slots
+            .append(
+                (
+                    map_entry_address(selector!("col_boards"), keys.span()),
+                    BoardPacking::pack(state),
+                ),
+            );
         board += 1;
     }
-    // [Effect] The top ten, then the builders (whether each is in it)
+    // The top ten, then the builders (whether each is in it)
     let index: u32 = 4 + 171;
     let top_at = index + 30 * 4;
     let mut in_top: u64 = 0;
     let mut place: u32 = 0;
     while place < 10 {
         let who = *checkpoint.at(top_at + 3 * place);
-        if who != 255 {
+        let (player, score) = if who == 255 {
+            (0, 0)
+        } else {
             in_top = in_top | pow2(who);
             let score = score_word(
                 words(top_at + 3 * place + 1),
                 start_of(WEEK) + *checkpoint.at(top_at + 3 * place + 2),
             );
-            let keys = array![WEEK.into(), place.into()];
-            store(
-                world.colossus,
-                map_entry_address(selector!("col_top_players"), keys.span()),
-                array![builder(who).into()].span(),
-            );
-            store(
-                world.colossus,
-                map_entry_address(selector!("col_top_scores"), keys.span()),
-                array![score].span(),
-            );
-        }
+            let player: felt252 = builder(who).into();
+            (player, score)
+        };
+        let keys = array![WEEK.into(), place.into()];
+        slots.append((map_entry_address(selector!("col_top_players"), keys.span()), player));
+        slots.append((map_entry_address(selector!("col_top_scores"), keys.span()), score));
         place += 1;
     }
     let mut b: u64 = 0;
     while b < 30 {
         let at = index + 4 * u32_of(b);
-        let stones = words(at + 2);
+        let tiles: u32 = words(at + 1);
         let state = Builder {
             used: words(at),
-            tiles: words(at + 1).try_into().unwrap(),
-            stones,
-            at: if stones == 0 {
+            tiles: tiles.try_into().unwrap(),
+            stones: words(at + 2),
+            at: if tiles == 0 {
                 0
             } else {
                 start_of(WEEK) + *checkpoint.at(at + 3)
@@ -388,12 +398,32 @@ fn load_checkpoint(world: World, checkpoint: Span<u64>) {
             in_top: in_top & pow2(b) != 0,
         };
         let keys = array![builder(b).into(), WEEK.into()];
-        store(
-            world.colossus,
-            map_entry_address(selector!("col_builders"), keys.span()),
-            array![BuilderPacking::pack(state)].span(),
-        );
+        slots
+            .append(
+                (
+                    map_entry_address(selector!("col_builders"), keys.span()),
+                    BuilderPacking::pack(state),
+                ),
+            );
         b += 1;
+    }
+    slots
+}
+
+/// Writes checkpoint `checkpoint` of the fixture in `Colossus`'s storage.
+fn load_checkpoint(world: World, checkpoint: Span<u64>) {
+    for (slot, value) in checkpoint_slots(checkpoint) {
+        store(world.colossus, slot, array![value].span());
+    }
+}
+
+/// `Colossus`'s storage is checkpoint `checkpoint` of the fixture, slot by slot: the end of a
+/// part is the start of the next (the site, the boards, the builders, the top ten).
+fn check_checkpoint(world: World, checkpoint: Span<u64>) {
+    let mut i: u32 = 0;
+    for (slot, value) in checkpoint_slots(checkpoint) {
+        assert_eq!(*load(world.colossus, slot, 1).at(0), value, "checkpoint slot {}", i);
+        i += 1;
     }
 }
 
@@ -493,6 +523,8 @@ fn parity_part(part: u32) -> u32 {
         i += 11 + k;
     }
     if part + 1 < PARTS {
+        // [Check] The part's end is the next part's start
+        check_checkpoint(world, checkpoints.slice((part + 1) * CHECKPOINT_WORDS, CHECKPOINT_WORDS));
         return laid;
     }
     // [Check] The boards and the site at the end
@@ -758,7 +790,10 @@ fn test_colossus_open_and_raise_once() {
     assert_eq!(colossus(world).board(WEEK, 1).holes, 36);
     assert_eq!(colossus(world).site(WEEK).stones, stones);
     assert_eq!(panic_of(safe(world).raise(WEEK, 1).unwrap_err()), errors::RAISED);
+    // [Check] No tile before every board is raised (the gauge counts every board's start)
+    assert_eq!(try_place(world, builder(0), 1, 0, 1, 0, 0), Result::Err(errors::NOT_RAISED));
     assert_eq!(try_place(world, builder(0), 2, 0, 1, 0, 0), Result::Err(errors::NOT_RAISED));
+    assert_eq!(colossus(world).site(WEEK).raised, 1);
     assert_eq!(try_place(world, builder(0), 13, 0, 1, 0, 0), Result::Err(errors::NO_BOARD));
     assert_eq!(try_place(world, builder(0), 0, 0, 1, 0, 0), Result::Err(errors::HEART_CLOSED));
     assert_eq!(try_place(world, builder(0), 1, 3, 1, 0, 0), Result::Err(errors::NOT_IN_HAND));
@@ -773,7 +808,9 @@ fn test_colossus_open_and_raise_once() {
 fn test_colossus_size_from_the_last_builders() {
     let world = world(WEEK, false);
     open(world, WEEK);
-    write_site(world, WEEK, Site { opened: true, rings: 1, stones: 0, builders: 58, tiers: 0 });
+    write_site(
+        world, WEEK, Site { opened: true, rings: 1, stones: 0, builders: 58, tiers: 0, raised: 0 },
+    );
     // Two weeks later: the last opened is still `WEEK`
     at(WEEK + 2, 100);
     assert_eq!(open(world, WEEK + 2), 2);
@@ -791,6 +828,7 @@ fn test_colossus_same_hole_twice() {
     let attempts = fixture().attempts.span();
     let i = first_laid(attempts);
     colossus(world).raise(WEEK, u32_of(*attempts.at(i + 3)));
+    raised_all(world);
     let board = u32_of(*attempts.at(i + 3));
     let card = u8_of(*attempts.at(i + 2));
     let o = u8_of(*attempts.at(i + 4));
@@ -824,11 +862,23 @@ fn test_colossus_complete_and_heart() {
     open(world, WEEK);
     colossus(world).raise(WEEK, 0);
     let stones = colossus(world).site(WEEK).stones;
-    write_site(world, WEEK, Site { opened: true, rings: 1, stones: 1024, builders: 0, tiers: 0 });
+    write_site(
+        world,
+        WEEK,
+        Site { opened: true, rings: 1, stones: 1024, builders: 0, tiers: 0, raised: 13 },
+    );
     assert_eq!(try_place(world, builder(0), 0, 0, 1, 0, 0), Result::Err(errors::COMPLETE));
-    write_site(world, WEEK, Site { opened: true, rings: 1, stones: 511, builders: 0, tiers: 0 });
+    write_site(
+        world,
+        WEEK,
+        Site { opened: true, rings: 1, stones: 511, builders: 0, tiers: 0, raised: 13 },
+    );
     assert_eq!(try_place(world, builder(0), 0, 0, 1, 0, 0), Result::Err(errors::HEART_CLOSED));
-    write_site(world, WEEK, Site { opened: true, rings: 1, stones: 512, builders: 0, tiers: 0 });
+    write_site(
+        world,
+        WEEK,
+        Site { opened: true, rings: 1, stones: 512, builders: 0, tiers: 0, raised: 13 },
+    );
     // Open: the cell (0, 0) of the heart is then judged by the board's rules
     let result = try_place(world, builder(0), 0, 0, 1, 0, 0);
     assert!(result != Result::Err(errors::HEART_CLOSED));
@@ -845,6 +895,7 @@ fn test_colossus_claims() {
     // The fixture's first tile laid
     let i = first_laid(attempts);
     colossus(world).raise(WEEK, u32_of(*attempts.at(i + 3)));
+    raised_all(world);
     at(WEEK, *attempts.at(i));
     let who = builder(*attempts.at(i + 1));
     place(
@@ -878,6 +929,27 @@ fn test_colossus_claims() {
     assert_eq!(cobbles_of(world, who), 25 + expected.into());
 }
 
+/// A builder ranks from their first tile, with no stone (the client's ranking): alone in the
+/// week, a tile that closes nothing takes the first place and its 150 Cobbles.
+#[test]
+fn test_colossus_top_ten_without_stones() {
+    let world = world(WEEK, true);
+    open(world, WEEK);
+    colossus(world).raise(WEEK, 1);
+    raised_all(world);
+    at(WEEK, 600);
+    let who = builder(0);
+    assert_eq!(place(world, who, 1, 0, 3, 5, 1), 0);
+    let state = colossus(world).builder(who, WEEK);
+    assert!(state.in_top);
+    assert_eq!(state.at, start_of(WEEK) + 600);
+    let top = colossus(world).top(WEEK);
+    assert_eq!(*top.at(0).player, who.into());
+    assert_eq!(*top.at(0).stones, 0);
+    at(WEEK + 1, 100);
+    assert_eq!(claim(world, who, array![WEEK]), 150);
+}
+
 /// An open, a raise and a place call nothing but the VRF (no `Account` set); a claim then reverts
 /// on the missing `Account`.
 #[test]
@@ -887,6 +959,7 @@ fn test_colossus_calls() {
     let attempts = fixture().attempts.span();
     let i = first_laid(attempts);
     colossus(world).raise(WEEK, u32_of(*attempts.at(i + 3)));
+    raised_all(world);
     at(WEEK, *attempts.at(i));
     let who = builder(*attempts.at(i + 1));
     place(

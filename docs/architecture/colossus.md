@@ -105,8 +105,8 @@ by a transaction into memory and written once (only the felts that changed). Eve
   the oriented facts it reads (the edges, the area rows, the plan rows). The estimate before code, from `class-headroom.md`'s
   per-module figures: the engine's move code is about 62,000 CASM felts, and `contracts-v2.md`'s map gave `Colossus` 58,000 with
   the engine in a library; without it, about 45,000 (the components, Ownable, Upgradeable, Drawable and Schedulable, about 10,000
-  as in `Masterpiece`; the oriented facts about 15,000; the site's rules about 20,000). Measured: 59,273 CASM felts (72.4 % of the
-  cap, 14,455 under 73,728): the constant tables of the hot paths (below) and the helpers inlined into them cost more than
+  as in `Masterpiece`; the oriented facts about 15,000; the site's rules about 20,000). Measured: 59,589 CASM felts (72.7 % of the
+  cap, 14,139 under 73,728): the constant tables of the hot paths (below) and the helpers inlined into them cost more than
   estimated.
 - **The structure state's wall option is not taken**: no structure state, so nothing in the engine changes for the Colossus, and
   the correctness audit the issue asks if the structure state gains the wall has no change to read. The engine's `Engine` class
@@ -132,9 +132,14 @@ no new stone.
   season's weight (3 plus its letters of the season's kind, a wonder week 12 for a wonder plan and 3 for the others: three times
   the client's weight, in integers), drawn from a stream of 32-bit words (`Poseidon(seed, board, n)`, four words each); then the
   holes, the last 36 (144 for the heart) of a partial Fisher-Yates shuffle (`colossus::draw`). The structures it closes are stones
-  of nobody (`stones::settle_all`), counted in the gauge from then. A board's cost fits one transaction: 46.4M L2 gas a
-  district, 174.2M the heart in the test profile, 14.3M and 53.2M in release (cl2, cl3): the heart's raise is the Colossus's
-  costliest call, once a week, by whoever comes first. A committed root (the issue's second option) would ask every `place` to
+  of nobody (`stones::settle_all`), counted in the gauge at once. **No tile before every board of the site is raised** (the site
+  counts its raises, `Site.raised`; `'Colossus: not raised'`): the client's gauge counts every board's start from the week's
+  start, so the chain's does too from the week's first tile, and a tier is reached by the same tile on both (a start alone is
+  about 12 % of its cells, under the first tier). A board's cost fits one transaction: 46.4M L2 gas a
+  district, 174.3M the heart in the test profile, 14.3M and 53.2M in release (cl2, cl3): the heart's raise is the Colossus's
+  costliest call, once a week, by whoever comes first; a one-ring site's thirteen raises are about 225M in release, spread over
+  the week's first builders (a district's start against its 36 holes, about 4 builders: a raise each is less than a tile's
+  cost). A committed root (the issue's second option) would ask every `place` to
   prove the cells it reads; the owner's writing (its third) a trusted writer: neither is needed at this cost.
 - game-core draws the same (`colossusChainBoard`, `colossusChainSource`); the mock keeps `drawBoard` and its own hands.
 
@@ -148,7 +153,7 @@ In this order, each refusal a revert (the client's reasons, in its order):
    `colossusChainHand`). No VRF and no storage but the used cards' 21 bits in the builder's felt. A day's three cards wait until the
    next day's end: 6 in hand at most; no discard.
 3. **The board**: one of the site's (`'Colossus: no such board'`), the heart only from 50 % of the gauge (`'Colossus: heart not
-   open'`), raised (`'Colossus: not raised'`).
+   open'`), every board of the site raised (`'Colossus: not raised'`, above).
 4. **The placement** on the board in memory (`grid::refusal`, game-core's `ColossusBoard.refusal`): a hole (`'Colossus: not a
    hole'`), a side neighbour (`'Tile: no neighbors'`), the same edge on every side (`'Tile: cannot place'`), then side by side the
    enclosure rule (`'Colossus: hole no tile fits'`) and the pair rule (`'Colossus: pair no tiles fit'`). Both rules are lookups in
@@ -167,8 +172,9 @@ A cell holds its tile's code and its stone bit, so the board's felts are all the
 A closing touches every tile of the structure, by the walk above: bounded by the board's nodes. The worst case measured is the
 heart as one forest: 255 tiles of `WFFFFFFFF` (a forest on every edge, one forest over the whole heart), its last hole laid by a
 forest tile: 255 nodes walked, 256 stones set and nine wonders checked in one move, 157.8M L2 gas in the test profile, 49.8M in
-release (cl7, a state written to the bound). The fixture's `place` that sets the most stones on a district: 21.2M (cl5), against
-22.9M for one that closes nothing (cl4: the seal search around the tile costs more than a closing). The worst case fits one
+release (cl7, a state written to the bound). The fixture's `place` that sets the most stones on a district: 21.3M (cl5), against
+26.5M for a builder's first tile that closes nothing (cl4: the seal search around the tile, and the builder's entry in the top
+ten, cost more than a closing). The worst case fits one
 transaction, so the stones are counted by the walk: a root record would need the structure state the design leaves out.
 
 ### The seal (proposal 4): inside `place`
@@ -193,10 +199,12 @@ board's (its passes bounded by the holes it seals). So the client's reading is k
 ### The top ten (proposal 5)
 
 Kept sorted in storage, ten places (`col_top_players`, `col_top_scores`: the builder, then their stones and when they reached
-them), updated only by a `place` that sets stones. A builder not in the top ten (a bit of their felt) reads the last place only and
-leaves if they do not beat it; one who enters or is in it moves up place by place (ten at most), the builder pushed out losing
-their bit. The order is the client's: more stones, then the earlier total, then the lower address (the chain compares addresses as
-numbers; `colossusChainSource.tie`, the client's mock compares their strings).
+them), updated by a builder's first tile, with no stone too, and by each `place` that sets stones: the client's ranking holds
+every builder who laid a tile, the one with no stone at their first tile's time (`test_colossus_top_ten_without_stones`: alone in
+a week, a tile that closes nothing takes the first place and its 150 Cobbles). A builder not in the top ten (a bit of their felt)
+reads the last place only and leaves if they do not beat it; one who enters or is in it moves up place by place (ten at most),
+the builder pushed out losing their bit. The order is the client's: more stones, then the earlier total, then the lower address
+(the chain compares addresses as numbers; `colossusChainSource.tie`, the client's mock compares their strings).
 
 ### Claims (proposal 6)
 
@@ -212,9 +220,10 @@ Two builders aim at the same hole in the same block: the second `place` reads th
 `'Colossus: not a hole'` (`test_colossus_same_hole_twice`): its cost is a failed transaction's, the hand, the board's felts and
 one cell read. Its card is not used. The same holds for two `open` or two `raise` (`'Colossus: opened'`, `'Colossus: raised'`).
 The client's handling, for #1200 (D1), which wires it (no client reads the contract yet): on a refused `place` it reads the board
-again and shows the tile back in hand; it puts `raise` (and, on Monday, the provider's `request_random` and `open`) before
-`place` in the multicall only when the board (the site) reads as not raised (not opened), and on `'Colossus: raised'` or
-`'Colossus: opened'` sends the `place` again alone.
+again and shows the tile back in hand; while the site reads boards not raised, it puts their `raise` (and, on Monday, the
+provider's `request_random` and `open`) before `place` in the multicall, as many as one transaction holds (each `place`
+refused with `'Colossus: not raised'` until the last), and on `'Colossus: raised'` or `'Colossus: opened'` sends the rest again
+without it.
 
 ### Calls (the plan's row: place 0, claim 1)
 
@@ -232,48 +241,47 @@ the end (971 stones of 1,024, the heart opened, three tiers), the top ten, and e
 game-core's `Colossus` given the chain's draws (`colossusChainSource`); its rules are unchanged. The week does not fit one
 test's steps (the whole week is about 13 billion L2 gas in the test profile; "Measures"), so the file holds a checkpoint before
 every 16th attempt (the site, the 13 boards' cells, the builders, the top ten, as the contract stores them):
-`test_colossus_parity_week_00` to `_41` each write one in storage and replay the attempts to the next, the last then the end, the
-top ten and the claims. No difference with game-core was found in the rules; the differences of reading are below.
+`test_colossus_parity_week_00` to `_41` each write one in storage, replay the attempts to the next and compare the storage then
+with the next checkpoint slot by slot (the site, every board's cells and counters, every builder, the top ten: no part's error is
+hidden by the next part's start), the last then the end, the top ten and the claims. No difference with game-core was found in
+the rules; the differences of reading are below.
 
 ### Read differently from the client
 
 - **The boards' starts and the hands** are the chain's draws (above); the mock keeps its own.
-- **The gauge counts a board's start from its raise**, not from Monday: a board never raised adds none of its stones of nobody
-  (about 12 % of its cells). The client's site counts every board's at its start. The fixture raises every board before the first
-  tile, so both read the same; a client that raises a board at its first tile reaches a tier later by those stones. Reported in
-  the pull request for the owner; the contract does not settle it.
-- **The top ten** ranks the builders who set a stone (the client's ranking holds every builder who laid a tile: in a week of fewer
-  than ten builders with a stone, one with none would take a place and its Cobbles). A tie at equal stones and equal time goes to
-  the lower address as a number (the mock: as a string).
+- **The starts are raised by calls**, all before the week's first tile (above): the gauge then reads as the client's, which has
+  every board from Monday.
+- **The top ten**: a tie at equal stones and equal time goes to the lower address as a number (the mock: as a string).
 - **Claims** have no expiry (the client keeps the last week's).
 
 ### Measures
 
 Test profile (the ceilings') and release, L2 gas, snforge 0.64.0 and scarb 2.20.1, 2026-12-07, each figure the delta of
-`get_available_gas` around one call (`contracts/tests/gas.cairo`, cl1 to cl10). They were measured on the Colossus's modules built
-alone with their tests: the whole crate's test build does not fit the build machine's 8 GB memory scope (as for the Masterpiece);
-the class and the measured code are the same.
+`get_available_gas` around one call (`contracts/tests/gas.cairo`, cl1 to cl10). They were measured on the Colossus's modules
+built alone with their tests: the whole crate's test build does not fit the build machine's 8 GB memory scope (as for the
+Masterpiece); the class and the measured code are the same.
 
 | Test | The call | Test profile | Release |
 |---|---|---|---|
-| cl1 | `open`: the VRF word, the size | 1,219,830 | 815,668 |
-| cl2 | `raise` of a district (64 cells drawn, 36 holes, its closed structures walked) | 46,420,363 | 14,307,406 |
-| cl3 | `raise` of the heart (256 cells, 144 holes) | 174,222,769 | 53,154,437 |
-| cl4 | `place`: the fixture's first tile that closes and seals nothing | 22,917,036 | 6,935,466 |
-| cl5 | `place`: the fixture's tile setting the most stones on a district | 21,246,767 | 6,733,450 |
-| cl6 | `place`: the fixture's tile that seals three holes | 57,696,573 | 16,883,580 |
-| cl7 | `place`: the worst closing, the heart's one forest (256 stones) | 157,768,851 | 49,831,558 |
-| cl8 | `claim`: four tiers, one call to `Account` | 1,251,525 | 714,525 |
+| cl1 | `open`: the VRF word, the size | 1,241,073 | 822,401 |
+| cl2 | `raise` of a district (64 cells drawn, 36 holes, its closed structures walked) | 46,447,876 | 14,314,539 |
+| cl3 | `raise` of the heart (256 cells, 144 holes) | 174,250,282 | 53,161,570 |
+| cl4 | `place`: the fixture's first tile, closing and sealing nothing (its builder enters the top ten) | 26,464,869 | 9,279,609 |
+| cl5 | `place`: the fixture's tile setting the most stones on a district | 21,291,770 | 6,743,563 |
+| cl6 | `place`: the fixture's tile that seals three holes | 57,741,576 | 16,893,693 |
+| cl7 | `place`: the worst closing, the heart's one forest (256 stones) | 157,813,854 | 49,841,571 |
+| cl8 | `claim`: four tiers, one call to `Account` | 1,259,058 | 717,458 |
 | cl9 | one round of the seal search, a district's start | 13,970,364 | 3,479,764 |
 | cl10 | one round of the seal search, the heart's start | 13,946,667 | 1,989,317 |
 
-**Size** (`scarb --release build`, counted as `scripts/class-sizes.sh` counts): `Colossus` 59,273 CASM felts, 27,138 Sierra
-felts, 1,854,731 bytes. **Peak RSS** (`/usr/bin/time -v`, the largest process): the test build and run 4,409,792 kB, the release
-test build 5,587,628 kB, the release build 4,861,060 kB.
+**Size** (`scarb --release build`, counted as `scripts/class-sizes.sh` counts): `Colossus` 59,589 CASM felts, 27,387 Sierra
+felts, 1,871,029 bytes. **Peak RSS** (`/usr/bin/time -v`, the largest process): the test build and run 4,409,792 kB (4,080,064
+kB on the last run), the release test build 5,587,628 kB, the release build 4,861,060 kB.
 
 **The tests' steps.** A snforge test has a bound of steps (tests that raised the 13 boards and replayed a district, about 1.5
 billion L2 gas, ran out; 1.3 billion passed), and reading the fixture costs a large share of a test: the week runs in 42 parts of
-at most 16 attempts (the largest 936M), the starts in two tests, a checkpoint's cells six a word.
+at most 16 attempts (the largest 1.08 billion, its end compared with the next checkpoint), the starts in two tests, a
+checkpoint's cells six a word.
 
 ## Not done
 

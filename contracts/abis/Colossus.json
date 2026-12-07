@@ -41,6 +41,10 @@
       {
         "name": "tiers",
         "type": "core::integer::u8"
+      },
+      {
+        "name": "raised",
+        "type": "core::integer::u16"
       }
     ]
   },

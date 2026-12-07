@@ -4774,8 +4774,8 @@ fn test_gas_j6_joust_claim() {
 // fixture's checkpoint before their tile.
 // Measured on the Colossus's modules built alone with these tests (test profile, snforge 0.64.0;
 // the whole crate's test build does not fit the build machine's memory rule, 2026-12-07): cl1
-// 1,219,830, cl2 46,420,363, cl3 174,222,769, cl4 22,917,036, cl5 21,246,767, cl6 57,696,573, cl7
-// 157,768,851, cl8 1,251,525, cl9 13,970,364, cl10 13,946,667 (`docs/architecture/colossus.md`,
+// 1,241,073, cl2 46,447,876, cl3 174,250,282, cl4 26,464,869, cl5 21,291,770, cl6 57,741,576, cl7
+// 157,813,854, cl8 1,259,058, cl9 13,970,364, cl10 13,946,667 (`docs/architecture/colossus.md`,
 // "Measures", with the release figures); + 5 %, rounded up.
 use paved::colossus::draw::draw_board;
 use paved::colossus::grid::{GridTrait, code_of};
@@ -4787,14 +4787,14 @@ use paved::colossus::packing::{
 use paved::colossus::rules::hand_plan;
 use paved::systems::colossus::{IColossusAdminDispatcherTrait, IColossusDispatcherTrait};
 
-pub const CEILING_CL_OPEN: u128 = 1280822;
-pub const CEILING_CL_RAISE: u128 = 48741382;
-pub const CEILING_CL_RAISE_HEART: u128 = 182933908;
-pub const CEILING_CL_PLACE: u128 = 24062888;
-pub const CEILING_CL_PLACE_STONES: u128 = 22309106;
-pub const CEILING_CL_PLACE_SEAL: u128 = 60581402;
-pub const CEILING_CL_PLACE_FOREST: u128 = 165657294;
-pub const CEILING_CL_CLAIM: u128 = 1314102;
+pub const CEILING_CL_OPEN: u128 = 1303127;
+pub const CEILING_CL_RAISE: u128 = 48770270;
+pub const CEILING_CL_RAISE_HEART: u128 = 182962797;
+pub const CEILING_CL_PLACE: u128 = 27788113;
+pub const CEILING_CL_PLACE_STONES: u128 = 22356359;
+pub const CEILING_CL_PLACE_SEAL: u128 = 60628655;
+pub const CEILING_CL_PLACE_FOREST: u128 = 165704547;
+pub const CEILING_CL_CLAIM: u128 = 1322011;
 pub const CEILING_CL_DEAD_DISTRICT: u128 = 14668883;
 pub const CEILING_CL_DEAD_HEART: u128 = 14644001;
 
@@ -4905,6 +4905,7 @@ fn cl_replay(
         stones: word(1).try_into().unwrap(),
         builders: word(2).try_into().unwrap(),
         tiers: word(3).try_into().unwrap(),
+        raised: 13,
     };
     cl_store(
         colossus, selector!("col_sites"), array![CL_WEEK.into()], ColossusSitePacking::pack(site),
@@ -4984,6 +4985,7 @@ fn cl_replay(
     while b < 30 {
         let at = 4 + 171 + 4 * b.try_into().unwrap();
         let stones: u32 = word(at + 2).try_into().unwrap();
+        let tiles: u16 = word(at + 1).try_into().unwrap();
         let mut listed = false;
         for who in in_top.span() {
             if *who == b {
@@ -4992,9 +4994,9 @@ fn cl_replay(
         }
         let state = ColossusBuilderState {
             used: word(at).try_into().unwrap(),
-            tiles: word(at + 1).try_into().unwrap(),
+            tiles,
             stones,
-            at: if stones == 0 {
+            at: if tiles == 0 {
                 0
             } else {
                 cl_start() + word(at + 3)
@@ -5135,7 +5137,9 @@ fn test_gas_cl7_colossus_place_forest() {
     let (colossus, _) = cl_world();
     cl_open(colossus);
     cl_of(colossus).raise(CL_WEEK, 0);
-    let site = ColossusSite { opened: true, rings: 1, stones: 512, builders: 0, tiers: 0x3 };
+    let site = ColossusSite {
+        opened: true, rings: 1, stones: 512, builders: 0, tiers: 0x3, raised: 13,
+    };
     store_felts(
         colossus,
         map_entry_address(selector!("col_sites"), array![CL_WEEK.into()].span()),

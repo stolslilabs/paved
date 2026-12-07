@@ -9,13 +9,15 @@ use paved::helpers::packing::{
 const TWO_POW_48: u128 = 0x1000000000000;
 const TWO_POW_72: u128 = 0x1000000000000000000;
 const TWO_POW_76: u128 = 0x10000000000000000000;
+const TWO_POW_77: u128 = 0x20000000000000000000;
 const TWO_POW_80: u128 = 0x100000000000000000000;
 const TWO_POW_84: u128 = 0x1000000000000000000000;
 const TWO_POW_85: u128 = 0x2000000000000000000000;
 const MASK_4: u128 = 0xf;
 
 /// A week's site: opened (its seed drawn, its size set), its rings, the stones set on it (the
-/// gauge: over its cells), the builders who laid a tile, and the tiers reached (bit `t`).
+/// gauge: over its cells), the builders who laid a tile, the tiers reached (bit `t`) and the
+/// boards raised (a tile only once every board is: the gauge counts every board's start).
 #[derive(Copy, Drop, Serde, Debug, PartialEq, Default)]
 pub struct Site {
     pub opened: bool,
@@ -23,10 +25,11 @@ pub struct Site {
     pub stones: u32,
     pub builders: u32,
     pub tiers: u8,
+    pub raised: u16,
 }
 
 /// Layout: `stones` [0, 32) · `builders` [32, 64) · `rings` [64, 72) · `tiers` [72, 76) ·
-/// `opened` [76, 77).
+/// `opened` [76, 77) · `raised` [77, 93).
 pub impl SitePacking of starknet::storage_access::StorePacking<Site, felt252> {
     fn pack(value: Site) -> felt252 {
         let opened: u128 = if value.opened {
@@ -38,7 +41,8 @@ pub impl SitePacking of starknet::storage_access::StorePacking<Site, felt252> {
             + value.builders.into() * TWO_POW_32
             + value.rings.into() * TWO_POW_64
             + value.tiers.into() * TWO_POW_72
-            + opened * TWO_POW_76)
+            + opened * TWO_POW_76
+            + value.raised.into() * TWO_POW_77)
             .into()
     }
 
@@ -50,6 +54,7 @@ pub impl SitePacking of starknet::storage_access::StorePacking<Site, felt252> {
             stones: (low & MASK_32).try_into().unwrap(),
             builders: ((low / TWO_POW_32) & MASK_32).try_into().unwrap(),
             tiers: ((low / TWO_POW_72) & MASK_4).try_into().unwrap(),
+            raised: ((low / TWO_POW_77) & MASK_16).try_into().unwrap(),
         }
     }
 }
@@ -186,7 +191,9 @@ mod tests {
 
     #[test]
     fn test_packing_round_trips() {
-        let site = Site { opened: true, rings: 20, stones: 0xffffffff, builders: 7, tiers: 0xf };
+        let site = Site {
+            opened: true, rings: 20, stones: 0xffffffff, builders: 7, tiers: 0xf, raised: 1677,
+        };
         assert_eq!(SitePacking::unpack(SitePacking::pack(site)), site);
         let board = Board { raised: true, holes: 144, stones: 256 };
         assert_eq!(BoardPacking::unpack(BoardPacking::pack(board)), board);

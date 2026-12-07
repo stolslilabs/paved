@@ -251,7 +251,7 @@ not exist, with their basis). The line is 73,728 (90 % of 81,920):
 | `Voyage` | Rations, the Expedition, the Masterpiece | 62,000 | the engine (44,700) and three components of 4,000 to 7,000; two classes if C6 measures more | 11,700 |
 | `Masterpiece` (as built, #1198) | `Voyage`'s components with the Masterpiece's in place of the Expedition's | 62,898 (measured) | the two events in `Voyage` measured 77,957: two classes (section 21) | 10,830 |
 | `Colossus` | the shared site | 58,000 | the engine and its own placing rules (walls), about 10,000 | 15,700 |
-| `Colossus` (as built, #1199) | the site, the calendar, the VRF | 59,273 (measured) | no engine: a board read whole into memory, its closings found by a walk, its tables constants (section 22) | 14,455 |
+| `Colossus` (as built, #1199) | the site, the calendar, the VRF | 59,589 (measured) | no engine: a board read whole into memory, its closings found by a walk, its tables constants (section 22) | 14,139 |
 | `Account` | ledger, packs, XP and level, inventory, Town Hall, layout slots, chests, tile shop, `Callers` | 30,000 | from `Setup` 11,300 (account, spend, packs, XP, story credit, rewards grant, wiring and owner); chests about 10,000 (`Rewards`' 9,067); inventory, Town Hall, slots and shop about 8,000 | 43,700 |
 | `Missions` | quests, achievements, milestones, the tutorial, free-game credits, `Callers` | 40,000 | from `Setup` 33,900 (quests to credits, the PvP ledger, the shared code); milestones and the tutorial about 4,000; owner and wiring about 2,000 | 33,700 |
 | `Matchmaker` | Crownable, Bucketable, Shieldable, Seasonable, Leagueable, `Callers` | 35,000 | today's 35,059; the per-group reports leave, `Standing` comes | 38,700 |
@@ -767,8 +767,8 @@ lookups in one constant table of 256 bits; the seals are applied inside `place`;
 - **Ports**: `Draw` local; `PurseClaim` remote (`Account.credit_at_level`, level 0).
 - **Calls**: an open 0 (the VRF apart), a raise 0, a place 0 (no library call either: the row "a move that does not end a game"
   of section 5 counts one to `Engine`, which the Colossus does not make), a claim 1 (`Account`, several weeks and tiers at once).
-- **Size**: `Colossus` 59,273 CASM (72.4 %). **Gas** (test profile, release): a place closing nothing 22.9M, 6.9M; the worst
-  closing (the heart's one forest, 256 stones) 157.8M, 49.8M; the heart's raise 174.2M, 53.2M; a claim 1.3M, 0.7M;
+- **Size**: `Colossus` 59,589 CASM (72.7 %). **Gas** (test profile, release): a builder's first place, closing nothing, 26.5M, 9.3M; the worst
+  closing (the heart's one forest, 256 stones) 157.8M, 49.8M; the heart's raise 174.3M, 53.2M; a claim 1.3M, 0.7M;
   `contracts/tests/gas.cairo` cl1 to cl10, each figure in `colossus.md`, "Measures".
 
 ## How it was measured

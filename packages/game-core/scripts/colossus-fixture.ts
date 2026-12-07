@@ -11,8 +11,8 @@
 //   replays one part: the whole week does not fit one test's steps). Each: `[word, stones, builders, tiers]` (`word` the index of
 //   the attempt in `attempts`, then the site's), the 13 boards' cells packed six a word (`packCells`: the file stays small, a
 //   test reads it whole), `[used, tiles, stones, time]` of each of `BUILDERS` (`used` a bit a card laid, `time` when their stones
-//   were reached, 0 with no stone), and the top ten's `[builder, stones, time]` (255 for an empty place; builders with a stone only,
-//   as the contracts rank them);
+//   were reached, or their first tile with no stone; 0 for a builder with no tile), and the top ten's `[builder, stones, time]` (255
+//   for an empty place); a test checks its part's end against the next checkpoint;
 // - `ends`: the cells of the 13 boards at the week's end, then `[stones, builders, tiers]` of the site;
 // - `top`: the top ten, `[builder, stones, time]` each;
 // - `claims`: each builder's Cobbles claimed after the week (`claim([week])`).
@@ -120,9 +120,9 @@ function snapshot(site: Colossus, word: number, start: number): number[] {
   const builders = BUILDERS.flatMap((address) => {
     const b = site.builder(address);
     const bits = [...(used.get(address) ?? [])].reduce((sum, card) => sum + 2 ** card, 0);
-    return b ? [bits, b.tiles, b.stones, b.stones > 0 ? b.at - start : 0] : [0, 0, 0, 0];
+    return b ? [bits, b.tiles, b.stones, b.at - start] : [0, 0, 0, 0];
   });
-  const ranked = site.ranking().filter((b) => b.stones > 0).slice(0, 10);
+  const ranked = site.ranking().slice(0, 10);
   const top = Array.from({ length: 10 }, (_, i) => {
     const b = ranked[i];
     return b ? [BUILDERS.indexOf(b.address), b.stones, b.at - start] : [255, 0, 0];
