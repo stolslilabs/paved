@@ -187,7 +187,10 @@ fn announcements_follow_the_ranks_at_the_served_head_and_keep_the_latest_20() {
         refused(announce(&server, &mut veteran, &long)),
         (422, ErrorCode::AnnouncementLength)
     );
-    let first = posted(&server, &mut veteran, "  Siege at dawn.  ");
+    // A text is kept as signed, never changed by the service: one with spaces around it is refused.
+    let padded = announce(&server, &mut veteran, "  Siege at dawn.  ");
+    assert_eq!(refused(padded), (400, ErrorCode::Invalid));
+    let first = posted(&server, &mut veteran, "Siege at dawn.");
     assert_eq!(
         (first.text.as_str(), first.at, first.edited_at),
         ("Siege at dawn.", NOW, None)
@@ -427,21 +430,24 @@ fn every_text_is_signed_by_its_author_for_its_guild_kind_and_announcement() {
     let removal = format!("{path}/delete");
     let worded = signed(&server, &mut veteran, ("announcements", kept.id), "gone");
     assert_eq!(refused(submit(&server, ("POST", &removal), &veteran, &worded)), invalid);
+    // The text kept is the one its kept message signs, after a post and after an edit; a padded edit is refused.
+    let signs_its_text = |id: u64| {
+        let query = "SELECT text, message FROM guild_announcements WHERE id = ?1";
+        let (text, message): (String, String) = store
+            .read(|db| Ok(db.query_row(query, [id as i64], |r| Ok((r.get(0)?, r.get(1)?)))?))
+            .unwrap();
+        let message: WorldMessage = serde_json::from_str(&message).unwrap();
+        assert_eq!(message.text_hash, string_hash(&text), "{text}");
+        text
+    };
+    assert_eq!(signs_its_text(kept.id), "Siege at dawn.");
+    let padded = edit(&server, &mut veteran, kept.id, " Siege at noon.\n");
+    assert_eq!(refused(padded), invalid);
     let (status, body) = edit(&server, &mut veteran, kept.id, "Siege at noon.");
     assert_eq!(status, 200, "{body}");
-    let row: String = store
-        .read(|db| {
-            Ok(db.query_row(
-                "SELECT message FROM guild_announcements WHERE id = ?1",
-                [kept.id as i64],
-                |r| r.get(0),
-            )?)
-        })
-        .unwrap();
-    let message: WorldMessage = serde_json::from_str(&row).unwrap();
     assert_eq!(
-        message.text_hash,
-        string_hash("Siege at noon."),
+        signs_its_text(kept.id),
+        "Siege at noon.",
         "the edit's signature is kept"
     );
     assert_eq!(delete(&server, &mut veteran, kept.id).0, 204);

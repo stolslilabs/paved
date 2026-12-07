@@ -845,7 +845,8 @@ export type Announcements = { announcements: Array<Announcement>, unread: number
  * and `PUT /v1/guilds/{id}/description`. `message` is a `WorldMessage` whose `conversation` is
  * `guild:<id>:announcements` (`guild:<id>:description` for the description), `sender` the author, `text_hash`
  * the `string_hash` of `text`, `reply_to` the announcement's id for an edit or a deletion (0 otherwise), `at`
- * within 5 minutes of the service's clock, and `counter` rising for each author and guild.
+ * within 5 minutes of the service's clock, and `counter` rising for each author and guild. The service keeps the
+ * text as signed: an announcement is trimmed before it is signed (spaces around it are refused).
  */
 export type AnnouncementPost = { text: string, message: WorldMessage, signature: Signature, };
 

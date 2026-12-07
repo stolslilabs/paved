@@ -263,10 +263,15 @@ impl Store {
     }
 }
 
-/// Why an announcement's text is refused (game-core's `announcementTextRefusal`): blank, or over 500 characters.
+/// Why an announcement's text is refused (game-core's `announcementTextRefusal`): blank, or over 500 characters; and
+/// `invalid` for spaces around it. The service keeps a text as its author signed it, never changed: the client trims it
+/// before signing (as the mock keeps it), so the text kept is always the one whose hash the kept message signs.
 fn text_refusal(text: &str) -> Result<(), Refusal> {
     if text.trim().is_empty() {
         return Err(refused(ErrorCode::AnnouncementEmpty, "an announcement with no text"));
+    }
+    if text.trim() != text {
+        return Err(invalid("an announcement is signed trimmed"));
     }
     if text.encode_utf16().count() > GUILD_ANNOUNCEMENT_MAX as usize {
         return Err(refused(
@@ -362,7 +367,7 @@ impl Social {
         self.news(guild, player.account).await
     }
 
-    /// Posts `player`'s signed announcement (game-core's `postAnnouncementRefusal`), its text trimmed.
+    /// Posts `player`'s signed announcement (game-core's `postAnnouncementRefusal`), its text as signed.
     pub async fn announce(&self, player: &Player, guild: u64, post: AnnouncementPost) -> Result<Announcement, Refusal> {
         self.text_form(player, (guild, ANNOUNCEMENTS, 0), &post)?;
         let facts = self.member_of(player, guild).await?;
@@ -372,7 +377,7 @@ impl Social {
         text_refusal(&post.text)?;
         let signed = self.signed_text(player, &post).await?;
         let name = self.facts(player.account).await?.name;
-        let (text, now, head) = (post.text.trim().to_owned(), self.now(), facts.head);
+        let (text, now, head) = (post.text, self.now(), facts.head);
         let written = self
             .db(move |store| store.post_announcement(guild, (&signed, name), &text, now, head))
             .await?;
@@ -407,7 +412,7 @@ impl Social {
             text_refusal(text)?;
         }
         let signed = self.signed_text(player, &post).await?;
-        let (text, now, head) = (text.map(|t| t.trim().to_owned()), self.now(), facts.head);
+        let (now, head) = (self.now(), facts.head);
         let written = self
             .db(move |store| store.edit_announcement((guild, id), &signed, text.as_deref(), now, head))
             .await?;
