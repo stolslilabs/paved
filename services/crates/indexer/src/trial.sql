@@ -1,6 +1,7 @@
 -- Trial (#1229, part 1a; `trial.rs`), each row written by one event and deleted by a rewind above its block. Per game:
 -- one `trial_games` row at its start and one `trial_ends` row at its end. Per prize claimed (a Puzzle day): one
--- `trial_prizes` row. The Puzzle's ranking and its bounded past days are part 1b's.
+-- `trial_prizes` row. A Puzzle day pruned to its final ranking
+-- (`puzzle.rs`, part 1b) keeps only some of its games and ends.
 CREATE TABLE IF NOT EXISTS trial_games (
   block INTEGER NOT NULL, game_id INTEGER PRIMARY KEY, player TEXT NOT NULL, context INTEGER NOT NULL,
   deck_seed TEXT NOT NULL, time INTEGER NOT NULL

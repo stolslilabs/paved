@@ -415,6 +415,42 @@ export type TrialPrize = { kind: number, period: number, cobbles: number, block:
 export type PlayerTrialPrizesAnswer = { player_id: string, prizes: Array<TrialPrize>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A player of a Puzzle day's ranking (#1229, Rust indexer only): their place (1 first), their best score of the day.
+ */
+export type PuzzleEntry = { place: number, player_id: string, name: string | null, score: number, };
+
+/**
+ * The viewer's place and best score of a Puzzle day.
+ */
+export type PuzzlePlace = { place: number, score: number, };
+
+/**
+ * `GET /v1/puzzle/standing?day&viewer&limit&offset` (#1229, Rust indexer only): a Puzzle day's ranking at the served
+ * block (`day` absent: the served block's), each player's best by score, then the earlier time, then the completion
+ * order (`comparePuzzle`, the contract's `leader`). `seed` is the day's deck seed, null before its first start;
+ * `ends_at` its end, after which nothing ranks; `players` every player with a result; `me` the viewer's place.
+ */
+export type PuzzleStandingAnswer = { day: number, ends_at: number, seed: string | null, entries: Array<PuzzleEntry>, players: number, me: PuzzlePlace | null, next_offset: number | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/puzzle/games/{id}` (#1229, Rust indexer only): a finished Puzzle game's effect on its player's day, their
+ * best and place before and after it (null: no result then), the day's players after it; `late`, it ended past its
+ * day and ranks nowhere. 404 for a game unknown, open, of another kind, or of a day pruned to its final ranking.
+ */
+export type PuzzleResultAnswer = { game_id: number, player_id: string, day: number, score: number, best_before: number | null, best_after: number | null, place_before: number | null, place_after: number | null, players: number, late: boolean, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A Puzzle day the player won: ended at the served block, first of its final ranking (the claim's winner).
+ */
+export type PuzzlePrize = { day: number, score: number, players: number, top: Array<PuzzleEntry>, claimed: boolean, };
+
+/**
+ * `GET /v1/players/{id}/puzzle/prizes` (#1229, Rust indexer only): the days the player won, the newest first, each
+ * with its first ten (`PUZZLE_PRIZE_TOP`) and whether its Cobbles were claimed.
+ */
+export type PlayerPuzzlePrizesAnswer = { player_id: string, prizes: Array<PuzzlePrize>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */
