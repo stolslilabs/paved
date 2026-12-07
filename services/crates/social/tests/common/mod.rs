@@ -11,9 +11,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use paved_protocol::wire::chat::{ChatRow, WorldPost};
+use paved_protocol::e2e::KeyPair;
+use paved_protocol::wire::chat::{ChatRow, KeyBinding, WorldPost};
 use paved_protocol::wire::social::{ErrorCode, SocialError};
-use paved_protocol::{Felt, Signature, TypedMessage, WorldMessage, short_string, string_hash, verify};
+use paved_protocol::{
+    Felt, MessagingKey, Signature, TypedMessage, U256, WorldMessage, short_string, string_hash, verify,
+};
 use paved_social::accounts::{Accounts, Answer};
 use paved_social::levels::{Facts, FactsAnswer, GuildAnswer, GuildFacts, LevelAnswer, Levels};
 use paved_social::store::Store;
@@ -347,4 +350,32 @@ impl Writer {
         assert_eq!(status, 200, "{body}");
         serde_json::from_str(&body).unwrap()
     }
+}
+
+pub fn now(server: &Server) -> u64 {
+    server.clock.load(Ordering::SeqCst)
+}
+
+/// `writer`'s binding of `key`, signed, at `time`.
+pub fn binding(writer: &Writer, key: &KeyPair, time: u64) -> String {
+    let binding = MessagingKey {
+        account: writer.account,
+        public_key: U256::from_be_bytes(&key.public().bytes),
+        key_version: key.public().version.into(),
+        time,
+    };
+    let signature = writer.sign(binding.message_hash(chain_id(), writer.account));
+    let accepted_at = None;
+    serde_json::to_string(&KeyBinding {
+        binding,
+        signature,
+        accepted_at,
+    })
+    .unwrap()
+}
+
+/// Publishes `writer`'s binding of `key` now: the status.
+pub fn publish(server: &Server, writer: &Writer, key: &KeyPair) -> u16 {
+    let body = binding(writer, key, now(server));
+    server.send("POST", "/v1/keys", Some(&writer.token), &body).0
 }
