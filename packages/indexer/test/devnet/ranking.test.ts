@@ -28,7 +28,7 @@ import { join, resolve } from "node:path";
 import { hash, RpcProvider } from "starknet";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type {
-  HeadAnswer, PlayerRecordsAnswer, RankingAmongAnswer, RankingEntry, RankingPageAnswer, RankingPlaceAnswer, RecordSpan,
+  PlayerRecordsAnswer, RankingAmongAnswer, RankingEntry, RankingPageAnswer, RankingPlaceAnswer, RecordSpan,
   SeasonStanding, StructureCategory,
 } from "../../../chain/src/wire.ts";
 import { padded } from "../../src/events.ts";
@@ -120,20 +120,21 @@ describe.skipIf(!enabled)("devnet ranking and records", () => {
     const response = await fetch(`http://127.0.0.1:${port}${path}`);
     return response.ok ? ((await response.json()) as T) : response.status;
   };
-  /** A route once the indexer serves the node's tip; its answer at that block. */
-  const ok = async <T extends { head: { number: number } }>(port: number, path: string): Promise<T> => {
+  /**
+   * A route once the indexer serves the node's tip, by number and hash (a replaced block keeps its number: the old one
+   * must not pass); its answer at that block, re-read until it is.
+   */
+  const ok = async <T extends { head: { number: number; hash: string } }>(port: number, path: string): Promise<T> => {
     const target = await tip();
+    const { block_hash: hash } = (await rpc(node.url, "starknet_getBlockWithTxHashes", { block_id: { block_number: target } })) as { block_hash: string };
+    const at = (head: { number: number; hash: string }) => head.number === target && BigInt(head.hash) === BigInt(hash);
     const deadline = Date.now() + 60_000;
     for (;;) {
-      const head = await get<HeadAnswer>(port, "/v1/head").catch(() => undefined);
-      if (typeof head === "object" && head.status === "ok" && head.head.number >= target) break;
-      if (Date.now() > deadline) throw new Error(`the indexer on ${port} did not reach block ${target}: ${JSON.stringify(head)}`);
+      const answer = await get<T>(port, path).catch(() => undefined);
+      if (typeof answer === "object" && at(answer.head)) return answer;
+      if (Date.now() > deadline) throw new Error(`GET ${path} on ${port}: not at block ${target} (${hash}): ${JSON.stringify(answer)}`);
       await new Promise((r) => setTimeout(r, 150));
     }
-    const answer = await get<T>(port, path);
-    if (typeof answer === "number") throw new Error(`GET ${path} on ${port}: ${answer}`);
-    expect(answer.head.number, path).toBe(target);
-    return answer;
   };
 
   /** The ranking the contract gives at `block`: each village with a crowns row, by `league(..).crowns`, then its key. */
