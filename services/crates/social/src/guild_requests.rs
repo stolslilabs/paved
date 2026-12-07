@@ -429,7 +429,8 @@ impl Social {
         let hash = i.message_hash(self.inner.login.chain_id, inviter);
         self.signed_by(&player, hash, post.signature).await?;
         let head = facts.head;
-        self.db(move |store| store.keep_invitation(guild, head, &post, now)).await
+        self.db(move |store| store.keep_invitation(guild, head, &post, now))
+            .await
     }
 
     /// `facts`' member `player`, of rank `right` or above: `rank` otherwise.
