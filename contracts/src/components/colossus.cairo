@@ -12,8 +12,8 @@
 //!   two fair-play rules (`colossus::grid`); the structures it closes set their stones, the
 //!   caller's (`colossus::stones`); then every hole no card can take any more is sealed, and what
 //!   the seals close is the caller's too. The gauge, the tiers, the top ten. No call.
-//! - **`claim(periods)`**: the tiers reached and the top ten's Cobbles of ended weeks, for several
-//!   weeks at once, paid through `PurseClaim` (one call).
+//! - **`claim(periods)`**: the tiers reached (from the moment they are) and, of ended weeks, the
+//!   top ten's Cobbles, for several weeks at once, paid through `PurseClaim` (one call).
 //!
 //! The calendar is `SchedulableComponent`'s (kind `KIND_COLOSSUS`) in the same contract. Storage,
 //! flat: `col_sites`, `col_seeds`, `col_last`, `col_boards`, `col_cells`, `col_builders`,

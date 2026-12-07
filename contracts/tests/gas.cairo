@@ -4764,12 +4764,14 @@ fn test_gas_j6_joust_claim() {
 }
 
 // C7 (#1199, `Colossus`): cl1 the week's open (the VRF word, the size), cl2 and cl3 a district's
-// and the heart's raise (the start drawn, its closed structures walked), cl4 a tile closing
-// nothing, cl5 the fixture's tile setting the most stones on a district, cl6 the fixture's tile
-// that seals (three holes at once, then the whole district searched again), cl7 the worst closing:
-// the heart one forest of 255 tiles closed by its last hole, cl8 a claim (four tiers and a top ten
-// place, one call to `Account`); cl9 and cl10 the bounds of a seal's search: the dead holes of a
-// whole district and of the whole heart at their start (`GridTrait::dead_holes`, the most holes).
+// and the heart's raise (the start drawn, its closed structures walked), cl4 the fixture's first
+// tile closing and sealing nothing, cl5 the fixture's tile setting the most stones on a district,
+// cl6 the fixture's tile that seals (three holes at once, then the holes around them searched
+// again), cl7 the worst closing: the heart one forest of 255 tiles closed by its last hole, cl8 a
+// claim (four tiers, one call to `Account`); cl9 and cl10 a round of a seal's search
+// (`GridTrait::dead_near`, every hole within 3 steps of a cell) at the middle of a district's and
+// of the heart's start (36 and 144 holes, the most a board has). cl4 to cl6 and cl8 start from the
+// fixture's checkpoint before their tile.
 // Measured on the Colossus's modules built alone with these tests (test profile, snforge 0.64.0;
 // the whole crate's test build does not fit the build machine's memory rule, 2026-12-07): cl1
 // 1,219,830, cl2 46,420,363, cl3 174,222,769, cl4 22,917,036, cl5 21,246,767, cl6 57,696,573, cl7
