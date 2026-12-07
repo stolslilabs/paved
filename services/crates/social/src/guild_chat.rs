@@ -2,24 +2,27 @@
 //! membership it covers; the service takes epoch N+1 once, the first valid one (`epoch-taken` after), when its creator is
 //! a member at the indexer's head, its block is at or after the guild's last membership change (`epoch-stale`) and not
 //! past the head (`chain-behind`), and its wraps are exactly the members then (the chain's set: no membership change lies
-//! between its block and the head). Reading them is part 4a1b, the wraps' key versions against the directory and the
-//! requests for the next epoch part 4a2, the guild's conversation part 4b.
+//! between its block and the head). Members read them in pages, or the latest alone. The wraps' key versions against the directory and the
+//! requests for the next epoch are part 4a2, the guild's conversation part 4b.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use paved_protocol::epoch::{Wrap, check_record, guild_conversation};
 use paved_protocol::hpke::ENC_BYTES;
 use paved_protocol::wire::chat::EpochRecord;
-use paved_protocol::wire::social::ErrorCode;
+use paved_protocol::wire::social::{ErrorCode, Page};
 use paved_protocol::{Felt, TypedMessage};
 use rusqlite::params;
+use rusqlite::types::Type;
 
 use crate::levels::GuildFacts;
 use crate::refusal::Refusal;
+use crate::rules::CHAT_PAGE_SIZE;
 use crate::store::{hex, sql};
-use crate::world::SKEW_S;
+use crate::world::{SKEW_S, answer};
 use crate::{Player, Social};
 
 /// The guild of the conversation `guild:<id>` (an id from 1, as the indexer takes it, written without a leading zero).
@@ -40,6 +43,10 @@ fn from_one(n: u128) -> Option<i64> {
 
 fn stale(detail: &str) -> Refusal {
     Refusal::new(ErrorCode::EpochStale, detail)
+}
+
+fn parse(json: &str) -> rusqlite::Result<EpochRecord> {
+    serde_json::from_str(json).map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, e.into()))
 }
 
 fn sql_guild(guild: u64) -> i64 {
@@ -152,6 +159,42 @@ impl Social {
         })
         .await?
     }
+
+    /// `guild`'s epochs from the number `from`, the oldest first, for one of its members.
+    pub async fn epochs(&self, player: Player, guild: u64, from: i64) -> Result<Page<EpochRecord>, Refusal> {
+        self.member_of(&player, guild).await?;
+        let mut items = self
+            .db(move |store| {
+                store.read(|db| {
+                    let sql = "SELECT record FROM epochs WHERE guild = ?1 AND number >= ?2 ORDER BY number LIMIT ?3";
+                    let mut query = db.prepare_cached(sql)?;
+                    let rows = query.query_map(params![sql_guild(guild), from, CHAT_PAGE_SIZE + 1], |r| {
+                        parse(&r.get::<_, String>(0)?)
+                    })?;
+                    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+                })
+            })
+            .await?;
+        let next = items.get(CHAT_PAGE_SIZE as usize).map(|r| r.epoch.number.to_string());
+        items.truncate(CHAT_PAGE_SIZE as usize);
+        Ok(Page { items, next })
+    }
+
+    /// `guild`'s latest epoch, for one of its members; `not-found` before its first.
+    pub async fn current_epoch(&self, player: Player, guild: u64) -> Result<EpochRecord, Refusal> {
+        self.member_of(&player, guild).await?;
+        let record = self
+            .db(move |store| {
+                store.read(|db| {
+                    let sql = "SELECT record FROM epochs WHERE guild = ?1 ORDER BY number DESC LIMIT 1";
+                    let mut query = db.prepare_cached(sql)?;
+                    let mut rows = query.query_map(params![sql_guild(guild)], |r| parse(&r.get::<_, String>(0)?))?;
+                    Ok(rows.next().transpose()?)
+                })
+            })
+            .await?;
+        record.ok_or_else(|| Refusal::new(ErrorCode::NotFound, "the guild has no epoch yet"))
+    }
 }
 
 /// A guild's id in a path.
@@ -170,4 +213,34 @@ pub async fn publish(
     let record: EpochRecord = serde_json::from_str(&body).map_err(|_| invalid("not an epoch"))?;
     social.publish_epoch(player, guild, record).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /v1/guilds/{id}/epochs?from=<number>`: a `Page<EpochRecord>`, `next` the next page's `from`.
+pub async fn read(
+    State(social): State<Social>,
+    player: Player,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, Refusal> {
+    let guild = guild_path(&id)?;
+    let mut from = None;
+    for (key, value) in form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        match (key.as_ref(), value.parse::<i64>()) {
+            ("from", Ok(n)) if from.is_none() && n >= 1 => from = Some(n),
+            _ => return Err(invalid("the one parameter is from, an epoch's number")),
+        }
+    }
+    answer(serde_json::to_string(
+        &social.epochs(player, guild, from.unwrap_or(1)).await?,
+    ))
+}
+
+/// `GET /v1/guilds/{id}/epochs/current`: the guild's latest `EpochRecord`.
+pub async fn current(
+    State(social): State<Social>,
+    player: Player,
+    Path(id): Path<String>,
+) -> Result<Response, Refusal> {
+    let guild = guild_path(&id)?;
+    answer(serde_json::to_string(&social.current_epoch(player, guild).await?))
 }

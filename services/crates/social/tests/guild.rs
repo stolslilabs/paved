@@ -1,6 +1,6 @@
-//! A guild's epochs (#1234 part 4a1): published by members, each checked against the indexer's members at the epoch's
-//! block; each refusal has its code; after a kick an epoch still wrapping the kicked member, or made before the kick, is
-//! refused.
+//! A guild's epochs (#1234 part 4a1): published and read (in pages, or the current one) by members, each checked
+//! against the indexer's members at the epoch's block; a member opens their wrap of an epoch the service served; each refusal has its code;
+//! after a kick an epoch still wrapping the kicked member, or made before the kick, is refused.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -16,7 +16,7 @@ use common::{START, Server, TempFile, Writer, chain_id, refused};
 use paved_protocol::e2e::{KeyPair, SymmetricKey};
 use paved_protocol::epoch;
 use paved_protocol::wire::chat::{EpochRecord, Wrap};
-use paved_protocol::wire::social::ErrorCode;
+use paved_protocol::wire::social::{ErrorCode, Page};
 use paved_protocol::{Epoch, Felt, TypedMessage, U256};
 use paved_social::levels::GuildFacts;
 
@@ -86,6 +86,26 @@ fn publish_epoch(server: &Server, creator: &Writer, record: &EpochRecord) -> (u1
     )
 }
 
+fn epochs(server: &Server, me: &Writer, from: u64) -> (u16, String) {
+    let path = format!("/v1/guilds/{GUILD}/epochs?from={from}");
+    server.request("GET", &path, Some(&me.token))
+}
+
+fn numbers(answer: (u16, String)) -> Vec<u128> {
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    let page: Page<EpochRecord> = serde_json::from_str(&answer.1).unwrap();
+    page.items.iter().map(|r| r.epoch.number).collect()
+}
+
+fn current(server: &Server, me: &Writer) -> (u16, String) {
+    server.request("GET", &format!("/v1/guilds/{GUILD}/epochs/current"), Some(&me.token))
+}
+
+fn current_number(answer: (u16, String)) -> u128 {
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    serde_json::from_str::<EpochRecord>(&answer.1).unwrap().epoch.number
+}
+
 fn carol(server: &Server) -> Writer {
     let mut carol = Writer::keyed(Felt::from(0xca201u32), Felt::from(0x5eed_u32));
     carol.token = server.session(carol.account, carol.key);
@@ -93,7 +113,7 @@ fn carol(server: &Server) -> Writer {
 }
 
 #[test]
-fn members_publish_the_guilds_epochs_checked_against_the_indexer() {
+fn members_publish_and_read_the_guilds_epochs_checked_against_the_indexer() {
     let file = TempFile::new("epochs");
     let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
     let (alice, bob, carol) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1), carol(&server));
@@ -102,7 +122,9 @@ fn members_publish_the_guilds_epochs_checked_against_the_indexer() {
         KeyPair::labelled("bob", 1).unwrap(),
     );
     guild(&server, &[&alice, &bob], 100, (90, START - 100));
-    let first = make(&alice, 1, 95, &[(&alice, &ka), (&bob, &kb)], START).0;
+    assert!(numbers(epochs(&server, &bob, 1)).is_empty());
+    assert_eq!(refused(current(&server, &bob)).1, ErrorCode::NotFound, "no epoch yet");
+    let (first, key) = make(&alice, 1, 95, &[(&alice, &ka), (&bob, &kb)], START);
     let mut wrong = first.clone();
     wrong.wraps.pop();
     assert_eq!(
@@ -150,9 +172,39 @@ fn members_publish_the_guilds_epochs_checked_against_the_indexer() {
         "a number skipped"
     );
 
+    // Bob reads the epoch and opens his wrap against the signed commitment; Carol, no member, reads none.
+    let (_, body) = epochs(&server, &bob, 1);
+    let page: Page<EpochRecord> = serde_json::from_str(&body).unwrap();
+    assert_eq!((page.items.len(), page.next), (1, None));
+    let record = &page.items[0];
+    let w = record
+        .wraps
+        .iter()
+        .find(|w| Felt::from_hex(&w.member).ok() == Some(bob.account))
+        .unwrap();
+    let wrap = epoch::Wrap {
+        member: bob.account,
+        version: 1,
+        enc: STANDARD.decode(&w.enc).unwrap().try_into().unwrap(),
+        ciphertext: STANDARD.decode(&w.ciphertext).unwrap(),
+    };
+    let commitment = record.epoch.key_commitment.to_be_bytes();
+    let opened = epoch::open(&wrap, GUILD.into(), 1, &kb, &commitment).unwrap();
+    assert_eq!(opened.as_bytes(), key.as_bytes());
+    assert_eq!(current_number(current(&server, &bob)), 1);
+    assert_eq!(refused(epochs(&server, &carol, 1)).1, ErrorCode::NotInGuild);
+    assert_eq!(refused(current(&server, &carol)).1, ErrorCode::NotInGuild);
+    for query in ["from=0", "from=x", "from=1&from=2", "to=1"] {
+        let path = format!("/v1/guilds/{GUILD}/epochs?{query}");
+        assert_eq!(
+            refused(server.request("GET", &path, Some(&bob.token))).1,
+            ErrorCode::Invalid,
+            "{query}"
+        );
+    }
     let path = "/v1/guilds/0/epochs";
     assert_eq!(
-        refused(server.send("POST", path, Some(&bob.token), "{}")).1,
+        refused(server.request("GET", path, Some(&bob.token))).1,
         ErrorCode::NotFound
     );
 }
@@ -185,4 +237,20 @@ fn after_a_kick_the_next_epoch_wraps_the_members_left() {
     );
     let second = make(&carol, 2, 110, &[(&alice, ka), (&carol, kc)], START + 20).0;
     assert_eq!(publish_epoch(&server, &carol, &second).0, 204);
+    assert_eq!(
+        refused(epochs(&server, &bob, 2)).1,
+        ErrorCode::NotInGuild,
+        "Bob reads no more"
+    );
+
+    assert_eq!(
+        refused(current(&server, &bob)).1,
+        ErrorCode::NotInGuild,
+        "nor the current one"
+    );
+
+    assert_eq!(numbers(epochs(&server, &alice, 1)), [1, 2]);
+    assert_eq!(numbers(epochs(&server, &alice, 2)), [2]);
+    assert!(numbers(epochs(&server, &alice, 3)).is_empty());
+    assert_eq!(current_number(current(&server, &alice)), 2);
 }
