@@ -342,6 +342,15 @@ those games). `GET /v1/puzzle/standing?day&viewer&limit&offset` serves a day's r
 after it (404 once its day is pruned); `GET /v1/players/{id}/puzzle/prizes` the days the player won, each with its first
 ten and whether it was claimed. Schema `r13`.
 
+Part 1c compares the five routes on a devnet (starknet-devnet 0.10, `packages/indexer/test/devnet/puzzle.test.ts`) against
+`Trial.game`, `deck_seed`, `best` and `leader` and the receipts' `PuzzleRecorded` and `PuzzlePrizeClaimed`: three players
+play one day's Puzzle (five games, one a second try, one ended after the day, late and not recorded), a loser's claim is
+refused, the winner's claim block is replaced and the claim sent again, and a second indexer keeping one block of history
+rebuilds the ended day: the same standing and prizes, its other games 404. On 2026-12-07 every answer was equal; the
+rebuild caught up in about 4 s. The devnet executes a transaction with a time a few seconds before its block's (3 s at
+most there): the routes give the blocks' times, and the indexer's check of a claim against the day's end reads the
+block's time, never earlier than the one the contract read. A Trial game's `end_time` in `Trial.game` stays 0.
+
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
 applied to the tables of `services/crates/indexer/src/guilds.sql` after the contract's checks (one that fails is a halt).
