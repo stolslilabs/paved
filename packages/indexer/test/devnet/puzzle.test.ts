@@ -195,7 +195,8 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
         return { best: i < 0 ? null : at[i]!.score, place: i < 0 ? null : i + 1, players: at.length };
       };
       const [was, is] = [place(record ? record.order - 1 : undefined), place(record?.order)];
-      expect(answer(result, `result ${id}`)).toEqual({
+      const effect = answer(result, `result ${id}`);
+      expect(effect).toEqual({
         game_id: id,
         player_id: padded(player.address),
         day,
@@ -207,7 +208,7 @@ describe.skipIf(!enabled)("devnet trial and puzzle", () => {
         players: is.players,
         late: record === undefined,
       });
-      out.push(game, result);
+      out.push(game, effect);
     }
     return out;
   };
