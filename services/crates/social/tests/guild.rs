@@ -1,7 +1,8 @@
 //! A guild's epochs (#1234 part 4a): published, read (in pages, or the current one) and requested by members, each
 //! checked against the indexer's members at the epoch's block and the directory's key versions; a member opens their wrap
 //! of an epoch the service served; each refusal has its code; after a kick an epoch still wrapping the kicked member, or
-//! made before the kick, is refused, and after a key rotation one wrapping the old version.
+//! made before the kick, is refused, and after a key rotation one wrapping the old version; the next epoch falls due at
+//! each trigger of `messaging-encryption.md` 6.2.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -274,4 +275,69 @@ fn after_a_kick_or_a_rotation_the_next_epoch_wraps_the_members_current_keys() {
     assert_eq!(ask(&carol).0, 204);
     assert_eq!(numbers(epochs(&server, &alice, 2)), [2, 3]);
     assert_eq!(current_number(current(&server, &alice)), 3);
+}
+
+#[test]
+fn the_next_epoch_falls_due_at_a_joining_a_leave_a_kick_a_rotation_or_a_request() {
+    let file = TempFile::new("due");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let due = || server.runtime.block_on(server.social.epoch_due(GUILD)).unwrap();
+    let (alice, bob, carol) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1), carol(&server));
+    let pairs = ["alice", "bob", "carol"].map(|l| KeyPair::labelled(l, 1).unwrap());
+    let [ka, kb, kc] = &pairs;
+    for (w, k) in [(&alice, ka), (&bob, kb), (&carol, kc)] {
+        assert_eq!(publish(&server, w, k), 204);
+    }
+    // `creator`'s epoch `number` at `block`, published at `at`: the next is no longer due.
+    let epoch_at = |creator: &Writer, number, block, members: &[(&Writer, &KeyPair)], at| {
+        server.at(at);
+        let record = make(creator, number, block, members, at).0;
+        assert_eq!(publish_epoch(&server, creator, &record).0, 204);
+        assert_eq!(due(), None, "epoch {number} is current");
+    };
+    let ask = |w: &Writer, at| {
+        server.at(at);
+        let path = format!("/v1/guilds/{GUILD}/epochs/request");
+        assert_eq!(server.request("POST", &path, Some(&w.token)).0, 204);
+    };
+
+    guild(&server, &[&alice, &bob], 100, (90, START - 100));
+    assert_eq!(due(), Some(START - 100), "the first is due from the founding");
+    epoch_at(&alice, 1, 100, &[(&alice, ka), (&bob, kb)], START + 10);
+
+    // A joining: Carol's client starts the next.
+    guild(&server, &[&alice, &bob, &carol], 120, (120, START + 30));
+    assert_eq!(due(), Some(START + 30));
+    epoch_at(&carol, 2, 120, &[(&alice, ka), (&bob, kb), (&carol, kc)], START + 40);
+
+    // A kick; a request after it keeps the earlier time.
+    guild(&server, &[&alice, &carol], 130, (130, START + 50));
+    ask(&alice, START + 55);
+    assert_eq!(due(), Some(START + 50));
+    epoch_at(&carol, 3, 130, &[(&alice, ka), (&carol, kc)], START + 60);
+
+    // A leave.
+    guild(&server, &[&alice], 140, (140, START + 70));
+    assert_eq!(due(), Some(START + 70));
+    epoch_at(&alice, 4, 140, &[(&alice, ka)], START + 75);
+
+    // A rotation: a new key version, then the same key signed again (a login added).
+    let ka2 = KeyPair::labelled("alice", 2).unwrap();
+    server.at(START + 80);
+    assert_eq!(publish(&server, &alice, &ka2), 204);
+    assert_eq!(due(), Some(START + 80));
+    epoch_at(&alice, 5, 140, &[(&alice, &ka2)], START + 90);
+    server.at(START + 100);
+    assert_eq!(publish(&server, &alice, &ka2), 204);
+    assert_eq!(due(), Some(START + 100));
+    epoch_at(&alice, 6, 140, &[(&alice, &ka2)], START + 110);
+
+    // Another member's binding does not make it due; a request does, from the first.
+    server.at(START + 115);
+    assert_eq!(publish(&server, &bob, &KeyPair::labelled("bob", 2).unwrap()), 204);
+    assert_eq!(due(), None);
+    ask(&alice, START + 120);
+    ask(&alice, START + 130);
+    assert_eq!(due(), Some(START + 120));
+    epoch_at(&alice, 7, 140, &[(&alice, &ka2)], START + 140);
 }
