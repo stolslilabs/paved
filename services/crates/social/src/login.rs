@@ -27,11 +27,13 @@ pub const LOGIN_PER_ADDRESS: Limit = Limit {
 };
 
 /// What a login is checked against: the origin its challenge names (the service's own, as clients reach it), the chain
-/// its signature is for, and the accounts on that chain.
+/// its signature is for, and the accounts on that chain; with the `Guild` contract's address the guilds' signed
+/// messages must name (`None` on a deployment with no guilds: they are refused).
 pub struct LoginSetup {
     pub origin: String,
     pub chain_id: Felt,
     pub accounts: Arc<dyn Accounts>,
+    pub guild: Option<Felt>,
 }
 
 /// A random nonce, below 2^251 (a felt starknet.js signs as is).

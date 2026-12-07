@@ -280,10 +280,15 @@ impl Config {
             ),
             None => Vec::new(),
         };
+        let guild = match &deployment.addresses.guild {
+            Some(address) => Some(Felt::from_hex(address).map_err(|_| "the deployment's guild is not an address")?),
+            None => None,
+        };
         let login = LoginSetup {
             origin,
             chain_id,
             accounts: Arc::new(rpc),
+            guild,
         };
         Ok(Some((
             login,

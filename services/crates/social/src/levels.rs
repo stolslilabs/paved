@@ -8,7 +8,9 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use paved_protocol::Felt;
-use paved_protocol::wire::indexer::{self, GuildLogAnswer, PlayerAnswer};
+use paved_protocol::wire::indexer::{
+    self, GuildLogAnswer, PlayerAnswer, PlayerGuildAnswer as Membership, RankingPlaceAnswer,
+};
 use serde_json::Value;
 
 /// A level, or why it could not be read (for the log).
@@ -30,7 +32,9 @@ pub type FactsAnswer<'a> = Pin<Box<dyn Future<Output = Result<Facts, String>> + 
 /// A live guild's members at the indexer's served block `head`, in the addresses' ascending order, and its last
 /// membership change at or before it (#1230): the block and time of its latest creation, joining, leave or kick; and the
 /// changes the indexer's membership log serves (its latest 100), oldest first, `whole` when they reach the guild's
-/// creation (none dropped). All are read at the same served block.
+/// creation (none dropped). All are read at the same served block. `ranks` holds each member's rank (0 Recruit to 4
+/// Leader), in `members`' order; `join_type` (1 open, 2 by request, 3 invite only) and `requirements` (level, crowns)
+/// are the settings in force.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GuildFacts {
     pub head: u64,
@@ -38,16 +42,34 @@ pub struct GuildFacts {
     pub changed: (u64, u64),
     pub changes: Vec<(u64, u64)>,
     pub whole: bool,
+    pub ranks: Vec<u8>,
+    pub join_type: u64,
+    pub requirements: (u64, u64),
+}
+
+impl GuildFacts {
+    /// `account`'s rank in the guild, `None` for a player not in it.
+    pub fn rank(&self, account: Felt) -> Option<u8> {
+        let i = self.members.binary_search(&account).ok()?;
+        self.ranks.get(i).copied()
+    }
 }
 
 /// A guild's facts, `None` for no live guild.
 pub type GuildAnswer<'a> = Pin<Box<dyn Future<Output = Result<Option<GuildFacts>, String>> + Send + 'a>>;
+
+/// The guild a player is in at the indexer's head, `None` for none.
+pub type PlayerGuildAnswer<'a> = Pin<Box<dyn Future<Output = Result<Option<u64>, String>> + Send + 'a>>;
 
 /// Where the service reads the levels, the profiles' facts and the guilds; the tests' fake answers from tables.
 pub trait Levels: Send + Sync {
     fn level(&self, account: Felt) -> LevelAnswer<'_>;
     fn facts(&self, account: Felt) -> FactsAnswer<'_>;
     fn guild(&self, guild: u64) -> GuildAnswer<'_>;
+    /// The guild `account` is in (`GET /v1/players/{id}/guild`).
+    fn guild_of(&self, account: Felt) -> PlayerGuildAnswer<'_>;
+    /// `account`'s crowns, 0 for a player with none (`GET /v1/ranking/players/{id}`).
+    fn crowns(&self, account: Felt) -> LevelAnswer<'_>;
 }
 
 /// A profile's facts are kept this long (seconds), and only while the indexer serves the head they were read at.
@@ -157,12 +179,21 @@ impl Levels for Indexer {
                 }
                 // Membership changes only: the last one is served however long the guild's whole log is.
                 let changed = log.log.last().ok_or("a live guild with no membership change")?;
-                let members = answer.members.iter().map(|m| Felt::from_hex(&m.player_id));
-                let mut members = members.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+                let members = answer.members.iter().map(|m| {
+                    let rank = u8::try_from(m.rank).map_err(|e| e.to_string())?;
+                    Felt::from_hex(&m.player_id)
+                        .map(|a| (a, rank))
+                        .map_err(|e| e.to_string())
+                });
+                let mut members = members.collect::<Result<Vec<_>, String>>()?;
                 members.sort();
+                let row = &answer.guild;
                 return Ok(Some(GuildFacts {
                     head: a.number,
-                    members,
+                    ranks: members.iter().map(|m| m.1).collect(),
+                    members: members.into_iter().map(|m| m.0).collect(),
+                    join_type: row.join_type,
+                    requirements: (row.min_level, row.min_crowns),
                     changed: (changed.block, changed.at),
                     changes: log.log.iter().map(|c| (c.block, c.at)).collect(),
                     whole: log
@@ -172,6 +203,23 @@ impl Levels for Indexer {
                 }));
             }
             Err("the indexer's head moved between a guild's reads".into())
+        })
+    }
+
+    fn guild_of(&self, account: Felt) -> PlayerGuildAnswer<'_> {
+        Box::pin(async move {
+            let body = self.get(account, "/guild").await?;
+            let answer: Membership = serde_json::from_value(body).map_err(|e| e.to_string())?;
+            Ok(answer.membership.map(|m| m.guild_id))
+        })
+    }
+
+    fn crowns(&self, account: Felt) -> LevelAnswer<'_> {
+        Box::pin(async move {
+            let path = format!("v1/ranking/players/{}", account.to_fixed_hex_string());
+            let body = self.read(&path).await?.ok_or("the indexer answered 404")?;
+            let answer: RankingPlaceAnswer = serde_json::from_value(body).map_err(|e| e.to_string())?;
+            Ok(answer.entry.map_or(0, |e| e.crowns))
         })
     }
 }
@@ -239,6 +287,9 @@ mod tests {
             changed: (12, 120),
             changes: vec![(3, 30), (12, 120)],
             whole: true,
+            ranks: vec![0, 4],
+            join_type: 1,
+            requirements: (0, 0),
         };
         assert_eq!(indexer.guild(7).await, Ok(Some(facts)));
         assert_eq!(indexer.guild(8).await, Ok(None));

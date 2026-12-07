@@ -158,7 +158,7 @@ pub(crate) fn binding_taken(db: &Connection, account: &str, now: u64) -> rusqlit
 
 impl Social {
     /// The guild's members and last membership change at the indexer's head; `not-found` for no live guild.
-    async fn guild(&self, guild: u64) -> Result<GuildFacts, Refusal> {
+    pub(crate) async fn guild(&self, guild: u64) -> Result<GuildFacts, Refusal> {
         match self.inner.world.levels.guild(guild).await {
             Ok(Some(facts)) => Ok(facts),
             Ok(None) => Err(Refusal::new(ErrorCode::NotFound, "no such guild")),
@@ -173,7 +173,7 @@ impl Social {
     }
 
     /// The same, for one of its members at the head: `not-in-guild` otherwise.
-    async fn member_of(&self, player: &Player, guild: u64) -> Result<GuildFacts, Refusal> {
+    pub(crate) async fn member_of(&self, player: &Player, guild: u64) -> Result<GuildFacts, Refusal> {
         let facts = self.guild(guild).await?;
         match facts.members.binary_search(&player.account) {
             Ok(_) => Ok(facts),

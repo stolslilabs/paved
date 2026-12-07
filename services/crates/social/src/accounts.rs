@@ -1,6 +1,8 @@
 //! The accounts as the chain knows them (`social.md` 5.3, `services.md` 4): the one use the social service has of the
 //! node's RPC. A deployed account judges a signature itself (SRC-6's `is_valid_signature`), and an OpenZeppelin account
 //! tells its key (`get_public_key`), read again at a session's renewal so that a rotated key ends the account's sessions.
+//! The guilds' signed requests and invitations (S5, #1235) read the joining player's nonce from `Guild.membership`: the
+//! indexer does not follow it (`cancel_signed` raises it with an event of its own, a membership change without one).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -20,6 +22,9 @@ pub trait Accounts: Send + Sync {
     fn is_valid_signature(&self, account: Felt, hash: Felt, signature: Signature) -> Answer<'_, bool>;
     /// The account's public key; 0 for an account that tells none (another class than OpenZeppelin's).
     fn public_key(&self, account: Felt) -> Answer<'_, Felt>;
+    /// `player`'s nonce in the `Guild` contract at `guild` (`social.md` 6.3), the one their next request or invitation
+    /// must name.
+    fn guild_nonce(&self, guild: Felt, player: Felt) -> Answer<'_, u64>;
 }
 
 /// SRC-6's answer for a valid signature: the short string `'VALID'`.
@@ -88,6 +93,19 @@ impl Accounts for Rpc {
             Ok(answer.map(|result| result.first().copied().unwrap_or(Felt::ZERO)))
         })
     }
+
+    fn guild_nonce(&self, guild: Felt, player: Felt) -> Answer<'_, u64> {
+        Box::pin(async move {
+            // `Member`'s fields: guild, rank, nonce, joined_at, last_kick_at, last_created_at.
+            let Some(member) = self.call(guild, "membership", &[player]).await? else {
+                return Ok(None);
+            };
+            let nonce = member.get(2).and_then(|n| u64::try_from(*n).ok());
+            nonce
+                .map(Some)
+                .ok_or_else(|| Error::BadAnswer("Guild.membership: an answer with no nonce".into()))
+        })
+    }
 }
 
 #[cfg(test)]
@@ -103,6 +121,8 @@ mod tests {
             let call = &request["params"]["request"];
             let mut reply = if call["contract_address"] != "0xa11ce" {
                 json!({ "error": { "code": 20, "message": "Contract not found" } })
+            } else if call["entry_point_selector"] == paved_chain::selector("membership") {
+                json!({ "result": ["0x7", "0x2", "0x5", "0x1", "0x0", "0x0"] })
             } else if call["entry_point_selector"] == paved_chain::selector("is_valid_signature") {
                 assert_eq!(call["calldata"], json!(["0x123", "0x2", "0x1", "0x2"]));
                 json!({ "result": ["0x56414c4944"] })
@@ -132,5 +152,7 @@ mod tests {
         assert_eq!(rpc.public_key(alice).await, Ok(Some(Felt::from(0x4e7u32))));
         assert_eq!(rpc.is_valid_signature(nobody, hash, signature).await, Ok(None));
         assert_eq!(rpc.public_key(nobody).await, Ok(None));
+        assert_eq!(rpc.guild_nonce(alice, nobody).await, Ok(Some(5)));
+        assert_eq!(rpc.guild_nonce(nobody, alice).await, Ok(None));
     }
 }

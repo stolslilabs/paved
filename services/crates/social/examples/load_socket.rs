@@ -54,6 +54,7 @@ async fn serve(sockets: usize, messages: usize, rate: u64) {
         origin: ORIGIN.into(),
         chain_id: chain_id(),
         accounts: Arc::new(Chain::default()),
+        guild: None,
     };
     let world = WorldSetup {
         levels: indexer.clone(),
