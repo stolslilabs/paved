@@ -4,9 +4,10 @@
 //! (`epoch-stale`) and not past the head (`chain-behind`), its wraps are exactly the members then (the chain's set: no
 //! membership change lies between its block and the head) and each names the member's current key version in the
 //! directory. Members read them in pages, or the latest alone, and ask for the next (a change their client saw).
-//! The next epoch falls due (6.2) at a joining, a leave or a kick after the latest's block, at a member's binding taken
-//! after it (a new key version, or the same key signed again by a rotated account key) and at a member's request; a
-//! guild with no epoch has its first due from its last change. The guild's conversation (part 4b) reads it.
+//! The next epoch falls due (6.2) at the first of: a joining, a leave or a kick after the latest's block (the indexer's
+//! membership log), a binding taken of a member it wraps (a new key version, or the same key signed again by a rotated
+//! account key; marked on the epoch as the directory takes it) and a member's request; a guild with no epoch has its
+//! first due from its last change. The guild's conversation (part 4b) reads it.
 
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
@@ -85,36 +86,36 @@ fn wraps(record: &mut EpochRecord) -> Result<Vec<Wrap>, Refusal> {
     Ok(out)
 }
 
-/// When `guild`'s next epoch fell due, `None` while its latest is current; `changed` the guild's last membership change
-/// (block, time) at the indexer's head.
-fn due(db: &Connection, guild: u64, changed: (u64, u64)) -> rusqlite::Result<Option<u64>> {
-    let sql = "SELECT record, accepted_at, requested_at FROM epochs WHERE guild = ?1 ORDER BY number DESC LIMIT 1";
+/// When `guild`'s next epoch fell due, `None` while its latest is current: the earlier of its first membership change
+/// after the latest's block (`facts.changes`, oldest first) and the first binding or request marked on it (`due_at`).
+fn due(db: &Connection, guild: u64, facts: &GuildFacts) -> rusqlite::Result<Option<u64>> {
+    let sql = "SELECT record, due_at FROM epochs WHERE guild = ?1 ORDER BY number DESC LIMIT 1";
     let latest = db
         .prepare_cached(sql)?
         .query_row([sql_guild(guild)], |r| {
-            Ok((
-                parse(&r.get::<_, String>(0)?)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, Option<i64>>(2)?,
-            ))
+            Ok((parse(&r.get::<_, String>(0)?)?, r.get::<_, Option<i64>>(1)?))
         })
         .optional()?;
-    let Some((record, accepted_at, requested_at)) = latest else {
-        return Ok(Some(changed.1));
+    let Some((record, due_at)) = latest else {
+        return Ok(Some(facts.changed.1));
     };
-    let mut since = requested_at.map(time);
-    let mut earliest = |at: u64| since = Some(since.map_or(at, |s| s.min(at)));
-    if u128::from(changed.0) > record.epoch.block {
-        earliest(changed.1);
-    }
-    let mut taken = db.prepare_cached("SELECT max(accepted_at) FROM keys WHERE account = ?1")?;
-    for wrap in &record.wraps {
-        let at: Option<i64> = taken.query_row([&wrap.member], |r| r.get(0))?;
-        if let Some(at) = at.filter(|at| *at > accepted_at) {
-            earliest(time(at));
-        }
-    }
-    Ok(since)
+    let changed = facts
+        .changes
+        .iter()
+        .find(|(block, _)| u128::from(*block) > record.epoch.block);
+    Ok(changed.map(|c| c.1).into_iter().chain(due_at.map(time)).min())
+}
+
+/// Marks the latest epoch of each guild that wraps `account` due from `now` (a binding of theirs taken), unless it is
+/// already: so a rotation in the epoch's own second is still seen, and the first trigger kept.
+pub(crate) fn binding_taken(db: &Connection, account: &str, now: u64) -> rusqlite::Result<()> {
+    db.prepare_cached(
+        "UPDATE epochs SET due_at = ?2 WHERE due_at IS NULL \
+         AND (guild, number) IN (SELECT guild, max(number) FROM epochs GROUP BY guild) \
+         AND EXISTS (SELECT 1 FROM json_each(record, '$.wraps') WHERE json_extract(value, '$.member') = ?1)",
+    )?
+    .execute(params![account, sql(now)])?;
+    Ok(())
 }
 
 impl Social {
@@ -246,9 +247,8 @@ impl Social {
     /// When `guild`'s next epoch fell due (a joining, leave or kick after its latest's block, a member's binding taken
     /// after it, a member's request; from the guild's last change while it has none), `None` while its latest is current.
     pub async fn epoch_due(&self, guild: u64) -> Result<Option<u64>, Refusal> {
-        let changed = self.guild(guild).await?.changed;
-        self.db(move |store| store.read(|db| Ok(due(db, guild, changed)?)))
-            .await
+        let facts = self.guild(guild).await?;
+        self.db(move |store| store.read(|db| Ok(due(db, guild, &facts)?))).await
     }
 
     /// A member asks for the next epoch: the latest is stale from now (a change their client saw first).
@@ -258,7 +258,7 @@ impl Social {
         self.db(move |store| {
             store.write(|db| {
                 db.execute(
-                    "UPDATE epochs SET requested_at = ?2 WHERE guild = ?1 AND requested_at IS NULL \
+                    "UPDATE epochs SET due_at = ?2 WHERE guild = ?1 AND due_at IS NULL \
                      AND number = (SELECT max(number) FROM epochs WHERE guild = ?1)",
                     params![sql_guild(guild), sql(now)],
                 )?;

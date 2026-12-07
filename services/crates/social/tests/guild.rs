@@ -24,12 +24,23 @@ use paved_social::levels::GuildFacts;
 
 const GUILD: u64 = 7;
 
-/// The indexer's guild: `members` at the head `head`, its last membership change at `changed` (block, time).
+/// The indexer's guild: `members` at the head `head`, its last membership change at `changed` (block, time), added to
+/// its membership log.
 fn guild(server: &Server, members: &[&Writer], head: u64, changed: (u64, u64)) {
     let mut members: Vec<_> = members.iter().map(|w| w.account).collect();
     members.sort();
-    let facts = GuildFacts { head, members, changed };
-    server.indexer.5.lock().unwrap().insert(GUILD, facts);
+    let mut guilds = server.indexer.5.lock().unwrap();
+    let mut changes = guilds.get(&GUILD).map(|f| f.changes.clone()).unwrap_or_default();
+    if changes.last() != Some(&changed) {
+        changes.push(changed);
+    }
+    let facts = GuildFacts {
+        head,
+        members,
+        changed,
+        changes,
+    };
+    guilds.insert(GUILD, facts);
 }
 
 /// `creator`'s epoch `number` at `block`, its key wrapped for each of `members` (their key pairs).
@@ -340,4 +351,46 @@ fn the_next_epoch_falls_due_at_a_joining_a_leave_a_kick_a_rotation_or_a_request(
     ask(&alice, START + 130);
     assert_eq!(due(), Some(START + 120));
     epoch_at(&alice, 7, 140, &[(&alice, &ka2)], START + 140);
+}
+
+#[test]
+fn the_first_trigger_counts_a_rotation_in_the_epochs_own_second_included() {
+    let file = TempFile::new("due-first");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let due = || server.runtime.block_on(server.social.epoch_due(GUILD)).unwrap();
+    let (alice, bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
+    let carol = carol(&server);
+    let [ka, kb] = ["alice", "bob"].map(|l| KeyPair::labelled(l, 1).unwrap());
+    assert_eq!((publish(&server, &alice, &ka), publish(&server, &bob, &kb)), (204, 204));
+    guild(&server, &[&alice, &bob], 100, (90, START - 100));
+    let epoch_at = |number, block, members: &[(&Writer, &KeyPair)], at| {
+        server.at(at);
+        let record = make(&alice, number, block, members, at).0;
+        assert_eq!(publish_epoch(&server, &alice, &record).0, 204);
+        assert_eq!(due(), None, "epoch {number} is current");
+    };
+
+    // A new key version in the second the epoch was taken.
+    epoch_at(1, 100, &[(&alice, &ka), (&bob, &kb)], START);
+    let ka2 = KeyPair::labelled("alice", 2).unwrap();
+    assert_eq!(publish(&server, &alice, &ka2), 204);
+    assert_eq!(due(), Some(START), "a rotation in the epoch's own second");
+
+    // Two rotations before the next epoch: the first counts.
+    epoch_at(2, 100, &[(&alice, &ka2), (&bob, &kb)], START + 5);
+    for (version, at) in [(3, START + 10), (4, START + 20)] {
+        server.at(at);
+        assert_eq!(
+            publish(&server, &alice, &KeyPair::labelled("alice", version).unwrap()),
+            204
+        );
+    }
+    assert_eq!(due(), Some(START + 10));
+
+    // A joining then a leave before the next epoch: the joining counts.
+    let ka4 = KeyPair::labelled("alice", 4).unwrap();
+    epoch_at(3, 100, &[(&alice, &ka4), (&bob, &kb)], START + 25);
+    guild(&server, &[&alice, &bob, &carol], 110, (110, START + 30));
+    guild(&server, &[&alice, &carol], 120, (120, START + 40));
+    assert_eq!(due(), Some(START + 30));
 }

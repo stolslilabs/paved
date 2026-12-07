@@ -234,9 +234,10 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   `GET /v1/guilds/{id}/epochs?from=` serves them in pages of 50, oldest first, and
   `GET /v1/guilds/{id}/epochs/current` the latest (`not-found` before the first). `POST /v1/guilds/{id}/epochs/request`
   keeps when a member asked for the next (a change their client saw first, part 4a2). The next epoch falls due (6.2) at
-  a joining, a leave or a kick after the latest's block, at a member's binding taken after it (a new key version, or the
-  same key signed again by a rotated account key) and at a member's request, from the earliest; a guild with no epoch has
-  its first due from its last change. The guild's conversation (part 4b) reads it.
+  the first of: a joining, a leave or a kick after the latest's block (the indexer's membership log), a binding taken of
+  a member it wraps (a new key version, or the same key signed again by a rotated account key; marked on the epoch as
+  the directory takes it, migration 15) and a member's request; a guild with no epoch has its first due from its last
+  change. The guild's conversation (part 4b) reads it.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
