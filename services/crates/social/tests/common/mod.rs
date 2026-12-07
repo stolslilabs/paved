@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use paved_protocol::e2e::KeyPair;
 use paved_protocol::wire::chat::{ChatRow, KeyBinding, WorldPost};
+use paved_protocol::wire::indexer::{self, ApiHead, Envelope, GuildMemberRow, GuildRow, OkStatus};
 use paved_protocol::wire::social::{ErrorCode, SocialError};
 use paved_protocol::{
     Felt, MessagingKey, Signature, TypedMessage, U256, WorldMessage, short_string, string_hash, verify,
@@ -164,7 +165,7 @@ impl Levels for Indexer {
     fn guild(&self, guild: u64) -> GuildAnswer<'_> {
         let answer = match self.1.load(Ordering::SeqCst) {
             true => Err("the indexer is down".into()),
-            false => Ok(self.5.lock().unwrap().get(&guild).cloned()),
+            false => Ok(self.5.lock().unwrap().get(&guild).cloned().map(|f| answered(guild, f))),
         };
         Box::pin(async move { answer })
     }
@@ -190,6 +191,50 @@ impl Levels for Indexer {
         };
         Box::pin(async move { answer })
     }
+}
+
+/// `facts` with the indexer's answer they stand for, when the test set none: its card (guild `id`, named "Paved", of
+/// `facts`' join type and requirements) and its members, read at `facts.head`.
+pub fn answered(id: u64, mut facts: GuildFacts) -> GuildFacts {
+    if facts.answer.is_some() {
+        return facts;
+    }
+    let members: Vec<GuildMemberRow> = facts
+        .members
+        .iter()
+        .zip(&facts.ranks)
+        .map(|(m, r)| GuildMemberRow {
+            player_id: m.to_fixed_hex_string(),
+            rank: u64::from(*r),
+            joined_at: 1,
+        })
+        .collect();
+    let leader = members.iter().find(|m| m.rank == 4).map(|m| m.player_id.clone());
+    facts.answer = Some(indexer::GuildAnswer {
+        envelope: Envelope {
+            version: 1,
+            status: OkStatus::Ok,
+            head: ApiHead {
+                number: facts.head,
+                hash: "0x1".into(),
+                timestamp: 1,
+            },
+            behind: 0,
+        },
+        guild: GuildRow {
+            guild_id: id,
+            name: "Paved".into(),
+            emblem: 0,
+            join_type: facts.join_type,
+            min_level: facts.requirements.0,
+            min_crowns: facts.requirements.1,
+            leader: leader.unwrap_or_default(),
+            members: members.len() as u64,
+            created_at: 1,
+        },
+        members,
+    });
+    facts
 }
 
 /// The service on `file`, served on a free port, its clock the test's.
