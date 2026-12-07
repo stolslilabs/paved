@@ -2,6 +2,7 @@
 //! requests and invitations held until redeemed on chain, the description and the announcements. The guild itself, its
 //! members, ranks and log are the chain's, served by the indexer (I8, #1230); its creation and settings are transactions.
 
+use super::indexer::GuildAnswer;
 use super::players::PublicProfile;
 use crate::{Invitation, JoinRequest, Signature};
 
@@ -62,6 +63,20 @@ wire! {
         pub request: Option<GuildRequestRow>,
         pub invitations: Vec<InvitationRow>,
         pub unread: u64,
+        pub badge: u64,
+    }
+
+    /// `GET /v1/guilds/{id}` of the social service: the joined read of a guild's page, the client's one call. The
+    /// indexer's `GuildAnswer` as it served it (its envelope, the card, the members), then the service's parts as the
+    /// bearer (if any) may see them: the description; the announcements, for its members; the invitations sent, for
+    /// the ranks that invite; the pending requests, for the ranks that answer them; and `badge`, the viewer's Guild tab
+    /// badge as `MyGuild`'s when the page is their guild's (0 otherwise).
+    pub struct GuildPage {
+        #[serde(flatten)] pub guild: GuildAnswer,
+        pub description: GuildDescription,
+        pub announcements: Option<Announcements>,
+        pub invitations: Option<Vec<InvitationRow>>,
+        pub requests: Option<Vec<GuildRequestRow>>,
         pub badge: u64,
     }
 }

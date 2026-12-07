@@ -62,7 +62,7 @@ fn declaration() -> String {
         ChatKind, PrivateStanding, ChatAuthor, SealedEnvelope, ChatBody, ChatRow, ConversationSummary, ChatOverview,
         ConversationPage, ChatHead, WorldPost, SealedPost, AnswerRequest, KeyBinding, KeyBindings, Wrap, EpochRecord,
         JoinRequestPost, GuildRequestRow, InvitationPost, InvitationRow, GuildDescription, Announcement, Announcements,
-        AnnouncementPost, MyGuild,
+        AnnouncementPost, MyGuild, GuildPage,
     }
     out
 }

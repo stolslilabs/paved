@@ -34,7 +34,8 @@ pub type FactsAnswer<'a> = Pin<Box<dyn Future<Output = Result<Facts, String>> + 
 /// changes the indexer's membership log serves (its latest 100), oldest first, `whole` when they reach the guild's
 /// creation (none dropped). All are read at the same served block. `ranks` holds each member's rank (0 Recruit to 4
 /// Leader), in `members`' order; `join_type` (1 open, 2 by request, 3 invite only) and `requirements` (level, crowns)
-/// are the settings in force.
+/// are the settings in force. `answer` is the indexer's answer they were read from, served as is by the joined read
+/// (`guild_news`); `None` only in the tests' facts that do not need it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GuildFacts {
     pub head: u64,
@@ -45,6 +46,7 @@ pub struct GuildFacts {
     pub ranks: Vec<u8>,
     pub join_type: u64,
     pub requirements: (u64, u64),
+    pub answer: Option<indexer::GuildAnswer>,
 }
 
 impl GuildFacts {
@@ -200,6 +202,7 @@ impl Levels for Indexer {
                         .log
                         .first()
                         .is_some_and(|c| matches!(c.kind, indexer::GuildLogKind::Created)),
+                    answer: Some(answer),
                 }));
             }
             Err("the indexer's head moved between a guild's reads".into())
@@ -281,7 +284,7 @@ mod tests {
     #[tokio::test]
     async fn a_guild_is_its_sorted_members_and_its_last_membership_change_at_one_block() {
         let indexer = Indexer::new(&indexer().await).unwrap();
-        let facts = GuildFacts {
+        let mut facts = GuildFacts {
             head: 20,
             members: vec![Felt::from(0x0au8), Felt::from(0x0bu8)],
             changed: (12, 120),
@@ -290,8 +293,12 @@ mod tests {
             ranks: vec![0, 4],
             join_type: 1,
             requirements: (0, 0),
+            answer: None,
         };
-        assert_eq!(indexer.guild(7).await, Ok(Some(facts)));
+        let read = indexer.guild(7).await.unwrap().unwrap();
+        assert_eq!(read.answer.as_ref().map(|a| a.members.len()), Some(2));
+        facts.answer = read.answer.clone();
+        assert_eq!(read, facts);
         assert_eq!(indexer.guild(8).await, Ok(None));
         let mixed = indexer.guild(9).await;
         assert!(mixed.is_err(), "members and log of two blocks: {mixed:?}");

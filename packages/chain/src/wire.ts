@@ -849,3 +849,12 @@ export type AnnouncementPost = { text: string, };
  * first, the unread announcements, and the Guild tab's badge (for the ranks that answer, the requests too).
  */
 export type MyGuild = { request: GuildRequestRow | null, invitations: Array<InvitationRow>, unread: number, badge: number, };
+
+/**
+ * `GET /v1/guilds/{id}` of the social service: the joined read of a guild's page, the client's one call. The
+ * indexer's `GuildAnswer` as it served it (its envelope, the card, the members), then the service's parts as the
+ * bearer (if any) may see them: the description; the announcements, for its members; the invitations sent, for
+ * the ranks that invite; the pending requests, for the ranks that answer them; and `badge`, the viewer's Guild tab
+ * badge as `MyGuild`'s when the page is their guild's (0 otherwise).
+ */
+export type GuildPage = { description: GuildDescription, announcements: Announcements | null, invitations: Array<InvitationRow> | null, requests: Array<GuildRequestRow> | null, badge: number, guild: GuildRow, members: Array<GuildMemberRow>, version: 1, status: OkStatus, head: ApiHead, behind: number, };

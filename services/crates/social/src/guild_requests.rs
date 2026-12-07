@@ -7,8 +7,8 @@
 //! (Veteran and above), an invitation to its invitee (and the guild's list to the ranks that invite). One request per
 //! player; one invitation per guild and invitee. A message is dropped once its expiry passes, once the joining player's
 //! nonce moved on chain (redeemed, any other change of their membership, or `cancel_signed`), and when it is cancelled
-//! or declined; the acceptance itself is the on-chain redemption. `GET /v1/me/guild` serves the player's side of both;
-//! its unread announcements wait for part 2.
+//! or declined; the acceptance itself is the on-chain redemption. `GET /v1/me/guild` serves the player's side of both,
+//! with their unread announcements (`guild_news`).
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -49,7 +49,7 @@ fn spent() -> Refusal {
     invalid("not the player's nonce on chain: spent, or not yet theirs")
 }
 
-fn refused(code: ErrorCode, detail: &str) -> Refusal {
+pub(crate) fn refused(code: ErrorCode, detail: &str) -> Refusal {
     Refusal::new(code, detail)
 }
 
@@ -509,7 +509,7 @@ impl Social {
         self.request_rows(guild).await
     }
 
-    async fn request_rows(&self, guild: u64) -> Result<Vec<GuildRequestRow>, Refusal> {
+    pub(crate) async fn request_rows(&self, guild: u64) -> Result<Vec<GuildRequestRow>, Refusal> {
         let now = self.now();
         let kept = self.db(move |store| store.requests_to(guild, now)).await?;
         let kept = self.live_requests(kept).await?;
@@ -518,7 +518,7 @@ impl Social {
         Ok(kept.into_iter().zip(profiles).map(request_row_of).collect())
     }
 
-    async fn invitation_rows(&self, kept: Vec<KeptInvitation>) -> Result<Vec<InvitationRow>, Refusal> {
+    pub(crate) async fn invitation_rows(&self, kept: Vec<KeptInvitation>) -> Result<Vec<InvitationRow>, Refusal> {
         let kept = self.live_invitations(kept).await?;
         let rows: Vec<Row> = kept.iter().flat_map(|i| [row(i.inviter), row(i.invitee)]).collect();
         let mut profiles = self.profiles(&rows).await.into_iter();
@@ -556,8 +556,9 @@ impl Social {
         self.invitation_rows(kept).await
     }
 
-    /// `player`'s side of the guilds: their pending request, their invitations, and the Guild tab's badge (the
-    /// invitations, and the requests to their guild for the ranks that answer them).
+    /// `player`'s side of the guilds: their pending request, their invitations, their guild's unread announcements, and
+    /// the Guild tab's badge (the invitations, the unread announcements, and the requests to their guild for the ranks
+    /// that answer them).
     pub async fn my_guild(&self, player: &Player) -> Result<MyGuild, Refusal> {
         let (now, me) = (self.now(), player.account);
         let kept = self.db(move |store| store.request_of(me, now)).await?;
@@ -568,18 +569,21 @@ impl Social {
         let request = kept.into_iter().zip(profiles).next().map(request_row_of);
         let invitations = self.my_invitations(player).await?;
         let levels = &self.inner.world.levels;
-        let answered = match levels.guild_of(me).await {
-            Ok(Some(guild)) => match self.guild(guild).await {
-                Ok(facts) if facts.rank(me) >= Some(GUILD_RIGHTS.answer) => self.request_rows(guild).await?.len(),
-                _ => 0,
-            },
-            _ => 0,
-        };
-        let badge = (invitations.len() + answered) as u64;
+        let (mut answered, mut unread) = (0, 0);
+        if let Ok(Some(guild)) = levels.guild_of(me).await
+            && let Ok(facts) = self.guild(guild).await
+            && let Some(rank) = facts.rank(me)
+        {
+            unread = self.unread(guild, me).await?;
+            if rank >= GUILD_RIGHTS.answer {
+                answered = self.request_rows(guild).await?.len() as u64;
+            }
+        }
+        let badge = invitations.len() as u64 + unread + answered;
         Ok(MyGuild {
             request,
             invitations,
-            unread: 0,
+            unread,
             badge,
         })
     }
@@ -605,7 +609,7 @@ fn row(account: Felt) -> Row {
 }
 
 /// A guild's id of a path: from 1, as the indexer takes it.
-fn guild_id(text: &str) -> Result<u64, Refusal> {
+pub(crate) fn guild_id(text: &str) -> Result<u64, Refusal> {
     let id = text
         .parse::<u64>()
         .ok()
@@ -613,7 +617,7 @@ fn guild_id(text: &str) -> Result<u64, Refusal> {
     id.ok_or_else(|| refused(ErrorCode::NotFound, "no such guild"))
 }
 
-fn body<T>(read: serde_json::Result<T>, what: &str) -> Result<T, Refusal> {
+pub(crate) fn body<T>(read: serde_json::Result<T>, what: &str) -> Result<T, Refusal> {
     read.map_err(|_| invalid(what))
 }
 
