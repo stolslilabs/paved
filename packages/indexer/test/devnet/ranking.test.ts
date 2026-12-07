@@ -243,13 +243,13 @@ describe.skipIf(!enabled)("devnet ranking and records", () => {
     if ((await p.call(challenge, "game", [id]))[5] !== 1n) await one(p, challenge, "surrender", [id]);
     const to = await tip();
     for (let block = from + 1; block <= to; block++) {
+      if (scores.some((s) => s.block === block)) continue; // the surrender's, read by `send`
       const { transactions } = (await rpc(node.url, "starknet_getBlockWithReceipts", { block_id: { block_number: block } })) as {
         transactions: { receipt: { events: { from_address: string; keys: string[]; data: string[] }[] } }[];
       };
       for (const { receipt } of transactions) {
         for (const e of receipt.events) {
           if (BigInt(e.from_address) !== BigInt(challenge) || BigInt(e.keys[0]!) !== SCORED) continue;
-          if (scores.some((s) => s.block === block)) continue; // the surrender's, read by `send`
           scores.push({ block, player: padded(p.address), category: Number(BigInt(e.data[1]!)), points: Number(BigInt(e.data[3]!)) });
         }
       }
