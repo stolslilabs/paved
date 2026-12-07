@@ -322,6 +322,14 @@ while open, no event carrying it before the end) and `GET /v1/players/{id}/attac
 `/attacks/{n}` keep the TypeScript indexer's bytes. Part 4c compares both on a devnet against `Arena.attack`, `Arena.queue`
 and the moves sent (a skip, an attack played to its end, a surrender: `packages/indexer/test/devnet/attack.test.ts`).
 
+I7 (#1229, part 1a) reads `Trial`'s `TrialStarted`, `TrialOver` and `PuzzlePrizeClaimed` (`Trial`, optional in the
+deployment file, a source only the Rust indexer reads, filtered to those three: its engine's game events are not a
+Challenge's) into `trial.sql`: per game one row at its start and one at its end, per prize claimed one row. A game's end is
+its start's player's in its context, once, and a period's prize is claimed once; anything else is a halt. `GET
+/v1/trial/games/{id}` gives a game's context, deck seed, start and end (`recorded` false: it ended past its context's end
+and ranks nowhere); `GET /v1/players/{id}/trial/prizes` the prizes the player claimed. The Puzzle's ranking and its
+bounded past days are part 1b.
+
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
 applied to the tables of `services/crates/indexer/src/guilds.sql` after the contract's checks (one that fails is a halt).

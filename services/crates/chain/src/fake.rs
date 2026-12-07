@@ -33,6 +33,7 @@ pub const AVATAR: &str = "0x8888";
 pub const GUILD: &str = "0xaaaa";
 pub const MATCHMAKER: &str = "0xbbbb";
 pub const VILLAGE: &str = "0xcccc";
+pub const TRIAL: &str = "0xdddd";
 /// `SN_SEPOLIA`.
 pub const CHAIN_ID: &str = "0x534e5f5345504f4c4941";
 
@@ -50,6 +51,7 @@ pub fn address(source: Source) -> &'static str {
         Source::Guild => GUILD,
         Source::Matchmaker => MATCHMAKER,
         Source::Village => VILLAGE,
+        Source::Trial => TRIAL,
         Source::Accounts => "",
     }
 }
