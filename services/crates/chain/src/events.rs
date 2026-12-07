@@ -144,6 +144,10 @@ impl Indexed {
             OwnerAdded | OwnerRemoved => &[Accounts],
             // Trial's seeded games and prize claims (#1229, part 1a), the Puzzle's results (part 1b).
             TrialStarted | TrialOver | PuzzleRecorded | PuzzlePrizeClaimed => &[Trial],
+            // The weekly Tournament (#1229, part 2).
+            TournamentRegistered | TournamentDrawn | TournamentEntered | TournamentRecorded | TournamentClaimed => {
+                &[Tournament]
+            }
         }
     }
 
@@ -284,6 +288,15 @@ impl Indexed {
                 "d leader bool"
             ),
             PuzzlePrizeClaimed => "k player ContractAddress, d day u32, d cobbles u32",
+            TournamentRegistered => "k week u32, k player ContractAddress, d group u8, d index u32",
+            TournamentDrawn => "k week u32, d word felt252",
+            TournamentEntered => {
+                "k week u32, k player ContractAddress, d round u8, d game_id u32, d into u8, d bracket u32, d seat u8"
+            }
+            TournamentRecorded => {
+                "k week u32, k player ContractAddress, d round u8, d game_id u32, d score u32, d time u64"
+            }
+            TournamentClaimed => "k week u32, k player ContractAddress, d reached u8, d champion bool, d cobbles u32",
         }
     }
 }

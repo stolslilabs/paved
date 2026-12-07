@@ -345,6 +345,21 @@ rebuild caught up in about 4 s. The devnet executes a transaction with a time a 
 most there): the routes give the blocks' times, and the indexer's check of a claim against the day's end reads the
 block's time, never earlier than the one the contract read. A Trial game's `end_time` in `Trial.game` stays 0.
 
+Part 2 reads the weekly Tournament (`Tournament`, #1194, optional in the deployment file, a source only the Rust indexer
+reads, filtered to `TournamentRegistered`, `TournamentDrawn`, `TournamentEntered`, `TournamentRecorded` and
+`TournamentClaimed`) into `tournament.sql`. The contract stores no bracket; the indexer draws it at `TournamentDrawn` with
+the contract's rules (`tournament.rs`: the groups' carry, the shuffle from `Poseidon(word, block)`, the seats), checked
+against the parity fixture `contracts/fixtures/tournament.json`, whose three weeks replay through the fake node. An entry's
+seat must be the draw's, its round a match and its previous match won (the contract's `beats`: the higher score, then the
+earlier time, then the lower side; an unrecorded game counts 0 after every finished one); a claim's round reached, title and
+Cobbles must be those the games give. A disagreement is a halt, so the brackets are those the contract plays and the
+winners those its claims accept. Rows: per player and week one registration, one seat (at the draw), at most six games (one
+per round entered, the result on the same row) and one claim; per week one draw. A past week keeps every row: its bracket
+is its final result, bounded by those rows. `GET /v1/tournament/weeks/{week}?viewer` serves the groups' registrations,
+whether the week is drawn and the viewer's run (seat, rounds up to the first not led, claim); `GET
+/v1/tournament/weeks/{week}/brackets/{into}/{bracket}` a bracket's players by seat and its games. The round's day is the
+calendar's (`clock_at`): a run's steps are the games as they stand. Schema `r14`. Part 2c compares them on a devnet.
+
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
 applied to the tables of `services/crates/indexer/src/guilds.sql` after the contract's checks (one that fails is a halt).

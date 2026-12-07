@@ -107,6 +107,7 @@ impl Chain {
             Source::Matchmaker => addresses.matchmaker.as_ref(),
             Source::Village => addresses.village.as_ref(),
             Source::Trial => addresses.trial.as_ref(),
+            Source::Tournament => addresses.tournament.as_ref(),
             Source::Accounts => None,
         };
         let mut sources: Vec<_> = Source::ALL

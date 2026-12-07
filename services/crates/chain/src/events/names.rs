@@ -82,6 +82,12 @@ pub const INDEXED: &[&str] = &[
     "TrialOver",
     "PuzzleRecorded",
     "PuzzlePrizeClaimed",
+    // The Tournament (#1229, part 2): its registrations, draws, games and claims, read by the Rust indexer only.
+    "TournamentRegistered",
+    "TournamentDrawn",
+    "TournamentEntered",
+    "TournamentRecorded",
+    "TournamentClaimed",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,

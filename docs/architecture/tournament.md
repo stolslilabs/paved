@@ -59,8 +59,8 @@ Where the proposal leaves a rule open, the client takes the simplest reading:
 
 ## Not done
 
-- The indexer and the client's chain source: none. The contracts are built (`Tournament`, #1194, "On chain" below); the mock settles
-  a round when it is read after its day.
+- The client's chain source: none. The Rust indexer reads the Tournament (#1229, part 2: `services.md`, I7). The contracts are
+  built (`Tournament`, #1194, "On chain" below); the mock settles a round when it is read after its day.
 - The champion's title in the profile's honours, and the gold frame around the avatar: the result card names the title, nothing else
   shows it.
 - Seasons, holidays and the Conquest move nothing: one tournament each week.
