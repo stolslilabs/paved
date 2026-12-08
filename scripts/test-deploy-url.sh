@@ -712,6 +712,10 @@ def slots(name):
 quest_a, quest_b, achievement_a = slots("FRESH_QUEST_SLOTS"), slots("FRESH_QUEST_TASK_SLOTS"), slots("FRESH_ACHIEVEMENT_SLOTS")
 # The slot tables follow FRESH_QUESTS, whose ids are 1 and 5 to 16 (2 to 4 are never defined): a quest id is a position there.
 quest_ids = [int(m) for m in re.findall(r"\x22(\d+) \d+ \d+ \d+ \d+ \d+\x22", re.search(r"FRESH_QUESTS=\((.*?)\n\)", src, re.S).group(1))]
+import os, subprocess
+rows = subprocess.run(["python3", "-I", os.path.join(os.path.dirname(sys.argv[4]), "wiring.py"), "quests"], capture_output=True, text=True, check=True).stdout.split("\n")
+pvp_quests = {int(r.split()[0]): [int(x) for x in r.split()[:6]] for r in rows if r}
+pvp_slots = {int(r.split()[0]): r.split()[6:8] for r in rows if r}
 with open(sys.argv[2], "a") as log, open(sys.argv[3], "a") as storage, open(sys.argv[5], "a") as cobbles, open(sys.argv[6], "a") as shop, open(sys.argv[7], "a") as skins, open(sys.argv[8], "a") as pvp:
     for c in calls:
         log.write(c["function"] + " " + " ".join(c["calldata"]) + "\n")
@@ -727,11 +731,16 @@ with open(sys.argv[2], "a") as log, open(sys.argv[3], "a") as storage, open(sys.
         elif c["function"] == "define_quest":
             qid, start, end, duration, interval, n, task, total, conditions = d
             assert (end, n, conditions) == (0, 1, 0), d
-            if qid not in quest_ids:
-                pvp.write("%d %d %d %d %d\n" % (qid, task, total, start, interval))
+            if qid not in quest_ids:   # a PvP quest of quests.json: its slots from scripts/wiring.py
+                a, b = pvp_slots[qid]
+                storage.write("%s 0x%x\n" % (a, start | end << 64 | duration << 128 | interval << 160 | n << 192 | 1 << 197))
+                storage.write("%s 0x%x\n" % (b, task | total << 32))
                 continue
             storage.write("%s 0x%x\n" % (quest_a[quest_ids.index(qid)], start | end << 64 | duration << 128 | interval << 160 | n << 192 | 1 << 197))
             storage.write("%s 0x%x\n" % (quest_b[quest_ids.index(qid)], task | total << 32))
+        elif c["function"] == "list_quest":
+            q = pvp_quests[d[0]]
+            pvp.write("%d %d %d %d %d\n" % (d[0], q[1], q[2], q[3], q[5]))
         elif c["function"] == "define_achievement":
             aid, start, end, n, task, total, points = d
             assert (start, end, n) == (0, 0, 1), d
@@ -1665,6 +1674,17 @@ elif op == "old-quest-3":      # quest 3 (Into the Woods) defined by an earlier 
     lines.append([undefined[3], hex(1 | (86400 << 128) | (86400 << 160) | (1 << 192) | (1 << 197))])
 elif op == "old-quest-3-retired":   # the same, retired by the owner: not live, so not a stop
     lines.append([undefined[3], hex(1 | (86400 << 128) | (86400 << 160) | (1 << 192) | (1 << 197) | (1 << 198))])
+elif op == "pvp-retired":      # the PvP quests of quests.json retired by the owner (retire_quest keeps the definition)
+    import os, subprocess
+    rows = subprocess.run(["python3", "-I", os.path.join(os.path.dirname(deploy), "wiring.py"), "quests"], capture_output=True,
+                          text=True, check=True).stdout.split()
+    pvp_a = set(rows[6::8])
+    lines = [[l[0], hex(int(l[1], 16) | (1 << 198))] if l[0] in pvp_a else l for l in lines]
+elif op == "pvp-wrong-total":  # PvP quest 20 (Weekly Raider): its total 10 stored as 11
+    import os, subprocess
+    rows = subprocess.run(["python3", "-I", os.path.join(os.path.dirname(deploy), "wiring.py"), "quests"], capture_output=True,
+                          text=True, check=True).stdout.split()
+    lines = [[l[0], hex(int(l[1], 16) + (1 << 32))] if l[0] == rows[7] else l for l in lines]
 elif op == "drop-weekly":      # the weekly quests missing
     lines = [l for l in lines if l[0] not in [qa(q) for q in (14, 15, 16)] + [qb(q) for q in (14, 15, 16)]]
 open(path, "w").write("".join(" ".join(l) + "\n" for l in lines))
@@ -1801,7 +1821,7 @@ fi
 # Setup holds v1 only (a record of the earlier set): the step sends the 19 v2a ones and no v1 one.
 dd_edit v1only
 out="$(dd_run step)"; rc=$?
-if [[ $rc -ne 0 || "$(wc -l <"$rp/bin/sent.log")" != 1 || "$out" != *"38 definition, shop and cobbles call(s) to send"* || "$(dd_calls define_quest)" != 12 ||
+if [[ $rc -ne 0 || "$(wc -l <"$rp/bin/sent.log")" != 1 || "$out" != *"50 definition, shop and cobbles call(s) to send"* || "$(dd_calls define_quest)" != 18 ||
     "$(dd_calls define_achievement)" != 7 || "$(dd_sent_v1 && echo sent)" == sent ||
     "$out" != *"Missions holds quests 1 and 5 to 16 and achievements 1 to 16"* ]]; then
   dd_fail "Setup holding v1 only: expected exit 0, one multicall of the 12 quests and 7 achievements of v2a, got $rc" "$out"
@@ -1997,6 +2017,28 @@ if [[ $rc -ne 0 || "$out" != *"Missions holds every definition, each as specifie
   dd_fail "the smoke with a retired quest and a retired achievement: expected exit 0, got $rc" "$out"
 else
   echo "ok: the fresh smoke accepts a retired quest and a retired achievement (the owner's retirement is not a change of the definition)"
+fi
+# The PvP quests retired by the owner after a complete run (#1200: retire_quest clears the listing, keeps the definition): a
+# rerun of the step sends nothing (no define_quest of an id Missions holds), and the smoke accepts them.
+dd_case; dd_run step >/dev/null; dd_edit pvp-retired; : >"$rp/bin/pvp"; dd_complete
+out="$(dd_run step)"; rc=$?
+if [[ $rc -ne 0 || -s "$rp/bin/sent.log" || "$(dd_calls define_quest)" != 0 || "$(dd_calls list_quest)" != 0 ]] || ! fg_clean "$out"; then
+  dd_fail "the PvP quests retired on a complete record: expected exit 0 and nothing sent, got $rc" "$out"
+else
+  out="$(dd_run smoke)"; rc=$?
+  if [[ $rc -ne 0 || "$out" != *"Missions holds every definition, each as specified"* ]]; then
+    dd_fail "the smoke with the PvP quests retired: expected exit 0, got $rc" "$out"
+  else
+    echo "ok: the fresh path's definitions step sends nothing for the PvP quests retired on a complete record, and the smoke accepts them"
+  fi
+fi
+# A PvP quest defined otherwise than quests.json (its total): a stop, nothing sent.
+dd_case; dd_run step >/dev/null; dd_edit pvp-wrong-total
+out="$(dd_run step)"; rc=$?
+if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"PvP quest 20 (its task) is defined, but not as specified"* ]] || ! fg_clean "$out"; then
+  dd_fail "a PvP quest defined with another total: expected a non-zero exit, nothing sent, the message, got $rc" "$out"
+else
+  echo "ok: the fresh path's definitions step stops on a PvP quest defined otherwise than quests.json, nothing sent"
 fi
 # The smoke fails on a missing definition (the weekly quests), naming them, sending nothing.
 dd_case; dd_run step >/dev/null; dd_edit drop-weekly

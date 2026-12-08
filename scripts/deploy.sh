@@ -2555,23 +2555,30 @@ fresh_definition_calls() {
     [[ "$have" != 0 ]] || ((FRESH_COMPLETE)) || cobble_calls+=("$MISSIONS set_quest_cobbles $id $cobbles")
   done
   fi
-  # The PvP quests (#1200: contracts/deployments/set/quests.json, through scripts/wiring.py), in both deployments: none listed
-  # (Missions.quest_cobbles reads 0) -> define_quest, then list_quest after the definitions; listed with the table's task,
-  # total, start and interval -> nothing; listed otherwise -> a stop (a definition is never sent over).
-  local pvp
+  # The PvP quests (#1200: contracts/deployments/set/quests.json, through scripts/wiring.py, which also gives the slots of each
+  # definition), in both deployments, read from Missions' storage as FRESH_QUESTS are: slot A zero -> define_quest, then
+  # list_quest after the definitions; defined otherwise than the file -> a stop (a definition is never sent over); retired
+  # (the owner's retire_quest, which clears its listing and keeps the definition) -> nothing; defined and live but not listed
+  # (Missions.quest_cobbles' task reads 0) -> list_quest, but on a complete record, where it is the owner's unlisting since.
+  local pvp slot_a slot_b listed
   pvp="$(python3 -I "$ROOT/scripts/wiring.py" quests)" || return 1
-  while read -r id task total start duration interval; do
+  while read -r id task total start duration interval slot_a slot_b; do
     [[ -n "$id" ]] || continue
-    raw="$(call "$MISSIONS" quest_cobbles "$id")" || return 1
-    read -r -a held <<<"$raw"
-    if [[ "$(hex_int "${held[2]:-0x0}")" == 0 ]]; then
+    slot="$(fresh_storage "$MISSIONS" "$slot_a")" || return 1
+    if [[ "$(hex_int "$slot")" == 0 ]]; then
       echo "$MISSIONS define_quest $id $start 0 $duration $interval 1 $task $total 0"
       cobble_calls+=("$MISSIONS list_quest $id")
-    elif [[ "$(hex_int "${held[2]}")" != "$task" || "$(hex_int "${held[3]:-0x0}")" != "$total" \
-        || "$(hex_int "${held[4]:-0x0}")" != "$start" || "$(hex_int "${held[5]:-0x0}")" != "$interval" ]]; then
-      echo "deploy.sh: PvP quest $id is listed on Missions with another task, total or schedule than quests.json's: not sent over; nothing more was sent" >&2
-      return 1
+      continue
     fi
+    retired="$(python3 -I -c 'import sys;print((int(sys.argv[1],16) >> 198) & 1)' "$slot")"
+    want="$(fresh_expected_slots quest "$id" "$task" "$total" "$start" "$duration" "$interval")" || return 1
+    fresh_slot_matches "PvP quest $id" "$slot" "$(sed -n 1p <<<"$want")" 198 || return 1
+    slot="$(fresh_storage "$MISSIONS" "$slot_b")" || return 1
+    fresh_slot_matches "PvP quest $id (its task)" "$slot" "$(sed -n 2p <<<"$want")" || return 1
+    [[ "$retired" == 0 ]] || continue
+    raw="$(call "$MISSIONS" quest_cobbles "$id")" || return 1
+    read -r -a listed <<<"$raw"
+    [[ "$(hex_int "${listed[2]:-0x0}")" != 0 ]] || ((FRESH_COMPLETE)) || cobble_calls+=("$MISSIONS list_quest $id")
   done <<<"$pvp"
   for i in "${!FRESH_ACHIEVEMENTS[@]}"; do
     read -r id task total points <<<"${FRESH_ACHIEVEMENTS[i]}"

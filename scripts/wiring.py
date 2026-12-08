@@ -19,7 +19,9 @@ Usage (python3 -I scripts/wiring.py <command>):
                            fields after origin and since (period, window_days, the four phase days, every,
                            phase_of_cycle).
   names <mode>             the contracts a deployment of <mode> holds, in deploy order.
-  quests                   the PvP quests of quests.json, one per line: id task total start duration interval.
+  quests                   the PvP quests of quests.json, one per line: id task total start duration interval, then
+                           the storage slots of its definition on Missions (quiver's `Quest_definitions` and
+                           `Quest_tasks`, as deploy.sh's FRESH_QUEST_SLOTS and FRESH_QUEST_TASK_SLOTS).
 """
 
 import json
@@ -74,6 +76,57 @@ def in_mode(group, mode):
     return group == "core" or group == mode
 
 
+# Starknet's Pedersen hash (the STARK curve, y^2 = x^3 + x + b over P, and its five constant points), for the storage
+# slots of a quest's definition: pedersen(sn_keccak(name), id) reduced below 2^251 - 256, as starknet.js computes them.
+P = 0x800000000000011000000000000000000000000000000000000000000000001
+PEDERSEN = [
+    (2089986280348253421170679821480865132823066470938446095505822317253594081284,
+     1713931329540660377023406109199410414810705867260802078187082345529207694986),
+    (996781205833008774514500082376783249102396023663454813447423147977397232763,
+     1668503676786377725805489344771023921079126552019160156920634619255970485781),
+    (2251563274489750535117886426533222435294046428347329203627021249169616184184,
+     1798716007562728905295480679789526322175868328062420237419143593021674992973),
+    (2138414695194151160943305727036575959195309218611738193261179310511854807447,
+     113410276730064486255102093846540133784865286929052426931474106396135072156),
+    (2379962749567351885752724891227938183011949129833673362440656643086021394946,
+     776496453633298175483985398648758586525933812536653089401905292063708816422),
+]
+# sn_keccak of quiver 0.2.0's two maps (keccak-256, the low 250 bits); `check` proves them on deploy.sh's slot tables.
+QUEST_DEFINITIONS = 0xac858cde1697452f2bfc059b6223567cd8da83f1c70029f6d5827131dbbc4c
+QUEST_TASKS = 0x18c088638429dcc661dfc969c9e90f383963fa3ae81e3855e8ae0fc3059afd6
+
+
+def ec_add(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    if a[0] == b[0]:
+        if (a[1] + b[1]) % P == 0:
+            return None
+        m = (3 * a[0] * a[0] + 1) * pow(2 * a[1], -1, P) % P
+    else:
+        m = (b[1] - a[1]) * pow(b[0] - a[0], -1, P) % P
+    x = (m * m - a[0] - b[0]) % P
+    return x, (m * (a[0] - x) - a[1]) % P
+
+
+def pedersen(x, y):
+    point = PEDERSEN[0]
+    for value, low, high in ((x, PEDERSEN[1], PEDERSEN[2]), (y, PEDERSEN[3], PEDERSEN[4])):
+        for bits, base in ((value & ((1 << 248) - 1), low), (value >> 248, high)):
+            while bits:
+                if bits & 1:
+                    point = ec_add(point, base)
+                base = ec_add(base, base)
+                bits >>= 1
+    return point[0]
+
+
+def slot(base, key):
+    return hex(pedersen(base, key) % (2**251 - 256))
+
+
 def load_quests():
     with open(QUESTS) as f:
         return json.load(f)["quests"]
@@ -102,12 +155,31 @@ def quest_errors():
 
 def quest_lines():
     for q in load_quests():
-        print(" ".join(str(q[k]) for k in ("id", "task", "total", "start", "duration", "interval")))
+        fields = [str(q[k]) for k in ("id", "task", "total", "start", "duration", "interval")]
+        print(" ".join(fields + [slot(QUEST_DEFINITIONS, q["id"]), slot(QUEST_TASKS, q["id"])]))
+
+
+def slot_errors():
+    """The slots this file computes against deploy.sh's tables of FRESH_QUESTS (the same maps, other ids)."""
+    import re
+    with open(os.path.join(ROOT, "scripts", "deploy.sh")) as f:
+        src = f.read()
+
+    def table(name):
+        return re.findall(r"0x[0-9a-f]+", re.search(name + r"=\((.*?)\n\)", src, re.S).group(1))
+
+    ids = [int(m) for m in re.findall(r'"(\d+) \d+ \d+ \d+ \d+ \d+"', re.search(r"FRESH_QUESTS=\((.*?)\n\)", src, re.S).group(1))]
+    errors = []
+    for name, base in (("FRESH_QUEST_SLOTS", QUEST_DEFINITIONS), ("FRESH_QUEST_TASK_SLOTS", QUEST_TASKS)):
+        for qid, want in zip(ids, table(name)):
+            if int(slot(base, qid), 16) != int(want, 16):
+                errors.append(f"scripts/deploy.sh {name}: quest {qid}'s slot is {want}, wiring.py computes {slot(base, qid)}")
+    return errors
 
 
 def check():
     wiring, schedules = load()
-    errors = quest_errors()
+    errors = quest_errors() + slot_errors()
     names = [c["name"] for c in wiring["contracts"]]
     elsewhere = wiring.get("elsewhere", {})
     abi_names = sorted(f[:-5] for f in os.listdir(ABIS) if f.endswith(".json"))
