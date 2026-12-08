@@ -15,18 +15,27 @@ the owner's act and `scripts/deploy.sh` refuses it.
   "deployed_block": 5,
   "token": { "address": "0x..", "class_hash": "0x..", "decimals": 6, "symbol": "USDC" },
   "contracts": {
-    "Account":    { "address": "0x..", "class_hash": "0x.." },
-    "Daily":      { "address": "0x..", "class_hash": "0x.." },
-    "Tutorial":   { "address": "0x..", "class_hash": "0x.." },
-    "Token":      { "address": "0x..", "class_hash": "0x.." },
-    "Economy":    { "address": "0x..", "class_hash": "0x.." },
-    "PavedToken": { "address": "0x..", "class_hash": "0x.." },
-    "Vault":      { "address": "0x..", "class_hash": "0x.." },
-    "MockUSDC":   { "address": "0x..", "class_hash": "0x.." },
-    "MockRouter": { "address": "0x..", "class_hash": "0x.." }
-  },
-  "classes": {
-    "Lobby": "0x.."
+    "Challenge":   { "address": "0x..", "class_hash": "0x.." },
+    "Account":     { "address": "0x..", "class_hash": "0x.." },
+    "Missions":    { "address": "0x..", "class_hash": "0x.." },
+    "Collection":  { "address": "0x..", "class_hash": "0x.." },
+    "Economy":     { "address": "0x..", "class_hash": "0x.." },
+    "PavedToken":  { "address": "0x..", "class_hash": "0x.." },
+    "Vault":       { "address": "0x..", "class_hash": "0x.." },
+    "Faucet":      { "address": "0x..", "class_hash": "0x.." },
+    "MockRouter":  { "address": "0x..", "class_hash": "0x.." },
+    "Story":       { "address": "0x..", "class_hash": "0x.." },
+    "Avatar":      { "address": "0x..", "class_hash": "0x.." },
+    "Matchmaker":  { "address": "0x..", "class_hash": "0x.." },
+    "Village":     { "address": "0x..", "class_hash": "0x.." },
+    "Arena":       { "address": "0x..", "class_hash": "0x.." },
+    "Trial":       { "address": "0x..", "class_hash": "0x.." },
+    "Tournament":  { "address": "0x..", "class_hash": "0x.." },
+    "Guild":       { "address": "0x..", "class_hash": "0x.." },
+    "Voyage":      { "address": "0x..", "class_hash": "0x.." },
+    "Masterpiece": { "address": "0x..", "class_hash": "0x.." },
+    "Colossus":    { "address": "0x..", "class_hash": "0x.." },
+    "MockVrfProvider": { "address": "0x..", "class_hash": "0x.." }
   },
   "test_paved": { "0x<predeployed account>": "1000000000000000000000" }
 }
@@ -49,6 +58,37 @@ the owner's act and `scripts/deploy.sh` refuses it.
 Hex strings are `0x`-prefixed and 64 digits for addresses and class hashes, as printed by sncast. ABIs are in
 `contracts/abis/<Contract>.json`.
 
+The rows above that name `Daily`, `Tutorial`, `MockUSDC`, `Token` or `Lobby` describe the files written before the fresh
+path (F) and Contracts v2 (#1200): `Daily` is `Challenge`, the Faucet replaced `MockUSDC`, and no fresh deployment
+holds `Tutorial`, `Token` or `Lobby`. The committed files are those of their deployment, as written then.
+
+## The wiring and the schedules (#1200)
+
+Two files of `set/` are the deployment's data, not a deployment's record (a folder of their own: the client bundles every
+`*.json` of this folder as a network's file):
+
+- `set/wiring.json`: the contracts of the set in deploy order (`group`: `core`, or `economy` for the removable economy),
+  and one row per address or allow-list one contract holds of another: the setter, its arguments (a contract's name or
+  a literal), the view that reads it back (`get`, `get_args`), the felts compared from `at` (`expect`, or
+  `expect_all` when the view answers several), the `group` (`core`, `economy`, or `no-economy` for a row only a
+  deployment without the economy sets), and `why`. `elsewhere` lists the address setters set outside the table (a
+  deploy step of its own, the owner's, a test's), each with its reason. `VrfProvider` stands for the VRF provider of the
+  network (the mock on devnet, Cartridge's on Sepolia).
+- `set/schedules.json`: the weekly calendar of each kind (`Schedulable`, contracts-v2.md section 9) and the contracts that
+  hold a copy of it. The origin and the first period are not in the file: the script sets each from the next week.
+
+`scripts/deploy.sh` reads both through `scripts/wiring.py`: after the deploys it reads every row back, sends what is
+missing in one multicall, and reads every row back again (it stops on one still missing); then it sets each schedule
+that is unset. `python3 -I scripts/wiring.py check` (the CI's build job) holds the files to the ABIs: every row's setter
+and view exist with their arity, every address setter of every ABI is in a row or in `elsewhere`, every ABI is a
+contract of the table, every contract with `set_schedule` holds a kind. It also checks that the assembly test's copy,
+`contracts/src/tests/assembly/wiring.cairo` (`python3 -I scripts/wiring.py cairo`), is up to date: that test deploys
+the set from the table, with and without the economy, and plays the player's loop on it.
+
+`scripts/deploy.sh <devnet|sepolia> --no-economy` deploys the set without `Challenge`, `Collection`, `Economy`,
+`PavedToken`, `Vault`, the Faucet and `MockRouter`: the `economy` rows are skipped and the `no-economy` rows set; its
+file has no `token` and goes to a temporary path (or `--out`), never to this folder.
+
 ## Regenerate
 
 ```bash
@@ -58,9 +98,10 @@ scripts/deploy.sh devnet
 
 `RPC_URL` overrides the node (localhost only). Needs Scarb 2.20.1 and sncast 0.64.0 (the paths under
 `~/.asdf/installs` by default; `SCARB_BIN_DIR`, `SNCAST_BIN_DIR` override). The script builds (release profile, the one
-sncast declares), declares the ten classes (`Lobby` last, never deployed), deploys and wires the economy and the game
-with salt 1 (the order and every argument are in the header of `scripts/deploy.sh`; `docs/architecture/economy.md`, "As
-built: E3"), writes the file, then runs a smoke check and exits non-zero on any failure:
+sncast declares), declares the classes, deploys the set with salt 1, wires it from `set/wiring.json` and sets the schedules
+of `set/schedules.json` (above), defines the quests, Story and Avatar, writes the file, then runs a smoke check and exits
+non-zero on any failure. The order and every argument are in the header of `scripts/deploy.sh`, which is the current
+description; the list below is the smoke as it was before the fresh path (F), kept for the committed `devnet.json`:
 
 - `Account.set_collection` and `Collection.set_minters(Daily, Tutorial)` checked by read back (E5b), then `owner_of` and the decoded `token_uri` of a finished Daily and a running Tutorial game;
 - the test PAVED: each predeployed account other than the deployer holds exactly 1,000 PAVED, the owner's stake in the `Vault` is 200,000 - 1,000 x N, total supply is 1,000,000 PAVED and the deployer holds 0 (P-38);
