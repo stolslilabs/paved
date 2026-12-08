@@ -1,5 +1,7 @@
 # Leagues and seasons: crowns, season rewards in Cobbles, PvP missions (#644, design)
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Track CORE's design for #644, part of the PvP plan #637, after the matchmaker (#639,
 `docs/architecture/matchmaker.md`). The owner's decisions of 2026-10-20 bind:
 

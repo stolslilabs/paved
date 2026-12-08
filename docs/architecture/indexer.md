@@ -1,5 +1,7 @@
 # Indexer and daily leaderboard (P6, design)
 
+> Removed contracts (#1200): `Setup`, `Daily` and `Tutorial` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182), `Daily` is `Challenge` since D-23, `Tutorial` left in D-21 (the tutorial is off chain)). Where this document names them, it describes those contracts as they were; the deployed set is `contracts-v2.md`, section 23.
+
 > **Amended 2026-12-03 (#1217, the owner's decisions of #1216: Rust for the services, one workspace and two processes).** The
 > package exists: `packages/indexer` (TypeScript, Node 24, `node:sqlite`), built from this design and from the "As built" sections
 > below, which are the reference for what it does today. It is **to be rewritten in Rust**, as the `indexer` crate of the

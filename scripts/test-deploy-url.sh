@@ -623,6 +623,10 @@ case "$cmd:$fn" in
     g=0; k="${fn%%_*}"; k="${k:0:1}"
     [[ -e "$dir/cobbles" ]] && while read -r kk id v; do [[ "$kk" == "$k" && "$id" == "${cd[0]}" ]] && g="$v"; done <"$dir/cobbles"
     if [[ "$fn" == quest_cobbles ]]; then r="[\"$(printf '0x%x' "$g")\",\"0x0\",\"0x0\",\"0x0\",\"0x0\",\"0x0\"]"
+      # A PvP quest (#1200) a multicall defined and listed (`pvp`: `<id> <task> <total> <start> <interval>`): listed, no cobbles.
+      [[ -e "$dir/pvp" ]] && while read -r id t n st iv; do
+        [[ "$id" == "${cd[0]}" ]] && r="[\"0x0\",\"0x1\",\"$(printf '0x%x' "$t")\",\"$(printf '0x%x' "$n")\",\"$(printf '0x%x' "$st")\",\"$(printf '0x%x' "$iv")\"]"
+      done <"$dir/pvp"
     else r="[\"$(printf '0x%x' "$g")\",\"0x0\",\"0x0\"]"; fi ;;
   # Cobbles v1, part 2 (--check-fresh-definitions): the shop a multicall set (`shop`: `seller <address>` and
   # `pack <id> <cobbles> <price> <active>` lines, the last one counts); no seller and empty packs otherwise.
@@ -708,7 +712,11 @@ def slots(name):
 quest_a, quest_b, achievement_a = slots("FRESH_QUEST_SLOTS"), slots("FRESH_QUEST_TASK_SLOTS"), slots("FRESH_ACHIEVEMENT_SLOTS")
 # The slot tables follow FRESH_QUESTS, whose ids are 1 and 5 to 16 (2 to 4 are never defined): a quest id is a position there.
 quest_ids = [int(m) for m in re.findall(r"\x22(\d+) \d+ \d+ \d+ \d+ \d+\x22", re.search(r"FRESH_QUESTS=\((.*?)\n\)", src, re.S).group(1))]
-with open(sys.argv[2], "a") as log, open(sys.argv[3], "a") as storage, open(sys.argv[5], "a") as cobbles, open(sys.argv[6], "a") as shop, open(sys.argv[7], "a") as skins:
+import os, subprocess
+rows = subprocess.run(["python3", "-I", os.path.join(os.path.dirname(sys.argv[4]), "wiring.py"), "quests"], capture_output=True, text=True, check=True).stdout.split("\n")
+pvp_quests = {int(r.split()[0]): [int(x) for x in r.split()[:6]] for r in rows if r}
+pvp_slots = {int(r.split()[0]): r.split()[6:8] for r in rows if r}
+with open(sys.argv[2], "a") as log, open(sys.argv[3], "a") as storage, open(sys.argv[5], "a") as cobbles, open(sys.argv[6], "a") as shop, open(sys.argv[7], "a") as skins, open(sys.argv[8], "a") as pvp:
     for c in calls:
         log.write(c["function"] + " " + " ".join(c["calldata"]) + "\n")
         d = [int(x, 0) for x in c["calldata"]]
@@ -723,13 +731,21 @@ with open(sys.argv[2], "a") as log, open(sys.argv[3], "a") as storage, open(sys.
         elif c["function"] == "define_quest":
             qid, start, end, duration, interval, n, task, total, conditions = d
             assert (end, n, conditions) == (0, 1, 0), d
+            if qid not in quest_ids:   # a PvP quest of quests.json: its slots from scripts/wiring.py
+                a, b = pvp_slots[qid]
+                storage.write("%s 0x%x\n" % (a, start | end << 64 | duration << 128 | interval << 160 | n << 192 | 1 << 197))
+                storage.write("%s 0x%x\n" % (b, task | total << 32))
+                continue
             storage.write("%s 0x%x\n" % (quest_a[quest_ids.index(qid)], start | end << 64 | duration << 128 | interval << 160 | n << 192 | 1 << 197))
             storage.write("%s 0x%x\n" % (quest_b[quest_ids.index(qid)], task | total << 32))
+        elif c["function"] == "list_quest":
+            q = pvp_quests[d[0]]
+            pvp.write("%d %d %d %d %d\n" % (d[0], q[1], q[2], q[3], q[5]))
         elif c["function"] == "define_achievement":
             aid, start, end, n, task, total, points = d
             assert (start, end, n) == (0, 0, 1), d
             storage.write("%s 0x%x\n" % (achievement_a[aid - 1], n << 128 | 1 << 130 | task << 132 | total << 164 | points << 196))
-' "$calls" "$dir/calls.log" "$dir/storage" "$dir/../root/scripts/deploy.sh" "$dir/cobbles" "$dir/shop" "$dir/skins"
+' "$calls" "$dir/calls.log" "$dir/storage" "$dir/../root/scripts/deploy.sh" "$dir/cobbles" "$dir/shop" "$dir/skins" "$dir/pvp"
     # The new pool's reserves after an add_liquidity: its calldata.
     python3 -I -c '
 import json, sys
@@ -751,7 +767,9 @@ args="$*"; name="${args##*--contract-name }"; name="${name%% *}"
 printf '{"command":"utils class-hash","class_hash":"0x%s"}\n' "$(printf '%s' "$name" | od -An -tx1 | tr -d ' \n')"
 SH
 chmod +x "$rp/bin/"*
-cp "$here/deploy.sh" "$rp/root/scripts/"
+cp "$here/deploy.sh" "$here/wiring.py" "$rp/root/scripts/"
+mkdir -p "$rp/root/contracts/deployments/set"
+cp "$here/../contracts/deployments/set/"*.json "$rp/root/contracts/deployments/set/"
 mkdir -p "$rp/root/scripts/signer"
 # MockRouter and Economy for --repoint; Account, Daily, Tutorial and Lobby for --d18; Challenge for --upgrade-challenge.
 for name in MockRouter Economy Account Daily Tutorial Lobby Challenge; do
@@ -1187,7 +1205,7 @@ if [[ -n "$real_node" && "$("$real_node" --version 2>/dev/null)" == v24.* && -d 
   # The real signer refuses a key that is not a felt: a hex marker, checked for leaks below as well.
   KEY_MARK=fedcba9876543210fedcba98
   mkdir -p "$est/bin" "$est/classes"
-  for name in Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar; do
+  for name in Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar Matchmaker Village Arena Trial Tournament Guild Voyage Masterpiece Colossus; do
     cp "$here/signer/test/fixtures/tiny.contract_class.json" "$est/classes/paved_$name.contract_class.json"
     cp "$here/signer/test/fixtures/tiny.compiled_contract_class.json" "$est/classes/paved_$name.compiled_contract_class.json"
   done
@@ -1253,26 +1271,26 @@ SH
   else
     echo "ok: sepolia --estimate-only with no sncast prints the cause (sncast not found)"
   fi
-  if [[ "$order" != "Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar " ]]; then
+  if [[ "$order" != "Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar Matchmaker Village Arena Trial Tournament Guild Voyage Masterpiece Colossus " ]]; then
     echo "FAIL: sepolia --estimate-only: the fresh run's classes are not the list of Account and Missions without Tutorial, Lobby and Setup: $order"; fail=1
   else
-    echo "ok: a fresh run declares Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar (no Tutorial, no Lobby, no Setup)"
+    echo "ok: a fresh run declares Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar and the v2 set (Matchmaker Village Arena Trial Tournament Guild Voyage Masterpiece Colossus; no Tutorial, no Lobby, no Setup)"
   fi
-  if [[ $rc -ne 0 || "$lines" != 12 || "$out" != *"== estimate only: each of the 12 classes estimated or already declared; nothing was sent"* ||
+  if [[ $rc -ne 0 || "$lines" != 21 || "$out" != *"== estimate only: each of the 21 classes estimated or already declared; nothing was sent"* ||
       "$out" != *"== funding: deployer STRK balance 1000.00 STRK"* ||
-      "$out" != *"== funding: 12 class(es) to declare, estimated at 0.00 STRK; need 1.25 x 0.00 STRK + 20 STRK margin = 20.00 STRK"* ||
+      "$out" != *"== funding: 21 class(es) to declare, estimated at 0.00 STRK; need 1.25 x 0.00 STRK + 20 STRK margin = 20.00 STRK"* ||
       "$out" != *"   deployer STRK balance 1000.00 STRK: covers the need of 20.00 STRK"* ]] ||
       leaks -q <<<"$out" || grep -qi "$KEY_MARK" <<<"$out"; then
-    echo "FAIL: sepolia --estimate-only: expected exit 0 and 12 estimate lines, no value, got $rc and $lines:"
+    echo "FAIL: sepolia --estimate-only: expected exit 0 and 21 estimate lines, no value, got $rc and $lines:"
     sed "s/MARKER/<marker>/gI; s/$ADDR_MARK/<address>/gI" <<<"$out"; fail=1
-  elif [[ "$(grep -c '^fake-node: asked starknet_estimateFee$' "$est/node.log")" != 12 ]] ||
+  elif [[ "$(grep -c '^fake-node: asked starknet_estimateFee$' "$est/node.log")" != 21 ]] ||
       grep -q '^fake-node: asked starknet_add' "$est/node.log" || grep -q '^fake-node: asked starknet_getBlockWith' "$est/node.log"; then
-    echo "FAIL: sepolia --estimate-only: not 12 estimates, or an add* method or a block read was asked:"
+    echo "FAIL: sepolia --estimate-only: not 21 estimates, or an add* method or a block read was asked:"
     grep '^fake-node: asked' "$est/node.log" | sort | uniq -c; fail=1
   elif leaks -q "$log" "$est/node.log" || grep -qi "$KEY_MARK" "$log" "$est/node.log"; then
     echo "FAIL: sepolia --estimate-only: a value reached a child's argv or environment"; fail=1
   else
-    echo "ok: sepolia --estimate-only estimates 12 classes (spec on each line), asks no starknet_add* method, reads no block"
+    echo "ok: sepolia --estimate-only estimates 21 classes (spec on each line), asks no starknet_add* method, reads no block"
   fi
   # Funding (S-1c, S-1d): a real sepolia run estimates the classes the node does not have and needs 1.25 x their
   # estimates + the 20 STRK margin, or the 200 STRK floor when an estimate fails. Each case gives the deployer a balance
@@ -1288,19 +1306,19 @@ SH
   }
   hexname() { printf '0x%s\n' "$(printf '%s' "$1" | od -An -tx1 | tr -d ' \n')"; }
   touch "$est/bin/hashes"
-  # 1. Seven of twelve classes declared, 150 STRK (below the old 200 STRK floor): five estimates, need 20.00 STRK, passes
+  # 1. Seven of the 21 classes declared, 150 STRK (below the old 200 STRK floor): 14 estimates, need 20.00 STRK, passes
   #    and goes on to declare.
   for name in Engine Challenge Account Missions Faucet PavedToken MockRouter; do hexname "$name"; done >"$est/bin/declared"
   out="$(real_run 150000000000000000000)"; rc=$?
-  if [[ $rc -ne 1 || "$out" != *"== funding: 5 class(es) to declare, estimated at 0.00 STRK; need 1.25 x 0.00 STRK + 20 STRK margin = 20.00 STRK"* ||
+  if [[ $rc -ne 1 || "$out" != *"== funding: 14 class(es) to declare, estimated at 0.00 STRK; need 1.25 x 0.00 STRK + 20 STRK margin = 20.00 STRK"* ||
       "$out" != *"   deployer STRK balance 150.00 STRK: covers the need of 20.00 STRK"* || "$out" != *"== declare"* ||
       "$(grep -c '^   estimate [A-Za-z]*: declared already, nothing to send$' <<<"$out")" != 7 ||
-      "$(grep -c '^fake-node: asked starknet_estimateFee$' "$est/node.log")" -lt 5 ]] ||
+      "$(grep -c '^fake-node: asked starknet_estimateFee$' "$est/node.log")" -lt 14 ]] ||
       leaks -q <<<"$out" || grep -qi "$KEY_MARK" <<<"$out"; then
-    echo "FAIL: sepolia with 7 of 12 classes declared and 150 STRK: expected the funding check to pass and the declares to start, got $rc:"
+    echo "FAIL: sepolia with 7 of 21 classes declared and 150 STRK: expected the funding check to pass and the declares to start, got $rc:"
     sed "s/MARKER/<marker>/gI; s/$ADDR_MARK/<address>/gI; s/$KEY_MARK/<key>/gI" <<<"$out"; fail=1
   else
-    echo "ok: sepolia with 7 of 12 classes declared passes with 150 STRK (need 20.00 STRK: 5 estimates + margin)"
+    echo "ok: sepolia with 7 of 21 classes declared passes with 150 STRK (need 20.00 STRK: 14 estimates + margin)"
   fi
   # 2. Nothing declared, 10 STRK: short of the 20.00 STRK need, the run stops before its first declare; nothing sent.
   : >"$est/bin/declared"
@@ -1315,7 +1333,7 @@ SH
   fi
   # 2b. Two classes left at 30 STRK each, 110 STRK: the rule asks 1.25 x 60 + 20 = 95 STRK, but the second declare's
   #     bounds (2.3 x 30 after 1.25 x 30) + the margin ask 126.50 STRK: the run stops before sending.
-  for name in Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection; do hexname "$name"; done >"$est/bin/declared"
+  for name in Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar Matchmaker Village Arena Trial Tournament Guild Voyage; do hexname "$name"; done >"$est/bin/declared"
   printf '%s' 30000000000000000000 >"$est/fee"
   out="$(real_run 110000000000000000000)"; rc=$?
   rm -f "$est/fee"
@@ -1365,7 +1383,7 @@ SH
   touch "$est/estimate_error"
   out="$(real_run 150000000000000000000)"; rc=$?
   rm -f "$est/estimate_error" "$est/strk" "$est/bin/hashes" "$est/bin/declared"
-  if [[ $rc -ne 1 || "$out" != *"== funding: 12 estimate(s) could not be had: the need falls back to the 200 STRK floor"* ||
+  if [[ $rc -ne 1 || "$out" != *"== funding: 21 estimate(s) could not be had: the need falls back to the 200 STRK floor"* ||
       "$out" != *"   deployer STRK balance 150.00 STRK: BELOW the need of 200.00 STRK"* || "$out" == *"== declare"* ]] ||
       grep -q '^fake-node: asked starknet_add' "$est/node.log" || leaks -q <<<"$out" || grep -qi "$KEY_MARK" <<<"$out"; then
     echo "FAIL: sepolia with failing estimates and 150 STRK: expected the 200 STRK floor and a stop before sending, got $rc:"
@@ -1402,7 +1420,7 @@ SH
   new="$est/fresh-new.json"
   out="$(fresh_run 1000000000000000000000 --check-only --out "$new")"; rc=$?
   if [[ $rc -ne 0 || "$out" != *"== fresh: check only: every check passed; nothing was sent"* || "$out" == *"== declare"* ||
-      "$out" != *"no record: a run would declare 12 classes"* || "$out" != *"define quests 1 and 5 to 16 and achievements 1 to 16 on Missions (v1 and v2a)"* ]] || [[ -e "$new" ]] ||
+      "$out" != *"no record: a run would declare 21 classes"* || "$out" != *"define quests 1 and 5 to 16 and achievements 1 to 16 on Missions (v1 and v2a)"* ]] || [[ -e "$new" ]] ||
       grep -q '^fake-node: asked starknet_add' "$est/node.log" || leaks -q <<<"$out" || grep -qi "$KEY_MARK" <<<"$out"; then
     echo "FAIL: sepolia --check-only --out <new file>: expected exit 0, 'every check passed; nothing was sent', no file, no add*, got $rc:"
     sed "s/MARKER/<marker>/gI; s/$ADDR_MARK/<address>/gI; s/$KEY_MARK/<key>/gI" <<<"$out"; fail=1
@@ -1427,7 +1445,8 @@ SH
 import json, sys
 keys = ["declare_tx", "Faucet.deploy_tx", "PavedToken.deploy_tx", "MockRouter.deploy_tx", "Vault.deploy_tx", "pool_tx",
         "stake_tx", "Economy.deploy_tx", "minter_tx", "Account.deploy_tx", "Missions.deploy_tx", "Challenge.deploy_tx", "Collection.deploy_tx",
-        "Story.deploy_tx", "Avatar.deploy_tx", "wiring_tx", "guardian_tx", "vrf_tx", "definitions_tx", "story_tx", "avatar_tx", "smoke.spawn_tx", "smoke.build_tx", "smoke.surrender_tx", "smoke.claim_tx",
+        "Story.deploy_tx", "Avatar.deploy_tx", "Matchmaker.deploy_tx", "Village.deploy_tx", "Arena.deploy_tx", "Trial.deploy_tx",
+        "Tournament.deploy_tx", "Guild.deploy_tx", "Voyage.deploy_tx", "Masterpiece.deploy_tx", "Colossus.deploy_tx", "wiring_tx", "schedules_tx", "guardian_tx", "vrf_tx", "definitions_tx", "story_tx", "avatar_tx", "smoke.spawn_tx", "smoke.build_tx", "smoke.surrender_tx", "smoke.claim_tx",
         "smoke.pack_tx", "smoke.skin_tx", "smoke.settle_tx", "smoke.provider_tx"]
 fresh = {"salt": "0x1", "at": "unmerged-test"}
 for i, key in enumerate(keys):
@@ -1442,18 +1461,18 @@ PY2
   : >"$log"
   out="$(fresh_run 1000000000000000000000 --check-only --out "$new")"; rc=$?
   listed="$(grep -c '^   [A-Za-z.]*_tx 0xabc0[0-9a-f]*: UNKNOWN$' <<<"$out")"
-  if [[ $rc -ne 0 || "$listed" != 29 || "$out" != *"every check passed; nothing was sent"* || "$out" == *"== declare"* ]] ||
+  if [[ $rc -ne 0 || "$listed" != 39 || "$out" != *"every check passed; nothing was sent"* || "$out" == *"== declare"* ]] ||
       ! cmp -s "$new" "$est/record.before" || grep -q '^fake-node: asked starknet_add' "$est/node.log" ||
       leaks -q <<<"$out" || grep -qi "$KEY_MARK" <<<"$out" || leaks -q "$new" || grep -qi "$KEY_MARK" "$new" ||
       grep '^[a-z]* argv' "$log" | leaks -q || grep '^[a-z]* argv' "$log" | grep -qi "$KEY_MARK"; then
-    echo "FAIL: sepolia --check-only over a record of 29 transaction hashes: expected each listed, nothing sent, the file unchanged, no value, got $rc ($listed listed):"
+    echo "FAIL: sepolia --check-only over a record of 39 transaction hashes: expected each listed, nothing sent, the file unchanged, no value, got $rc ($listed listed):"
     sed "s/MARKER/<marker>/gI; s/$ADDR_MARK/<address>/gI; s/$KEY_MARK/<key>/gI" <<<"$out"; fail=1
   else
-    echo "ok: sepolia --check-only over a record of 29 transaction hashes lists each with its status, sends nothing, keeps the file, leaks no value"
+    echo "ok: sepolia --check-only over a record of 39 transaction hashes lists each with its status, sends nothing, keeps the file, leaks no value"
   fi
   # guardian_tx (PM, 2026-10-14) and vrf_tx (#645) are among them: their status lines are listed, in that order, between
   # wiring_tx and definitions_tx.
-  if [[ "$(grep -n '^   [A-Za-z.]*_tx ' <<<"$out" | sed -n '/wiring_tx/,/definitions_tx/p' | grep -o '[a-z.A-Z]*_tx ' | tr -d '\n')" == "wiring_tx guardian_tx vrf_tx definitions_tx " ]] &&
+  if [[ "$(grep -n '^   [A-Za-z.]*_tx ' <<<"$out" | sed -n '/wiring_tx/,/definitions_tx/p' | grep -o '[a-z.A-Z]*_tx ' | tr -d '\n')" == "wiring_tx schedules_tx guardian_tx vrf_tx definitions_tx " ]] &&
       grep -q '^   guardian_tx 0xabc0[0-9a-f]*: UNKNOWN$' <<<"$out" && grep -q '^   vrf_tx 0xabc0[0-9a-f]*: UNKNOWN$' <<<"$out"; then
     echo "ok: sepolia --check-only lists guardian_tx and vrf_tx between wiring_tx and definitions_tx"
   else
@@ -1461,7 +1480,7 @@ PY2
   fi
   # The definitions (v1 and v2a) are listed with the record's keys: quests 1 and 5 to 16, achievements 1 to 16, then the shop
   # (cobbles v1, part 2) and their cobbles (cobbles v1), in the same multicall.
-  if grep -q '^   definitions (definitions_tx): quests 1 and 5 to 16 and achievements 1 to 16 on Missions, v1 and v2a, then the shop (Economy.set_seller(Account), set_pack x 4: 50 cobbles for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70), then the skin prices on Avatar (set_skin_price x 19 for each of the theme(s) 1, the rarity table), then their cobbles (set_quest_cobbles x 13, set_achievement_cobbles x 15); a run sends the ones Missions lacks and reads each back as specified$' <<<"$out"; then
+  if grep -q '^   definitions (definitions_tx): quests 1 and 5 to 16 and achievements 1 to 16 on Missions, v1 and v2a, and the PvP quests of contracts/deployments/set/quests.json (define_quest, list_quest), then the shop (Economy.set_seller(Account), set_pack x 4: 50 cobbles for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70), then the skin prices on Avatar (set_skin_price x 19 for each of the theme(s) 1, the rarity table), then their cobbles (set_quest_cobbles x 13, set_achievement_cobbles x 15); a run sends the ones Missions lacks and reads each back as specified$' <<<"$out"; then
     echo "ok: sepolia --check-only over a record lists the definitions: quests 1 and 5 to 16 and achievements 1 to 16, v1 and v2a, then the shop (set_seller, set_pack x 4), then the skin prices of theme 1 (set_skin_price x 19), then their cobbles"
   else
     echo "FAIL: sepolia --check-only over a record does not list the v1 and v2a definitions:"; sed "s/MARKER/<marker>/gI; s/$ADDR_MARK/<address>/gI" <<<"$out"; fail=1
@@ -1655,13 +1674,24 @@ elif op == "old-quest-3":      # quest 3 (Into the Woods) defined by an earlier 
     lines.append([undefined[3], hex(1 | (86400 << 128) | (86400 << 160) | (1 << 192) | (1 << 197))])
 elif op == "old-quest-3-retired":   # the same, retired by the owner: not live, so not a stop
     lines.append([undefined[3], hex(1 | (86400 << 128) | (86400 << 160) | (1 << 192) | (1 << 197) | (1 << 198))])
+elif op == "pvp-retired":      # the PvP quests of quests.json retired by the owner (retire_quest keeps the definition)
+    import os, subprocess
+    rows = subprocess.run(["python3", "-I", os.path.join(os.path.dirname(deploy), "wiring.py"), "quests"], capture_output=True,
+                          text=True, check=True).stdout.split()
+    pvp_a = set(rows[6::8])
+    lines = [[l[0], hex(int(l[1], 16) | (1 << 198))] if l[0] in pvp_a else l for l in lines]
+elif op == "pvp-wrong-total":  # PvP quest 20 (Weekly Raider): its total 10 stored as 11
+    import os, subprocess
+    rows = subprocess.run(["python3", "-I", os.path.join(os.path.dirname(deploy), "wiring.py"), "quests"], capture_output=True,
+                          text=True, check=True).stdout.split()
+    lines = [[l[0], hex(int(l[1], 16) + (1 << 32))] if l[0] == rows[7] else l for l in lines]
 elif op == "drop-weekly":      # the weekly quests missing
     lines = [l for l in lines if l[0] not in [qa(q) for q in (14, 15, 16)] + [qb(q) for q in (14, 15, 16)]]
 open(path, "w").write("".join(" ".join(l) + "\n" for l in lines))
 PY
 }
 # An empty `storage` file: the fake node answers 0x0 for every slot (without it, every slot answers a Lobby class hash).
-dd_case() { fg_case "$@"; : >"$rp/bin/storage"; : >"$rp/bin/cobbles"; : >"$rp/bin/shop"; : >"$rp/bin/skins"; }
+dd_case() { fg_case "$@"; : >"$rp/bin/storage"; : >"$rp/bin/cobbles"; : >"$rp/bin/shop"; : >"$rp/bin/skins"; : >"$rp/bin/pvp"; }
 dd_complete() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d["fresh"]["complete"]="yes";json.dump(d,open(sys.argv[1],"w"))' "$rp/fresh.json"; }
 dd_sent_v1() { grep -q -e '^define_quest 1 ' -e '^define_achievement [1-9] ' "$rp/bin/calls.log"; }
 # The hook is refused on real sepolia (no --rehearse) before anything is read or sent.
@@ -1673,15 +1703,17 @@ if [[ $rc -ne 2 || "$out" != *"--check-fresh-definitions is a test hook of the r
 else
   echo "ok: sepolia --check-fresh-definitions step without --rehearse is refused before anything is read or sent"
 fi
-# Setup holds nothing: one multicall of the 29 definitions (13 quests, 16 achievements), the shop (cobbles v1, part 2:
+# Setup holds nothing: one multicall of the 35 definitions (13 quests, the 6 PvP quests of quests.json and their 6 list_quest
+# calls, 16 achievements), the shop (cobbles v1, part 2:
 # Economy.set_seller(Setup), set_pack x 4) and the cobbles (cobbles v1: 13 quests, 15 achievements, none for On the Podium) and the
 # 19 skin prices of theme 1 (part 3), the hash recorded, every one read back.
 dd_case
 out="$(dd_run step)"; rc=$?
-if [[ $rc -ne 0 || "$(wc -l <"$rp/bin/sent.log")" != 1 || "$(dd_calls define_quest)" != 13 || "$(dd_calls define_achievement)" != 16 ||
+if [[ $rc -ne 0 || "$(wc -l <"$rp/bin/sent.log")" != 1 || "$(dd_calls define_quest)" != 19 || "$(dd_calls list_quest)" != 6 ||
+    "$(dd_calls define_achievement)" != 16 ||
     "$(dd_calls set_quest_cobbles)" != 13 || "$(dd_calls set_achievement_cobbles)" != 15 || "$(dd_calls set_seller)" != 1 || "$(dd_calls set_pack)" != 4 ||
     "$(dd_calls set_skin_price)" != 19 ||
-    "$out" != *"81 definition, shop and cobbles call(s) to send"* || "$out" != *"the shop: Economy.seller() is Account; Account holds packs 1 to 4"* ||
+    "$out" != *"93 definition, shop and cobbles call(s) to send"* || "$out" != *"the shop: Economy.seller() is Account; Account holds packs 1 to 4"* ||
     "$out" != *"skins on Avatar: theme(s) 1 priced for the 19 plans by the rarity table (view skin_price)"* ||
     "$out" != *"Missions holds quests 1 and 5 to 16 and achievements 1 to 16, v1 and v2a, each as specified"* || "$(dd_tx)" != 0x5eed0001 ]] || ! fg_clean "$out"; then
   dd_fail "an empty Setup: expected exit 0, one multicall of 13 define_quest, 16 define_achievement, set_seller, 4 set_pack and the cobbles, its hash recorded, each read back, got $rc" "$out"
@@ -1789,7 +1821,7 @@ fi
 # Setup holds v1 only (a record of the earlier set): the step sends the 19 v2a ones and no v1 one.
 dd_edit v1only
 out="$(dd_run step)"; rc=$?
-if [[ $rc -ne 0 || "$(wc -l <"$rp/bin/sent.log")" != 1 || "$out" != *"38 definition, shop and cobbles call(s) to send"* || "$(dd_calls define_quest)" != 12 ||
+if [[ $rc -ne 0 || "$(wc -l <"$rp/bin/sent.log")" != 1 || "$out" != *"50 definition, shop and cobbles call(s) to send"* || "$(dd_calls define_quest)" != 18 ||
     "$(dd_calls define_achievement)" != 7 || "$(dd_sent_v1 && echo sent)" == sent ||
     "$out" != *"Missions holds quests 1 and 5 to 16 and achievements 1 to 16"* ]]; then
   dd_fail "Setup holding v1 only: expected exit 0, one multicall of the 12 quests and 7 achievements of v2a, got $rc" "$out"
@@ -1986,6 +2018,90 @@ if [[ $rc -ne 0 || "$out" != *"Missions holds every definition, each as specifie
 else
   echo "ok: the fresh smoke accepts a retired quest and a retired achievement (the owner's retirement is not a change of the definition)"
 fi
+# The PvP quests retired by the owner after a complete run (#1200: retire_quest clears the listing, keeps the definition): a
+# rerun of the step sends nothing (no define_quest of an id Missions holds), and the smoke accepts them.
+dd_case; dd_run step >/dev/null; dd_edit pvp-retired; : >"$rp/bin/pvp"; dd_complete
+out="$(dd_run step)"; rc=$?
+if [[ $rc -ne 0 || -s "$rp/bin/sent.log" || "$(dd_calls define_quest)" != 0 || "$(dd_calls list_quest)" != 0 ]] || ! fg_clean "$out"; then
+  dd_fail "the PvP quests retired on a complete record: expected exit 0 and nothing sent, got $rc" "$out"
+else
+  out="$(dd_run smoke)"; rc=$?
+  if [[ $rc -ne 0 || "$out" != *"Missions holds every definition, each as specified"* ]]; then
+    dd_fail "the smoke with the PvP quests retired: expected exit 0, got $rc" "$out"
+  else
+    echo "ok: the fresh path's definitions step sends nothing for the PvP quests retired on a complete record, and the smoke accepts them"
+  fi
+fi
+# A PvP quest defined otherwise than quests.json (its total): a stop, nothing sent.
+dd_case; dd_run step >/dev/null; dd_edit pvp-wrong-total
+out="$(dd_run step)"; rc=$?
+if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"PvP quest 20 (its task) is defined, but not as specified"* ]] || ! fg_clean "$out"; then
+  dd_fail "a PvP quest defined with another total: expected a non-zero exit, nothing sent, the message, got $rc" "$out"
+else
+  echo "ok: the fresh path's definitions step stops on a PvP quest defined otherwise than quests.json, nothing sent"
+fi
+# A resumed record's classes are the build's, every class of the set (review of #1200): fresh_classes_check, cut from
+# deploy.sh and run with the record's reads and sncast stubbed, refuses a record whose class of one
+# contract (a v1 one, the first and the last of the v2 set) differs from the build's, naming it, and passes when none does.
+fcc="$(sed -n '/^fresh_classes_check() {/,/^}/p' "$here/deploy.sh")"
+fcc_run() { # [the contract whose recorded class differs]
+  bash -c "$fcc"'
+OUT="$(mktemp)"; trap '\''rm -f "$OUT"'\'' EXIT
+fr_get() { [[ "$1" == "classes.$CHANGED" ]] && echo 0x111 || echo 0x222; }
+sc() { echo "{\"class_hash\":\"0x222\"}"; }
+pyj() { python3 -I -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
+felt_eq() { [[ "$1" == "$2" ]]; }
+die() { echo "deploy.sh: $*"; exit 1; }
+fresh_classes_check && echo passed' 2>&1
+}
+for changed in Account Matchmaker Colossus; do
+  out="$(CHANGED="$changed" fcc_run)"; rc=$?
+  if [[ $rc -eq 0 || "$out" != *"the record's $changed class is 0x111, the build's 0x222"* ]]; then
+    echo "FAIL: fresh_classes_check with $changed's class changed: expected exit 1 naming it, got $rc: $out"; fail=1
+  else
+    echo "ok: a resumed record whose $changed class differs from the build's is refused before anything is sent"
+  fi
+done
+out="$(CHANGED=none fcc_run)"; rc=$?
+if [[ $rc -ne 0 || "$out" != passed ]]; then
+  echo "FAIL: fresh_classes_check with every class the build's: expected it to pass, got $rc: $out"; fail=1
+else
+  echo "ok: a resumed record whose 21 classes are the build's passes the class check"
+fi
+# A resumed record keeps its mode (review of #1200): fresh_file_check, cut from deploy.sh and run on a record of each
+# kind, refuses a resume in the other mode before anything is read or sent (it would rewire the set and drop the
+# economy's contracts from the file), and takes one in the same mode. A record from before the `economy` field is read
+# by its classes: an economy contract's class is a deployment with the economy.
+ffc="$(sed -n '/^fresh_file_check() {/,/^}/p' "$here/deploy.sh")"
+ffc_run() { # <record's fresh object as JSON> <NO_ECONOMY>
+  RECORD="$1" NO_ECONOMY="$2" bash -c "$ffc"'
+OUT="$(mktemp)"; trap '\''rm -f "$OUT"'\'' EXIT
+printf "{\"network\":\"sepolia\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"fresh\":%s}\n" "$RECORD" >"$OUT"
+ROOT=/nowhere; NETWORK=sepolia; CHAIN_ID=0x534e5f5345504f4c4941; FRESH_COMPLETE=0
+felt_eq() { [[ "$1" == "$2" ]]; }
+die() { echo "deploy.sh: $*"; exit 1; }
+fresh_file_check' 2>&1
+}
+with='{"economy":"yes","complete":"yes","classes":{"Challenge":"0x1"}}'
+without='{"economy":"no","complete":"yes","classes":{"Engine":"0x2"}}'
+old_with='{"complete":"yes","classes":{"Engine":"0x2","Challenge":"0x1"}}'
+old_without='{"complete":"yes","classes":{"Engine":"0x2","Matchmaker":"0x3"}}'
+for c in "with 1 refused with the economy" "old_with 1 refused with the economy" "without 0 refused without the economy" \
+    "old_without 0 refused without the economy" "with 0 taken" "without 1 taken" "old_without 1 taken"; do
+  read -r rec flag want <<<"$c"
+  out="$(ffc_run "${!rec}" "$flag")"; rc=$?
+  if [[ "$want" == taken* ]]; then
+    if [[ $rc -ne 0 || "$out" != *"complete: a run sends nothing"* ]]; then
+      echo "FAIL: fresh_file_check, a $rec record resumed with NO_ECONOMY=$flag: expected it taken, got $rc: $out"; fail=1
+    else
+      echo "ok: a $rec record (complete) is resumed with NO_ECONOMY=$flag"
+    fi
+  elif [[ $rc -eq 0 || "$out" != *"records a deployment ${want#refused }"*"nothing was sent"* ]]; then
+    echo "FAIL: fresh_file_check, a $rec record resumed with NO_ECONOMY=$flag: expected the refusal '${want#refused }', got $rc: $out"; fail=1
+  else
+    echo "ok: a $rec record is not resumed with NO_ECONOMY=$flag: it records a deployment ${want#refused }, nothing sent"
+  fi
+done
 # The smoke fails on a missing definition (the weekly quests), naming them, sending nothing.
 dd_case; dd_run step >/dev/null; dd_edit drop-weekly
 out="$(dd_run smoke)"; rc=$?

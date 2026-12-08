@@ -322,6 +322,7 @@ pub mod mocks {
 #[cfg(test)]
 pub mod tests {
     pub mod arena;
+    pub mod assembly;
     pub mod avatar;
     pub mod campaigns_component;
     pub mod challenge_component;

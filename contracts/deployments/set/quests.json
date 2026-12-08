@@ -1,0 +1,11 @@
+{
+  "about": "The PvP quests of the v2 set (#1191, B7; #1200, D1), defined and listed by Missions' owner (define_quest, then list_quest: a listed quest pays nothing itself, it counts for its period's milestones and, without the Challenge, for the week's credit). scripts/deploy.sh sends them in its definitions step, beside the Challenge's catalogue of its FRESH_QUESTS, and reads each back through Missions.quest_cobbles; the assembly test defines them from the generated copy. Both deployments hold them: without the economy they are the only quests a player can complete. Tasks (constants.cairo): 19 PVP_ATTACK (an attack settled), 20 PVP_STARS (its stars), 21 PVP_WIN, 22 PVP_THREE_STARS. The weeklies are game-core's Weekly Raider and Weekly Stars (quests.ts, ids of the app's mock, weeklies.ts); a week runs Monday to Sunday UTC from 345600 (1970-01-05). Every total is a first guess to be calibrated, as quests.md says of the others.",
+  "quests": [
+    { "id": 20, "name": "Weekly Raider", "task": 19, "total": 10, "start": 345600, "duration": 604800, "interval": 604800 },
+    { "id": 21, "name": "Weekly Stars", "task": 20, "total": 15, "start": 345600, "duration": 604800, "interval": 604800 },
+    { "id": 22, "name": "Daily Raid", "task": 19, "total": 1, "start": 0, "duration": 86400, "interval": 86400 },
+    { "id": 23, "name": "Daily Stars", "task": 20, "total": 3, "start": 0, "duration": 86400, "interval": 86400 },
+    { "id": 24, "name": "Daily Win", "task": 21, "total": 1, "start": 0, "duration": 86400, "interval": 86400 },
+    { "id": 25, "name": "Daily Three Stars", "task": 22, "total": 1, "start": 0, "duration": 86400, "interval": 86400 }
+  ]
+}

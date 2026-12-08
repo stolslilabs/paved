@@ -1,5 +1,7 @@
 # Cobbles v1 (P-61, design)
 
+> Removed contracts (#1200): `Setup` and `Rewards` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182), `Rewards` went into `Account` (B3, #1187)). Where this document names them, it describes those contracts as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Renamed from gems to Cobbles by the owner's decision of 2026-10-15; the design is unchanged.
 
 Track CORE wrote the design; the PM ruled on it; CORE implements it in three pull requests, each with a review and an

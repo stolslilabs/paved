@@ -1,0 +1,10 @@
+{
+  "about": "The events' calendar (A5, #1183; docs/architecture/contracts-v2.md, section 9), one entry per event kind, set by scripts/deploy.sh on every contract that holds a copy (`holders`), through set_schedule(kind, schedule). The values are the client's test calendar (every weekly event every week, Monday 00:00 UTC from 1970-01-05, open all week; the Joust's phase on day 4, the Tournament's on day 1) until the owner gives the real dates (open point 2 of #1178): change them here, and a fresh deployment sets them. A schedule's `origin` and `since` are not written here: set_schedule takes one from a period not started, at a boundary of the one in force, so the script derives them from the holder's clock (the next period, its first second). A holder whose kind is set already is left as it is.",
+  "kinds": [
+    { "name": "Joust", "kind": 1, "holders": ["Guild"], "schedule": { "period": 604800, "window_days": 0, "phase_days": [4, 0, 0, 0], "every": 1, "phase_of_cycle": 0 } },
+    { "name": "Tournament", "kind": 2, "holders": ["Tournament"], "schedule": { "period": 604800, "window_days": 0, "phase_days": [1, 0, 0, 0], "every": 1, "phase_of_cycle": 0 } },
+    { "name": "Expedition", "kind": 3, "holders": ["Voyage"], "schedule": { "period": 604800, "window_days": 0, "phase_days": [0, 0, 0, 0], "every": 1, "phase_of_cycle": 0 } },
+    { "name": "Masterpiece", "kind": 4, "holders": ["Masterpiece"], "schedule": { "period": 604800, "window_days": 0, "phase_days": [0, 0, 0, 0], "every": 1, "phase_of_cycle": 0 } },
+    { "name": "Colossus", "kind": 5, "holders": ["Colossus"], "schedule": { "period": 604800, "window_days": 0, "phase_days": [0, 0, 0, 0], "every": 1, "phase_of_cycle": 0 } }
+  ]
+}
