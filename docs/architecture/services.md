@@ -297,7 +297,9 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   answer lists what was removed, what still names the address and until when (the moderation log, those conversations
   and keys, the epoch records) and what cannot be removed (the chain's events, and the backups until they age out). A
   reported message goes 90 days after its last report is
-  handled, whatever its class's limit.
+  handled, whatever its class's limit. The World messages a moderator reads around a reported
+  one (5 on each side, its context) stay as long as it. A deleted account takes no new private message (its kept keys
+  have no player: the send is refused as to a player with no key), so nothing extends what is kept of it past the year.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in

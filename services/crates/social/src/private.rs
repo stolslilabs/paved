@@ -82,7 +82,7 @@ const PAIR: &str = "SELECT \
     EXISTS (SELECT 1 FROM blocks WHERE blocker = ?2 AND blocked = ?1), \
     (SELECT max(at) FROM envelopes WHERE conversation = ?3 AND author = ?1), \
     (SELECT max(counter) FROM envelopes WHERE conversation = ?3 AND author = ?1), \
-    EXISTS (SELECT 1 FROM keys WHERE account = ?2)";
+    EXISTS (SELECT 1 FROM keys WHERE account = ?2) AND EXISTS (SELECT 1 FROM players WHERE account = ?2)";
 
 impl Pair {
     /// The pair at `now`: a request whose messages are no longer kept has lapsed.
@@ -113,7 +113,9 @@ impl Pair {
         }
     }
 
-    /// `privateRefusal`, then a player with no messaging key (`messaging-encryption.md` 5).
+    /// `privateRefusal`, then a player with no messaging key (`messaging-encryption.md` 5): an account whose data was
+    /// deleted on request has none to write to (its keys, kept only to check and open the messages already sent, have
+    /// no player; `deletion`), so no new message extends what is kept of it.
     fn refusal(&self) -> Option<ErrorCode> {
         match self {
             p if p.blocking => Some(ErrorCode::Blocking),

@@ -14,10 +14,10 @@ use std::sync::atomic::AtomicU64;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use common::{START, Server, TempFile, Writer, chain_id, conversation, publish, seal};
+use common::{START, Server, TempFile, Writer, chain_id, conversation, publish, refused, seal};
 use paved_protocol::e2e::{self, Header, KeyPair, Scope, Sealed};
 use paved_protocol::wire::chat::{ChatBody, ConversationPage, SealedPost};
-use paved_protocol::wire::social::DeletionRequest;
+use paved_protocol::wire::social::{DeletionRequest, ErrorCode};
 use paved_protocol::{DataDeletion, Felt, TypedMessage};
 use paved_social::deletion::{self, DELETED_AUTHOR, REQUEST_VALID_S};
 use paved_social::moderation::{BAN, Moderator};
@@ -345,6 +345,15 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
         e2e::open(&key, &header, &sealed).unwrap().text,
         "message 2",
         "bob opens it"
+    );
+    // But he can write her no more: her key, kept to open what was sent, takes no new message, so nothing extends what
+    // is kept of her beyond the year.
+    let envelope = seal(&mut bob, &alice, (&kb, &ka), "still there?", now);
+    let body = serde_json::to_string(&SealedPost { envelope }).unwrap();
+    let path = format!("/v1/conversations/{dm}");
+    assert_eq!(
+        refused(server.send("POST", &path, Some(&bob.token), &body)),
+        (422, ErrorCode::NoKey)
     );
     let report = paved_social::moderation::report(&store, open[1]["id"].as_i64().unwrap())
         .unwrap()

@@ -32,7 +32,7 @@ pub const MUTE: &str = "mute";
 /// A sealed report reveals the reported message and at most this many before it.
 pub const REVEALED_BEFORE: i64 = 5;
 /// The World's messages a report shows on each side of the reported one (their filtered texts).
-const AROUND: i64 = 5;
+pub(crate) const AROUND: i64 = 5;
 /// A moderator's name: what the log keeps of who acted.
 const MODERATOR_MAX: usize = 64;
 /// A word of the list, at most (characters).

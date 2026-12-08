@@ -1,7 +1,7 @@
 //! Retention (#1236 part 2; `social.md` 5.2): the job deletes, as the clock moves, the World's messages past 7 days, a
 //! guild's past 90 days and a private conversation's past a year, but keeps a message under a report until the report
 //! is handled and 90 days more; a handled report's revealed texts go 90 days after it; expired requests, invitations,
-//! sessions and sanctions go at once; a class larger than a transaction's batch is deleted whole, batch after batch.
+//! sessions and sanctions go at once; the World messages around an open report (its context) stay as long as it; a class larger than a transaction's batch is deleted whole, batch after batch.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -81,13 +81,20 @@ fn count(store: &Store, query: &str) -> i64 {
 }
 
 /// The acceptance: at `now`, no message older than its class's limit remains but one under an open report or one
-/// handled within `HANDLED_KEPT_S`.
+/// handled within `HANDLED_KEPT_S`, or a World message of such a one's context.
 fn none_past_its_limit(store: &Store, now: u64) {
     let held = "EXISTS (SELECT 1 FROM reports r WHERE r.conversation = m.conversation AND r.message = m.id \
         AND (r.handled_at IS NULL OR r.handled_at > ?2))";
+    // A World message within 5 of one so held (its context: at most 6 World messages from one to the other).
+    let context = "EXISTS (SELECT 1 FROM reports r WHERE r.conversation = 'world' \
+        AND (r.handled_at IS NULL OR r.handled_at > ?2) AND (SELECT count(*) FROM messages x WHERE x.conversation = 'world' \
+        AND x.id BETWEEN min(m.id, r.message) AND max(m.id, r.message)) <= 6)";
     let past = |table: &str, class: &str, limit: u64| -> i64 {
-        let query =
-            format!("SELECT count(*) FROM {table} m WHERE conversation LIKE '{class}%' AND at <= ?1 AND NOT {held}");
+        let context = if table == "messages" { context } else { "0" };
+        let query = format!(
+            "SELECT count(*) FROM {table} m WHERE conversation LIKE '{class}%' AND at <= ?1 AND NOT {held} \
+             AND NOT {context}"
+        );
         let (before, handled) = (sql(now - limit), sql(now - HANDLED_KEPT_S));
         store
             .read(|db| Ok(db.query_row(&query, params![before, handled], |r| r.get(0))?))
@@ -117,13 +124,19 @@ fn each_class_goes_at_its_limit_and_a_reported_message_stays_until_its_report_is
     let store = Store::open(&file.0).unwrap();
     let t0 = START;
 
-    // The World: one plain, one under an open report, one whose report is handled a day later, and a later one.
+    // The World: one plain and a later one; then one whose report is handled a day later and one under an open report,
+    // each with its context (the 5 messages on each side of it, kept as long as it).
     let plain = world(&store, t0);
-    let open = world(&store, t0);
+    let later = world(&store, t0 + 2 * DAY);
+    let spacers = |store: &Store| (0..5).map(|_| world(store, t0)).collect::<Vec<_>>();
+    let before_handled = spacers(&store);
     let handled = world(&store, t0);
+    let between = spacers(&store);
+    let open = world(&store, t0);
+    let after_open = spacers(&store);
     report(&store, ("world", open), t0 + 10, None);
     report(&store, ("world", handled), t0 + 10, Some(t0 + DAY));
-    let later = world(&store, t0 + 2 * DAY);
+    let context: Vec<i64> = [&before_handled[..], &between, &after_open].concat();
     // A guild's and a private conversation's, each plain and under an open report.
     let guild = [sealed(&store, "guild:7", t0), sealed(&store, "guild:7", t0)];
     let private = [sealed(&store, DM, t0), sealed(&store, DM, t0)];
@@ -133,16 +146,19 @@ fn each_class_goes_at_its_limit_and_a_reported_message_stays_until_its_report_is
     // A second before each limit nothing goes; at it, the plain message goes.
     let swept = retention::sweep(&store, t0 + WORLD - 1).unwrap();
     assert_eq!((swept.world, swept.guild, swept.private), (0, 0, 0));
-    let world_ids = "SELECT id FROM messages ORDER BY id";
-    assert_eq!(ids(&store, world_ids), [plain, open, handled, later]);
+    let world_ids = &format!(
+        "SELECT id FROM messages WHERE id NOT IN ({}) ORDER BY id",
+        context.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
+    );
+    assert_eq!(ids(&store, world_ids), [plain, later, handled, open]);
     let swept = retention::sweep(&store, t0 + WORLD).unwrap();
     assert_eq!(swept.world, 1);
-    assert_eq!(ids(&store, world_ids), [open, handled, later]);
+    assert_eq!(ids(&store, world_ids), [later, handled, open]);
     none_past_its_limit(&store, t0 + WORLD);
 
     // The later one goes at its own 7 days; the reported ones stay.
     retention::sweep(&store, t0 + 2 * DAY + WORLD).unwrap();
-    assert_eq!(ids(&store, world_ids), [open, handled]);
+    assert_eq!(ids(&store, world_ids), [handled, open]);
 
     // A guild's at 90 days, but its reported message.
     let guild_ids = "SELECT id FROM envelopes WHERE conversation = 'guild:7' ORDER BY id";
@@ -157,8 +173,8 @@ fn each_class_goes_at_its_limit_and_a_reported_message_stays_until_its_report_is
     let swept = retention::sweep(&store, t0 + DAY + HANDLED_KEPT_S).unwrap();
     assert_eq!(
         (swept.world, swept.revealed),
-        (1, 1),
-        "the message and its report's revealed text"
+        (6, 1),
+        "the message, the context only it held, and its report's revealed text"
     );
     assert_eq!(ids(&store, world_ids), [open]);
     assert_eq!(
@@ -190,9 +206,15 @@ fn each_class_goes_at_its_limit_and_a_reported_message_stays_until_its_report_is
     assert_eq!((swept.private, swept.revealed), (1, 1));
     assert_eq!(ids(&store, &dm_ids), Vec::<i64>::new());
     assert_eq!(ids(&store, world_ids), [open]);
+    let all = ids(&store, "SELECT id FROM messages ORDER BY id");
+    assert_eq!(
+        all,
+        [&between[..], &[open], &after_open].concat(),
+        "the open report's context stays"
+    );
     assert_eq!(ids(&store, guild_ids), [guild[1]]);
     none_past_its_limit(&store, at + HANDLED_KEPT_S);
-    let revealed = "SELECT message FROM revealed ORDER BY message";
+    let revealed = "SELECT message FROM revealed ORDER BY report";
     assert_eq!(ids(&store, revealed), [open, guild[1]], "the open reports keep theirs");
 }
 
@@ -225,6 +247,44 @@ fn a_reported_message_goes_90_days_after_its_handling_even_before_its_class_limi
     assert_eq!((swept.private, swept.guild), (1, 1));
     assert_eq!(ids(&store, "SELECT id FROM envelopes ORDER BY id"), [reopened, plain]);
     none_past_its_limit(&store, now);
+}
+
+#[test]
+fn a_world_reports_context_stays_as_long_as_its_message() {
+    let file = TempFile::new("retention-context");
+    let store = Store::open(&file.0).unwrap();
+    // 13 World messages; the 7th reported (open), the 8th reported and handled at once.
+    let all: Vec<i64> = (0..13).map(|n| world(&store, START + n)).collect();
+    let open = report(&store, ("world", all[6]), START + 20, None);
+    report(&store, ("world", all[7]), START + 20, Some(START + 20));
+    let around = |store: &Store| {
+        let report = paved_social::moderation::report(store, open).unwrap().unwrap();
+        report["around"].as_array().unwrap().len()
+    };
+    assert_eq!(around(&store), 10);
+
+    // Past the World's 7 days, and past the handled one's 90 days: only what is outside the open report's context goes;
+    // the handled one stays, the open one's context.
+    let later = START + 20 + HANDLED_KEPT_S;
+    let swept = retention::sweep(&store, later).unwrap();
+    assert_eq!(swept.world, 2, "the first and the last");
+    let kept: Vec<i64> = all[1..12].to_vec();
+    assert_eq!(ids(&store, "SELECT id FROM messages ORDER BY id"), kept);
+    assert_eq!(around(&store), 10, "the moderator still reads its context");
+
+    // Handled, it and its context go 90 days later, not before.
+    store
+        .write(|db| {
+            db.execute(
+                "UPDATE reports SET handled_at = ?2 WHERE id = ?1",
+                params![open, sql(later)],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(retention::sweep(&store, later + HANDLED_KEPT_S - 1).unwrap().world, 0);
+    assert_eq!(retention::sweep(&store, later + HANDLED_KEPT_S).unwrap().world, 11);
+    assert_eq!(count(&store, "SELECT count(*) FROM messages"), 0);
 }
 
 #[test]

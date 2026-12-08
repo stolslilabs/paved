@@ -5,7 +5,8 @@
 //! - the World's messages older than 7 days, a guild's older than 90 days, a private conversation's older than a year
 //!   (`CHAT_RETENTION_*_S`); a message a report names goes instead 90 days after its last report is handled
 //!   (`HANDLED_KEPT_S`), whatever its conversation's retention, sooner or later than its class's limit, and never
-//!   while a report of it is open;
+//!   while a report of it is open; the World messages a moderator reads around a reported one (`moderation::AROUND`
+//!   on each side, its context) stay as long as it;
 //! - the texts a sealed report revealed, 90 days after the report is handled (the report itself stays, without them);
 //! - the join requests and invitations past their expiry (each write deletes them too, and no read serves one);
 //! - the sessions and the login's challenges past their expiry, the follows' rate window past its minute, and the
@@ -23,7 +24,7 @@ use rusqlite::{params, params_from_iter};
 use serde_json::{Value, json};
 
 use crate::Social;
-use crate::moderation::sealed_account;
+use crate::moderation::{AROUND, sealed_account};
 use crate::rules::{CHAT_RETENTION_GUILD_S, CHAT_RETENTION_PRIVATE_S, CHAT_RETENTION_WORLD_S};
 use crate::store::{self, Store, sql};
 
@@ -78,14 +79,37 @@ impl Swept {
 /// A message `m` that a report names.
 const REPORTED: &str = "EXISTS (SELECT 1 FROM reports r WHERE r.conversation = m.conversation AND r.message = m.id)";
 
+/// A World message `m` that a moderator reads around a report still held (open, or handled after `handled`, an SQL
+/// parameter): the `moderation::AROUND` nearest World messages on each side of the reported one, its context, kept as
+/// long as the reported message.
+fn context(handled: &str) -> String {
+    let side = |cmp: &str, order: &str| {
+        format!(
+            "m.id IN (SELECT x.id FROM messages x WHERE x.conversation = 'world' AND x.id {cmp} r.message \
+             ORDER BY x.id {order} LIMIT {AROUND})"
+        )
+    };
+    format!(
+        "EXISTS (SELECT 1 FROM reports r WHERE r.conversation = 'world' AND (r.handled_at IS NULL OR r.handled_at > \
+         {handled}) AND ({} OR {}))",
+        side("<", "DESC"),
+        side(">", "ASC")
+    )
+}
+
 /// The messages of `table` whose reports are all handled, the last at `?1` or before: their 90 days are over, whatever
 /// their conversation's retention. `kind` the conversations' prefix.
 fn released(table: &str, kind: &str) -> String {
+    // A World message also stays while it is the context of another report still held.
+    let held = match kind {
+        "world" => format!("WHERE NOT {}", context("?1")),
+        _ => String::new(),
+    };
     format!(
         "DELETE FROM {table} WHERE id IN (SELECT m.id FROM {table} m JOIN (SELECT conversation, message FROM reports \
          WHERE conversation LIKE '{kind}%' GROUP BY conversation, message \
          HAVING count(handled_at) = count(*) AND max(handled_at) <= ?1) r \
-         ON r.conversation = m.conversation AND r.message = m.id LIMIT ?2)"
+         ON r.conversation = m.conversation AND r.message = m.id {held} LIMIT ?2)"
     )
 }
 
@@ -108,9 +132,11 @@ pub fn sweep(store: &Store, now: u64) -> store::Result<Swept> {
     let before = |seconds: u32| sql(now.saturating_sub(u64::from(seconds)));
     let handled = sql(now.saturating_sub(HANDLED_KEPT_S));
     // A message no report names goes at its class's limit; a reported one, 90 days after its last report's handling.
+    // A World message also stays while it is the context of a report still held (`context`).
     let world = format!(
         "DELETE FROM messages WHERE id IN (SELECT id FROM messages m WHERE conversation = 'world' AND at <= ?1 \
-         AND NOT {REPORTED} ORDER BY id LIMIT ?2)"
+         AND NOT {REPORTED} AND NOT {} ORDER BY id LIMIT ?3)",
+        context("?2")
     );
     let sealed = |kind: &str| {
         format!(
@@ -139,7 +165,8 @@ pub fn sweep(store: &Store, now: u64) -> store::Result<Swept> {
         (SELECT 1 FROM epochs l WHERE l.guild = e.guild AND l.number > e.number AND l.accepted_at <= ?1) LIMIT ?2)";
     let n = sql(now);
     Ok(Swept {
-        world: class(&world, "messages", "world", CHAT_RETENTION_WORLD_S)?,
+        world: batched(store, &world, &[before(CHAT_RETENTION_WORLD_S), handled])?
+            + batched(store, &released("messages", "world"), &[handled])?,
         guild: class(&sealed("guild"), "envelopes", "guild:", CHAT_RETENTION_GUILD_S)?,
         private: class(&sealed("dm"), "envelopes", "dm:", CHAT_RETENTION_PRIVATE_S)?,
         revealed: batched(store, revealed, &[handled])?,
