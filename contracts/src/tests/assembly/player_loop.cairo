@@ -15,11 +15,9 @@
 //!
 //! **Test shortcuts**, each named where it is made: what a test cannot reach in a few steps is
 //! written in storage, as the feature's own tests do (an attack's deck, the XP of earlier play, an
-//! event's bag, the Colossus's raised boards, a week's totals). **One stand-in**: no contract of
-//! the set joins a founded village to `Matchmaker` (its `join` is an operator's, and the v1
-//! `Village`
-//! that called it is gone); the loop joins both players as an operator the test sets, outside the
-//! table (the gap is #1330).
+//! event's bag, the Colossus's raised boards, a week's totals, the crowns of earlier play). No
+//! stand-in: a village enters `Matchmaker`'s pool at its first activated layout, `Village` an
+//! operator of `Matchmaker` by the table (#1330).
 
 use core::num::traits::Zero;
 use core::testing::get_available_gas;
@@ -43,10 +41,7 @@ use paved::systems::arena::{IArenaDispatcher, IArenaDispatcherTrait};
 use paved::systems::challenge::{IChallengeDispatcher, IChallengeDispatcherTrait};
 use paved::systems::colossus::{IColossusDispatcher, IColossusDispatcherTrait};
 use paved::systems::masterpiece::{IMasterpieceDispatcher, IMasterpieceDispatcherTrait};
-use paved::systems::matchmaker::{
-    IMatchmakerAdminDispatcher, IMatchmakerAdminDispatcherTrait, IMatchmakerDispatcher,
-    IMatchmakerDispatcherTrait,
-};
+use paved::systems::matchmaker::{IMatchmakerDispatcher, IMatchmakerDispatcherTrait, STATUS_PLAYER};
 use paved::systems::missions::{
     IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait, IMissionsMilestonesDispatcher,
     IMissionsMilestonesDispatcherTrait,
@@ -58,7 +53,7 @@ use paved::systems::trial::{
 };
 use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
 use paved::systems::voyage::{IVoyageDispatcher, IVoyageDispatcherTrait};
-use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER, fund, next_tx};
+use paved::tests::setup::setup::{ANYONE, PLAYER, fund, next_tx};
 use paved::trial::context::{Context, KIND_JOUST, KIND_PUZZLE, KIND_TOURNAMENT, pack};
 use paved::types::orientation::Orientation;
 use paved::village::packing::{LayoutTile, ORIGIN, encode};
@@ -221,6 +216,22 @@ fn cobbles(d: @Deployment, who: ContractAddress) -> u64 {
 
 // The test shortcuts (storage), each the feature's own tests' helper
 
+/// Test shortcut: `who`'s crowns set to `crowns` (the crowns of earlier play), through
+/// `Matchmaker.set_crowns` called as `Arena`, an operator of the table (the crowns live in three
+/// components' storage: the call writes them consistently).
+fn give_crowns(d: @Deployment, who: ContractAddress, crowns: u32) {
+    let matchmaker = d.at(MATCHMAKER);
+    start_cheat_caller_address(matchmaker, d.at(ARENA));
+    IMatchmakerDispatcher { contract_address: matchmaker }.set_crowns(who, crowns);
+    stop_cheat_caller_address(matchmaker);
+}
+
+/// Asserts that `who` is a player of `Matchmaker`'s pool.
+fn assert_in_pool(d: @Deployment, who: ContractAddress) {
+    let status = IMatchmakerDispatcher { contract_address: d.at(MATCHMAKER) }.village(who).status;
+    assert(status == STATUS_PLAYER, 'not in the pool');
+}
+
 /// Test shortcut: `who`'s XP set to `xp` (the XP of earlier play), the rest of its purse kept.
 fn give_xp(d: @Deployment, who: ContractAddress, xp: u32) {
     let account = d.at(ACCOUNT);
@@ -359,7 +370,8 @@ fn play_days(d: @Deployment) {
     done(account);
 
     // 2. Save a layout and activate it: Alice's Town Hall alone; Bob's two stops (the plans a
-    // test shortcut gives him), each closing one of the Town Hall's roads
+    // test shortcut gives him), each closing one of the Town Hall's roads. The first activation
+    // joins the village to `Matchmaker`'s pool (#1330), a later one makes no call
     let villages = IVillageDispatcher { contract_address: village };
     let gas = as_(village, ALICE());
     villages.save_layout(0, encode(array![].span()).span());
@@ -367,28 +379,26 @@ fn play_days(d: @Deployment) {
     done(village);
     let gas = as_(village, ALICE());
     villages.activate_layout(0);
+    budget(d, 1, "activate the first layout", gas);
+    done(village);
+    assert_in_pool(d, ALICE());
+    let gas = as_(village, ALICE());
+    villages.activate_layout(0);
     budget(d, 0, "activate a layout", gas);
     done(village);
     give_stops(d, BOB());
     as_(village, BOB());
     villages.save_layout(0, encode(array![cell(17, 1, 1, -1), cell(17, 1, -1, 1)].span()).span());
+    villages.activate_layout(0);
     done(village);
+    assert_in_pool(d, BOB());
 
-    // 3. Attack. Stand-in: an operator joins both villages (no contract of the set does)
-    let admin = IMatchmakerAdminDispatcher { contract_address: matchmaker };
+    // 3. Attack. Thursday: the initial shields are down; both at 1,000 crowns (test shortcut)
     let pool = IMatchmakerDispatcher { contract_address: matchmaker };
-    start_cheat_caller_address(matchmaker, OWNER());
-    admin.set_operator(OWNER(), true);
-    pool.join(ALICE());
-    pool.join(BOB());
-    done(matchmaker);
-    // Thursday: the initial shields are down
     at_time(on_day(WEEK - 1, 3, 100));
     pool.release_shields(2);
-    start_cheat_caller_address(matchmaker, OWNER());
-    pool.set_crowns(ALICE(), 1000);
-    pool.set_crowns(BOB(), 1000);
-    done(matchmaker);
+    give_crowns(d, ALICE(), 1000);
+    give_crowns(d, BOB(), 1000);
     as_(matchmaker, ALICE());
     assert(pool.search() == BOB(), 'Bob not drawn');
     done(matchmaker);
@@ -493,45 +503,40 @@ fn play_days(d: @Deployment) {
     done(account);
 }
 
-/// The players of a week: both founded; Alice at level 3 (test shortcut: the XP of earlier play),
-/// so she may create a guild and claim the boards' tiers; both in the pool (the stand-in operator
-/// of `play_days`, #1330). Then the clock on the Monday of WEEK.
+/// The players of a week: both founded, each with its Town Hall alone saved and activated, which
+/// joins it to the pool (#1330); Alice at level 3 (test shortcut: the XP of earlier play), so she
+/// may create a guild and claim the boards' tiers. Then the clock on the Monday of WEEK.
 fn week_players(d: @Deployment) {
     let account = d.at(ACCOUNT);
-    let matchmaker = d.at(MATCHMAKER);
+    let village = d.at(VILLAGE);
     let estate = IAccountEstateDispatcher { contract_address: account };
-    let pool = IMatchmakerDispatcher { contract_address: matchmaker };
-    as_(account, ALICE());
-    estate.found();
-    done(account);
-    as_(account, BOB());
-    estate.found();
-    done(account);
+    let villages = IVillageDispatcher { contract_address: village };
+    for who in array![ALICE(), BOB()] {
+        as_(account, who);
+        estate.found();
+        done(account);
+        as_(village, who);
+        villages.save_layout(0, encode(array![].span()).span());
+        villages.activate_layout(0);
+        done(village);
+        assert_in_pool(d, who);
+    }
     give_xp(d, ALICE(), 300);
-    start_cheat_caller_address(matchmaker, OWNER());
-    IMatchmakerAdminDispatcher { contract_address: matchmaker }.set_operator(OWNER(), true);
-    pool.join(ALICE());
-    pool.join(BOB());
-    done(matchmaker);
     at_time(on_day(WEEK, 0, 100));
 }
 
 /// Step 9 of the loop, the cups: the Tournament and the Joust, registered, played and claimed.
 fn play_cups(d: @Deployment) {
     week_players(d);
-    let matchmaker = d.at(MATCHMAKER);
-    let pool = IMatchmakerDispatcher { contract_address: matchmaker };
     let trial = d.at(TRIAL);
     let games = ITrialDispatcher { contract_address: trial };
     let tournament = d.at(TOURNAMENT);
     let guild = d.at(GUILD);
     let cup = ITournamentDispatcher { contract_address: tournament };
     let joust = IJoustDispatcher { contract_address: guild };
-    // Both players in Gold (the same group), set by the operator
-    start_cheat_caller_address(matchmaker, OWNER());
-    pool.set_crowns(ALICE(), floor_of(10));
-    pool.set_crowns(BOB(), floor_of(10));
-    done(matchmaker);
+    // Both players in Gold (the same group), test shortcut
+    give_crowns(d, ALICE(), floor_of(10));
+    give_crowns(d, BOB(), floor_of(10));
     // The Tournament's registration (Monday)
     let gas = as_(tournament, ALICE());
     cup.register();

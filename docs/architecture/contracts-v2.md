@@ -286,6 +286,7 @@ today's code paths:
 | a move of an attack, off the 9 start cells | 1 (`Village.parcel_of`) | 0 | the snapshot copies what the move checks at the start |
 | open or claim a chest, buy a tile, upgrade the Town Hall, buy a layout slot | 1 (`Rewards` to `Setup` or `Village`) | 0 | all in `Account` |
 | buy a parcel (v1), save or activate a layout (v2) | 2 (`Setup.player_level`, `Setup.spend_cobbles`) | 1 | `Estate` (v2) or `Purse.spend` with its minimum level |
+| activate a village's first layout (v2, #1330) | none (v1: `Village` joined at the founding) | 1 | `Matchmaker.join`, once in a village's life (`Village` an operator of `Matchmaker`); a later activation 0 |
 | `Challenge`'s game over (missing from the plan's table) | 3 (`Setup.wiring`, `Setup.report`, `Economy.record`) | 2 | `Herald`, `Economy.record`; `Economy`'s address kept locally (G7 C8) |
 | `Challenge.spawn_free` (missing from the plan's table) | 1 (`Setup.spend_credit`) | 1 | `Missions` |
 | a purchase in `Avatar`, `Matchmaker.next` (missing from the plan's table) | 1 | 1 | `Purse.spend` |
@@ -561,7 +562,7 @@ chest" of section 5's calls is as built (0 calls between the game's contracts, t
 `LayoutComponent` (`components/layout.cairo`, its rules and packing in `contracts/src/village/`) and `EngineHostComponent` in
 `Village`; the ports `Estate` (remote, `Account`), `Replay` (local, the `Engine` class) and `Access`. The row "save or activate
 a layout" of section 5's calls is as built: a save makes 1 call (`Account.estate`) and one library call (`Engine.replay`), an
-activation none, a test proving both. The v1 village (parcels, placers, demolition) is gone, with `Arena`'s territory check and
+activation none (since #1330, the village's first activation 1: `Matchmaker.join`), a test proving both. The v1 village (parcels, placers, demolition) is gone, with `Arena`'s territory check and
 its snapshot's parcels; `Arena` reads `Village.active_layout` once per start. `village.cairo` left the system-file check's
 legacy list. The design, the order check and its proof, the parity and the measures are in `docs/architecture/village-v2.md`,
 sections 6 to 12.
@@ -780,7 +781,7 @@ Sepolia, with or without the economy (`--no-economy`: no `Challenge`, `Collectio
 Faucet or `MockRouter`).
 
 - **The wiring is data**: `contracts/deployments/set/wiring.json`, one row per address or allow-list (the contract, its
-  setter and arguments, the view that reads it back, the group: `core`, `economy` or `no-economy`), 52 rows over 20
+  setter and arguments, the view that reads it back, the group: `core`, `economy` or `no-economy`), 54 rows over 20
   contracts and the VRF provider. The script reads every row back, sends what is missing in one multicall and reads them
   all back again; the assembly test (`contracts/src/tests/assembly`) deploys and wires from the same table (its Cairo
   copy is generated, `scripts/wiring.py cairo`), then checks every row. `python3 -I scripts/wiring.py check` (the CI's
@@ -816,18 +817,21 @@ Faucet or `MockRouter`).
   week of the crowned wonder (`week % 4 == 2`), each move chosen on a copy of the board kept by game-core's rules
   (`Expedition`, `Masterpiece`, the bots of their parity fixtures) and its result checked against the chain's, so that
   both reach a tier: every claim of the week must pay, or the run fails. Each transaction's calls between the game's
-  contracts are counted in its trace (`starknet_traceTransaction`) against the test's budgets. The one stand-in is the
-  operator of #1330.
+  contracts are counted in its trace (`starknet_traceTransaction`) against the test's budgets. Both villages enter the
+  pool at their first activated layout, through the wiring (#1330); the one stand-in left is the owner as `Matchmaker`'s
+  operator to set the players' crowns (the assembly test sets them as a test shortcut).
 - **The call budget is a test**: after each transaction the loop counts, in snforge's call trace, the contract calls
   between the game's contracts at any depth (the library calls to `Engine`, the VRF provider and the tokens apart), and
   fails on any other count than its budget. A call added to a transaction fails the CI's `test` job.
 - **The CI's three checks**: a class over the cap fails `scripts/class-sizes.sh` (`CLASS_CAP`, the build job); a gas
   ceiling passed fails `contracts/tests/gas.cairo` (the test job); a call added fails the assembly test (the test job).
 
-**One gap found**: no contract of the set calls `Matchmaker.join`, which is an operator's (`set_operator`; the operator
-of v1 was the v1 `Village`, removed in #1189). A founded village therefore never enters the PvP pool on a fresh
-deployment. The loop joins both players as an operator it sets itself, outside the table; the fix (who joins, and when)
-is #1330. The client's and the indexer's side of the Puzzle and the weekly events is #1329 (the village's and the
+**One gap found, closed by #1330**: no contract of the set called `Matchmaker.join`, which is an operator's
+(`set_operator`; the operator of v1 was the v1 `Village`, removed in #1189), so a founded village never entered the PvP
+pool on a fresh deployment. Since #1330 (option (b), the default pending the owner's ruling) `Village` joins a village at
+its first activated layout: a village with no layout has nothing to attack, so it does not enter the pool before then.
+`Village` is an operator of `Matchmaker` and holds its address, two rows of the table; the loop drops its stand-in
+operator, both players entering the pool through the wiring. The client's and the indexer's side of the Puzzle and the weekly events is #1329 (the village's and the
 attack's are #742 and #743).
 
 ### Sizes (`scripts/class-sizes.sh`, release, CASM felts)
@@ -871,10 +875,11 @@ drew other hands or decks. "-" in the plan's column: a transaction the plan's ta
 |---|---:|---:|---:|
 | found | 0 | 0 | 1,070,431 |
 | save a layout | 1 | 1 | 1,192,344 |
-| activate a layout | 0 | 1 | 286,170 |
-| start an attack | 2 | 2 | 24,059,010 / 24,177,800 |
+| activate the first layout (#1330: `Matchmaker.join`) | 1 | 1 | 1,353,642 |
+| activate a layout (a later one) | 0 | 1 | 348,240 |
+| start an attack | 2 | 2 | 23,974,160 / 24,262,650 |
 | an attack move | 0 | 0 | 7,659,645 |
-| end of an attack | 3 | 3 | 15,792,148 |
+| end of an attack | 3 | 3 | 15,792,148 / 15,994,066 |
 | open a chest | 0 | 0 | 2,281,419 / 2,600,195 |
 | claim a chest | 0 | 0 | 775,116 |
 | claim a milestone | 1 | 1 | 970,935 |
@@ -914,8 +919,8 @@ drew other hands or decks. "-" in the plan's column: a transaction the plan's ta
 | claim the Masterpiece | 1 | 1 | 4,872,779 |
 | claim the Colossus | 1 | 1 | 1,367,424 |
 
-Three transactions make fewer calls than the plan's table: activating a layout reads the slot `Village` holds (0, plan
-1: only saving one spends through `Account`), and the end of a Puzzle, Joust or Tournament game reports nothing to
+Three transactions make fewer calls than the plan's table: a later activation of a layout reads the slot `Village` holds
+(0, plan 1: only saving one spends through `Account`; the first activation makes its 1, `Matchmaker.join`, #1330), and the end of a Puzzle, Joust or Tournament game reports nothing to
 `Missions` (no task counts it), so it makes 0 (Puzzle) or 1 (`Organiser.record`) where the plan counted the `Herald`.
 
 ## How it was measured

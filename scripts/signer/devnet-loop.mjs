@@ -9,8 +9,9 @@
 // `scripts/devnet-loop.sh`, which starts the node and deploys first; bun runs it (game-core is TypeScript):
 //   bun scripts/signer/devnet-loop.mjs --deployment <devnet.json> [--rpc http://127.0.0.1:5050]
 // The players are the node's predeployed accounts 1 (Alice) and 2 (Bob); account 0 is the deployer and owner, and the
-// keeper of the events' public steps. One stand-in, as in the assembly test: the owner sets itself Matchmaker's operator
-// to join both villages to the pool and to set their crowns (no contract of the set joins a founded village: #1330).
+// keeper of the events' public steps. Each village enters Matchmaker's pool at its first activated layout, through the
+// wiring (`Village` an operator of `Matchmaker`, #1330). One stand-in: the owner sets itself Matchmaker's operator to set
+// the players' crowns (the crowns of earlier play, which the assembly test sets as a test shortcut).
 // Exit 0 when every step and every claim passed; 1 on the first failure, named.
 import { readFileSync } from 'node:fs';
 import { Account, RpcProvider, logger, shortString } from 'starknet';
@@ -188,14 +189,19 @@ async function main() {
   // 1. Found a village (Alice, and Bob her opponent)
   await send(ALICE, call('Account', 'found'), 'found', 0);
   await send(BOB, call('Account', 'found'), 'found', undefined);
-  // 2. Save a layout and activate it: each player's Town Hall alone
+  // 2. Save a layout and activate it: each player's Town Hall alone. The first activation joins the village to
+  // Matchmaker's pool (#1330), a later one makes no call
   await send(ALICE, call('Village', 'save_layout', [0, 0]), 'save a layout', 1);
+  await send(ALICE, call('Village', 'activate_layout', [0]), 'activate the first layout', 1);
   await send(ALICE, call('Village', 'activate_layout', [0]), 'activate a layout', 0);
   await send(BOB, call('Village', 'save_layout', [0, 0]), 'save a layout', undefined);
-  // 3. Attack. Stand-in (#1330): the owner, Matchmaker's operator, joins both villages
+  await send(BOB, call('Village', 'activate_layout', [0]), 'activate the first layout', undefined);
+  for (const who of [ALICE, BOB]) {
+    const [status] = await view('Matchmaker', 'village', [who.address]);
+    check(BigInt(status) === 1n, `${name.get(BigInt(who.address))} not in the pool after the first activation`);
+  }
+  // 3. Attack. Stand-in: the owner, Matchmaker's operator, sets the crowns
   await send(OWNER, call('Matchmaker', 'set_operator', [owner, 1]), 'set the operator', undefined);
-  await send(OWNER, call('Matchmaker', 'join', [ALICE.address]), 'join', undefined);
-  await send(OWNER, call('Matchmaker', 'join', [BOB.address]), 'join', undefined);
   // The initial shields (3 days) are down; both at 1,000 crowns
   await setTime((await now()) + 3 * DAY + 3600);
   await send(OWNER, call('Matchmaker', 'release_shields', [10]), 'release the shields', undefined);

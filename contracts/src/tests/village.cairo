@@ -20,7 +20,7 @@ use paved::systems::account::{IAccountEstateDispatcher, IAccountEstateDispatcher
 use paved::systems::village::{
     IVillageAdminDispatcher, IVillageAdminDispatcherTrait, IVillageAdminSafeDispatcher,
     IVillageAdminSafeDispatcherTrait, IVillageDispatcher, IVillageDispatcherTrait,
-    IVillageSafeDispatcher, IVillageSafeDispatcherTrait, Layout,
+    IVillageSafeDispatcher, IVillageSafeDispatcherTrait, Layout, Village,
 };
 use paved::tests::setup::setup::{OWNER, PLAYER, engine_class};
 use paved::village::errors;
@@ -705,19 +705,69 @@ fn test_save_refused_before_the_founding() {
 }
 
 /// A save makes one call (the estate, mocked once at an address with no contract: a second call
-/// would fail), an activation none.
+/// would fail); the first activation one (`Matchmaker.join`, mocked once the same way, #1330),
+/// a later one none.
 #[test]
-fn test_one_call_per_save_none_per_activation() {
+fn test_one_call_per_save_one_at_the_first_activation() {
+    let nowhere: ContractAddress = 'NO ACCOUNT'.try_into().unwrap();
+    let pool: ContractAddress = 'NO MATCHMAKER'.try_into().unwrap();
+    let village = village(nowhere);
+    start_cheat_caller_address(village, OWNER());
+    IVillageAdminDispatcher { contract_address: village }.set_matchmaker(pool);
+    let page = copies(2, locate(17).unwrap().1);
+    let estate = Estate { level: 1, slots: 9, bought: 1, inventory: array![page].span() };
+    mock_call(nowhere, selector!("estate"), estate, 1);
+    mock_call(pool, selector!("join"), (), 1);
+    start_cheat_caller_address(village, PLAYER());
+    let dispatcher = IVillageDispatcher { contract_address: village };
+    let admin = IVillageAdminDispatcher { contract_address: village };
+    let score = dispatcher.save_layout(0, encode(two_stops().span()).span());
+    assert!(!admin.joined(PLAYER().into()));
+    dispatcher.activate_layout(0);
+    assert!(admin.joined(PLAYER().into()));
+    dispatcher.activate_layout(0);
+    assert_eq!(dispatcher.active_layout(PLAYER().into()).score, score);
+}
+
+/// The first activation joins the pool: refused while no `Matchmaker` is set, so no village is
+/// left out of it.
+#[test]
+#[feature("safe_dispatcher")]
+fn test_first_activation_refused_without_a_matchmaker() {
     let nowhere: ContractAddress = 'NO ACCOUNT'.try_into().unwrap();
     let village = village(nowhere);
     let page = copies(2, locate(17).unwrap().1);
     let estate = Estate { level: 1, slots: 9, bought: 1, inventory: array![page].span() };
     mock_call(nowhere, selector!("estate"), estate, 1);
     start_cheat_caller_address(village, PLAYER());
-    let dispatcher = IVillageDispatcher { contract_address: village };
-    let score = dispatcher.save_layout(0, encode(two_stops().span()).span());
-    dispatcher.activate_layout(0);
-    assert_eq!(dispatcher.active_layout(PLAYER().into()).score, score);
+    IVillageDispatcher { contract_address: village }
+        .save_layout(0, encode(two_stops().span()).span());
+    let refused = IVillageSafeDispatcher { contract_address: village }.activate_layout(0);
+    assert_eq!(*refused.unwrap_err().at(0), Village::NO_MATCHMAKER);
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn test_set_matchmaker_by_the_owner_never_zero() {
+    let village = village('NO ACCOUNT'.try_into().unwrap());
+    let safe = IVillageAdminSafeDispatcher { contract_address: village };
+    start_cheat_caller_address(village, PLAYER());
+    assert!(safe.set_matchmaker(PLAYER()).is_err());
+    start_cheat_caller_address(village, OWNER());
+    let refused = safe.set_matchmaker(0.try_into().unwrap());
+    assert_eq!(*refused.unwrap_err().at(0), Village::ZERO_MATCHMAKER);
+    let mut spy = spy_events();
+    IVillageAdminDispatcher { contract_address: village }.set_matchmaker(PLAYER());
+    assert_eq!(IVillageAdminDispatcher { contract_address: village }.matchmaker(), PLAYER());
+    spy
+        .assert_emitted(
+            @array![
+                (
+                    village,
+                    Village::Event::MatchmakerSet(Village::MatchmakerSet { matchmaker: PLAYER() }),
+                ),
+            ],
+        );
 }
 
 #[test]
