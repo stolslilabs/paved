@@ -1,7 +1,8 @@
 //! A fresh deployment of the whole Contracts v2 set (#1200, D1), as `scripts/deploy.sh` makes it:
 //! every contract of `contracts/deployments/set/wiring.json` deployed in its order (the economy's
 //! left out without it), then every row of the table read back and set where it is missing, then
-//! read back again, then the schedules of `schedules.json`. Nothing is wired by hand here: a row
+//! read back again, then the schedules of `schedules.json`, then the PvP quests of `quests.json`
+//! (defined and listed, the script's definitions step). Nothing is wired by hand here: a row
 //! missing from the table is missing from this deployment too, and the loop fails on it.
 
 use core::num::traits::Zero;
@@ -10,10 +11,16 @@ use paved::mocks::router::{IMockRouterDispatcher, IMockRouterDispatcherTrait};
 use paved::schedule::clock::{FIRST_MONDAY_S, WEEK_S};
 use paved::systems::economy::decided;
 use paved::systems::faucet::{IFaucetDispatcher, IFaucetDispatcherTrait};
+use paved::systems::missions::{
+    IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait, IMissionsDispatcher,
+    IMissionsDispatcherTrait, IMissionsMilestonesDispatcher, IMissionsMilestonesDispatcherTrait,
+};
 use paved::systems::vault::DEFAULT_EXIT_FEE_BPS;
 use paved::tests::setup::setup::{
     IERC20DispatcherTrait, LAUNCH_RATE, MEAN0, OWNER, PAVED, USDC, deploy, engine_class, next_tx,
 };
+use quiver_quest::types::schedule::QuestSchedule;
+use quiver_quest::types::task::QuestTask;
 use snforge_std::{start_cheat_caller_address, stop_cheat_caller_address};
 use starknet::ContractAddress;
 use starknet::syscalls::call_contract_syscall;
@@ -21,7 +28,7 @@ use super::wiring::{
     ACCOUNT, ARENA, Arg, CHALLENGE, COLLECTION, COLOSSUS, CONTRACT_COUNT, ECONOMY, FAUCET,
     GROUP_CORE, GROUP_ECONOMY, GROUP_NO_ECONOMY, GUILD, MASTERPIECE, MATCHMAKER, MISSIONS,
     MOCK_ROUTER, PAVED_TOKEN, Row, STORY, TOURNAMENT, TRIAL, VAULT, VILLAGE, VOYAGE, VRF_PROVIDER,
-    economy_contracts, rows, schedules,
+    economy_contracts, quests, rows, schedules,
 };
 
 /// The deployed set: one address per contract of the table (zero when left out), then the VRF
@@ -113,8 +120,32 @@ pub fn deploy_set(economy: bool) -> Deployment {
         stop_cheat_caller_address(challenge);
     }
     set_schedules(@deployment);
+    define_quests(@deployment);
     next_tx();
     deployment
+}
+
+/// The PvP quests of `quests.json`, defined and listed by Missions' owner, then read back
+/// (`quest_cobbles`), as the script's definitions step sends them.
+fn define_quests(deployment: @Deployment) {
+    let missions = deployment.at(MISSIONS);
+    let admin = IMissionsDispatcher { contract_address: missions };
+    let milestones = IMissionsMilestonesDispatcher { contract_address: missions };
+    start_cheat_caller_address(missions, OWNER());
+    for quest in quests() {
+        let schedule = QuestSchedule {
+            start: quest.start, end: 0, duration: quest.duration, interval: quest.interval,
+        };
+        let task = QuestTask { task_id: quest.task, total: quest.total };
+        admin.define_quest(quest.id, schedule, array![task].span(), array![].span());
+        milestones.list_quest(quest.id);
+        let listed = IMissionsCobblesDispatcher { contract_address: missions }
+            .quest_cobbles(quest.id);
+        assert(
+            listed.task == quest.task && listed.total == quest.total, 'deploy: quest not listed',
+        );
+    }
+    stop_cheat_caller_address(missions);
 }
 
 /// Sets each row of the table this deployment holds where it is missing, as the owner, then

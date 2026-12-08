@@ -76,14 +76,18 @@ Two files of `set/` are the deployment's data, not a deployment's record (a fold
   network (the mock on devnet, Cartridge's on Sepolia).
 - `set/schedules.json`: the weekly calendar of each kind (`Schedulable`, contracts-v2.md section 9) and the contracts that
   hold a copy of it. The origin and the first period are not in the file: the script sets each from the next week.
+- `set/quests.json`: the PvP quests (tasks 19 to 22), defined and listed on `Missions` by the definitions step in both
+  deployments, beside the Challenge's catalogue of `FRESH_QUESTS`; each is read back through `Missions.quest_cobbles`.
+  Without the economy the step defines none of `FRESH_QUESTS` (their tasks are the Challenge's): the PvP quests are then
+  the only ones, what its milestones and its week's credit count.
 
-`scripts/deploy.sh` reads both through `scripts/wiring.py`: after the deploys it reads every row back, sends what is
+`scripts/deploy.sh` reads them through `scripts/wiring.py`: after the deploys it reads every row back, sends what is
 missing in one multicall, and reads every row back again (it stops on one still missing); then it sets each schedule
 that is unset. `python3 -I scripts/wiring.py check` (the CI's build job) holds the files to the ABIs: every row's setter
 and view exist with their arity, every address setter of every ABI is in a row or in `elsewhere`, every ABI is a
 contract of the table, every contract with `set_schedule` holds a kind. It also checks that the assembly test's copy,
 `contracts/src/tests/assembly/wiring.cairo` (`python3 -I scripts/wiring.py cairo`), is up to date: that test deploys
-the set from the table, with and without the economy, and plays the player's loop on it.
+the set from the table and its PvP quests, with and without the economy, and plays the player's loop on it.
 
 `scripts/deploy.sh <devnet|sepolia> --no-economy` deploys the set without `Challenge`, `Collection`, `Economy`,
 `PavedToken`, `Vault`, the Faucet and `MockRouter`: the `economy` rows are skipped and the `no-economy` rows set; its

@@ -2290,6 +2290,18 @@ fr_settled() { ((FRESH_RECORD)) || return 1; repoint_settled "$1"; }
 # indexer), 10 TUTORIAL_FINISHED (claim_tutorial). Task 9 (WIN) has no definition: Champion is not in the list; 11 to 18 are
 # reserved, none is defined. Every target is a first guess "to be calibrated" (quests.md, Q-4).
 FRESH_QUEST_IDS="1 and 5 to 16"   # the ids FRESH_QUESTS defines, as the messages say them (ids 2 to 4 are never defined)
+# The quests the messages name: FRESH_QUESTS' with the economy; without it none of them (their tasks are the Challenge's), only
+# the PvP quests of contracts/deployments/set/quests.json (ids 20 to 25), which both deployments define.
+FRESH_QUEST_TEXT="quests $FRESH_QUEST_IDS"
+FRESH_COBBLES_TEXT="13 quests, 15 achievements"
+FRESH_SHOP_TEXT="the shop: Economy.seller() is Account; Account holds packs 1 to 4 (50 for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70; view pack); "
+FRESH_SMOKE_SHOP_TEXT="Economy's seller is Account, packs 1 to 4 and "
+if ((NO_ECONOMY)); then
+  FRESH_QUEST_TEXT="no Challenge quest (--no-economy), the PvP quests 20 to 25"
+  FRESH_COBBLES_TEXT="15 achievements"
+  FRESH_SHOP_TEXT="no shop (--no-economy); "
+  FRESH_SMOKE_SHOP_TEXT=""
+fi
 FRESH_QUESTS=(
   "1 1 1 0 86400 86400"
   "5 2 4 0 86400 259200" "6 2 8 86400 86400 259200" "7 2 12 172800 86400 259200"
@@ -2509,6 +2521,9 @@ fresh_slot_matches() {
 fresh_definition_calls() {
   local i id task total start duration interval points slot want entry cobbles have retired price raw theme plan
   local cobble_calls=() shop_calls=() held=() skin_calls=()
+  # The Challenge's quests (tasks 1 to 4, reported by the Challenge alone): none without the economy (#1200), where a listed
+  # one could never be completed and would keep the week's credit (every live listed quest done) out of reach.
+  if ((NO_ECONOMY == 0)); then
   # Quests 2 to 4 stay undefined (four dailies a day): one that is defined and not retired makes seven dailies live.
   for entry in "${FRESH_UNDEFINED_QUEST_SLOTS[@]}"; do
     read -r id slot <<<"$entry"
@@ -2539,6 +2554,25 @@ fresh_definition_calls() {
     fresh_cobbles_match "quest $id" "$have" "$cobbles" || return 1
     [[ "$have" != 0 ]] || ((FRESH_COMPLETE)) || cobble_calls+=("$MISSIONS set_quest_cobbles $id $cobbles")
   done
+  fi
+  # The PvP quests (#1200: contracts/deployments/set/quests.json, through scripts/wiring.py), in both deployments: none listed
+  # (Missions.quest_cobbles reads 0) -> define_quest, then list_quest after the definitions; listed with the table's task,
+  # total, start and interval -> nothing; listed otherwise -> a stop (a definition is never sent over).
+  local pvp
+  pvp="$(python3 -I "$ROOT/scripts/wiring.py" quests)" || return 1
+  while read -r id task total start duration interval; do
+    [[ -n "$id" ]] || continue
+    raw="$(call "$MISSIONS" quest_cobbles "$id")" || return 1
+    read -r -a held <<<"$raw"
+    if [[ "$(hex_int "${held[2]:-0x0}")" == 0 ]]; then
+      echo "$MISSIONS define_quest $id $start 0 $duration $interval 1 $task $total 0"
+      cobble_calls+=("$MISSIONS list_quest $id")
+    elif [[ "$(hex_int "${held[2]}")" != "$task" || "$(hex_int "${held[3]:-0x0}")" != "$total" \
+        || "$(hex_int "${held[4]:-0x0}")" != "$start" || "$(hex_int "${held[5]:-0x0}")" != "$interval" ]]; then
+      echo "deploy.sh: PvP quest $id is listed on Missions with another task, total or schedule than quests.json's: not sent over; nothing more was sent" >&2
+      return 1
+    fi
+  done <<<"$pvp"
   for i in "${!FRESH_ACHIEVEMENTS[@]}"; do
     read -r id task total points <<<"${FRESH_ACHIEVEMENTS[i]}"
     slot="$(fresh_storage "$MISSIONS" "${FRESH_ACHIEVEMENT_SLOTS[i]}")" || return 1
@@ -2876,7 +2910,7 @@ fresh_definitions_step() {
   v DEFINE_RAW fresh_definition_calls
   while IFS= read -r spec; do [[ -n "$spec" ]] && DEFINE_CALLS+=("$spec"); done <<<"$DEFINE_RAW"
   if [[ "${#DEFINE_CALLS[@]}" == 0 ]]; then
-    echo "   defined already: quests $FRESH_QUEST_IDS, achievements 1 to ${#FRESH_ACHIEVEMENTS[@]}$( [[ -n "$(fr_get definitions_tx)" ]] && echo ", tx $(fr_get definitions_tx)")"
+    echo "   defined already: $FRESH_QUEST_TEXT, achievements 1 to ${#FRESH_ACHIEVEMENTS[@]}$( [[ -n "$(fr_get definitions_tx)" ]] && echo ", tx $(fr_get definitions_tx)")"
   else
     echo "   ${#DEFINE_CALLS[@]} definition, shop and cobbles call(s) to send"
     RECORD_SENDING=definitions_tx
@@ -2885,8 +2919,8 @@ fresh_definitions_step() {
   fi
   v DEFINE_RAW fresh_definition_calls
   [[ -z "$DEFINE_RAW" ]] || die "after the definitions, Missions still lacks: $(cut -d' ' -f2,3 <<<"$DEFINE_RAW" | tr '\n' ' ')"
-  echo "   Missions holds quests $FRESH_QUEST_IDS and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]}, v1 and v2a, each as specified (slots read from its storage), with their cobbles (13 quests, 15 achievements; views quest_cobbles and achievement_cobbles)"
-  echo "   the shop: Economy.seller() is Account; Account holds packs 1 to ${#FRESH_PACKS[@]} (50 for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70; view pack); skins on Avatar: theme(s) ${FRESH_SKIN_THEMES[*]} priced for the 19 plans by the rarity table (view skin_price)"
+  echo "   Missions holds $FRESH_QUEST_TEXT and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]}, v1 and v2a, each as specified (slots read from its storage), with their cobbles ($FRESH_COBBLES_TEXT; views quest_cobbles and achievement_cobbles)"
+  echo "   ${FRESH_SHOP_TEXT}skins on Avatar: theme(s) ${FRESH_SKIN_THEMES[*]} priced for the 19 plans by the rarity table (view skin_price)"
 }
 
 # fresh_definitions_smoke: the smoke reads every definition back from Missions' storage and fails on one that is missing or
@@ -2894,7 +2928,7 @@ fresh_definitions_step() {
 fresh_definitions_smoke() {
   v DEFINE_RAW fresh_definition_calls
   [[ -z "$DEFINE_RAW" ]] || die "Missions lacks a definition: $(cut -d' ' -f2,3 <<<"$DEFINE_RAW" | tr '\n' ' ')"
-  echo "   Missions holds every definition, each as specified: quests $FRESH_QUEST_IDS, achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} (v1 and v2a), and their cobbles; Economy's seller is Account, packs 1 to ${#FRESH_PACKS[@]} and the skin prices of theme(s) ${FRESH_SKIN_THEMES[*]} as specified"
+  echo "   Missions holds every definition, each as specified: $FRESH_QUEST_TEXT, achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} (v1 and v2a), and their cobbles; ${FRESH_SMOKE_SHOP_TEXT}the skin prices of theme(s) ${FRESH_SKIN_THEMES[*]} as specified"
 }
 
 # fresh_deployed_address <tx> <class>: the contract of that class a deploy transaction created, from its receipt (the
@@ -3033,7 +3067,7 @@ fresh_check_only() {
     echo "   surrender reported to Missions, claim_tutorial once, pack 1 bought, a skin bought, all drawing from the mock), then set"
     echo "   Challenge's VRF provider to Cartridge's"
   else
-    echo "   definitions (definitions_tx): quests $FRESH_QUEST_IDS and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} on Missions, v1 and v2a, then the shop (Economy.set_seller(Account), set_pack x 4: 50 cobbles for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70), then the skin prices on Avatar (set_skin_price x 19 for each of the theme(s) ${FRESH_SKIN_THEMES[*]}, the rarity table), then their cobbles (set_quest_cobbles x 13, set_achievement_cobbles x 15); a run sends the ones Missions lacks and reads each back as specified"
+    echo "   definitions (definitions_tx): quests $FRESH_QUEST_IDS and achievements 1 to ${#FRESH_ACHIEVEMENTS[@]} on Missions, v1 and v2a, and the PvP quests of contracts/deployments/set/quests.json (define_quest, list_quest), then the shop (Economy.set_seller(Account), set_pack x 4: 50 cobbles for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70), then the skin prices on Avatar (set_skin_price x 19 for each of the theme(s) ${FRESH_SKIN_THEMES[*]}, the rarity table), then their cobbles (set_quest_cobbles x 13, set_achievement_cobbles x 15); a run sends the ones Missions lacks and reads each back as specified"
     echo "   story (story_tx): campaign(s) ${FRESH_STORY_CAMPAIGNS[*]%% *} and ${#FRESH_STORY_LEVELS[@]} level(s) on Story (set_campaign, set_level); a run sends the ones Story lacks and reads each back"
     echo "   avatar (avatar_tx): the parts ($FRESH_AVATAR_PARTS), the price bounds $FRESH_AVATAR_PRICE_MIN to $FRESH_AVATAR_PRICE_MAX, the rename price ($FRESH_AVATAR_RENAME_PRICE Cobbles after the first change) and the first ${FRESH_AVATAR_FREE[*]} items of each part free on Avatar; a run sends what Avatar lacks and reads it back"
     for key in declare_tx Faucet.deploy_tx PavedToken.deploy_tx MockRouter.deploy_tx Vault.deploy_tx pool_tx stake_tx \

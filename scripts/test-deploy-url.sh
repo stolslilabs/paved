@@ -623,6 +623,10 @@ case "$cmd:$fn" in
     g=0; k="${fn%%_*}"; k="${k:0:1}"
     [[ -e "$dir/cobbles" ]] && while read -r kk id v; do [[ "$kk" == "$k" && "$id" == "${cd[0]}" ]] && g="$v"; done <"$dir/cobbles"
     if [[ "$fn" == quest_cobbles ]]; then r="[\"$(printf '0x%x' "$g")\",\"0x0\",\"0x0\",\"0x0\",\"0x0\",\"0x0\"]"
+      # A PvP quest (#1200) a multicall defined and listed (`pvp`: `<id> <task> <total> <start> <interval>`): listed, no cobbles.
+      [[ -e "$dir/pvp" ]] && while read -r id t n st iv; do
+        [[ "$id" == "${cd[0]}" ]] && r="[\"0x0\",\"0x1\",\"$(printf '0x%x' "$t")\",\"$(printf '0x%x' "$n")\",\"$(printf '0x%x' "$st")\",\"$(printf '0x%x' "$iv")\"]"
+      done <"$dir/pvp"
     else r="[\"$(printf '0x%x' "$g")\",\"0x0\",\"0x0\"]"; fi ;;
   # Cobbles v1, part 2 (--check-fresh-definitions): the shop a multicall set (`shop`: `seller <address>` and
   # `pack <id> <cobbles> <price> <active>` lines, the last one counts); no seller and empty packs otherwise.
@@ -708,7 +712,7 @@ def slots(name):
 quest_a, quest_b, achievement_a = slots("FRESH_QUEST_SLOTS"), slots("FRESH_QUEST_TASK_SLOTS"), slots("FRESH_ACHIEVEMENT_SLOTS")
 # The slot tables follow FRESH_QUESTS, whose ids are 1 and 5 to 16 (2 to 4 are never defined): a quest id is a position there.
 quest_ids = [int(m) for m in re.findall(r"\x22(\d+) \d+ \d+ \d+ \d+ \d+\x22", re.search(r"FRESH_QUESTS=\((.*?)\n\)", src, re.S).group(1))]
-with open(sys.argv[2], "a") as log, open(sys.argv[3], "a") as storage, open(sys.argv[5], "a") as cobbles, open(sys.argv[6], "a") as shop, open(sys.argv[7], "a") as skins:
+with open(sys.argv[2], "a") as log, open(sys.argv[3], "a") as storage, open(sys.argv[5], "a") as cobbles, open(sys.argv[6], "a") as shop, open(sys.argv[7], "a") as skins, open(sys.argv[8], "a") as pvp:
     for c in calls:
         log.write(c["function"] + " " + " ".join(c["calldata"]) + "\n")
         d = [int(x, 0) for x in c["calldata"]]
@@ -723,13 +727,16 @@ with open(sys.argv[2], "a") as log, open(sys.argv[3], "a") as storage, open(sys.
         elif c["function"] == "define_quest":
             qid, start, end, duration, interval, n, task, total, conditions = d
             assert (end, n, conditions) == (0, 1, 0), d
+            if qid not in quest_ids:
+                pvp.write("%d %d %d %d %d\n" % (qid, task, total, start, interval))
+                continue
             storage.write("%s 0x%x\n" % (quest_a[quest_ids.index(qid)], start | end << 64 | duration << 128 | interval << 160 | n << 192 | 1 << 197))
             storage.write("%s 0x%x\n" % (quest_b[quest_ids.index(qid)], task | total << 32))
         elif c["function"] == "define_achievement":
             aid, start, end, n, task, total, points = d
             assert (start, end, n) == (0, 0, 1), d
             storage.write("%s 0x%x\n" % (achievement_a[aid - 1], n << 128 | 1 << 130 | task << 132 | total << 164 | points << 196))
-' "$calls" "$dir/calls.log" "$dir/storage" "$dir/../root/scripts/deploy.sh" "$dir/cobbles" "$dir/shop" "$dir/skins"
+' "$calls" "$dir/calls.log" "$dir/storage" "$dir/../root/scripts/deploy.sh" "$dir/cobbles" "$dir/shop" "$dir/skins" "$dir/pvp"
     # The new pool's reserves after an add_liquidity: its calldata.
     python3 -I -c '
 import json, sys
@@ -751,7 +758,9 @@ args="$*"; name="${args##*--contract-name }"; name="${name%% *}"
 printf '{"command":"utils class-hash","class_hash":"0x%s"}\n' "$(printf '%s' "$name" | od -An -tx1 | tr -d ' \n')"
 SH
 chmod +x "$rp/bin/"*
-cp "$here/deploy.sh" "$rp/root/scripts/"
+cp "$here/deploy.sh" "$here/wiring.py" "$rp/root/scripts/"
+mkdir -p "$rp/root/contracts/deployments/set"
+cp "$here/../contracts/deployments/set/"*.json "$rp/root/contracts/deployments/set/"
 mkdir -p "$rp/root/scripts/signer"
 # MockRouter and Economy for --repoint; Account, Daily, Tutorial and Lobby for --d18; Challenge for --upgrade-challenge.
 for name in MockRouter Economy Account Daily Tutorial Lobby Challenge; do
@@ -1462,7 +1471,7 @@ PY2
   fi
   # The definitions (v1 and v2a) are listed with the record's keys: quests 1 and 5 to 16, achievements 1 to 16, then the shop
   # (cobbles v1, part 2) and their cobbles (cobbles v1), in the same multicall.
-  if grep -q '^   definitions (definitions_tx): quests 1 and 5 to 16 and achievements 1 to 16 on Missions, v1 and v2a, then the shop (Economy.set_seller(Account), set_pack x 4: 50 cobbles for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70), then the skin prices on Avatar (set_skin_price x 19 for each of the theme(s) 1, the rarity table), then their cobbles (set_quest_cobbles x 13, set_achievement_cobbles x 15); a run sends the ones Missions lacks and reads each back as specified$' <<<"$out"; then
+  if grep -q '^   definitions (definitions_tx): quests 1 and 5 to 16 and achievements 1 to 16 on Missions, v1 and v2a, and the PvP quests of contracts/deployments/set/quests.json (define_quest, list_quest), then the shop (Economy.set_seller(Account), set_pack x 4: 50 cobbles for 5 USDC, 100 for 9, 500 for 40, 1,000 for 70), then the skin prices on Avatar (set_skin_price x 19 for each of the theme(s) 1, the rarity table), then their cobbles (set_quest_cobbles x 13, set_achievement_cobbles x 15); a run sends the ones Missions lacks and reads each back as specified$' <<<"$out"; then
     echo "ok: sepolia --check-only over a record lists the definitions: quests 1 and 5 to 16 and achievements 1 to 16, v1 and v2a, then the shop (set_seller, set_pack x 4), then the skin prices of theme 1 (set_skin_price x 19), then their cobbles"
   else
     echo "FAIL: sepolia --check-only over a record does not list the v1 and v2a definitions:"; sed "s/MARKER/<marker>/gI; s/$ADDR_MARK/<address>/gI" <<<"$out"; fail=1
@@ -1662,7 +1671,7 @@ open(path, "w").write("".join(" ".join(l) + "\n" for l in lines))
 PY
 }
 # An empty `storage` file: the fake node answers 0x0 for every slot (without it, every slot answers a Lobby class hash).
-dd_case() { fg_case "$@"; : >"$rp/bin/storage"; : >"$rp/bin/cobbles"; : >"$rp/bin/shop"; : >"$rp/bin/skins"; }
+dd_case() { fg_case "$@"; : >"$rp/bin/storage"; : >"$rp/bin/cobbles"; : >"$rp/bin/shop"; : >"$rp/bin/skins"; : >"$rp/bin/pvp"; }
 dd_complete() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d["fresh"]["complete"]="yes";json.dump(d,open(sys.argv[1],"w"))' "$rp/fresh.json"; }
 dd_sent_v1() { grep -q -e '^define_quest 1 ' -e '^define_achievement [1-9] ' "$rp/bin/calls.log"; }
 # The hook is refused on real sepolia (no --rehearse) before anything is read or sent.
@@ -1674,15 +1683,17 @@ if [[ $rc -ne 2 || "$out" != *"--check-fresh-definitions is a test hook of the r
 else
   echo "ok: sepolia --check-fresh-definitions step without --rehearse is refused before anything is read or sent"
 fi
-# Setup holds nothing: one multicall of the 29 definitions (13 quests, 16 achievements), the shop (cobbles v1, part 2:
+# Setup holds nothing: one multicall of the 35 definitions (13 quests, the 6 PvP quests of quests.json and their 6 list_quest
+# calls, 16 achievements), the shop (cobbles v1, part 2:
 # Economy.set_seller(Setup), set_pack x 4) and the cobbles (cobbles v1: 13 quests, 15 achievements, none for On the Podium) and the
 # 19 skin prices of theme 1 (part 3), the hash recorded, every one read back.
 dd_case
 out="$(dd_run step)"; rc=$?
-if [[ $rc -ne 0 || "$(wc -l <"$rp/bin/sent.log")" != 1 || "$(dd_calls define_quest)" != 13 || "$(dd_calls define_achievement)" != 16 ||
+if [[ $rc -ne 0 || "$(wc -l <"$rp/bin/sent.log")" != 1 || "$(dd_calls define_quest)" != 19 || "$(dd_calls list_quest)" != 6 ||
+    "$(dd_calls define_achievement)" != 16 ||
     "$(dd_calls set_quest_cobbles)" != 13 || "$(dd_calls set_achievement_cobbles)" != 15 || "$(dd_calls set_seller)" != 1 || "$(dd_calls set_pack)" != 4 ||
     "$(dd_calls set_skin_price)" != 19 ||
-    "$out" != *"81 definition, shop and cobbles call(s) to send"* || "$out" != *"the shop: Economy.seller() is Account; Account holds packs 1 to 4"* ||
+    "$out" != *"93 definition, shop and cobbles call(s) to send"* || "$out" != *"the shop: Economy.seller() is Account; Account holds packs 1 to 4"* ||
     "$out" != *"skins on Avatar: theme(s) 1 priced for the 19 plans by the rarity table (view skin_price)"* ||
     "$out" != *"Missions holds quests 1 and 5 to 16 and achievements 1 to 16, v1 and v2a, each as specified"* || "$(dd_tx)" != 0x5eed0001 ]] || ! fg_clean "$out"; then
   dd_fail "an empty Setup: expected exit 0, one multicall of 13 define_quest, 16 define_achievement, set_seller, 4 set_pack and the cobbles, its hash recorded, each read back, got $rc" "$out"
