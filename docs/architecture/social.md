@@ -272,8 +272,10 @@ the backups age them out within 7 days. As built (#1236 part 2): the player sign
 host's operator runs within 30 days (`paved-services admin delete-account`, `services.md` section 7); a private
 conversation stays as signed (the default decision while the owner's answer is pending): the deleted player's messages
 read "Message deleted", with no content and no name, the other player's are untouched, and the deleted address and
-messaging key stay only as long as those signatures need them, until the year's retention ends; a ban in force is kept
-under a hash of the address; the command's answer names what still holds the address.
+messaging key stay only as long as those signatures need them, until the year's retention ends, and the moderation log's
+entries keep the address exactly as long, then hold its hash; a guild's epoch records stay as signed, and its next
+epoch leaves the deleted member out, with no change on chain; a ban in force is kept under a hash of the address; the
+command's answer names what still holds the address.
 **What the chain holds cannot be deleted**: the guild's events (the address joined,
 was promoted, left) stay on chain and in any indexer. The address is pseudonymous; the privacy notice says so. This is one
 more reason to keep every text off chain.

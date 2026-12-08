@@ -371,11 +371,18 @@ fn a_mute_refuses_world_writes_until_its_end_and_a_ban_ends_the_sessions_and_ref
     assert_eq!(actions, ["ops mute", "ops ban", "ops unban", "ops ban"]);
     for edit in [
         "UPDATE moderation_log SET moderator = 'x'",
+        "UPDATE moderation_log SET target = 'x'",
+        "UPDATE moderation_log SET target = 'sha256:' || printf('%064d', 0), detail = '{}'",
         "DELETE FROM moderation_log",
     ] {
         let refused = store.write(|db| Ok(db.execute(edit, [])?));
         assert!(refused.unwrap_err().to_string().contains("never edited"), "{edit}");
     }
+    // The one edit allowed: a target sealed by its SHA-256 (the retention's, after a deletion on request), once.
+    let seal = "UPDATE moderation_log SET target = 'sha256:' || printf('%064d', id)";
+    assert_eq!(store.write(|db| Ok(db.execute(seal, [])?)).unwrap(), 4);
+    let again = store.write(|db| Ok(db.execute(seal, [])?));
+    assert!(again.unwrap_err().to_string().contains("never edited"), "sealed once");
 }
 
 #[test]

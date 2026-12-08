@@ -13,15 +13,21 @@
 //! - follows, blocks and mutes, both ways; the reports they made, and the texts of theirs any report revealed;
 //! - their join requests, the invitations they sent or were sent; their read marks, sessions, counters, the player's
 //!   row and facts, and their messaging keys once no other player's private message to them is kept;
-//! - the guilds' epoch records: their wrap taken out, and their name as an epoch's creator (each guild's latest epoch
-//!   falls due); a ban or World mute in force is kept under the SHA-256 of the address, so that it still holds.
+//! - the guilds' epoch records stay as signed; each guild's latest that wraps a key for them falls due, and the next
+//!   may leave them out while they have no messaging key (they are still a member on chain: `deleted_accounts` keeps
+//!   the SHA-256 of their address, not the address); a ban or World mute in force is kept under that SHA-256 too, so
+//!   that it still holds.
 //!
-//! What still names the address, and the answer says so: the moderation log (never edited: the actions taken about them
-//! and this deletion's own entry), and, while the other player's messages to them are kept (a year at most, the
-//! retention's), those conversations as signed (their ids, the other's side, messages and reports) and their messaging
-//! keys, needed to check those signatures and open those messages. Not removable: the chain's events. The backups age
-//! the deleted data out within their 7 days. A later read of their profile caches the chain's facts about the address
-//! again (`player_facts`: name and level, as for any address the indexer knows).
+//! What still names the address, and the answer says so, as long as the private messages kept for the other player (the
+//! default decision on #1236 while the owner's answer is pending): the moderation log (the actions taken about them and
+//! this deletion's own entry); as signed, the private conversations in which the other player's messages to them are
+//! kept, with their messaging keys; and the guilds' epoch records that name them. The retention removes each: the
+//! messages at their year (or 90 days after a report on them is handled), then the keys and the conversations' sides,
+//! read marks and reports; an epoch record 90 days after a later epoch of its guild; and, a year after the deletion
+//! once none of those messages is kept, it seals the address in the moderation log (its SHA-256, the one edit the log
+//! allows). Not removable: the chain's events. The backups age the deleted data out within their 7 days. A later read
+//! of their profile caches the chain's facts about the address again (`player_facts`: name and level, as for any
+//! address the indexer knows).
 
 use paved_protocol::e2e::player_key;
 use paved_protocol::wire::social::DeletionRequest;
@@ -45,9 +51,14 @@ pub const DELETED_AUTHOR: Felt = Felt::ZERO;
 
 /// What the deletion keeps that names the address, and why.
 pub const KEPT: &[&str] = &[
-    "the moderation log's entries about the address, and this deletion's own: the log is never edited",
+    "the moderation log's entries about the address, and this deletion's own, as long as the private messages kept for \
+     the other player: a year after the deletion, once none is kept, the retention replaces the address there by its \
+     SHA-256",
     "the private conversations with another player, as signed, while that player's messages are kept (a year at most): \
-     their ids name the address, and the deleted player's messaging keys stay to check and open those messages",
+     their ids name the address, and the deleted player's messaging keys stay to check and open those messages; the \
+     retention deletes the keys and the conversations' sides, read marks and reports after the last of them",
+    "the guilds' epoch records that name the address, as signed, until 90 days after a later epoch of their guild (each \
+     guild's latest falls due now)",
 ];
 
 /// What the service cannot delete.
@@ -164,8 +175,7 @@ fn remove(tx: &Transaction<'_>, (full, short): (&str, &str), now: u64) -> rusqli
         "DELETE FROM reports WHERE reporter = ?1",
         [full],
     )?;
-    let n = epochs(tx, full, now)?;
-    removed.insert("epoch_records".into(), n.into());
+    epochs(tx, full, now)?;
     tx.execute(
         "DELETE FROM sanctions WHERE account = ?1 AND until <= ?2",
         params![full, sql(now)],
@@ -215,41 +225,17 @@ fn private(
     Ok(())
 }
 
-/// The guilds' epoch records that name `full`: their wrap for them taken out, and their creator no longer named when it
-/// was them (a reader opens their own wrap, checked against the epoch's key commitment, which stays; the record's
-/// signature and member hashes, checked when the service took it, no longer match it). The latest epoch of each guild
-/// concerned falls due, so its members start the next. How many records changed.
-fn epochs(tx: &Transaction<'_>, full: &str, now: u64) -> rusqlite::Result<usize> {
-    let digits = full.trim_start_matches("0x").trim_start_matches('0');
-    let mut query = tx.prepare("SELECT guild, number, record FROM epochs WHERE record LIKE '%' || ?1 || '%'")?;
-    let rows: Vec<(i64, i64, String)> = query
-        .query_map([digits], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    drop(query);
-    let theirs = |value: &Value| value.as_str().and_then(|a| Felt::from_hex(a).ok()).map(hex).as_deref() == Some(full);
-    for (guild, number, record) in &rows {
-        let Ok(mut record) = serde_json::from_str::<Value>(record) else {
-            continue;
-        };
-        if let Some(wraps) = record.get_mut("wraps").and_then(Value::as_array_mut) {
-            wraps.retain(|wrap| !theirs(&wrap["member"]));
-        }
-        if let Some(creator) = record.get_mut("epoch").and_then(|e| e.get_mut("creator"))
-            && theirs(creator)
-        {
-            *creator = Value::String(hex(DELETED_AUTHOR));
-        }
-        tx.execute(
-            "UPDATE epochs SET record = ?3 WHERE guild = ?1 AND number = ?2",
-            params![guild, number, record.to_string()],
-        )?;
-        tx.execute(
-            "UPDATE epochs SET due_at = coalesce(due_at, ?2) WHERE guild = ?1 \
-             AND number = (SELECT max(number) FROM epochs WHERE guild = ?1)",
-            params![guild, sql(now)],
-        )?;
-    }
-    Ok(rows.len())
+/// The guilds' epoch records that wrap a key for `full`: kept as signed (their wraps and their creator are authenticated),
+/// and the latest of each such guild falls due, so that its members start the next, which may leave them out while
+/// they have no messaging key (`deleted_accounts`); the retention deletes an epoch record 90 days after a later one of its
+/// guild.
+fn epochs(tx: &Transaction<'_>, full: &str, now: u64) -> rusqlite::Result<()> {
+    crate::guild_chat::binding_taken(tx, full, now)?;
+    tx.execute(
+        "INSERT INTO deleted_accounts (account_hash, at) VALUES (?1, ?2) ON CONFLICT (account_hash) DO NOTHING",
+        params![sealed_account(full), sql(now)],
+    )?;
+    Ok(())
 }
 
 impl Moderator<'_> {

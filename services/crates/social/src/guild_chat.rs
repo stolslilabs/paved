@@ -29,6 +29,7 @@ use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::levels::GuildFacts;
+use crate::moderation::sealed_account;
 use crate::private::{form, from_one, invalid, not_found, row, rows};
 use crate::refusal::Refusal;
 use crate::rules::{CHAT_INTERVAL_S, CHAT_PAGE_SIZE, CHAT_RETENTION_GUILD_S, EPOCH_GRACE_S};
@@ -208,13 +209,28 @@ impl Social {
         if block < facts.changed.0 {
             return Err(stale("the epoch's block is before the guild's last membership change"));
         }
-        if !wraps.iter().map(|w| w.member).eq(facts.members.iter().copied()) {
-            return Err(invalid("the epoch's members are not the guild's at its block"));
-        }
         let json = serde_json::to_string(&record).map_err(|e| Refusal::internal(&e))?;
+        let members = facts.members;
         self.db(move |store| {
             store.write(|db| {
                 let tx = db.transaction()?;
+                // The guild's members on chain, but one whose data was deleted on request while they have no key
+                // (`deletion`): the epoch wraps a key for each, in their order.
+                let mut gone = tx.prepare_cached(
+                    "SELECT EXISTS (SELECT 1 FROM deleted_accounts WHERE account_hash = ?1) \
+                     AND NOT EXISTS (SELECT 1 FROM keys WHERE account = ?2)",
+                )?;
+                let mut expected = Vec::with_capacity(members.len());
+                for member in members {
+                    let full = hex(member);
+                    if !gone.query_row(params![sealed_account(&full), full], |r| r.get::<_, bool>(0))? {
+                        expected.push(member);
+                    }
+                }
+                drop(gone);
+                if !wraps.iter().map(|w| w.member).eq(expected) {
+                    return Ok(Err(invalid("the epoch's members are not the guild's at its block")));
+                }
                 let last = "SELECT coalesce(max(number), 0) FROM epochs WHERE guild = ?1";
                 let last: i64 = tx.query_row(last, [sql_guild(guild)], |r| r.get(0))?;
                 if number <= last {

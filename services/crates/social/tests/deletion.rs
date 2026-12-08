@@ -240,18 +240,20 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
     assert_eq!(removed["guild_messages"], 1);
     assert_eq!(got(&["follows", "blocks", "mutes"]), [json!(2), json!(1), json!(1)]);
     assert_eq!(
-        got(&["reports", "guild_invitations", "epoch_records", "sanctions_sealed"]),
-        [json!(1), json!(2), json!(2), json!(1)],
+        got(&["reports", "guild_invitations", "sanctions_sealed"]),
+        [json!(1), json!(2), json!(1)],
         "the report she made; bob's reports stay"
     );
-    assert_eq!(answer["kept"].as_array().unwrap().len(), 2);
+    assert_eq!(answer["kept"].as_array().unwrap().len(), 3);
     assert!(answer["not_removable"][0].as_str().unwrap().contains("chain"));
 
     // Her address, in either form, remains only in the moderation log and, as signed, in bob's side of their private
-    // conversation (its id: his envelope, side and report) with her messaging key, needed to check and open his message.
+    // conversation (its id: his envelope, side and report) with her messaging key, needed to check and open his message,
+    // and in the guild's epoch records.
     let signed = [
         "envelopes.conversation",
         "envelopes.envelope",
+        "epochs.record",
         "keys.account",
         "keys.binding",
         "moderation_log.target",
@@ -265,7 +267,7 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
         .map(|e| (e["action"].as_str().unwrap(), e["target"].as_str().unwrap()))
         .collect();
     assert_eq!(actions, [("ban", a.as_str()), ("delete-account", a.as_str())]);
-    // The epochs: her wrap and her name as creator gone, bob's wrap kept; the latest is due.
+    // The epochs: kept as signed, her wrap included; the latest is due.
     let records: Vec<(String, Option<i64>)> = store
         .read(|db| {
             let mut query = db.prepare("SELECT record, due_at FROM epochs ORDER BY number")?;
@@ -275,8 +277,7 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
         .unwrap();
     for (record, _) in &records {
         let record: Value = serde_json::from_str(record).unwrap();
-        assert_eq!(record["wraps"].as_array().unwrap().len(), 1);
-        assert_eq!(record["wraps"][0]["member"], b.as_str());
+        assert_eq!(record["wraps"].as_array().unwrap().len(), 2, "as signed");
     }
     assert_eq!(records[1].1, Some(now as i64), "the latest epoch falls due");
 
@@ -398,4 +399,48 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
     );
     assert_eq!(search(&store, &short[2..]), signed);
     assert!(ops.delete_account(DELETED_AUTHOR).unwrap().is_err());
+
+    // Bob's reports are handled and his guild starts its next epoch, without her; two years on, the retention has
+    // removed what still named her: his message to her, her key, his side, read mark and reports of their conversation,
+    // the epochs before the latest; and it sealed her address in the moderation log.
+    for report in paved_social::moderation::reports(&store, false).unwrap() {
+        ops.handle(report["id"].as_i64().unwrap(), None).unwrap().unwrap();
+    }
+    store
+        .write(|db| {
+            let record = json!({ "epoch": { "guild": "7", "number": "3" }, "wraps": [{ "member": b }] });
+            db.execute(
+                "INSERT INTO epochs (guild, number, record, accepted_at) VALUES (7, 3, ?1, ?2)",
+                params![record.to_string(), now as i64],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let later = now + 2 * 365 * 86_400;
+    let swept = paved_social::retention::sweep(&store, later).unwrap();
+    assert_eq!(
+        (swept.keys, swept.epochs, swept.log_sealed),
+        (1, 2, 3),
+        "{}",
+        swept.json()
+    );
+    assert_eq!(
+        search(&store, &short[2..]),
+        Vec::<String>::new(),
+        "her address, nowhere"
+    );
+    let log = paved_social::moderation::log(&store, 10).unwrap();
+    let sealed = paved_social::moderation::sealed_account(&a);
+    assert!(log.iter().all(|e| e["target"] != a.as_str()));
+    assert_eq!(
+        log.iter().filter(|e| e["target"] == sealed.as_str()).count(),
+        3,
+        "the ban, both runs"
+    );
+    assert!(
+        store
+            .create_session("back", alice.account, alice.key, later, later + 60)
+            .unwrap(),
+        "her ban ended long ago"
+    );
 }

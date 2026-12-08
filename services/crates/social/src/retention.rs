@@ -10,15 +10,20 @@
 //! - the join requests and invitations past their expiry (each write deletes them too, and no read serves one);
 //! - the sessions and the login's challenges past their expiry, the follows' rate window past its minute, and the
 //!   moderators' sanctions past their end (the moderation log keeps each);
-//! - a deleted player's messaging keys, once no other player's message to them is kept (`deletion`).
+//! - a deleted player's messaging keys, once no other player's message to them is kept (`deletion`), then what their
+//!   private conversations keep: the other player's side and read mark, and the reports of messages no longer kept;
+//! - an epoch record 90 days after a later epoch of its guild;
+//! - a deleted account's address in the moderation log, sealed (its SHA-256) a year after the deletion, once no private
+//!   message kept for the other player names it.
 //!
 //! The reads never serve a message past its retention meanwhile: the guilds' and the private conversations' filter by
 //! time; the World's last 7 days are what a reader scrolls back, the job's delay at most a day.
 
-use rusqlite::params_from_iter;
+use rusqlite::{params, params_from_iter};
 use serde_json::{Value, json};
 
 use crate::Social;
+use crate::moderation::sealed_account;
 use crate::rules::{CHAT_RETENTION_GUILD_S, CHAT_RETENTION_PRIVATE_S, CHAT_RETENTION_WORLD_S};
 use crate::store::{self, Store, sql};
 
@@ -43,6 +48,9 @@ pub struct Swept {
     pub follow_requests: u64,
     pub sanctions: u64,
     pub keys: u64,
+    pub epochs: u64,
+    pub orphaned: u64,
+    pub log_sealed: u64,
 }
 
 impl Swept {
@@ -60,6 +68,9 @@ impl Swept {
             "follow_requests": self.follow_requests,
             "sanctions": self.sanctions,
             "keys": self.keys,
+            "epochs": self.epochs,
+            "orphaned": self.orphaned,
+            "log_sealed": self.log_sealed,
         })
     }
 }
@@ -122,6 +133,10 @@ pub fn sweep(store: &Store, now: u64) -> store::Result<Swept> {
         AND NOT EXISTS (SELECT 1 FROM envelopes e WHERE e.envelope <> '' \
         AND (e.conversation LIKE 'dm:0x' || ltrim(substr(k.account, 3), '0') || ':%' \
         OR e.conversation LIKE 'dm:%:0x' || ltrim(substr(k.account, 3), '0'))) LIMIT ?1)";
+    // An epoch record 90 days after a later epoch of its guild: no message under it is kept by then (a message is sealed
+    // under the latest epoch, and kept 90 days).
+    let epochs = "DELETE FROM epochs WHERE (guild, number) IN (SELECT e.guild, e.number FROM epochs e WHERE EXISTS \
+        (SELECT 1 FROM epochs l WHERE l.guild = e.guild AND l.number > e.number AND l.accepted_at <= ?1) LIMIT ?2)";
     let n = sql(now);
     Ok(Swept {
         world: class(&world, "messages", "world", CHAT_RETENTION_WORLD_S)?,
@@ -139,6 +154,93 @@ pub fn sweep(store: &Store, now: u64) -> store::Result<Swept> {
             &[n],
         )?,
         keys: batched(store, keys, &[])?,
+        epochs: batched(store, epochs, &[handled])?,
+        orphaned: orphaned(store)?,
+        log_sealed: sealed_log(store, now)?,
+    })
+}
+
+/// Whether the private conversation `column` names an account the service no longer knows (its data deleted on
+/// request: no player row): its id `dm:<a>:<b>` holds both addresses in their short form.
+fn names_a_deleted_player(column: &str) -> String {
+    let first = format!("substr({column}, 4, instr(substr({column}, 4), ':') - 1)");
+    let second = format!("substr({column}, 4 + instr(substr({column}, 4), ':'))");
+    let known = |short: &str| {
+        format!(
+            "EXISTS (SELECT 1 FROM players p WHERE p.account = '0x' || substr('{zeros}', 1, 66 - length({short})) \
+             || substr({short}, 3))",
+            zeros = "0".repeat(64)
+        )
+    };
+    format!(
+        "({column} LIKE 'dm:%' AND NOT ({} AND {}))",
+        known(&first),
+        known(&second)
+    )
+}
+
+/// What a deleted player's private conversations keep once none of their messages is: the other player's side and read
+/// mark, and the reports of messages no longer kept, with their revealed texts. How many rows.
+fn orphaned(store: &Store) -> store::Result<u64> {
+    let empty =
+        |table: &str| format!("NOT EXISTS (SELECT 1 FROM envelopes e WHERE e.conversation = {table}.conversation)");
+    let side = |table: &str| {
+        format!(
+            "DELETE FROM {table} WHERE (player, conversation) IN (SELECT player, conversation FROM {table} \
+             WHERE {} AND {} LIMIT ?1)",
+            names_a_deleted_player(&format!("{table}.conversation")),
+            empty(table)
+        )
+    };
+    let gone = format!(
+        "SELECT id FROM reports WHERE {} AND NOT EXISTS (SELECT 1 FROM envelopes e WHERE e.conversation = \
+         reports.conversation AND e.id = reports.message)",
+        names_a_deleted_player("reports.conversation")
+    );
+    Ok(batched(store, &side("sides"), &[])?
+        + batched(store, &side("reads"), &[])?
+        + batched(
+            store,
+            &format!("DELETE FROM revealed WHERE report IN ({gone} LIMIT ?1)"),
+            &[],
+        )?
+        + batched(
+            store,
+            &format!("DELETE FROM reports WHERE id IN ({gone} LIMIT ?1)"),
+            &[],
+        )?)
+}
+
+/// A deleted account's address in the moderation log, once the private messages kept for the other player are gone
+/// and a year has passed since the deletion: each of its entries up to its latest deletion takes the SHA-256 of the
+/// address instead (`moderation::sealed_account`, as its sanctions in force did), the one edit the log allows. How
+/// many entries.
+fn sealed_log(store: &Store, now: u64) -> store::Result<u64> {
+    let due = sql(now.saturating_sub(CHAT_RETENTION_PRIVATE_S as u64));
+    store.write(|db| {
+        let short = "'0x' || ltrim(substr(l.target, 3), '0')";
+        let accounts = format!(
+            "SELECT l.target, max(l.at) FROM moderation_log l WHERE l.action = 'delete-account' \
+             AND l.target NOT LIKE 'sha256:%' GROUP BY l.target HAVING max(l.at) <= ?1 \
+             AND NOT EXISTS (SELECT 1 FROM players p WHERE p.account = l.target) \
+             AND NOT EXISTS (SELECT 1 FROM envelopes e WHERE e.envelope <> '' \
+             AND (e.conversation LIKE 'dm:' || {short} || ':%' OR e.conversation LIKE 'dm:%:' || {short})) LIMIT ?2"
+        );
+        let mut query = db.prepare(&accounts)?;
+        let due: Vec<(String, i64)> = query
+            .query_map(params![due, BATCH], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        drop(query);
+        let mut n = 0;
+        for (account, deleted) in due {
+            let tx = db.transaction()?;
+            n += tx.execute(
+                "UPDATE moderation_log SET target = ?2 WHERE target = ?1 AND at <= ?3",
+                params![account, sealed_account(&account), deleted],
+            )?;
+            tx.commit()?;
+        }
+        Ok(n as u64)
     })
 }
 

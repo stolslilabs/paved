@@ -40,7 +40,7 @@ const WORD_MAX: usize = 64;
 
 /// How a sanction in force is kept once its account's data is deleted on request (`deletion`): under the SHA-256 of its
 /// address, so that it still holds and a search of the file for the address no longer finds it.
-pub(crate) fn sealed_account(account: &str) -> String {
+pub fn sealed_account(account: &str) -> String {
     let digest = Sha256::digest(account.as_bytes());
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     format!("sha256:{hex}")

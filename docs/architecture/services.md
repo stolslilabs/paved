@@ -286,11 +286,17 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   on #1236 while the owner's answer is pending): the other player's messages, side and reports are untouched, and since
   their signed envelopes name the conversation (its id holds both addresses, and feeds the message's key and its
   authenticated data), the deleted address stays there, with the deleted player's messaging keys to check and open
-  them, until the retention removes the last of those messages (a year), then the keys. The guilds' epoch records lose
-  their wrap and their name as creator (each guild's latest epoch falls due); a ban or mute in force is kept under the
-  SHA-256 of the address, so that it still holds. It is logged as `delete-account`. Its answer lists what was removed,
-  what still names the address (the moderation log, and those conversations and keys) and what cannot be removed (the
-  chain's events, and the backups until they age out). A reported message goes 90 days after its last report is
+  them, until the retention removes the last of those messages (a year), then the keys and the conversations' sides,
+  read marks and reports. The guilds' epoch records stay as signed (their wraps and creator are authenticated); each
+  guild's latest that wraps a key for the player falls due, and since the player stays a member on chain, the next
+  epoch may leave them out while they have no messaging key (`deleted_accounts` keeps the SHA-256 of the address only),
+  so the guild talks on with no change on chain; the retention deletes an epoch record 90 days after a later one. A ban
+  or mute in force is kept under the SHA-256 of the address, so that it still holds. It is logged as `delete-account`.
+  The moderation log keeps the address exactly as long as those private messages: a year after the deletion, once none
+  is kept, the retention replaces it in the log's entries by its SHA-256 (the one edit the log's trigger allows). Its
+  answer lists what was removed, what still names the address and until when (the moderation log, those conversations
+  and keys, the epoch records) and what cannot be removed (the chain's events, and the backups until they age out). A
+  reported message goes 90 days after its last report is
   handled, whatever its class's limit.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
