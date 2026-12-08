@@ -422,7 +422,17 @@ per round entered, the result on the same row) and one claim; per week one draw.
 is its final result, bounded by those rows. `GET /v1/tournament/weeks/{week}?viewer` serves the groups' registrations,
 whether the week is drawn and the viewer's run (seat, rounds up to the first not led, claim); `GET
 /v1/tournament/weeks/{week}/brackets/{into}/{bracket}` a bracket's players by seat and its games. The round's day is the
-calendar's (`clock_at`): a run's steps are the games as they stand. Schema `r16`. Part 2c compares them on a devnet.
+calendar's (`clock_at`): a run's steps are the games as they stand. Schema `r16`.
+Part 2c compares the two routes on a devnet (starknet-devnet 0.10, `packages/indexer/test/devnet/tournament.test.ts`)
+against `Tournament.count`, `word`, `entrant`, `place_of`, `group_draw` and `duel`, `Trial.game` and the receipts'
+`TournamentClaimed`, the byes and the leads read through game-core's rules and the seats checked against game-core's draw.
+Twenty players register (two in Wood, who meet in the final only; sixteen in group 2 and two in group 5, carried down
+into a bracket of 18), the week is drawn on Tuesday and each round played on its day: games surrendered at once or after
+tiles, three no-shows (one a match nobody played), a game left unfinished and surrendered the day after (not recorded).
+Each run is claimed when it is over, the champions' on the next Monday; a champion's claim block is replaced and the
+claim sent again; eight refusals (a second registration, a draw on Monday, a registration on Tuesday, a start on a bye
+and after a loss, a claim before the run's end, without a game, twice). Then a second indexer keeping one block of
+history rebuilds the week. On 2026-12-08 every answer was equal, and the rebuild answered the same in 2.3 s.
 
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
