@@ -40,13 +40,17 @@ use paved::systems::account::{
     IAccountShopDispatcher, IAccountShopDispatcherTrait, PursePacking,
 };
 use paved::systems::arena::{IArenaDispatcher, IArenaDispatcherTrait};
+use paved::systems::challenge::{IChallengeDispatcher, IChallengeDispatcherTrait};
 use paved::systems::colossus::{IColossusDispatcher, IColossusDispatcherTrait};
 use paved::systems::masterpiece::{IMasterpieceDispatcher, IMasterpieceDispatcherTrait};
 use paved::systems::matchmaker::{
     IMatchmakerAdminDispatcher, IMatchmakerAdminDispatcherTrait, IMatchmakerDispatcher,
     IMatchmakerDispatcherTrait,
 };
-use paved::systems::missions::{IMissionsMilestonesDispatcher, IMissionsMilestonesDispatcherTrait};
+use paved::systems::missions::{
+    IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait, IMissionsMilestonesDispatcher,
+    IMissionsMilestonesDispatcherTrait,
+};
 use paved::systems::tournament::{ITournamentDispatcher, ITournamentDispatcherTrait};
 use paved::systems::trial::{
     IPuzzleDispatcher, IPuzzleDispatcherTrait, ITrialDispatcher, ITrialDispatcherTrait,
@@ -54,7 +58,7 @@ use paved::systems::trial::{
 };
 use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
 use paved::systems::voyage::{IVoyageDispatcher, IVoyageDispatcherTrait};
-use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER, next_tx};
+use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER, fund, next_tx};
 use paved::trial::context::{Context, KIND_JOUST, KIND_PUZZLE, KIND_TOURNAMENT, pack};
 use paved::types::orientation::Orientation;
 use paved::village::packing::{LayoutTile, ORIGIN, encode};
@@ -428,6 +432,24 @@ fn play_days(d: @Deployment) {
     done(missions);
     assert(cobbles(d, ALICE()) == before + 10, 'no milestone Cobbles');
 
+    // 7b. With the economy, a quest: a paid game of the Challenge (its Daily Run), surrendered,
+    // then the quest's Cobbles claimed
+    if *d.economy {
+        let challenge = d.at(CHALLENGE);
+        fund(d.at(FAUCET), challenge, ALICE());
+        let paid = IChallengeDispatcher { contract_address: challenge };
+        start_cheat_caller_address(challenge, ALICE());
+        let game_id = paid.spawn(1, Zero::zero(), 0);
+        paid.surrender(game_id);
+        stop_cheat_caller_address(challenge);
+        let before = cobbles(d, ALICE());
+        let gas = as_(missions, ALICE());
+        IMissionsCobblesDispatcher { contract_address: missions }.claim_quest(1, day);
+        budget(d, 1, "claim a quest", gas);
+        done(missions);
+        assert(cobbles(d, ALICE()) == before + 5, 'no quest Cobbles');
+    }
+
     // 8. The Puzzle: the day's game played and ended, its day claimed the next day
     let games = ITrialDispatcher { contract_address: trial };
     let puzzle = pack(Context { kind: KIND_PUZZLE, period: day.try_into().unwrap(), sub: 0 });
@@ -455,6 +477,12 @@ fn play_days(d: @Deployment) {
     let gas = as_(account, ALICE());
     IAccountShopDispatcher { contract_address: account }.buy_tile(today, 0, price(plan));
     budget(d, 0, "buy a tile", gas);
+    done(account);
+
+    // 5b. Buy the second layout slot (100 Cobbles)
+    let gas = as_(account, ALICE());
+    estate.buy_layout_slot(1, 100);
+    budget(d, 0, "buy a layout slot", gas);
     done(account);
 
     // 6. Upgrade the Town Hall. Test shortcut: the XP of earlier play (level 3)

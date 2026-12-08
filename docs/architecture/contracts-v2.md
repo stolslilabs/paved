@@ -797,23 +797,27 @@ Faucet or `MockRouter`).
   milestones and its credit count; the totals are first guesses to be calibrated.
 - **The loop** (`paved::tests::assembly::player_loop`, three tests a deployment, each on a fresh one, both
   deployments): the days, found a village, save and activate a layout, attack (three stars), open and claim the
-  chest, claim the day's milestone (the PvP dailies the attack completed), play the Puzzle (a build and a discard)
-  and claim its day, buy a tile, upgrade the Town Hall; the cups, with the clock moved over a week, register to the
+  chest, claim the day's milestone (the PvP dailies the attack completed), with the economy claim a quest (the
+  Challenge's Daily Run, after a paid game surrendered), play the Puzzle (a build and a discard) and claim its day, buy
+  a tile, buy a layout slot, upgrade the Town Hall; the cups, with the clock moved over a week, register to the
   Tournament, create a guild and register it to the Joust, the Tournament's draw, the Joust's pairing, the Joust's and
   the Tournament's games (a build and a discard each), and their claims; the boards, open and play the Expedition, the
   Masterpiece and the Colossus, and their claims. What a test cannot reach in a few steps (an attack's deck, the XP of
   earlier play, an event's bag, the Colossus's raised boards, a week's totals) is written in storage, as each
   feature's own tests do, and named where it is. One test for the whole loop ran at 11,180,912 Cairo steps, over
   snforge's ceiling of a test (the contracts' steps count in it): the CI's `test` job failed on it. The six tests run
-  at 2.9 to 4.4 million steps each.
+  at 2.9 to 5.1 million steps each (the days with the economy the most: 5,103,771, with its paid game).
 - **The loop on a fresh devnet** (`scripts/devnet-loop.sh [--no-economy]`, one command): it starts starknet-devnet,
   deploys the set with `scripts/deploy.sh devnet --unmerged` and plays the same loop with real transactions only
-  (`scripts/signer/devnet-loop.mjs`). Nothing is written in storage: the node's clock is moved (`devnet_setTime`); a
-  move is one the node takes (its fee estimate passes); the XP of level 2 comes from five three-star attacks, eight
-  hours apart; the 13 Colossus boards are raised by the players. Each transaction's calls between the game's contracts
-  are counted in its trace (`starknet_traceTransaction`) against the test's budgets. The one stand-in is the
-  operator of #1330. A scripted player reaches no Expedition tier (4,000 points) and no counted Masterpiece (a closed
-  structure of 8) in a day's play: those two claims are checked to be refused for that reason and no other.
+  (`scripts/signer/devnet-loop.mjs`, run by bun). Nothing is written in storage: the node's clock is moved
+  (`devnet_setTime`); level 3 (300 XP: the Town Hall, a guild, the Expedition's claim) comes from fifteen three-star
+  attacks, eight hours apart; the 13 Colossus boards are raised by the players. An attack's and a Trial game's moves are
+  the first the node takes (its fee estimate passes). The Expedition and the Masterpiece are played every day of a
+  week of the crowned wonder (`week % 4 == 2`), each move chosen on a copy of the board kept by game-core's rules
+  (`Expedition`, `Masterpiece`, the bots of their parity fixtures) and its result checked against the chain's, so that
+  both reach a tier: every claim of the week must pay, or the run fails. Each transaction's calls between the game's
+  contracts are counted in its trace (`starknet_traceTransaction`) against the test's budgets. The one stand-in is the
+  operator of #1330.
 - **The call budget is a test**: after each transaction the loop counts, in snforge's call trace, the contract calls
   between the game's contracts at any depth (the library calls to `Engine`, the VRF provider and the tokens apart), and
   fails on any other count than its budget. A call added to a transaction fails the CI's `test` job.
@@ -874,12 +878,14 @@ drew other hands or decks. "-" in the plan's column: a transaction the plan's ta
 | open a chest | 0 | 0 | 2,281,419 / 2,600,195 |
 | claim a chest | 0 | 0 | 775,116 |
 | claim a milestone | 1 | 1 | 970,935 |
+| claim a quest (with the economy) | 1 | 1 | 986,343 |
 | start a Puzzle game | 0 | 0 | 7,910,310 / 8,405,386 |
 | a Puzzle build | 0 | 0 | 5,392,515 / 5,747,089 |
 | a Puzzle discard | 0 | 0 | 2,516,125 / 2,616,266 |
 | end a Puzzle game | 0 | 1 (0 if it reports nothing) | 2,046,655 |
 | claim the Puzzle | 1 | 1 | 976,720 |
 | buy a tile | 0 | 0 | 1,190,400 |
+| buy a layout slot | 0 | 0 | 461,046 |
 | upgrade the Town Hall | 0 | 0 | 496,350 |
 | register to the Tournament | 1 | - | 1,469,896 |
 | create a guild | 1 | - | 1,433,011 |

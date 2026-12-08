@@ -145,6 +145,14 @@ fn define_quests(deployment: @Deployment) {
             listed.task == quest.task && listed.total == quest.total, 'deploy: quest not listed',
         );
     }
+    // With the economy, the Challenge's Daily Run as the script defines it (`FRESH_QUESTS`' first
+    // row: a paid game a day) and its 5 Cobbles (`FRESH_QUEST_COBBLES`): the quest the loop claims
+    if *deployment.economy {
+        let schedule = QuestSchedule { start: 0, end: 0, duration: 86_400, interval: 86_400 };
+        let task = QuestTask { task_id: 1, total: 1 };
+        admin.define_quest(1, schedule, array![task].span(), array![].span());
+        IMissionsCobblesDispatcher { contract_address: missions }.set_quest_cobbles(1, 5);
+    }
     stop_cheat_caller_address(missions);
 }
 
