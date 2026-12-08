@@ -53,7 +53,8 @@ fn declaration() -> String {
         AccountKey, AccountKeysAnswer, TrialGameEnd, TrialGameAnswer, TrialPrize, PlayerTrialPrizesAnswer,
         PuzzleEntry, PuzzlePlace, PuzzleStandingAnswer, PuzzleResultAnswer, PuzzlePrize, PlayerPuzzlePrizesAnswer,
         KnockoutGame, KnockoutStep, KnockoutSeat, KnockoutClaim, KnockoutRun, KnockoutWeekAnswer, KnockoutEntrant,
-        KnockoutBracketAnswer,
+        KnockoutBracketAnswer, JoustJouster, JoustSettlement, JoustSide, JoustClaim, JoustMe, JoustWeekAnswer,
+        JoustRankingEntry, JoustPlace, JoustRankingAnswer, JoustGameAnswer,
         // The social service's.
         // The social service's: its frame, then the signed messages its requests carry, then its routes'.
         ErrorCode, SocialError, LoginChallenge, LoginRequest, Session, GuildRights, SocialConfig, WordList,

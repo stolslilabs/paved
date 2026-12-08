@@ -24,13 +24,13 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r16";
+pub const SCHEMA_VERSION: &str = "r17";
 
 const SCHEMA: &str = include_str!("schema.sql");
 /// The tables only this indexer has (#1228: the estates, the chests, the shop, the village, the attacks' moves, the
-/// ranking, the records; #1230: the guilds, the crowns, the accounts' keys; #1229: Trial, the Puzzle, the Tournament),
+/// ranking, the records; #1230: the guilds, the crowns, the accounts' keys; #1229: Trial, the Puzzle, the Tournament, the Joust),
 /// beside the TypeScript store's.
-const RUST_SCHEMA: [&str; 12] = [
+const RUST_SCHEMA: [&str; 13] = [
     include_str!("estate.sql"),
     include_str!("chests.sql"),
     include_str!("village.sql"),
@@ -43,6 +43,7 @@ const RUST_SCHEMA: [&str; 12] = [
     include_str!("trial.sql"),
     include_str!("puzzle.sql"),
     include_str!("tournament.sql"),
+    include_str!("joust.sql"),
 ];
 const DAY_SECONDS: u64 = 86_400;
 
@@ -78,7 +79,7 @@ pub const TABLES: &[(&str, &str)] = &[
 
 /// The tables only this indexer has (`estate.sql`, `chests.sql`, `village.sql`, `attacks.sql`, `ranking.sql`,
 /// `records.sql`, #1228;
-/// `guilds.sql`, `crowns.sql`, `keys.sql`, #1230; `trial.sql`, `puzzle.sql`, `tournament.sql`, #1229), dumped
+/// `guilds.sql`, `crowns.sql`, `keys.sql`, #1230; `trial.sql`, `puzzle.sql`, `tournament.sql`, `joust.sql`, #1229), dumped
 /// after `TABLES`.
 pub const RUST_TABLES: &[(&str, &str)] = &[
     ("estates", "player_id"),
@@ -110,6 +111,12 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("tournament_seats", "week, player"),
     ("tournament_games", "week, into_grp, bracket, round, side"),
     ("tournament_claims", "week, player"),
+    ("joust_teams", "week, guild_id"),
+    ("joust_pairings", "week"),
+    ("joust_pairs", "week, guild_id"),
+    ("joust_games", "week, player, game"),
+    ("joust_settlements", "week, guild_id"),
+    ("joust_claims", "week, player"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -172,6 +179,14 @@ const REWIND: &[&str] = &[
     "DELETE FROM tournament_games WHERE block > ?1",
     "UPDATE tournament_games SET score = NULL, time = NULL, recorded_block = NULL WHERE recorded_block > ?1",
     "DELETE FROM tournament_claims WHERE block > ?1",
+    "DELETE FROM joust_teams WHERE block > ?1",
+    "DELETE FROM joust_pairings WHERE block > ?1",
+    "DELETE FROM joust_pairs WHERE block > ?1",
+    "DELETE FROM joust_games WHERE block > ?1",
+    "UPDATE joust_games SET score = NULL, best_before = NULL, total_before = NULL, total = NULL, recorded_block = NULL, \
+     recorded_tx = NULL, recorded_idx = NULL WHERE recorded_block > ?1",
+    "DELETE FROM joust_settlements WHERE block > ?1",
+    "DELETE FROM joust_claims WHERE block > ?1",
     "DELETE FROM chests WHERE block > ?1",
     "UPDATE chests SET claimed_block = NULL, claimed_tx = NULL, claimed_idx = NULL, plan = NULL, claimed_time = NULL \
      WHERE claimed_block > ?1",
