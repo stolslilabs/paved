@@ -39,7 +39,8 @@ setter and the view that reads it back), and the weekly calendars are `deploymen
 generates the assembly test's copy (`src/tests/assembly/wiring.cairo`). See `deployments/README.md`.
 
 The assembly test (`snforge test paved::tests::assembly`) deploys the set from the table, with and without the economy,
-and plays the player's loop on it, every transaction within its call budget.
+and plays the player's loop on it (the days, the cups and the boards of a week, three tests a deployment), every
+transaction within its call budget. The PvP quests both deployments define are `deployments/set/quests.json`.
 
 ## Toolchain
 

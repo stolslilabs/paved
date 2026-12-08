@@ -1,14 +1,16 @@
 //! The player's loop on the whole set (#1200, D1), deployed and wired from the table
-//! (`deploy_set`): found a village, save and activate a layout, attack, open and claim the chest,
-//! claim a milestone, play the Puzzle and claim its day, buy a tile, upgrade the Town Hall, then a
-//! week of every weekly event with the clock moved (register, play, claim): the Tournament, the
-//! Joust, the Expedition, the Masterpiece and the Colossus. Every transaction is an entry point
-//! called as its player, in a transaction of its own.
+//! (`deploy_set`), in three tests a deployment (`play_days`, `play_cups`, `play_boards`): found a
+//! village, save and activate a layout, attack, open and claim the chest, claim a milestone, play
+//! the Puzzle and claim its day, buy a tile, upgrade the Town Hall, then a week of every weekly
+//! event with the clock moved (register, play, claim): the Tournament, the Joust, the Expedition,
+//! the Masterpiece and the Colossus. Every transaction is an entry point called as its player, in a
+//! transaction of its own.
 //!
 //! **The call budget.** After each transaction, the calls it made between the game's contracts are
-//! counted in snforge's call trace (`calls`: contract calls, not the library calls to `Engine`; the
-//! VRF provider and the tokens apart, as the plan counts them) and compared with the plan's budget
-//! (`docs/architecture/contracts-v2.md`, section 5, "Calls"; the as-built figures in section 23).
+//! counted in snforge's call trace (`last_calls`: contract calls, not the library calls to
+//! `Engine`; the VRF provider and the tokens apart, as the plan counts them) and compared with the
+//! plan's budget (`docs/architecture/contracts-v2.md`, section 5, "Calls"; the as-built figures in
+//! section 23).
 //! A call added to a transaction fails this test.
 //!
 //! **Test shortcuts**, each named where it is made: what a test cannot reach in a few steps is
@@ -22,9 +24,11 @@
 use core::num::traits::Zero;
 use core::testing::get_available_gas;
 use paved::attack::packing::pack as pack_attack;
+use paved::colossus::grid::GridTrait;
+use paved::colossus::rules::DISTRICT;
 use paved::components::guild::{IGuildDispatcher, IGuildDispatcherTrait};
 use paved::components::joust::{IJoustDispatcher, IJoustDispatcherTrait};
-use paved::constants::{CENTER, TASK_PVP_ATTACK, TASK_PVP_STARS, TASK_PVP_THREE_STARS, TASK_PVP_WIN};
+use paved::constants::CENTER;
 use paved::estate::inventory::{copies, locate};
 use paved::estate::rules::town_hall_price;
 use paved::matchmaker::leagues::floor_of;
@@ -36,31 +40,24 @@ use paved::systems::account::{
     IAccountShopDispatcher, IAccountShopDispatcherTrait, PursePacking,
 };
 use paved::systems::arena::{IArenaDispatcher, IArenaDispatcherTrait};
-use paved::systems::colossus::{
-    IColossusDispatcher, IColossusDispatcherTrait, IColossusSafeDispatcher,
-    IColossusSafeDispatcherTrait,
-};
+use paved::systems::colossus::{IColossusDispatcher, IColossusDispatcherTrait};
 use paved::systems::masterpiece::{IMasterpieceDispatcher, IMasterpieceDispatcherTrait};
 use paved::systems::matchmaker::{
     IMatchmakerAdminDispatcher, IMatchmakerAdminDispatcherTrait, IMatchmakerDispatcher,
     IMatchmakerDispatcherTrait,
 };
-use paved::systems::missions::{
-    IMissionsDispatcher, IMissionsDispatcherTrait, IMissionsMilestonesDispatcher,
-    IMissionsMilestonesDispatcherTrait,
-};
+use paved::systems::missions::{IMissionsMilestonesDispatcher, IMissionsMilestonesDispatcherTrait};
 use paved::systems::tournament::{ITournamentDispatcher, ITournamentDispatcherTrait};
 use paved::systems::trial::{
     IPuzzleDispatcher, IPuzzleDispatcherTrait, ITrialDispatcher, ITrialDispatcherTrait,
+    ITrialSafeDispatcher, ITrialSafeDispatcherTrait,
 };
 use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
 use paved::systems::voyage::{IVoyageDispatcher, IVoyageDispatcherTrait};
 use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER, next_tx};
 use paved::trial::context::{Context, KIND_JOUST, KIND_PUZZLE, KIND_TOURNAMENT, pack};
+use paved::types::orientation::Orientation;
 use paved::village::packing::{LayoutTile, ORIGIN, encode};
-use quiver_quest::types::schedule::QuestSchedule;
-use quiver_quest::types::task::QuestTask;
-use snforge_std::trace::{CallTrace, CallType, get_call_trace};
 use snforge_std::{
     load, map_entry_address, start_cheat_block_timestamp_global, start_cheat_caller_address,
     stop_cheat_caller_address, store,
@@ -108,20 +105,83 @@ fn is_game(d: @Deployment, address: ContractAddress) -> bool {
     found
 }
 
-/// The contract calls between the game's contracts made under `trace`, at any depth.
-fn calls(d: @Deployment, trace: @CallTrace) -> u32 {
-    let mut n = 0;
-    for call in trace.nested_calls.span() {
-        let contract = match call.entry_point.call_type {
-            CallType::Call => is_game(d, *call.entry_point.contract_address),
-            CallType::Delegate => false,
-        };
-        if contract {
-            n += 1;
-        }
-        n += calls(d, call);
+// The trace is read raw (`get_call_trace`'s serialization, snforge_std 0.64's `CallTrace`): only
+// the lengths are read and every array skipped, so a read costs steps in the trace's calls, not in
+// its felts. Deserializing it (`get_call_trace()`) after each transaction copies every calldata and
+// result of the whole test each time: the test ran out of steps on it.
+
+/// The index after the array whose length is at `at`.
+fn after_array(trace: Span<felt252>, at: u32) -> u32 {
+    let len: u32 = (*trace.at(at)).try_into().unwrap();
+    at + 1 + len
+}
+
+/// The index after the call result at `at` (`Success(Array)`, or `Failure` of `Panic(Array)` or
+/// `Error(ByteArray)`).
+fn after_result(trace: Span<felt252>, at: u32) -> u32 {
+    if *trace.at(at) == 0 {
+        return after_array(trace, at + 1);
     }
-    n
+    if *trace.at(at + 1) == 0 {
+        return after_array(trace, at + 2);
+    }
+    // A ByteArray: its words, the pending word and its length
+    after_array(trace, at + 2) + 2
+}
+
+/// The index after the call at `at`, and the calls between the game's contracts made under it (it
+/// counted when `count_self`).
+fn walk(d: @Deployment, trace: Span<felt252>, at: u32, count_self: bool) -> (u32, u32) {
+    // The entry point: its type, selector, calldata, contract, caller, call type (0: a call)
+    let after_calldata = after_array(trace, at + 2);
+    let contract: ContractAddress = (*trace.at(after_calldata)).try_into().unwrap();
+    let call = *trace.at(after_calldata + 2) == 0;
+    let mut calls: u32 = if count_self && call && is_game(d, contract) {
+        1
+    } else {
+        0
+    };
+    let nested: u32 = (*trace.at(after_calldata + 3)).try_into().unwrap();
+    let mut next = after_calldata + 4;
+    let mut i: u32 = 0;
+    while i != nested {
+        let (after, made) = walk(d, trace, next, true);
+        calls += made;
+        next = after;
+        i += 1;
+    }
+    (after_result(trace, next), calls)
+}
+
+/// The calls between the game's contracts made by the test's last call to a contract.
+fn last_calls(d: @Deployment) -> u32 {
+    let raw = starknet::testing::cheatcode::<'get_call_trace'>(array![].span());
+    assert(*raw.at(0) == 0, 'get_call_trace failed');
+    let trace = raw.slice(1, raw.len() - 1);
+    // The test's own call: skip its entry point, then every call but the last
+    let after_calldata = after_array(trace, 2);
+    let nested: u32 = (*trace.at(after_calldata + 3)).try_into().unwrap();
+    let mut next = after_calldata + 4;
+    let mut i: u32 = 0;
+    while i + 1 < nested {
+        next = skip(trace, next);
+        i += 1;
+    }
+    let (_, made) = walk(d, trace, next, false);
+    made
+}
+
+/// The index after the call at `at`, counting nothing.
+fn skip(trace: Span<felt252>, at: u32) -> u32 {
+    let after_calldata = after_array(trace, at + 2);
+    let nested: u32 = (*trace.at(after_calldata + 3)).try_into().unwrap();
+    let mut next = after_calldata + 4;
+    let mut i: u32 = 0;
+    while i != nested {
+        next = skip(trace, next);
+        i += 1;
+    }
+    after_result(trace, next)
 }
 
 /// Asserts that the last transaction (the test's last call to a contract) made `budget` calls
@@ -129,9 +189,7 @@ fn calls(d: @Deployment, trace: @CallTrace) -> u32 {
 /// the one call, as `tests/gas.cairo` measures it; the as-built table of contracts-v2.md, 23).
 fn budget(d: @Deployment, budget: u32, label: ByteArray, start: u128) {
     let used = start - get_available_gas();
-    let trace = get_call_trace();
-    let last = trace.nested_calls.at(trace.nested_calls.len() - 1);
-    let made = calls(d, last);
+    let made = last_calls(d);
     println!("transaction: {}: {} calls (budget {}), {} gas", label, made, budget, used);
     assert!(made == budget, "call budget: {} made {} calls, its budget is {}", label, made, budget);
 }
@@ -227,23 +285,58 @@ fn from_center(d: i32) -> u32 {
 
 // The loop
 
+// Three tests a deployment, each on a fresh one: the days (found to the Town Hall), the cups and
+// the boards of the week. One test for the whole loop ran at about 11.2 million Cairo steps
+// (`snforge test --tracked-resource cairo-steps --detailed-resources`), over snforge's ceiling of a
+// test: the contracts' steps count in it, not the test's alone.
+
 #[test]
-fn test_assembly_player_loop_within_the_call_budget() {
+fn test_assembly_days_within_the_call_budget() {
     at_time(on_day(WEEK - 1, 0, 100));
-    let d = deploy_set(true);
-    play_loop(@d);
+    play_days(@deploy_set(true));
 }
 
 /// The loop on a deployment without the Challenge, PAVED and the Vault: it needs none of them.
 #[test]
-fn test_assembly_player_loop_without_the_economy() {
+fn test_assembly_days_without_the_economy() {
     at_time(on_day(WEEK - 1, 0, 100));
-    let d = deploy_set(false);
-    assert(d.at(CHALLENGE).is_zero() && d.at(ECONOMY).is_zero(), 'an economy contract');
-    play_loop(@d);
+    play_days(@without_the_economy());
 }
 
-fn play_loop(d: @Deployment) {
+#[test]
+fn test_assembly_cups_within_the_call_budget() {
+    at_time(on_day(WEEK - 1, 0, 100));
+    play_cups(@deploy_set(true));
+}
+
+#[test]
+fn test_assembly_cups_without_the_economy() {
+    at_time(on_day(WEEK - 1, 0, 100));
+    play_cups(@without_the_economy());
+}
+
+#[test]
+fn test_assembly_boards_within_the_call_budget() {
+    at_time(on_day(WEEK - 1, 0, 100));
+    play_boards(@deploy_set(true));
+}
+
+#[test]
+fn test_assembly_boards_without_the_economy() {
+    at_time(on_day(WEEK - 1, 0, 100));
+    play_boards(@without_the_economy());
+}
+
+fn without_the_economy() -> Deployment {
+    let d = deploy_set(false);
+    assert(d.at(CHALLENGE).is_zero() && d.at(ECONOMY).is_zero(), 'an economy contract');
+    d
+}
+
+/// Steps 1 to 8 of the loop: found a village, save and activate a layout, attack, open and claim
+/// the chest, claim the day's milestone, play and claim the Puzzle, buy a tile, upgrade the Town
+/// Hall.
+fn play_days(d: @Deployment) {
     let account = d.at(ACCOUNT);
     let village = d.at(VILLAGE);
     let matchmaker = d.at(MATCHMAKER);
@@ -292,8 +385,6 @@ fn play_loop(d: @Deployment) {
     pool.set_crowns(ALICE(), 1000);
     pool.set_crowns(BOB(), 1000);
     done(matchmaker);
-    // The day's quests the milestone counts (step 7), defined and listed by the owner
-    define_pvp_dailies(d);
     as_(matchmaker, ALICE());
     assert(pool.search() == BOB(), 'Bob not drawn');
     done(matchmaker);
@@ -327,7 +418,7 @@ fn play_loop(d: @Deployment) {
     budget(d, 0, "claim a chest", gas);
     done(account);
 
-    // 7. The day's milestone: the attack completed the four PvP dailies
+    // 7. The day's milestone: the attack completed the deployment's four PvP dailies (quests.json)
     let day: u64 = on_day(WEEK - 1, 3, 0) / DAY_S;
     let before = cobbles(d, ALICE());
     let milestones = IMissionsMilestonesDispatcher { contract_address: missions };
@@ -344,6 +435,8 @@ fn play_loop(d: @Deployment) {
     let game_id = games.start(puzzle);
     budget(d, 0, "start a Puzzle game", gas);
     done(trial);
+    trial_build(d, trial, ALICE(), game_id, "a Puzzle build");
+    trial_discard(d, trial, ALICE(), game_id, "a Puzzle discard");
     let gas = as_(trial, ALICE());
     games.surrender(game_id);
     budget(d, 0, "end a Puzzle game", gas);
@@ -370,9 +463,38 @@ fn play_loop(d: @Deployment) {
     estate.upgrade_town_hall(town_hall_price(1));
     budget(d, 0, "upgrade the Town Hall", gas);
     done(account);
+}
 
-    // 9. The weekly events, from the Monday of WEEK
+/// The players of a week: both founded; Alice at level 3 (test shortcut: the XP of earlier play),
+/// so she may create a guild and claim the boards' tiers; both in the pool (the stand-in operator
+/// of `play_days`, #1330). Then the clock on the Monday of WEEK.
+fn week_players(d: @Deployment) {
+    let account = d.at(ACCOUNT);
+    let matchmaker = d.at(MATCHMAKER);
+    let estate = IAccountEstateDispatcher { contract_address: account };
+    let pool = IMatchmakerDispatcher { contract_address: matchmaker };
+    as_(account, ALICE());
+    estate.found();
+    done(account);
+    as_(account, BOB());
+    estate.found();
+    done(account);
+    give_xp(d, ALICE(), 300);
+    start_cheat_caller_address(matchmaker, OWNER());
+    IMatchmakerAdminDispatcher { contract_address: matchmaker }.set_operator(OWNER(), true);
+    pool.join(ALICE());
+    pool.join(BOB());
+    done(matchmaker);
     at_time(on_day(WEEK, 0, 100));
+}
+
+/// Step 9 of the loop, the cups: the Tournament and the Joust, registered, played and claimed.
+fn play_cups(d: @Deployment) {
+    week_players(d);
+    let matchmaker = d.at(MATCHMAKER);
+    let pool = IMatchmakerDispatcher { contract_address: matchmaker };
+    let trial = d.at(TRIAL);
+    let games = ITrialDispatcher { contract_address: trial };
     let tournament = d.at(TOURNAMENT);
     let guild = d.at(GUILD);
     let cup = ITournamentDispatcher { contract_address: tournament };
@@ -403,6 +525,73 @@ fn play_loop(d: @Deployment) {
     joust.register(guild_id);
     budget(d, 0, "register to the Joust", gas);
     done(guild);
+    // Tuesday: the Tournament's draw
+    at_time(on_day(WEEK, 1, 10));
+    let gas = begin();
+    cup.draw(WEEK);
+    budget(d, 0, "draw the Tournament", gas);
+    // Friday: the Joust's pairing; Saturday: Alice's game of the day, entered and recorded
+    at_time(on_day(WEEK, 4, 10));
+    let gas = begin();
+    joust.pair(WEEK);
+    budget(d, 0, "pair the Joust", gas);
+    at_time(on_day(WEEK, 5, 10));
+    let jousting = pack(Context { kind: KIND_JOUST, period: WEEK, sub: 5 });
+    let gas = as_(trial, ALICE());
+    let game_id = games.start(jousting);
+    budget(d, 1, "start a Joust game", gas);
+    done(trial);
+    trial_build(d, trial, ALICE(), game_id, "a Joust build");
+    trial_discard(d, trial, ALICE(), game_id, "a Joust discard");
+    let gas = as_(trial, ALICE());
+    games.surrender(game_id);
+    budget(d, 1, "end a Joust game", gas);
+    done(trial);
+    // Sunday: the Tournament's final, each player's game entered and recorded
+    let final = pack(Context { kind: KIND_TOURNAMENT, period: WEEK, sub: 6 });
+    at_time(on_day(WEEK, 6, 100));
+    let gas = as_(trial, ALICE());
+    let game_id = games.start(final);
+    budget(d, 1, "start a Tournament game", gas);
+    done(trial);
+    trial_build(d, trial, ALICE(), game_id, "a Tournament build");
+    trial_discard(d, trial, ALICE(), game_id, "a Tournament discard");
+    let gas = as_(trial, ALICE());
+    games.surrender(game_id);
+    budget(d, 1, "end a Tournament game", gas);
+    done(trial);
+    at_time(on_day(WEEK, 6, 200));
+    as_(trial, BOB());
+    let game_id = games.start(final);
+    done(trial);
+    as_(trial, BOB());
+    games.surrender(game_id);
+    done(trial);
+
+    // The next Monday: the claims
+    at_time(on_day(WEEK + 1, 0, 100));
+    let before = cobbles(d, ALICE());
+    let gas = as_(tournament, ALICE());
+    let won = cup.claim(WEEK);
+    budget(d, 1, "claim the Tournament", gas);
+    done(tournament);
+    assert(won == 300, 'no Tournament Cobbles');
+    let gas = begin();
+    joust.settle(WEEK, guild_id);
+    budget(d, 0, "settle the Joust", gas);
+    let gas = as_(guild, ALICE());
+    let jousted = joust.claim(WEEK);
+    budget(d, 1, "claim the Joust", gas);
+    done(guild);
+    assert(jousted > 0, 'no Joust Cobbles');
+    let total: u64 = (won + jousted).into();
+    assert(cobbles(d, ALICE()) == before + total, 'claims not credited');
+}
+
+/// Step 9 of the loop, the boards: the Expedition, the Masterpiece and the Colossus, opened,
+/// played and claimed.
+fn play_boards(d: @Deployment) {
+    week_players(d);
     // The Expedition: Monday's open and a move (test shortcut: a bag of straight roads)
     let voyage = d.at(VOYAGE);
     let expedition = IVoyageDispatcher { contract_address: voyage };
@@ -444,64 +633,12 @@ fn play_loop(d: @Deployment) {
     raise_all(colossus);
     place_on_colossus(d, colossus);
 
-    // Tuesday: the Tournament's draw
-    at_time(on_day(WEEK, 1, 10));
-    let gas = begin();
-    cup.draw(WEEK);
-    budget(d, 0, "draw the Tournament", gas);
-    // Friday: the Joust's pairing; Saturday: Alice's game of the day, entered and recorded
-    at_time(on_day(WEEK, 4, 10));
-    let gas = begin();
-    joust.pair(WEEK);
-    budget(d, 0, "pair the Joust", gas);
-    at_time(on_day(WEEK, 5, 10));
-    let jousting = pack(Context { kind: KIND_JOUST, period: WEEK, sub: 5 });
-    let gas = as_(trial, ALICE());
-    let game_id = games.start(jousting);
-    budget(d, 1, "start a Joust game", gas);
-    done(trial);
-    let gas = as_(trial, ALICE());
-    games.surrender(game_id);
-    budget(d, 1, "end a Joust game", gas);
-    done(trial);
-    // Sunday: the Tournament's final, each player's game entered and recorded
-    let final = pack(Context { kind: KIND_TOURNAMENT, period: WEEK, sub: 6 });
-    at_time(on_day(WEEK, 6, 100));
-    let gas = as_(trial, ALICE());
-    let game_id = games.start(final);
-    budget(d, 1, "start a Tournament game", gas);
-    done(trial);
-    let gas = as_(trial, ALICE());
-    games.surrender(game_id);
-    budget(d, 1, "end a Tournament game", gas);
-    done(trial);
-    at_time(on_day(WEEK, 6, 200));
-    as_(trial, BOB());
-    let game_id = games.start(final);
-    done(trial);
-    as_(trial, BOB());
-    games.surrender(game_id);
-    done(trial);
-
-    // The next Monday: every claim. Test shortcuts: the Expedition's total of a tier, the
+    // The next Monday: the claims. Test shortcuts: the Expedition's total of a tier, the
     // Masterpiece's board counted
     at_time(on_day(WEEK + 1, 0, 100));
     write_expedition_total(voyage, ALICE(), 8_000);
     write_masterpiece_counted(masterpiece, ALICE(), 5_000);
     let before = cobbles(d, ALICE());
-    let gas = as_(tournament, ALICE());
-    let won = cup.claim(WEEK);
-    budget(d, 1, "claim the Tournament", gas);
-    done(tournament);
-    assert(won == 300, 'no Tournament Cobbles');
-    let gas = begin();
-    joust.settle(WEEK, guild_id);
-    budget(d, 0, "settle the Joust", gas);
-    let gas = as_(guild, ALICE());
-    let jousted = joust.claim(WEEK);
-    budget(d, 1, "claim the Joust", gas);
-    done(guild);
-    assert(jousted > 0, 'no Joust Cobbles');
     let gas = as_(voyage, ALICE());
     let voyaged = expedition.claim(WEEK);
     budget(d, 1, "claim the Expedition", gas);
@@ -517,29 +654,48 @@ fn play_loop(d: @Deployment) {
     budget(d, 1, "claim the Colossus", gas);
     done(colossus);
     assert(raised > 0, 'no Colossus Cobbles');
-    let total: u64 = (won + jousted + voyaged + built + raised).into();
+    let total: u64 = (voyaged + built + raised).into();
     assert(cobbles(d, ALICE()) == before + total, 'claims not credited');
 }
 
-/// The four PvP dailies (one attack, one star, one win, one three-star attack), defined and listed
-/// by the owner: the deployment's definitions are the deploy script's (#1200 keeps them there).
-fn define_pvp_dailies(d: @Deployment) {
-    let missions = d.at(MISSIONS);
-    let admin = IMissionsDispatcher { contract_address: missions };
-    let milestones = IMissionsMilestonesDispatcher { contract_address: missions };
-    start_cheat_caller_address(missions, OWNER());
-    let tasks = array![TASK_PVP_ATTACK, TASK_PVP_STARS, TASK_PVP_WIN, TASK_PVP_THREE_STARS];
-    let mut id: u32 = 22;
-    for task in tasks {
-        let schedule = QuestSchedule { start: 0, end: 0, duration: 86400, interval: 86400 };
-        admin
-            .define_quest(
-                id, schedule, array![QuestTask { task_id: task, total: 1 }].span(), array![].span(),
-            );
-        milestones.list_quest(id);
-        id += 1;
+/// `who` discards the tile in hand of a Trial game: a move that does not end it, no call.
+fn trial_discard(
+    d: @Deployment, trial: ContractAddress, who: ContractAddress, game_id: u32, label: ByteArray,
+) {
+    let gas = as_(trial, who);
+    ITrialDispatcher { contract_address: trial }.discard(game_id);
+    budget(d, 0, label, gas);
+    done(trial);
+}
+
+/// `who` builds the tile in hand of a Trial game beside the start tile: the first of the four
+/// cells around it and the four orientations that the game accepts (at most 16 tries, each a
+/// transaction of its own). A move that does not end the game, no call.
+#[feature("safe_dispatcher")]
+fn trial_build(
+    d: @Deployment, trial: ContractAddress, who: ContractAddress, game_id: u32, label: ByteArray,
+) {
+    let safe = ITrialSafeDispatcher { contract_address: trial };
+    let cells = array![
+        (CENTER, CENTER + 1), (CENTER + 1, CENTER), (CENTER, CENTER - 1), (CENTER - 1, CENTER),
+    ];
+    let orientations = array![
+        Orientation::North, Orientation::East, Orientation::South, Orientation::West,
+    ];
+    let mut built = false;
+    for (x, y) in cells {
+        for orientation in orientations.span() {
+            if !built {
+                let gas = as_(trial, who);
+                if safe.build(game_id, *orientation, x, y).is_ok() {
+                    built = true;
+                    budget(d, 0, label.clone(), gas);
+                }
+                done(trial);
+            }
+        }
     }
-    done(missions);
+    assert(built, 'no Trial tile built');
 }
 
 /// The lowest card of a hand's bitmap.
@@ -561,35 +717,45 @@ fn raise_all(colossus: ContractAddress) {
     store(colossus, slot, array![paved::colossus::packing::SitePacking::pack(raised)].span());
 }
 
-/// Alice lays one tile of her day's hand on the raised board 1: the first placement the contract
-/// accepts, searched over her three cards, the four orientations and the board's cells.
-#[feature("safe_dispatcher")]
+/// Alice lays one tile of her day's hand on the raised board 1: the first placement the board's
+/// rules accept (`GridTrait::refusal`, the contract's own check), searched here over her three
+/// cards, the four orientations and the board's cells, then sent once. A search through the
+/// contract would leave each refused try in the call trace, which `budget` reads after every
+/// transaction.
 fn place_on_colossus(d: @Deployment, colossus: ContractAddress) {
-    let safe = IColossusSafeDispatcher { contract_address: colossus };
-    let mut placed = false;
-    let mut y: u32 = 0;
-    while y != 9 && !placed {
-        let mut x: u32 = 0;
-        while x != 9 && !placed {
-            let mut card: u8 = 0;
-            while card != 3 && !placed {
-                let mut o: u8 = 1;
-                while o != 5 && !placed {
-                    let gas = as_(colossus, ALICE());
-                    if safe.place(1, card, o, x, y).is_ok() {
-                        placed = true;
-                        budget(d, 0, "a Colossus tile", gas);
-                    }
-                    done(colossus);
-                    o += 1;
-                }
-                card += 1;
-            }
-            x += 1;
+    let site = IColossusDispatcher { contract_address: colossus };
+    let size: u32 = DISTRICT.into();
+    let mut grid = GridTrait::new(size);
+    let cells = site.cells(WEEK, 1);
+    let mut at: u32 = 0;
+    for code in cells.span() {
+        if *code != 0 {
+            grid.set(at, *code);
         }
-        y += 1;
+        at += 1;
     }
-    assert(placed, 'no Colossus tile placed');
+    let hand = site.hand(ALICE(), WEEK, 0);
+    let mut found: Option<(u8, u8, u32)> = Option::None;
+    let mut cell: u32 = 0;
+    while cell != size * size && found.is_none() {
+        let mut card: u32 = 0;
+        while card != hand.len() && found.is_none() {
+            let mut o: u8 = 1;
+            while o != 5 && found.is_none() {
+                if grid.refusal(*hand.at(card), o, cell) == 0 {
+                    found = Option::Some((card.try_into().unwrap(), o, cell));
+                }
+                o += 1;
+            }
+            card += 1;
+        }
+        cell += 1;
+    }
+    let (card, o, cell) = found.expect('no Colossus tile to lay');
+    let gas = as_(colossus, ALICE());
+    site.place(1, card, o, cell % size, cell / size);
+    budget(d, 0, "a Colossus tile", gas);
+    done(colossus);
 }
 
 /// Test shortcut (`tests::voyage::write_board`): `who`'s Expedition total of the week.

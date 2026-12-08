@@ -789,13 +789,23 @@ Faucet or `MockRouter`).
 - **The schedules are data**: `contracts/deployments/set/schedules.json`, the weekly calendar of each kind and its holders
   (Joust: `Guild`; Tournament: `Tournament`; Expedition: `Voyage`; Masterpiece: `Masterpiece`; Colossus: `Colossus`),
   set from the next week of the default calendar (open point 2 of #1178, the client's test calendar).
-- **The loop** (`paved::tests::assembly::player_loop`, both deployments): found a village, save and activate a layout,
-  attack (three stars), open and claim the chest, claim the day's milestone, play the Puzzle and claim its day, buy a
-  tile, upgrade the Town Hall; then, with the clock moved over a week, register to the Tournament, create a guild and
-  register it to the Joust, open and play the Expedition, the Masterpiece and the Colossus, the Tournament's draw, the
-  Joust's pairing, the Joust's and the Tournament's games, and each claim. What a test cannot reach in a few steps
-  (an attack's deck, the XP of earlier play, an event's bag, a week's totals) is written in storage, as each feature's
-  own tests do, and named where it is.
+- **The PvP quests are data**: `contracts/deployments/set/quests.json`, the Weekly Raider and Weekly Stars of game-core
+  (ids 20 and 21) and four PvP dailies (ids 22 to 25: an attack, three stars, a win, a three-star attack), defined and
+  listed by the script's definitions step in both deployments, and by the assembly test from its generated copy.
+  Without the economy the script defines none of the Challenge's quests (tasks 1 to 4, reported by the Challenge alone:
+  never completed, a listed one would keep the week's credit out of reach), so the PvP quests are the ones its
+  milestones and its credit count; the totals are first guesses to be calibrated.
+- **The loop** (`paved::tests::assembly::player_loop`, three tests a deployment, each on a fresh one, both
+  deployments): the days, found a village, save and activate a layout, attack (three stars), open and claim the
+  chest, claim the day's milestone (the PvP dailies the attack completed), play the Puzzle (a build and a discard)
+  and claim its day, buy a tile, upgrade the Town Hall; the cups, with the clock moved over a week, register to the
+  Tournament, create a guild and register it to the Joust, the Tournament's draw, the Joust's pairing, the Joust's and
+  the Tournament's games (a build and a discard each), and their claims; the boards, open and play the Expedition, the
+  Masterpiece and the Colossus, and their claims. What a test cannot reach in a few steps (an attack's deck, the XP of
+  earlier play, an event's bag, the Colossus's raised boards, a week's totals) is written in storage, as each
+  feature's own tests do, and named where it is. One test for the whole loop ran at 11,180,912 Cairo steps, over
+  snforge's ceiling of a test (the contracts' steps count in it): the CI's `test` job failed on it. The six tests run
+  at 2.9 to 4.4 million steps each.
 - **The call budget is a test**: after each transaction the loop counts, in snforge's call trace, the contract calls
   between the game's contracts at any depth (the library calls to `Engine`, the VRF provider and the tokens apart), and
   fails on any other count than its budget. A call added to a transaction fails the CI's `test` job.
@@ -852,11 +862,13 @@ drew other hands or decks. "-" in the plan's column: a transaction the plan's ta
 | activate a layout | 0 | 1 | 286,170 |
 | start an attack | 2 | 2 | 24,059,010 / 24,177,800 |
 | an attack move | 0 | 0 | 7,659,645 |
-| end of an attack | 3 | 3 | 15,230,852 |
+| end of an attack | 3 | 3 | 15,792,148 |
 | open a chest | 0 | 0 | 2,281,419 / 2,600,195 |
 | claim a chest | 0 | 0 | 775,116 |
 | claim a milestone | 1 | 1 | 970,935 |
 | start a Puzzle game | 0 | 0 | 7,910,310 / 8,405,386 |
+| a Puzzle build | 0 | 0 | 5,392,515 / 5,747,089 |
+| a Puzzle discard | 0 | 0 | 2,516,125 / 2,616,266 |
 | end a Puzzle game | 0 | 1 (0 if it reports nothing) | 2,046,655 |
 | claim the Puzzle | 1 | 1 | 976,720 |
 | buy a tile | 0 | 0 | 1,190,400 |
@@ -870,12 +882,16 @@ drew other hands or decks. "-" in the plan's column: a transaction the plan's ta
 | a Masterpiece move | 0 | 0 | 5,386,175 / 5,441,585 |
 | open the Colossus | 0 | 0 | 1,629,079 |
 | raise a Colossus board | 0 | 0 | 49,358,700 / 50,629,215 |
-| a Colossus tile | 0 | 0 | 20,823,615 / 21,084,014 |
+| a Colossus tile | 0 | 0 | 20,823,525 / 21,083,924 |
 | draw the Tournament | 0 | - | 3,040,864 |
 | pair the Joust | 0 | - | 3,144,004 |
-| start a Joust game | 1 | 1 | 8,599,387 / 8,957,925 |
+| start a Joust game | 1 | 1 | 8,816,741 / 8,956,942 |
+| a Joust build | 0 | 0 | 6,498,971 / 6,850,132 |
+| a Joust discard | 0 | 0 | 2,516,125 |
 | end a Joust game | 1 | 2 | 3,106,145 |
-| start a Tournament game | 1 | 1 | 9,865,370 / 9,934,743 |
+| start a Tournament game | 1 | 1 | 10,123,767 / 10,276,793 |
+| a Tournament build | 0 | 0 | 5,392,515 / 5,492,656 |
+| a Tournament discard | 0 | 0 | 2,516,125 / 2,774,522 |
 | end a Tournament game | 1 | 2 | 2,262,925 |
 | claim the Tournament | 1 | 1 | 1,499,273 |
 | settle the Joust | 0 | - | 879,920 |
@@ -906,4 +922,7 @@ Three transactions make fewer calls than the plan's table: activating a layout r
 - **Section 23** (2026-12-07, base `8785256c1`, the same toolchain and wrapper): the sizes from `scripts/class-sizes.sh`
   (peak RSS 7,063,516 kB); the calls and the gas from `snforge test paved::tests::assembly` (test profile), each
   transaction's line printed by the loop; the whole set deployed on starknet-devnet 0.10.0 by `scripts/deploy.sh devnet
-  --unmerged`, and again with `--no-economy` on a fresh node, each through its smoke.
+  --unmerged`, and again with `--no-economy` on a fresh node, each through its smoke. Revised on 2026-12-08 (the six
+  tests): the gas from `snforge test paved::tests::assembly --max-n-steps 5000000` (all six pass under half of the
+  ceiling), the steps from the same tests run with `--tracked-resource cairo-steps --detailed-resources` (largest
+  4,356,024, the days with the economy; the whole loop before the split, 11,180,912).
