@@ -147,6 +147,20 @@
     "interface_name": "paved::systems::village::IVillageAdmin"
   },
   {
+    "type": "enum",
+    "name": "core::bool",
+    "variants": [
+      {
+        "name": "False",
+        "type": "()"
+      },
+      {
+        "name": "True",
+        "type": "()"
+      }
+    ]
+  },
+  {
     "type": "interface",
     "name": "paved::systems::village::IVillageAdmin",
     "items": [
@@ -169,6 +183,45 @@
         "outputs": [
           {
             "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_matchmaker",
+        "inputs": [
+          {
+            "name": "matchmaker",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "matchmaker",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "joined",
+        "inputs": [
+          {
+            "name": "player_id",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::bool"
           }
         ],
         "state_mutability": "view"
@@ -634,20 +687,6 @@
     ]
   },
   {
-    "type": "enum",
-    "name": "core::bool",
-    "variants": [
-      {
-        "name": "False",
-        "type": "()"
-      },
-      {
-        "name": "True",
-        "type": "()"
-      }
-    ]
-  },
-  {
     "type": "event",
     "name": "paved::components::layout::LayoutComponent::LayoutSaved",
     "kind": "struct",
@@ -754,6 +793,18 @@
   },
   {
     "type": "event",
+    "name": "paved::systems::village::Village::MatchmakerSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "matchmaker",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "paved::systems::village::Village::Event",
     "kind": "enum",
     "variants": [
@@ -781,6 +832,11 @@
         "name": "EngineHostEvent",
         "type": "paved::components::engine_host::EngineHostComponent::Event",
         "kind": "flat"
+      },
+      {
+        "name": "MatchmakerSet",
+        "type": "paved::systems::village::Village::MatchmakerSet",
+        "kind": "nested"
       }
     ]
   }

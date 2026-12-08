@@ -107,7 +107,10 @@ use paved::systems::trial::{
     IPuzzleDispatcherTrait, ITrialDispatcherTrait, ITrialWiringDispatcherTrait,
 };
 use paved::systems::vault::{IVaultDispatcher, IVaultDispatcherTrait};
-use paved::systems::village::{IVillageDispatcher, IVillageDispatcherTrait};
+use paved::systems::village::{
+    IVillageAdminDispatcher, IVillageAdminDispatcherTrait, IVillageDispatcher,
+    IVillageDispatcherTrait,
+};
 use paved::types::mode::Mode;
 use paved::types::orientation::Orientation;
 use paved::types::plan::Plan;
@@ -119,7 +122,7 @@ use quiver_quest::types::task::QuestTask;
 use snforge_std::fs::{FileParser, FileTrait};
 use snforge_std::{
     CheatSpan, ContractClassTrait, DeclareResultTrait, cheat_caller_address, declare,
-    interact_with_state, map_entry_address, start_cheat_block_timestamp_global,
+    interact_with_state, map_entry_address, mock_call, start_cheat_block_timestamp_global,
     start_cheat_caller_address, start_cheat_transaction_hash_global, stop_cheat_caller_address,
     store as store_felts, test_address,
 };
@@ -293,12 +296,16 @@ pub const CEILING_SHOP_OFFERS_VIEW: u128 = 339132;
 pub const CEILING_SHOP_OFFERS_DRAW: u128 = 256539;
 // z63 to z67: the village's layouts (#1189, B5, `docs/architecture/village-v2.md`, section 10,
 // 2026-12-03, test profile, snforge 0.64.0), measured + 5 %: save_layout of 8 tiles at 9 slots
-// 52,456,284, 16 at 17 slots 89,668,415, 26 at 27 slots 147,825,940; activate_layout 285,970;
-// the active_layout view of 26 tiles 478,949.
+// 52,456,284, 16 at 17 slots 89,668,415, 26 at 27 slots 147,825,940; activate_layout 285,970
+// (348,240 since #1330, 2026-12-08: a later activation, its `joined` flag read); the active_layout
+// view of 26 tiles 478,949.
 pub const CEILING_SAVE_LAYOUT_9: u128 = 55079099;
 pub const CEILING_SAVE_LAYOUT_17: u128 = 94151836;
 pub const CEILING_SAVE_LAYOUT_27: u128 = 155217237;
-pub const CEILING_ACTIVATE_LAYOUT: u128 = 300269;
+pub const CEILING_ACTIVATE_LAYOUT: u128 = 365652;
+// z89: the first activate_layout, which joins the village to Matchmaker's pool (#1330), 1,353,642
+// measured + 5 % (2026-12-08, test profile, snforge 0.64.0).
+pub const CEILING_FIRST_ACTIVATE_LAYOUT: u128 = 1421325;
 pub const CEILING_ACTIVE_LAYOUT_VIEW: u128 = 502897;
 // z68 to z71: the attack v2 (#1190, B6, `docs/architecture/pvp-attacks.md`, test profile, snforge
 // 0.64.0), measured + 5 %: the start on a layout of 26 tiles (a Town Hall at level 10, a deck of
@@ -2632,16 +2639,47 @@ fn test_gas_z65_save_layout_27() {
     report("z65_save_layout_27", save_gas(10, 26), CEILING_SAVE_LAYOUT_27);
 }
 
-/// z66. `activate_layout` of a saved slot: its head read, the active slot written, no call.
+/// z66. A later `activate_layout` of a saved slot: its head read, the active slot written, the
+/// village already joined (#1330: its first activation joined it, `Matchmaker.join` mocked), no
+/// call.
 #[test]
 fn test_gas_z66_activate_layout() {
     let (layout, page) = largest_layout();
     let village = layout_village(10, page);
+    let pool: ContractAddress = 'NO MATCHMAKER'.try_into().unwrap();
+    start_cheat_caller_address(village.contract_address, OWNER());
+    IVillageAdminDispatcher { contract_address: village.contract_address }.set_matchmaker(pool);
+    start_cheat_caller_address(village.contract_address, PLAYER());
+    mock_call(pool, selector!("join"), (), 1);
     village.save_layout(0, encode_layout(layout.span()).span());
+    village.activate_layout(0);
     let before = get_available_gas();
     village.activate_layout(0);
     let after = get_available_gas();
     report("z66_activate_layout", before - after, CEILING_ACTIVATE_LAYOUT);
+}
+
+/// z89. The first `activate_layout` (#1330): z66's work, the `joined` flag written, and the one
+/// call, `Matchmaker.join` (`Village` its operator; the pool already holds two NPCs).
+#[test]
+fn test_gas_z89_first_activate_layout() {
+    let matchmaker = matchmaker();
+    let (layout, page) = largest_layout();
+    let village = layout_village(10, page);
+    start_cheat_caller_address(matchmaker.contract_address, OWNER());
+    IMatchmakerAdminDispatcher { contract_address: matchmaker.contract_address }
+        .set_operator(village.contract_address, true);
+    stop_cheat_caller_address(matchmaker.contract_address);
+    start_cheat_caller_address(village.contract_address, OWNER());
+    IVillageAdminDispatcher { contract_address: village.contract_address }
+        .set_matchmaker(matchmaker.contract_address);
+    start_cheat_caller_address(village.contract_address, PLAYER());
+    village.save_layout(0, encode_layout(layout.span()).span());
+    let before = get_available_gas();
+    village.activate_layout(0);
+    let after = get_available_gas();
+    assert(matchmaker.village(PLAYER()).status == 1, 'Gas: joined');
+    report("z89_first_activate_layout", before - after, CEILING_FIRST_ACTIVATE_LAYOUT);
 }
 
 /// z67. `active_layout` of 26 tiles, the attack's one read: the active slot, the head, three felts.
