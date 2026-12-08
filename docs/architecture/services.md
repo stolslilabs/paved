@@ -268,6 +268,23 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   message. A World deletion is numbered as the World's event in the file, which no broadcast carries: a socket sends the
   events it skipped before the next one it is broadcast, and one left behind the file's head for a whole tick (2 seconds;
   the head read at most once a second for every socket together) reads them from the file; a resume replays them.
+- **Retention and deletion on request** (S6, #1236 part 2, `social.md` 5.2). The service runs the retention job at its
+  start and then once a day (`paved-services admin retention` runs it by hand), in transactions of at most 500 rows:
+  the World's messages past 7 days, a guild's past 90 days, a private conversation's past a year go, except a message
+  under a report, kept until the report is handled and 90 days more; a handled report's revealed texts go 90 days after
+  its handling (the report stays); expired join requests, invitations, sessions, challenges and sanctions go. The
+  guilds' and private reads still filter by time, so nothing past its retention is served meanwhile; a write no longer
+  deletes the old envelopes itself. `paved-services admin --moderator <name> delete-account --request <file>
+  --deployment <file>` deletes a player's data on their `DeletionRequest` (wire type): a `DataDeletion` (SNIP-12, `'Paved
+  Social'`: the account and the time it signed) and its signature, checked as a login is (the account's contract, through
+  `PAVED_RPC_URL`; an account not deployed yet sends its key), run within 30 days of its signing. One transaction removes
+  their World messages' texts, originals and signatures (served "Message deleted", their author no longer named, a
+  deletion's event each), their guild messages' envelopes likewise, their guild announcements and descriptions, their
+  private conversations whole (an id names both players), their follows, blocks and mutes both ways, the reports they
+  made and the texts of theirs a report revealed, their requests and invitations, keys, read marks, sessions, counters
+  and the player's rows; it is logged as `delete-account`. Its answer lists what was removed, what is kept (the
+  moderation log; a ban or mute in force, until its end; the guilds' epoch records that wrap a key for them) and what
+  cannot be removed (the chain's events, and the backups until they age out).
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in

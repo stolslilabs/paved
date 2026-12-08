@@ -130,41 +130,8 @@ impl Social {
                 "no such challenge, or it was used",
             ));
         }
-        let key = self.signer_key(account, hash, signature, public_key).await?;
+        let key = signer_key(&*self.inner.login.accounts, account, hash, signature, public_key).await?;
         self.start_session(account, key).await
-    }
-
-    /// The key of `account` once `signature` over `hash` is its own. A deployed account's key is read first and must
-    /// make the signature itself, besides the contract's `is_valid_signature`: the key a session keeps is the one that
-    /// signed, whatever rotation falls between the two calls (each on the latest block). An account that tells no key
-    /// (0, another class than OpenZeppelin's) is judged by its contract alone.
-    async fn signer_key(
-        &self,
-        account: Felt,
-        hash: Felt,
-        signature: Signature,
-        public_key: Option<Felt>,
-    ) -> Result<Felt, Refusal> {
-        let accounts = &self.inner.login.accounts;
-        let bad = || Refusal::new(ErrorCode::BadSignature, "the signature is not the account's");
-        let Some(key) = accounts.public_key(account).await.map_err(unavailable)? else {
-            // Not deployed: the key sent must make both the signature and the account's counterfactual address.
-            return match public_key {
-                Some(key) if account_address(key) == account && verify(key, hash, &signature) => Ok(key),
-                _ => Err(bad()),
-            };
-        };
-        if key != Felt::ZERO && !verify(key, hash, &signature) {
-            return Err(bad());
-        }
-        match accounts
-            .is_valid_signature(account, hash, signature)
-            .await
-            .map_err(unavailable)?
-        {
-            Some(true) => Ok(key),
-            _ => Err(bad()),
-        }
     }
 
     /// Whether `account`'s key is still `key` on the chain: `Some(false)` after a rotation, `None` when the node does
@@ -179,6 +146,38 @@ impl Social {
                 None
             }
         }
+    }
+}
+
+/// The key of `account` once `signature` over `hash` is its own. A deployed account's key is read first and must make the
+/// signature itself, besides the contract's `is_valid_signature`: the key a session keeps is the one that signed, whatever
+/// rotation falls between the two calls (each on the latest block). An account that tells no key (0, another class than
+/// OpenZeppelin's) is judged by its contract alone. A login's check, and a deletion request's (`deletion`).
+pub(crate) async fn signer_key(
+    accounts: &dyn Accounts,
+    account: Felt,
+    hash: Felt,
+    signature: Signature,
+    public_key: Option<Felt>,
+) -> Result<Felt, Refusal> {
+    let bad = || Refusal::new(ErrorCode::BadSignature, "the signature is not the account's");
+    let Some(key) = accounts.public_key(account).await.map_err(unavailable)? else {
+        // Not deployed: the key sent must make both the signature and the account's counterfactual address.
+        return match public_key {
+            Some(key) if account_address(key) == account && verify(key, hash, &signature) => Ok(key),
+            _ => Err(bad()),
+        };
+    };
+    if key != Felt::ZERO && !verify(key, hash, &signature) {
+        return Err(bad());
+    }
+    match accounts
+        .is_valid_signature(account, hash, signature)
+        .await
+        .map_err(unavailable)?
+    {
+        Some(true) => Ok(key),
+        _ => Err(bad()),
     }
 }
 

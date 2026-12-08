@@ -11,65 +11,17 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-use common::{START, Server, TempFile, Writer, chain_id, now, publish, refused};
-use paved_protocol::e2e::{self, Header, KeyPair, Scope};
-use paved_protocol::franking::sealed_hash;
-use paved_protocol::wire::chat::{ChatBody, ConversationPage, SealedEnvelope, SealedPost};
+use common::{START, Server, TempFile, Writer, conversation, now, publish, refused, seal};
+use paved_protocol::Felt;
+use paved_protocol::e2e::KeyPair;
+use paved_protocol::wire::chat::{ChatBody, ConversationPage, SealedPost};
 use paved_protocol::wire::social::{ErrorCode, SocialError, WordList};
-use paved_protocol::{Felt, Message, TypedMessage, U256};
 use paved_social::moderation::{self, BAN, MUTE, Moderator};
 use paved_social::store::Store;
 use serde_json::{Value, json};
 
 /// Every test seal's franking key: the tests' randomness fills every byte with 9.
 const FRANKING_KEY: &str = "0909090909090909090909090909090909090909090909090909090909090909";
-
-fn conversation(a: &Writer, b: &Writer) -> String {
-    let [x, y] = [e2e::player_key(a.account), e2e::player_key(b.account)];
-    if x < y {
-        format!("dm:{x}:{y}")
-    } else {
-        format!("dm:{y}:{x}")
-    }
-}
-
-/// `text` sealed by `from` to `to` at `at`, the counter risen.
-fn seal(from: &mut Writer, to: &Writer, (mine, theirs): (&KeyPair, &KeyPair), text: &str, at: u64) -> SealedEnvelope {
-    from.counter += 1;
-    let id = conversation(from, to);
-    let versions = e2e::private_versions(&id, from.account, 1, 1).unwrap();
-    let header = Header {
-        conversation: id.clone(),
-        sender: from.account,
-        scope: Scope::Private { versions },
-        at,
-        counter: from.counter as u64,
-        reply_to: None,
-    };
-    let key = e2e::conversation_key(&id, from.account, mine, &theirs.public()).unwrap();
-    let sealed = e2e::seal(&key, &header, text, &mut |out: &mut [u8]| out.fill(9)).unwrap();
-    let message = Message {
-        conversation: id,
-        sender: from.account,
-        epoch: 0,
-        sender_version: 1,
-        reader_version: 1,
-        at,
-        counter: from.counter,
-        sealed: sealed_hash(&sealed.nonce, &sealed.ciphertext),
-        commitment: U256::from_be_bytes(&sealed.commitment),
-    };
-    let signature = from.sign(message.message_hash(chain_id(), from.account));
-    SealedEnvelope {
-        message,
-        reply_to: None,
-        nonce: STANDARD.encode(sealed.nonce),
-        ciphertext: STANDARD.encode(&sealed.ciphertext),
-        signature,
-    }
-}
 
 fn report(server: &Server, by: &Writer, conversation: &str, message: &str, revealed: Value) -> (u16, String) {
     let body = json!({ "conversation": conversation, "message": message, "reason": "scam", "revealed": revealed });

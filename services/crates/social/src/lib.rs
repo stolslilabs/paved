@@ -8,10 +8,11 @@
 //! directory (S4, #1234 part 1), the private conversations' messages (part 2), their requests and page (part 3),
 //! the guilds' epochs and conversations (part 4); the guilds' join requests and invitations (S5, #1235 part 1), their
 //! descriptions, announcements and the joined read of their page (part 2); the reports' queue and the moderators'
-//! actions (S6, #1236 part 1).
+//! actions (S6, #1236 part 1); the retention job and the deletion of a player's data on request (part 2).
 
 pub mod accounts;
 pub mod auth;
+pub mod deletion;
 pub mod events;
 pub mod follows;
 pub mod guild_chat;
@@ -27,6 +28,7 @@ pub mod private;
 pub mod profiles;
 pub mod reads;
 pub mod refusal;
+pub mod retention;
 pub mod rules;
 pub mod search;
 pub mod socket;

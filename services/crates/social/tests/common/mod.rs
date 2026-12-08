@@ -11,12 +11,15 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use paved_protocol::e2e::KeyPair;
-use paved_protocol::wire::chat::{ChatRow, KeyBinding, WorldPost};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use paved_protocol::e2e::{self, Header, KeyPair, Scope};
+use paved_protocol::franking::sealed_hash;
+use paved_protocol::wire::chat::{ChatRow, KeyBinding, SealedEnvelope, WorldPost};
 use paved_protocol::wire::indexer::{self, ApiHead, Envelope, GuildMemberRow, GuildRow, OkStatus};
 use paved_protocol::wire::social::{ErrorCode, SocialError};
 use paved_protocol::{
-    Felt, MessagingKey, Signature, TypedMessage, U256, WorldMessage, short_string, string_hash, verify,
+    Felt, Message, MessagingKey, Signature, TypedMessage, U256, WorldMessage, short_string, string_hash, verify,
 };
 use paved_social::accounts::{Accounts, Answer};
 use paved_social::levels::{Facts, FactsAnswer, GuildAnswer, GuildFacts, LevelAnswer, Levels, PlayerGuildAnswer};
@@ -470,4 +473,56 @@ pub fn binding(writer: &Writer, key: &KeyPair, time: u64) -> String {
 pub fn publish(server: &Server, writer: &Writer, key: &KeyPair) -> u16 {
     let body = binding(writer, key, now(server));
     server.send("POST", "/v1/keys", Some(&writer.token), &body).0
+}
+
+/// The private conversation of `a` and `b`.
+pub fn conversation(a: &Writer, b: &Writer) -> String {
+    let [x, y] = [e2e::player_key(a.account), e2e::player_key(b.account)];
+    if x < y {
+        format!("dm:{x}:{y}")
+    } else {
+        format!("dm:{y}:{x}")
+    }
+}
+
+/// `text` sealed by `from` to `to` at `at`, the counter risen.
+pub fn seal(
+    from: &mut Writer,
+    to: &Writer,
+    (mine, theirs): (&KeyPair, &KeyPair),
+    text: &str,
+    at: u64,
+) -> SealedEnvelope {
+    from.counter += 1;
+    let id = conversation(from, to);
+    let versions = e2e::private_versions(&id, from.account, 1, 1).unwrap();
+    let header = Header {
+        conversation: id.clone(),
+        sender: from.account,
+        scope: Scope::Private { versions },
+        at,
+        counter: from.counter as u64,
+        reply_to: None,
+    };
+    let key = e2e::conversation_key(&id, from.account, mine, &theirs.public()).unwrap();
+    let sealed = e2e::seal(&key, &header, text, &mut |out: &mut [u8]| out.fill(9)).unwrap();
+    let message = Message {
+        conversation: id,
+        sender: from.account,
+        epoch: 0,
+        sender_version: 1,
+        reader_version: 1,
+        at,
+        counter: from.counter,
+        sealed: sealed_hash(&sealed.nonce, &sealed.ciphertext),
+        commitment: U256::from_be_bytes(&sealed.commitment),
+    };
+    let signature = from.sign(message.message_hash(chain_id(), from.account));
+    SealedEnvelope {
+        message,
+        reply_to: None,
+        nonce: STANDARD.encode(sealed.nonce),
+        ciphertext: STANDARD.encode(&sealed.ciphertext),
+        signature,
+    }
 }

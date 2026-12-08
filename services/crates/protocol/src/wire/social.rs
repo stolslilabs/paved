@@ -4,7 +4,7 @@
 //! after the login carries the session's token as a bearer header. Addresses in answers are `0x` and 64 hex digits.
 
 use super::chat::{ChatHead, ChatRow};
-use crate::{Login, Signature};
+use crate::{DataDeletion, Login, Signature};
 use starknet_types_core::felt::Felt;
 
 wire! {
@@ -63,6 +63,19 @@ wire! {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         pub chain_id: Felt,
         pub challenge: Login,
+        pub signature: Signature,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional, type = "string"))]
+        pub public_key: Option<Felt>,
+    }
+
+    /// A player's request that the service delete their data (`social.md` 5.2, #1236): the file the host's operator runs
+    /// with `paved-services admin delete-account`, not a route. `chain_id` the chain signed for; `public_key` only for an
+    /// account not deployed yet, as `LoginRequest`'s.
+    pub struct DeletionRequest {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        pub chain_id: Felt,
+        pub deletion: DataDeletion,
         pub signature: Signature,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional, type = "string"))]

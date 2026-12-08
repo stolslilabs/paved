@@ -319,7 +319,7 @@ pub fn log(store: &Store, limit: u32) -> store::Result<Vec<Value>> {
 }
 
 /// Appends one action to the log.
-fn logged(
+pub(crate) fn logged(
     db: &Connection,
     (at, moderator): (u64, &str),
     action: &str,
@@ -350,7 +350,7 @@ impl<'a> Moderator<'a> {
     }
 
     /// Runs `f` in one transaction of the writer, its action logged in it; a refusal writes nothing.
-    fn act(
+    pub(crate) fn act(
         &self,
         f: impl FnOnce(&rusqlite::Transaction<'_>, (u64, &str)) -> rusqlite::Result<Outcome>,
     ) -> store::Result<Outcome> {

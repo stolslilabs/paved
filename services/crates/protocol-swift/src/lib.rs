@@ -14,8 +14,8 @@ use paved_protocol::e2e::{self, E2eError, KEY_BYTES, KeyPair, NONCE_BYTES, Opene
 use paved_protocol::epoch::{self, Wrap};
 use paved_protocol::franking::{self, FrankingKey};
 use paved_protocol::{
-    Domain, Epoch, Felt, Follow, Invitation, JoinRequest, Login, Message, MessagingKey, Signature, TypedMessage,
-    WorldMessage, short_string,
+    DataDeletion, Domain, Epoch, Felt, Follow, Invitation, JoinRequest, Login, Message, MessagingKey, Signature,
+    TypedMessage, WorldMessage, short_string,
 };
 use serde::de::DeserializeOwned;
 
@@ -200,6 +200,7 @@ pub fn typed_hashes(primary_type: &str, message: &str, chain_id: &str, signer: &
         "JoinRequest" => hashes::<JoinRequest>(message, chain_id, signer),
         "Invitation" => hashes::<Invitation>(message, chain_id, signer),
         "Follow" => hashes::<Follow>(message, chain_id, signer),
+        "DataDeletion" => hashes::<DataDeletion>(message, chain_id, signer),
         _ => Err(ProtocolError::MessageType),
     }
 }

@@ -322,8 +322,6 @@ impl Social {
                 store.write(|db| {
                     let due_at = due(db, guild, &facts)?;
                     let tx = db.transaction()?;
-                    let old = "DELETE FROM envelopes WHERE at <= ?1 AND conversation LIKE 'guild:%'";
-                    tx.execute(old, [kept_since(now)])?;
                     let Some(latest) = latest(&tx, guild)? else {
                         return Ok(Err(stale("the guild has no epoch: start one")));
                     };

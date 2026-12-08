@@ -81,7 +81,7 @@ fn every_vector_hashes_and_verifies_as_starknet_js() {
     let fixture = fixture();
     let keys = fixture["keys"].as_array().unwrap();
     let vectors = fixture["vectors"].as_array().unwrap();
-    assert_eq!(vectors.len(), 18);
+    assert_eq!(vectors.len(), 20);
     for (i, vector) in vectors.iter().enumerate() {
         let key = &keys[vector["key"].as_u64().unwrap() as usize];
         let (public_key, signer) = (felt(&key["publicKey"]), felt(&key["address"]));
@@ -102,6 +102,7 @@ fn every_vector_hashes_and_verifies_as_starknet_js() {
             "JoinRequest" => (hashed::<JoinRequest>(message, chain, signer), JoinRequest::DOMAIN),
             "Invitation" => (hashed::<Invitation>(message, chain, signer), Invitation::DOMAIN),
             "Follow" => (hashed::<Follow>(message, chain, signer), Follow::DOMAIN),
+            "DataDeletion" => (hashed::<DataDeletion>(message, chain, signer), DataDeletion::DOMAIN),
             other => panic!("unknown type {other}"),
         };
         assert_eq!(domain["name"].as_str(), Some(domain_name), "vector {i}");
@@ -140,6 +141,7 @@ fn every_type_hash_is_the_fixtures() {
         ("JoinRequest", JoinRequest::ENCODED_TYPE, JoinRequest::type_hash()),
         ("Invitation", Invitation::ENCODED_TYPE, Invitation::type_hash()),
         ("Follow", Follow::ENCODED_TYPE, Follow::type_hash()),
+        ("DataDeletion", DataDeletion::ENCODED_TYPE, DataDeletion::type_hash()),
     ];
     assert_eq!(types.as_object().unwrap().len(), ours.len());
     for (name, encoded, hash) in ours {

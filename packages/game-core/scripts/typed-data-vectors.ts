@@ -48,6 +48,7 @@ const TYPES = {
     fields: [["guild", "ContractAddress"], ["guild_id", "u128"], ["inviter", "ContractAddress"], ["invitee", "ContractAddress"], ["nonce", "u128"], ["expiry", "timestamp"]],
   },
   Follow: { domain: "Paved Social", fields: [["follower", "ContractAddress"], ["followed", "ContractAddress"], ["at", "timestamp"]] },
+  DataDeletion: { domain: "Paved Social", fields: [["account", "ContractAddress"], ["at", "timestamp"]] },
 } as const;
 type Primary = keyof typeof TYPES;
 
@@ -103,6 +104,8 @@ const MESSAGES: [Primary, number, Record<string, unknown>][] = [
   ["Invitation", 1, { guild: GUILD, guild_id: "1", inviter: B, invitee: A, nonce: "0", expiry: "0" }],
   ["Follow", 0, { follower: A, followed: B, at: "1796112000" }],
   ["Follow", 1, { follower: B, followed: A, at: "0" }],
+  ["DataDeletion", 0, { account: A, at: "1796112000" }],
+  ["DataDeletion", 1, { account: B, at: "18446744073709551615" }],
 ];
 
 export function data(primaryType: Primary, chainId: string, message: Record<string, unknown>): TypedData {
