@@ -806,6 +806,14 @@ Faucet or `MockRouter`).
   feature's own tests do, and named where it is. One test for the whole loop ran at 11,180,912 Cairo steps, over
   snforge's ceiling of a test (the contracts' steps count in it): the CI's `test` job failed on it. The six tests run
   at 2.9 to 4.4 million steps each.
+- **The loop on a fresh devnet** (`scripts/devnet-loop.sh [--no-economy]`, one command): it starts starknet-devnet,
+  deploys the set with `scripts/deploy.sh devnet --unmerged` and plays the same loop with real transactions only
+  (`scripts/signer/devnet-loop.mjs`). Nothing is written in storage: the node's clock is moved (`devnet_setTime`); a
+  move is one the node takes (its fee estimate passes); the XP of level 2 comes from five three-star attacks, eight
+  hours apart; the 13 Colossus boards are raised by the players. Each transaction's calls between the game's contracts
+  are counted in its trace (`starknet_traceTransaction`) against the test's budgets. The one stand-in is the
+  operator of #1330. A scripted player reaches no Expedition tier (4,000 points) and no counted Masterpiece (a closed
+  structure of 8) in a day's play: those two claims are checked to be refused for that reason and no other.
 - **The call budget is a test**: after each transaction the loop counts, in snforge's call trace, the contract calls
   between the game's contracts at any depth (the library calls to `Engine`, the VRF provider and the tokens apart), and
   fails on any other count than its budget. A call added to a transaction fails the CI's `test` job.

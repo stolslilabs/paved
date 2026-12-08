@@ -42,6 +42,12 @@ The assembly test (`snforge test paved::tests::assembly`) deploys the set from t
 and plays the player's loop on it (the days, the cups and the boards of a week, three tests a deployment), every
 transaction within its call budget. The PvP quests both deployments define are `deployments/set/quests.json`.
 
+The same loop on a fresh devnet, from one command: `scripts/devnet-loop.sh [--no-economy]` starts starknet-devnet,
+deploys the set with `scripts/deploy.sh devnet --unmerged`, plays the loop with real transactions only
+(`scripts/signer/devnet-loop.mjs`: no storage written, the node's clock moved, each transaction's calls counted in its
+trace against the same budgets), then stops the node. It needs `npm ci` in `scripts/signer` and exits 0 when every
+step passed.
+
 ## Toolchain
 
 Pinned in `.tool-versions`: scarb 2.20.1, starknet-foundry (snforge) 0.64.0.

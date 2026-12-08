@@ -88,6 +88,8 @@ and view exist with their arity, every address setter of every ABI is in a row o
 contract of the table, every contract with `set_schedule` holds a kind. It also checks that the assembly test's copy,
 `contracts/src/tests/assembly/wiring.cairo` (`python3 -I scripts/wiring.py cairo`), is up to date: that test deploys
 the set from the table and its PvP quests, with and without the economy, and plays the player's loop on it.
+`scripts/devnet-loop.sh [--no-economy]` plays that loop on a fresh devnet, deployed by `scripts/deploy.sh devnet
+--unmerged`, with real transactions only (see `contracts/README.md`).
 
 `scripts/deploy.sh <devnet|sepolia> --no-economy` deploys the set without `Challenge`, `Collection`, `Economy`,
 `PavedToken`, `Vault`, the Faucet and `MockRouter`: the `economy` rows are skipped and the `no-economy` rows set; its
