@@ -3020,7 +3020,7 @@ fresh_first_build() {
 # Sepolia deployment), is refused: name a new output path with --out.
 FRESH_COMPLETE=0
 fresh_file_check() {
-  local fields net chain record complete
+  local fields net chain record complete mode
   if [[ ! -e "$OUT" ]]; then
     echo "== fresh: no deployment file at ${OUT#"$ROOT/"}: a run starts one"
     return 0
@@ -3035,15 +3035,36 @@ if not isinstance(d, dict):
     sys.exit(1)
 f = d.get("fresh")
 record = isinstance(f, dict)
+# The record's mode (#1200): its `economy` field; a record from before it holds an economy contract's class or
+# transaction (yes), other classes only (no), or nothing yet (-)
+ECONOMY = ("Challenge", "Collection", "Economy", "PavedToken", "Vault", "Faucet", "MockRouter")
+mode = "-"
+if record:
+    if f.get("economy") in ("yes", "no"):
+        mode = f["economy"]
+    else:
+        classes = f.get("classes") if isinstance(f.get("classes"), dict) else {}
+        if any(n in classes or n in f for n in ECONOMY):
+            mode = "yes"
+        elif classes:
+            mode = "no"
 print(d.get("network") or "-", d.get("chain_id") or "-", "yes" if record else "no",
-      "yes" if record and f.get("complete") == "yes" else "no")
+      "yes" if record and f.get("complete") == "yes" else "no", mode)
 PY
 )" || die "${OUT#"$ROOT/"} is not a deployment file: it is not overwritten; name a new output path with --out <file>; nothing was sent"
-  read -r net chain record complete <<<"$fields"
+  read -r net chain record complete mode <<<"$fields"
   [[ "$record" == yes ]] ||
     die "${OUT#"$ROOT/"} holds a live deployment (no fresh record): it is not overwritten; name a new output path with --out <file>; nothing was sent"
   [[ "$net" == "$NETWORK" ]] || die "${OUT#"$ROOT/"} records a '$net' deployment, not $NETWORK; nothing was sent"
   felt_eq "$chain" "$CHAIN_ID" || die "${OUT#"$ROOT/"} records chain $chain, the node is $CHAIN_ID; nothing was sent"
+  # The mode is the record's: a resume in the other one would rewire the set (set_challenge_off) and drop the economy's
+  # contracts from the file
+  if [[ "$mode" == yes ]] && ((NO_ECONOMY)); then
+    die "${OUT#"$ROOT/"} records a deployment with the economy: resume it without --no-economy, or name a new output path with --out <file>; nothing was sent"
+  fi
+  if [[ "$mode" == no ]] && ! ((NO_ECONOMY)); then
+    die "${OUT#"$ROOT/"} records a deployment without the economy (--no-economy): resume it with --no-economy, or name a new output path with --out <file>; nothing was sent"
+  fi
   [[ "$complete" == yes ]] && FRESH_COMPLETE=1
   echo "== fresh: resuming ${OUT#"$ROOT/"} ($( ((FRESH_COMPLETE)) && echo "complete: a run sends nothing" || echo "a run sends only what has not landed"))"
 }
@@ -3375,6 +3396,8 @@ with open(path, "w") as f:
 PY
   fi
   [[ -n "$(fr_get salt)" ]] || rp_set "salt=$SALT" "at=$DEPLOYED_AT"
+  # The deployment's mode (#1200), checked by fresh_file_check on every resume
+  [[ -n "$(fr_get economy)" ]] || rp_set "economy=$( ((NO_ECONOMY)) && echo no || echo yes)"
   SALT="$(fr_get salt)"
   echo "== fresh: record ${OUT#"$ROOT/"} (salt and each transaction kept there as it is sent)"
 fi

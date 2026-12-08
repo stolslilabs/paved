@@ -2068,6 +2068,40 @@ if [[ $rc -ne 0 || "$out" != passed ]]; then
 else
   echo "ok: a resumed record whose 21 classes are the build's passes the class check"
 fi
+# A resumed record keeps its mode (review of #1200): fresh_file_check, cut from deploy.sh and run on a record of each
+# kind, refuses a resume in the other mode before anything is read or sent (it would rewire the set and drop the
+# economy's contracts from the file), and takes one in the same mode. A record from before the `economy` field is read
+# by its classes: an economy contract's class is a deployment with the economy.
+ffc="$(sed -n '/^fresh_file_check() {/,/^}/p' "$here/deploy.sh")"
+ffc_run() { # <record's fresh object as JSON> <NO_ECONOMY>
+  RECORD="$1" NO_ECONOMY="$2" bash -c "$ffc"'
+OUT="$(mktemp)"; trap '\''rm -f "$OUT"'\'' EXIT
+printf "{\"network\":\"sepolia\",\"chain_id\":\"0x534e5f5345504f4c4941\",\"fresh\":%s}\n" "$RECORD" >"$OUT"
+ROOT=/nowhere; NETWORK=sepolia; CHAIN_ID=0x534e5f5345504f4c4941; FRESH_COMPLETE=0
+felt_eq() { [[ "$1" == "$2" ]]; }
+die() { echo "deploy.sh: $*"; exit 1; }
+fresh_file_check' 2>&1
+}
+with='{"economy":"yes","complete":"yes","classes":{"Challenge":"0x1"}}'
+without='{"economy":"no","complete":"yes","classes":{"Engine":"0x2"}}'
+old_with='{"complete":"yes","classes":{"Engine":"0x2","Challenge":"0x1"}}'
+old_without='{"complete":"yes","classes":{"Engine":"0x2","Matchmaker":"0x3"}}'
+for c in "with 1 refused with the economy" "old_with 1 refused with the economy" "without 0 refused without the economy" \
+    "old_without 0 refused without the economy" "with 0 taken" "without 1 taken" "old_without 1 taken"; do
+  read -r rec flag want <<<"$c"
+  out="$(ffc_run "${!rec}" "$flag")"; rc=$?
+  if [[ "$want" == taken* ]]; then
+    if [[ $rc -ne 0 || "$out" != *"complete: a run sends nothing"* ]]; then
+      echo "FAIL: fresh_file_check, a $rec record resumed with NO_ECONOMY=$flag: expected it taken, got $rc: $out"; fail=1
+    else
+      echo "ok: a $rec record (complete) is resumed with NO_ECONOMY=$flag"
+    fi
+  elif [[ $rc -eq 0 || "$out" != *"records a deployment ${want#refused }"*"nothing was sent"* ]]; then
+    echo "FAIL: fresh_file_check, a $rec record resumed with NO_ECONOMY=$flag: expected the refusal '${want#refused }', got $rc: $out"; fail=1
+  else
+    echo "ok: a $rec record is not resumed with NO_ECONOMY=$flag: it records a deployment ${want#refused }, nothing sent"
+  fi
+done
 # The smoke fails on a missing definition (the weekly quests), naming them, sending nothing.
 dd_case; dd_run step >/dev/null; dd_edit drop-weekly
 out="$(dd_run smoke)"; rc=$?

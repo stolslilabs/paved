@@ -93,7 +93,8 @@ the set from the table and its PvP quests, with and without the economy, and pla
 
 `scripts/deploy.sh <devnet|sepolia> --no-economy` deploys the set without `Challenge`, `Collection`, `Economy`,
 `PavedToken`, `Vault`, the Faucet and `MockRouter`: the `economy` rows are skipped and the `no-economy` rows set; its
-file has no `token` and goes to a temporary path (or `--out`), never to this folder.
+file has no `token` and goes to a temporary path (or `--out`), never to this folder. A Sepolia record keeps the mode it was started in
+(`fresh.economy`; an older record is read by its classes): a resume in the other mode stops before anything is sent.
 
 ## Regenerate
 
