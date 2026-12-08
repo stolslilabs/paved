@@ -51,7 +51,8 @@ wire! {
         pub head: Option<ApiHead>,
     }
 
-    /// `arena`, `vault`, `avatar`, `guild`, `matchmaker` and `village` are absent for a deployment without them.
+    /// `arena`, `vault`, `avatar`, `guild`, `matchmaker`, `village`, `trial` and `tournament` are absent for a deployment
+    /// without them.
     pub struct HeadContracts {
         pub challenge: String,
         pub account: String,
@@ -72,6 +73,8 @@ wire! {
         pub village: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
         pub trial: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub tournament: Option<String>,
     }
 
     pub struct HeadChecks { pub definitions_excluded: u64 }
@@ -845,5 +848,73 @@ wire! {
         #[serde(flatten)] pub envelope: Envelope,
         pub player_id: String,
         pub prizes: Vec<PuzzlePrize>,
+    }
+
+    /// A game of the weekly Tournament (#1194; #1229, Rust indexer only): its round, its side of the round (the seat's
+    /// bits above the round's), its player, its id, and its score and end time once `Trial` recorded it (null: open, or
+    /// unfinished at the round's end, which counts as 0 after every finished game).
+    pub struct KnockoutGame {
+        pub round: u64,
+        pub side: u64,
+        pub player_id: String,
+        pub name: Option<String>,
+        pub game_id: u64,
+        pub score: Option<u64>,
+        pub time: Option<u64>,
+    }
+
+    /// One round of a player's run: `bye` when the other half of their match was left empty by the draw (the round is
+    /// skipped); else their game and the other half's (null: not entered), and whether theirs goes through as the games
+    /// stand (the contract's `beats`: the higher score, then the earlier time, then the lower side; no game loses). The
+    /// round's day, the calendar's, decides.
+    pub struct KnockoutStep {
+        pub round: u64,
+        pub bye: bool,
+        pub own: Option<KnockoutGame>,
+        pub theirs: Option<KnockoutGame>,
+        pub leads: bool,
+    }
+
+    /// Where a player plays a week, from its draw: the group played in (`into`, the lowest of the groups carried into
+    /// it), the bracket (0 first) and the seat (0 to 63), the bracket's players, the block's brackets and players.
+    pub struct KnockoutSeat { pub into: u64, pub bracket: u64, pub seat: u64, pub size: u64, pub brackets: u64, pub players: u64 }
+
+    /// A run claimed (`TournamentClaimed`): the last round reached, whether the bracket was won, the Cobbles, the block.
+    pub struct KnockoutClaim { pub reached: u64, pub champion: bool, pub cobbles: u64, pub block: u64 }
+
+    /// A player's run of a week: the group they registered in (0 Wood to 8) and their index there, their seat (null
+    /// before the draw), their rounds from the first to the first they do not lead (or the last), their claim.
+    pub struct KnockoutRun {
+        pub player_id: String,
+        pub group: u64,
+        pub index: u64,
+        pub seat: Option<KnockoutSeat>,
+        pub steps: Vec<KnockoutStep>,
+        pub claim: Option<KnockoutClaim>,
+    }
+
+    /// `GET /v1/tournament/weeks/{week}?viewer` (#1229, Rust indexer only): the weekly Tournament's week at the served
+    /// block: each group's registrations (nine, Wood first), whether it is drawn, the viewer's run (null: no viewer, or
+    /// not registered).
+    pub struct KnockoutWeekAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub groups: Vec<u64>,
+        pub drawn: bool,
+        pub run: Option<KnockoutRun>,
+    }
+
+    /// A player of a bracket, at their seat.
+    pub struct KnockoutEntrant { pub seat: u64, pub player_id: String, pub name: Option<String> }
+
+    /// `GET /v1/tournament/weeks/{week}/brackets/{into}/{bracket}` (#1229, Rust indexer only): a bracket of a week's
+    /// draw, its players by seat and every game entered in it, by round then side. 404 for a bracket not drawn.
+    pub struct KnockoutBracketAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub into: u64,
+        pub bracket: u64,
+        pub entrants: Vec<KnockoutEntrant>,
+        pub games: Vec<KnockoutGame>,
     }
 }

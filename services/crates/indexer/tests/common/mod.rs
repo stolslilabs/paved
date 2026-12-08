@@ -48,6 +48,7 @@ fn addresses(scenario: &Value) -> Addresses {
         matchmaker: named("matchmaker", fake::MATCHMAKER),
         village: named("village", fake::VILLAGE),
         trial: named("trial", fake::TRIAL),
+        tournament: named("tournament", fake::TOURNAMENT),
         key_history: scenario["options"]["contracts"]
             .as_array()
             .is_some_and(|n| n.iter().any(|n| n == "accounts")),

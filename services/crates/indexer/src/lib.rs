@@ -29,6 +29,7 @@ pub mod seasons;
 pub mod service;
 pub mod shop;
 pub mod store;
+pub mod tournament;
 pub mod trial;
 pub mod village;
 
