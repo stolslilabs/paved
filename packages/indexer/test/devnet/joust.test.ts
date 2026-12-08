@@ -467,7 +467,7 @@ describe.skipIf(!enabled)("devnet joust", () => {
     expect(seen.byes).toBe(1);
     await refused(people[0]!, guild, "settle", [w1, 1], "Joust: settled");
     await refused(members[0]![0]!, guild, "claim", [w1], "Joust: claimed");
-    await refused(members[3]![1]!, guild, "claim", [w1], "Joust: no game played");
+    await refused(late, guild, "claim", [w1], "Joust: no game played");
     await same();
 
     // Week 2: four guilds again, at their new ratings; Delta sits out
