@@ -3050,10 +3050,13 @@ PY
 
 # fresh_classes_check: a resumed record's classes are the ones built now (a rerun from other sources would deploy a
 # second system); read before anything is estimated or sent.
+# The classes of the Contracts v2 set after Avatar (#1200), in deploy order.
+V2_CLASSES="Matchmaker Village Arena Trial Tournament Guild Voyage Masterpiece Colossus"
+
 fresh_classes_check() {
   local name recorded built
   [[ -e "$OUT" ]] || return 0
-  for name in Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar; do
+  for name in Engine Challenge Account Missions Faucet PavedToken MockRouter Vault Economy Collection Story Avatar $V2_CLASSES; do
     recorded="$(fr_get "classes.$name")"
     [[ -n "$recorded" ]] || continue
     built="$(sc sncast utils class-hash --contract-name "$name" | pyj 'd["class_hash"]')" || die "class-hash $name failed"
@@ -3211,8 +3214,6 @@ fi
 # L2 gas of Sepolia's declare estimates on 2026-10-11 (Tutorial: 36.32 STRK for 4,430,587,392 L2 gas). 20 STRK leaves
 # room for a gas price about 18 times higher.
 STRK_TOKEN=0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d
-# The classes of the Contracts v2 set after Avatar (#1200), in deploy order.
-V2_CLASSES="Matchmaker Village Arena Trial Tournament Guild Voyage Masterpiece Colossus"
 FUNDING_FLOOR_STRK=200
 FUNDING_MARGIN_STRK=20
 # Test hook (scripts/test-deploy-url.sh), --estimate-only alone: the class files come from ESTIMATE_RELEASE_DIR. It

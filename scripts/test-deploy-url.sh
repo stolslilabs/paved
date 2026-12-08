@@ -2040,6 +2040,34 @@ if [[ $rc -eq 0 || -s "$rp/bin/sent.log" || "$out" != *"PvP quest 20 (its task) 
 else
   echo "ok: the fresh path's definitions step stops on a PvP quest defined otherwise than quests.json, nothing sent"
 fi
+# A resumed record's classes are the build's, every class of the set (review of #1200): fresh_classes_check, cut from
+# deploy.sh with V2_CLASSES and run with the record's reads and sncast stubbed, refuses a record whose class of one
+# contract (a v1 one, the first and the last of the v2 set) differs from the build's, naming it, and passes when none does.
+fcc="$(sed -n '/^V2_CLASSES=/p;/^fresh_classes_check() {/,/^}/p' "$here/deploy.sh")"
+fcc_run() { # [the contract whose recorded class differs]
+  bash -c "$fcc"'
+OUT="$(mktemp)"; trap '\''rm -f "$OUT"'\'' EXIT
+fr_get() { [[ "$1" == "classes.$CHANGED" ]] && echo 0x111 || echo 0x222; }
+sc() { echo "{\"class_hash\":\"0x222\"}"; }
+pyj() { python3 -I -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
+felt_eq() { [[ "$1" == "$2" ]]; }
+die() { echo "deploy.sh: $*"; exit 1; }
+fresh_classes_check && echo passed' 2>&1
+}
+for changed in Account Matchmaker Colossus; do
+  out="$(CHANGED="$changed" fcc_run)"; rc=$?
+  if [[ $rc -eq 0 || "$out" != *"the record's $changed class is 0x111, the build's 0x222"* ]]; then
+    echo "FAIL: fresh_classes_check with $changed's class changed: expected exit 1 naming it, got $rc: $out"; fail=1
+  else
+    echo "ok: a resumed record whose $changed class differs from the build's is refused before anything is sent"
+  fi
+done
+out="$(CHANGED=none fcc_run)"; rc=$?
+if [[ $rc -ne 0 || "$out" != passed ]]; then
+  echo "FAIL: fresh_classes_check with every class the build's: expected it to pass, got $rc: $out"; fail=1
+else
+  echo "ok: a resumed record whose 21 classes are the build's passes the class check"
+fi
 # The smoke fails on a missing definition (the weekly quests), naming them, sending nothing.
 dd_case; dd_run step >/dev/null; dd_edit drop-weekly
 out="$(dd_run smoke)"; rc=$?
