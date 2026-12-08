@@ -111,13 +111,15 @@ pub enum Source {
     Trial,
     /// The weekly Tournament (#1194), read by this indexer only (`rust_only`).
     Tournament,
+    /// The week-long boards (#1197): the Expedition and its bags, read by this indexer only (`rust_only`).
+    Voyage,
     /// Every account's key changes (#1230, part 3), read with no address (the accounts are not known in advance) when the
     /// deployment file asks for the key history; by this indexer only (`rust_only`).
     Accounts,
 }
 
 impl Source {
-    pub const ALL: [Source; 15] = [
+    pub const ALL: [Source; 16] = [
         Source::Challenge,
         Source::Account,
         Source::Missions,
@@ -132,6 +134,7 @@ impl Source {
         Source::Village,
         Source::Trial,
         Source::Tournament,
+        Source::Voyage,
         Source::Accounts,
     ];
 
@@ -151,6 +154,7 @@ impl Source {
             Source::Village => "village",
             Source::Trial => "trial",
             Source::Tournament => "tournament",
+            Source::Voyage => "voyage",
             Source::Accounts => "accounts",
         }
     }
@@ -205,6 +209,9 @@ impl Source {
                 "TournamentRecorded",
                 "TournamentClaimed",
             ]),
+            // The Expedition's bags, draws, moves and claims (#1229, part 4): not its calendar's, VRF's or engine's events,
+            // nor the Masterpiece's day bags (another class).
+            Source::Voyage => Some(&["BagDrawn", "ExpeditionDrawn", "ExpeditionPlayed", "ExpeditionClaimed"]),
             // OpenZeppelin's account component: a key added (at its initialisation and each `set_public_key`), removed.
             Source::Accounts => Some(&["OwnerAdded", "OwnerRemoved"]),
             _ => None,
@@ -220,6 +227,7 @@ impl Source {
                 | Source::Village
                 | Source::Trial
                 | Source::Tournament
+                | Source::Voyage
                 | Source::Accounts
         )
     }

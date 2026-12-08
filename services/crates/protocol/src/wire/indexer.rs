@@ -51,8 +51,8 @@ wire! {
         pub head: Option<ApiHead>,
     }
 
-    /// `arena`, `vault`, `avatar`, `guild`, `matchmaker`, `village`, `trial` and `tournament` are absent for a deployment
-    /// without them.
+    /// `arena`, `vault`, `avatar`, `guild`, `matchmaker`, `village`, `trial`, `tournament` and `voyage` are absent for a
+    /// deployment without them.
     pub struct HeadContracts {
         pub challenge: String,
         pub account: String,
@@ -75,6 +75,8 @@ wire! {
         pub trial: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
         pub tournament: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub voyage: Option<String>,
     }
 
     pub struct HeadChecks { pub definitions_excluded: u64 }
@@ -1015,5 +1017,94 @@ wire! {
         pub best_after: Option<u64>,
         pub total_before: Option<u64>,
         pub total_after: Option<u64>,
+    }
+
+    /// An Expedition tier claimed (`ExpeditionClaimed`): the tier (1 Scout to 4 Cartographer), its Cobbles, the block.
+    pub struct ExpeditionClaim { pub tier: u64, pub cobbles: u64, pub block: u64 }
+
+    /// The viewer's board of a week: its engine game, its moves, the week's total and the objectives done (bit 0 the
+    /// crossroads, 1 the ruin, 2 the villages, 3 the season's landmark), the highest tier it reaches (0: none) and its
+    /// Cobbles, its claim.
+    pub struct ExpeditionOwn {
+        pub player_id: String,
+        pub game_id: u64,
+        pub moves: u64,
+        pub total: u64,
+        pub done: u64,
+        pub tier: u64,
+        pub cobbles: u64,
+        pub claim: Option<ExpeditionClaim>,
+    }
+
+    /// `GET /v1/expedition/weeks/{week}?viewer` (#1197; #1229, Rust indexer only): a week of the Expedition at the served
+    /// block: its season (0 winter to 3 autumn), its bag's 42 plan codes in card order (null before its first draw), its
+    /// explorers (the boards opened), how many completed each objective (by bit) and reached each tier or a higher one
+    /// (Scout first), the tiers claimed, the viewer's board (null: no viewer, or no board).
+    pub struct ExpeditionWeekAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub season: u64,
+        pub bag: Option<Vec<u64>>,
+        pub explorers: u64,
+        pub objectives: Vec<u64>,
+        pub tiers: Vec<u64>,
+        pub claims: u64,
+        pub own: Option<ExpeditionOwn>,
+    }
+
+    /// A board's day drawn (`ExpeditionDrawn`): the cards held after it (bit `c` for card `c` of the bag), those it took
+    /// and those a full hand lost, the block.
+    pub struct ExpeditionDraw { pub day: u64, pub hand: u64, pub drawn: u64, pub lost: u64, pub block: u64 }
+
+    /// A board's move (`ExpeditionPlayed`), `n` from 1: the card, its plan, its orientation (0 a discard) and cell (the
+    /// contract's coordinates), the week's total and the objectives done after it, the block.
+    pub struct ExpeditionMove {
+        pub n: u64,
+        pub card: u64,
+        pub plan: u64,
+        pub orientation: u64,
+        pub x: u64,
+        pub y: u64,
+        pub total: u64,
+        pub done: u64,
+        pub block: u64,
+    }
+
+    /// `GET /v1/expedition/weeks/{week}/players/{player}` (#1229, Rust indexer only): a player's board of a week, its
+    /// draws and moves in order and its claim. A week over below the history's floor is `compacted`: its draws are gone
+    /// and its last move (its final total and objectives) is the only one kept. 404 for no board.
+    pub struct ExpeditionBoardAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub player_id: String,
+        pub game_id: u64,
+        pub compacted: bool,
+        pub draws: Vec<ExpeditionDraw>,
+        pub moves: Vec<ExpeditionMove>,
+        pub claim: Option<ExpeditionClaim>,
+    }
+
+    /// A board of the week's standing: its place, its player, the week's total, the objectives done, its tier.
+    pub struct ExpeditionStandingEntry {
+        pub place: u64,
+        pub player_id: String,
+        pub name: Option<String>,
+        pub total: u64,
+        pub done: u64,
+        pub tier: u64,
+    }
+
+    /// The viewer's place in the week's standing and their total.
+    pub struct ExpeditionPlace { pub place: u64, pub total: u64 }
+
+    /// `GET /v1/expedition/weeks/{week}/standing?limit&offset&viewer` (#1229, Rust indexer only): the week's boards by
+    /// total (then the earlier last move, then the lower player id), a page of them, the explorers and the viewer's place
+    /// (null: not given, or no board). No prize depends on a place: the tiers are absolute.
+    pub struct ExpeditionStandingAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub explorers: u64,
+        pub entries: Vec<ExpeditionStandingEntry>,
+        pub own: Option<ExpeditionPlace>,
     }
 }
