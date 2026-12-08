@@ -90,7 +90,8 @@ fn guild(db: &Connection, id: i64, head: i64) -> Result<String> {
     Ok(json!({"guild": guild, "members": members}).to_string())
 }
 
-/// `GuildLogAnswer`: the latest `LOG_KEPT` of the guild's events at `head` (`membership`: of its membership changes only),
+/// `GuildLogAnswer`: the latest `LOG_KEPT` of the guild's own events at `head` (not the Joust's, also Guild's, whose
+/// first key is a week) (`membership`: of its membership changes only),
 /// oldest first; 404 for a guild not created.
 fn guild_log(db: &Connection, id: i64, head: i64, membership: bool) -> Result<String> {
     let created = "SELECT 1 FROM guilds WHERE guild_id = ?1 AND created_block <= ?2";
@@ -102,6 +103,8 @@ fn guild_log(db: &Connection, id: i64, head: i64, membership: bool) -> Result<St
     let mut events = db.prepare_cached(
         "SELECT e.block, e.tx, e.idx, e.name, e.keys, e.data, b.timestamp FROM events e JOIN blocks b ON b.number = e.block
          WHERE e.source = 'guild' AND json_extract(e.keys, '$[1]') = ?1 AND e.block <= ?2
+           AND e.name IN ('GuildCreated', 'GuildSettingsChanged', 'GuildDisbanded', 'MemberJoined', 'MemberLeft',
+             'MemberKicked', 'RankChanged', 'LeaderChanged', 'RotationClaimed', 'RotationCancelled')
            AND (?4 = 0 OR e.name IN ('GuildCreated', 'MemberJoined', 'MemberLeft', 'MemberKicked'))
          ORDER BY e.block DESC, e.tx DESC, e.idx DESC LIMIT ?3",
     )?;

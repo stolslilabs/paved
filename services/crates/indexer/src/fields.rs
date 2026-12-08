@@ -70,6 +70,13 @@ fn decimal_u256(low: u128, high: u128) -> String {
     text
 }
 
+/// An `i32` from its felt: the value under 2^31, or the prime less it within 2^31 below the prime; None for another felt.
+pub fn signed(value: &str) -> Option<i64> {
+    let value = starknet_types_core::felt::Felt::from_hex(&felt(value)?).ok()?;
+    let fits = |v: starknet_types_core::felt::Felt| u64::try_from(v).ok().filter(|&n| n < 1 << 31).map(|n| n as i64);
+    fits(value).or_else(|| fits(-value - starknet_types_core::felt::Felt::ONE).map(|n| -n - 1))
+}
+
 /// A felt as the tables write it: lowercase 0x hex, zero-padded to 66 characters (`events.ts`'s `padded`).
 pub fn padded(value: &str) -> String {
     format!("0x{:0>64}", felt(value).unwrap_or_default().trim_start_matches("0x"))
@@ -119,6 +126,11 @@ impl Fields {
     /// The same as an SQLite INTEGER (every such member is below 2^53).
     pub fn int(&self, name: &str) -> i64 {
         i64::try_from(self.u64(name)).unwrap_or(i64::MAX)
+    }
+
+    /// An `i32` member as a number (`decode::check` accepted it).
+    pub fn signed(&self, name: &str) -> i64 {
+        signed(self.at(name, 0)).unwrap_or_default()
     }
 
     /// A felt member (an address, a felt252) padded to 66 characters.

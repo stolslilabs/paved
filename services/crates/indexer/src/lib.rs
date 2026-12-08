@@ -13,6 +13,7 @@ pub mod follow;
 pub mod guild_lists;
 pub mod guild_routes;
 pub mod guilds;
+pub mod joust;
 pub mod json;
 pub mod keys;
 pub mod names;
