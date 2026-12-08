@@ -14,6 +14,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use paved_protocol::text::{chat_length, filter_words, normal_message};
 use paved_protocol::wire::chat::{ChatAuthor, ChatBody, ChatRow, ConversationPage, WorldPost};
+use paved_protocol::wire::players::RevealedMessage;
 use paved_protocol::wire::social::{ErrorCode, WordList};
 use paved_protocol::{Felt, TypedMessage, string_hash, verify};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -21,6 +22,7 @@ use sha2::{Digest, Sha256};
 
 use crate::levels::{LEVEL_KEPT_S, Levels};
 use crate::limits::{Limit, Rule, Subject};
+use crate::moderation::{self, MUTE};
 use crate::refusal::{Refusal, json};
 use crate::rules::{
     CHAT_MESSAGE_MAX, CHAT_PAGE_SIZE, CHAT_WORLD_INTERVAL_S, CHAT_WORLD_MIN_LEVEL, CHAT_WORLD_PER_MINUTE,
@@ -40,11 +42,13 @@ pub const REPORTS_PER_PLAYER: Limit = Limit {
 /// Past this many levels kept, the stale ones are dropped.
 const LEVELS_KEPT_MAX: usize = 10_000;
 /// game-core's `CHAT_REPORT_REASONS`.
-const REASONS: [&str; 4] = ["spam", "scam", "harassment", "other"];
+pub(crate) const REASONS: [&str; 4] = ["spam", "scam", "harassment", "other"];
 
 /// What the World needs besides the store: the players' levels and the word list.
 pub struct WorldSetup {
     pub levels: Arc<dyn Levels>,
+    /// The word list the database takes while it has none of its own (`moderation::seed_words`): afterwards the
+    /// moderators manage it (`paved-services admin words`).
     pub words: Vec<String>,
 }
 
@@ -60,9 +64,7 @@ impl WorldSetup {
 
     /// The list's version (`GET /v1/config`): 0 for none, else the first 4 bytes of the SHA-256 of its lines.
     pub fn version(&self) -> u32 {
-        let digest = Sha256::digest(self.words.iter().map(|w| format!("{w}\n")).collect::<String>());
-        let version = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]);
-        if self.words.is_empty() { 0 } else { version.max(1) }
+        moderation::version(&self.words)
     }
 }
 
@@ -144,7 +146,7 @@ pub(crate) use shown;
 /// out (`follow.ts`'s `hidesMessages`, `chat.ts`'s `hiddenFrom`).
 pub(crate) const ROWS: &str = concat!(
     "SELECT id, author, author_level, at, text, reply_to, deleted_at IS NOT NULL, \
-    EXISTS (SELECT 1 FROM reports r WHERE r.message = m.id AND r.reporter = ?1) FROM messages m WHERE conversation = 'world' \
+    EXISTS (SELECT 1 FROM reports r WHERE r.conversation = 'world' AND r.message = m.id AND r.reporter = ?1) FROM messages m WHERE conversation = 'world' \
     AND ",
     shown!()
 );
@@ -228,7 +230,7 @@ impl Social {
             None => None,
         };
         let me = me.map(|p| hex(p.account)).unwrap_or_default();
-        let (mut messages, (last, unread), sent) = self
+        let (mut messages, ((last, unread), muted), sent) = self
             .db(move |store| {
                 store.read(|db| {
                     let mut page = db.prepare_cached(&format!("{ROWS} AND id < ?2 ORDER BY id DESC LIMIT ?3"))?;
@@ -237,7 +239,12 @@ impl Social {
                     })?;
                     let messages = rows.collect::<rusqlite::Result<Vec<_>>>()?;
                     let last = (last_row(db, &me)?, reads::unread(db, &me)?);
-                    Ok((messages, last, if me.is_empty() { Vec::new() } else { sent(db, &me)? }))
+                    let muted = moderation::sanction(db, &me, MUTE, now)?.flatten();
+                    Ok((
+                        messages,
+                        (last, muted),
+                        if me.is_empty() { Vec::new() } else { sent(db, &me)? },
+                    ))
                 })
             })
             .await?;
@@ -248,6 +255,7 @@ impl Social {
             _ if guest => Some(ErrorCode::Unauthenticated),
             Some(Err(refusal)) => Some(refusal.0.code),
             Some(Ok(level)) if level < u64::from(CHAT_WORLD_MIN_LEVEL) => Some(ErrorCode::LevelLow),
+            _ if muted.is_some() => Some(ErrorCode::Muted),
             _ => None,
         };
         Ok(ConversationPage {
@@ -257,7 +265,7 @@ impl Social {
             standing: None,
             awaits_reply: false,
             write_refusal,
-            next_send_at: next_send_at(&sent, now),
+            next_send_at: next_send_at(&sent, now).max(muted.unwrap_or(0)),
         })
     }
 }
@@ -306,12 +314,15 @@ impl Social {
                     .unwrap_or(i64::MAX),
             ),
         };
-        let filtered = filter_words(&normal_message(&text), &self.inner.world.words);
+        let filtered = filter_words(&normal_message(&text), &self.words().await?);
         let (author, kept, hub) = (hex(player.account), filtered.clone(), self.inner.hub.clone());
         let id = self
             .db(move |store| {
                 store.write(|db| {
                     let tx = db.transaction()?;
+                    if let Some(until) = moderation::sanction(&tx, &author, MUTE, now)? {
+                        return Ok(Err(moderation::sanctioned(MUTE, until)));
+                    }
                     let last: Option<String> =
                         tx.query_row("SELECT counter FROM counters WHERE account = ?1", [&author], |r| r.get(0)).optional()?;
                     if last.and_then(|c| c.parse::<u128>().ok()).is_some_and(|c| c >= message.counter) {
@@ -394,9 +405,9 @@ impl Social {
                     return Ok(Err(refused));
                 }
                 db.execute(
-                    "UPDATE messages SET text = NULL, deleted_at = ?2, original = iif(reported, original, NULL), \
+                    "UPDATE messages SET text = iif(reported, text, NULL), deleted_at = ?2, original = iif(reported, original, NULL), \
                      signature_r = iif(reported, signature_r, NULL), signature_s = iif(reported, signature_s, NULL) \
-                     FROM (SELECT EXISTS (SELECT 1 FROM reports WHERE message = ?1) AS reported) WHERE id = ?1",
+                     FROM (SELECT EXISTS (SELECT 1 FROM reports WHERE conversation = 'world' AND message = ?1) AS reported) WHERE id = ?1",
                     params![id, sql(now)],
                 )?;
                 let seq = events::record(&db, WORLD, id, true)?;
@@ -430,7 +441,7 @@ impl Social {
                     _ if !REASONS.contains(&reason.as_str()) => ErrorCode::Reason,
                     _ => {
                         let added = db.execute(
-                            "INSERT OR IGNORE INTO reports (message, reporter, reason, at) VALUES (?1, ?2, ?3, ?4)",
+                            "INSERT OR IGNORE INTO reports (conversation, message, reporter, reason, at) VALUES ('world', ?1, ?2, ?3, ?4)",
                             params![id, me, reason, sql(now)],
                         )?;
                         if added > 0 {
@@ -452,10 +463,10 @@ pub(crate) fn answer(body: Result<String, serde_json::Error>) -> Result<Response
 
 /// `GET /v1/words`.
 pub async fn words(State(social): State<Social>) -> Result<Response, Refusal> {
-    let setup = &social.inner.world;
+    let words = social.words().await?;
     answer(serde_json::to_string(&WordList {
-        version: setup.version(),
-        words: setup.words.clone(),
+        version: moderation::version(&words),
+        words,
     }))
 }
 
@@ -491,16 +502,34 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `POST /v1/reports`: a `ReportRequest`; its reason is read as a string, so that an unknown one is refused `reason`.
+/// `POST /v1/reports`: a `ReportRequest`; its reason is read as a string, so that an unknown one is refused `reason`. A
+/// World report reveals nothing; a guild's or a private conversation's reveals its messages (`moderation`).
 pub async fn report(State(social): State<Social>, player: Player, body: String) -> Result<StatusCode, Refusal> {
-    let request: serde_json::Value = serde_json::from_str(&body).map_err(|_| invalid("not a report"))?;
+    let mut request: serde_json::Value = serde_json::from_str(&body).map_err(|_| invalid("not a report"))?;
+    let revealed: Vec<RevealedMessage> = match request.get_mut("revealed").map(serde_json::Value::take) {
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(list) => {
+            serde_json::from_value(list).map_err(|_| invalid("revealed: messages with their franking keys"))?
+        }
+    };
     let field = |name: &str| {
         request[name]
             .as_str()
             .ok_or_else(|| invalid("a report names its conversation, message and reason"))
     };
-    social
-        .report(player, field("conversation")?, field("message")?, field("reason")?)
-        .await?;
+    let (conversation, message, reason) = (field("conversation")?, field("message")?, field("reason")?);
+    if conversation == WORLD {
+        if !revealed.is_empty() {
+            return Err(invalid("a World report reveals nothing: the service holds its texts"));
+        }
+        social.report(player, conversation, message, reason).await?;
+    } else {
+        let id = message_id(message).ok_or_else(|| Refusal::new(ErrorCode::NotFound, "no such message"))?;
+        social
+            .limits()
+            .check(REPORTS_PER_PLAYER, Subject::Player(player.account), social.now())
+            .map_err(|exceeded| Refusal::limited(ErrorCode::RateLimited, exceeded))?;
+        social.report_sealed(player, conversation, id, reason, revealed).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

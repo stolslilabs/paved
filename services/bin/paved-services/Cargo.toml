@@ -18,10 +18,11 @@ tokio.workspace = true
 clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+# The moderators' command line answers JSON (`admin`).
+serde_json.workspace = true
 
 [dev-dependencies]
 paved-chain = { workspace = true, features = ["fake-node"] }
-serde_json.workspace = true
 rusqlite.workspace = true
 
 [lints]

@@ -274,7 +274,8 @@ impl Server {
         };
         let social = Social::new(Store::open(&file.0).unwrap(), login, world, move || {
             read.load(Ordering::SeqCst)
-        });
+        })
+        .unwrap();
         let router = axum::Router::new().nest("/v1", routes(social.clone()));
         let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
         let addr = listener.local_addr().unwrap();

@@ -1,13 +1,30 @@
 //! `paved-services --role indexer|social|all`: parses the flags, starts the role's services, stops on SIGTERM or SIGINT.
+//! `paved-services admin ...`: the moderators' command line (`admin`), on the host.
 
 use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Parser;
-use paved_services::{Args, Config, RPC_URL_ENV, run};
+use paved_services::{Args, Config, RPC_URL_ENV, admin, run};
 use tokio::signal::unix::{SignalKind, signal};
 
+fn main() -> ExitCode {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "admin") {
+        let admin = admin::Admin::parse_from(std::env::args_os().skip(1));
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        return match admin::run(admin, now, &mut std::io::stdout().lock()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("paved-services admin: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    serve()
+}
+
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn serve() -> ExitCode {
     tracing_subscriber::fmt().with_writer(std::io::stderr).init();
     let args = Args::parse();
     let config = match Config::new(&args, std::env::var(RPC_URL_ENV).ok()) {

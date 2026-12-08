@@ -33,10 +33,14 @@ wire! {
         // The login's (S1, #1231): a challenge past its expiry, one used already or never given, one naming another
         // origin or signed for another chain, a signature the account (or the key sent) does not make.
         ChallengeExpired, ChallengeUnknown, WrongOrigin, WrongChain, BadSignature,
+        // A moderator's (S6, #1236): an address banned from the service (its login refused), an account muted in the
+        // World (its messages there refused); `retry_at` is the end, absent for a ban with none.
+        Banned, Muted,
     }
 
     /// Every refusal of the social service (a 4xx or 5xx, and the socket's `error` frame): `code` is stable, `detail`
-    /// is for a human and never parsed; `retry_at` (seconds) when a rate limit lets the player try again.
+    /// is for a human and never parsed; `retry_at` (seconds) when a rate limit lets the player try again, or when their ban
+    /// or World mute ends.
     pub struct SocialError {
         pub code: ErrorCode,
         pub detail: String,

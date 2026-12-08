@@ -378,3 +378,46 @@ fn a_socket_checks_its_session_again_its_level_presence_and_end() {
     );
     assert_eq!(socket.within(), None);
 }
+
+#[test]
+fn a_moderators_deletion_from_another_process_reaches_the_sockets_live_and_on_a_resume() {
+    use paved_social::moderation::Moderator;
+    use paved_social::store::Store;
+
+    let file = TempFile::new("socket-moderator");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (mut alice, bob) = (Writer::new(&server, 0, 5), Writer::new(&server, 1, 5));
+    let (mut reader, first) = Client::player(&server, &bob.token, None);
+    assert_eq!(kind_seq(&first), ("subscribed", 0));
+    let first = alice.write(&server, "one", 0);
+    assert_eq!(kind_seq(&reader.next()), ("message", 1));
+
+    // The command line's own file and process: no broadcast. An idle reader gets the deletion within a few ticks.
+    let store = Store::open(&file.0).unwrap();
+    let ops = Moderator::new(&store, "ops", START).unwrap();
+    assert!(ops.delete("world", first.id.parse().unwrap(), None).unwrap().is_ok());
+    let deleted = reader
+        .within_for(Duration::from_secs(10))
+        .expect("the deletion, read from the file");
+    assert_eq!((kind_seq(&deleted), &deleted["id"]), (("deleted", 2), &json!(first.id)));
+
+    // A deletion followed at once by a message: the message's gap is filled first, in order.
+    server.at(START + 10);
+    let second = alice.write(&server, "two", 0);
+    assert_eq!(kind_seq(&reader.next()), ("message", 3));
+    assert!(ops.delete("world", second.id.parse().unwrap(), None).unwrap().is_ok());
+    server.at(START + 20);
+    alice.write(&server, "three", 0);
+    let frames = [reader.next(), reader.next()];
+    assert_eq!(frames.each_ref().map(kind_seq), [("deleted", 4), ("message", 5)]);
+    assert_eq!(frames[0]["id"], json!(second.id));
+    assert_eq!(reader.within_for(Duration::from_secs(6)), None, "nothing twice");
+
+    // A resume from before the deletion replays it.
+    let (mut resumed, first) = Client::player(&server, &bob.token, Some(3));
+    assert_eq!(kind_seq(&first), ("subscribed", 3));
+    assert_eq!(
+        [resumed.next(), resumed.next()].each_ref().map(kind_seq),
+        [("deleted", 4), ("message", 5)]
+    );
+}
