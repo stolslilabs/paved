@@ -186,6 +186,9 @@ fn rules(event: Indexed, keys: &[String], data: &[String]) -> Result<(), String>
         TournamentRegistered | TournamentEntered | TournamentRecorded | TournamentClaimed => {
             crate::tournament::decode(event, datum)
         }
+        JoustRegistered | JoustEntered | JoustRecorded | JoustSettled | JoustClaimed => {
+            crate::joust::decode(event, key, datum)
+        }
         _ => Ok(()),
     }
 }
@@ -336,6 +339,14 @@ impl<'a> Cursor<'a> {
                 Ok(_) => Ok(()),
                 Err(_) => Err(format!("{field} is not a bool")),
             },
+            // A signed integer is its value mod the prime: under 2^31, or within 2^31 below the prime.
+            "i32" => {
+                let (value, _) = self.next(field)?;
+                if crate::fields::signed(&value).is_none() {
+                    return Err(format!("{field} {value} is not an i32"));
+                }
+                Ok(())
+            }
             "u8" => self.uint(field, 8).map(drop),
             "u16" => self.uint(field, 16).map(drop),
             "u32" => self.uint(field, 32).map(drop),

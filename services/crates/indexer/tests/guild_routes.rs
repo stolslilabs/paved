@@ -222,6 +222,21 @@ async fn the_membership_log_keeps_the_last_change_the_whole_log_no_longer_holds(
     }
 }
 
+#[tokio::test]
+async fn the_joust_s_events_take_no_place_in_a_guild_s_log() {
+    // A hundred registrations of week 1 (its first key, the guild's id's place in a guild's own events), guilds 2 to 101
+    let node = FakeNode::start(1).await;
+    node.with(|n| {
+        n.mine(vec![vec![guild("GuildCreated", &[ALICE, NAME, EMBLEM, 1, 0, 0])]]);
+        let registered = (0..100u64)
+            .map(|k| event(Source::Guild, "JoustRegistered", &[1, k + 2], &[ALICE, 1_000, 10, k]))
+            .collect();
+        n.mine(vec![registered]);
+    });
+    let (indexer, file) = followed(&node, "joust").await;
+    assert_eq!(log(&indexer, &file), "created 1 null null");
+}
+
 /// The guild IDs of a list's answer, joined by spaces.
 fn ids(answer: &Value) -> String {
     let guilds = answer["guilds"].as_array().unwrap();

@@ -162,7 +162,8 @@ impl Source {
         match self {
             Source::Vault => Some(&["Claimed", "Collected"]),
             Source::Avatar => Some(&["Renamed", "SkinPriced", "SkinBought", "SkinsActivated"]),
-            // The guilds' membership and log, not the nonces of their signed messages (the social service's).
+            // The guilds' membership and log, and the Joust's weeks (#1229, part 3); not the nonces of their signed messages
+            // (the social service's), nor the Joust's `Trial`, calendar or VRF settings.
             Source::Guild => Some(&[
                 "GuildCreated",
                 "GuildSettingsChanged",
@@ -174,6 +175,12 @@ impl Source {
                 "LeaderChanged",
                 "RotationClaimed",
                 "RotationCancelled",
+                "JoustRegistered",
+                "JoustPaired",
+                "JoustEntered",
+                "JoustRecorded",
+                "JoustSettled",
+                "JoustClaimed",
             ]),
             // The villages' crowns, the calls that roll them into a season (a draw, a season's close) and the seasons'
             // clock: not the shields, the leagues reached or the wiring.

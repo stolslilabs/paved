@@ -561,6 +561,68 @@ export type KnockoutEntrant = { seat: number, player_id: string, name: string | 
 export type KnockoutBracketAnswer = { week: number, into: number, bracket: number, entrants: Array<KnockoutEntrant>, games: Array<KnockoutGame>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A jouster of a side's top ten (#1196; #1229, Rust indexer only): their number in the guild's week, their best
+ * and their games entered.
+ */
+export type JoustJouster = { player_id: string, name: string | null, member: number, best: number, games: number, };
+
+/**
+ * A guild's joust settled (`JoustSettled`): its outcome (1 a win, 2 a loss, 3 a draw, 4 a bye), its rating before and
+ * after, the block.
+ */
+export type JoustSettlement = { outcome: number, before: number, after: number, block: number, };
+
+/**
+ * A guild's side of a week: its band and index there, its rating at registration, its score as its games stand (the
+ * ten best members' bests, the 11th best, the members who finished a game), its games entered, its top ten (the
+ * higher best first, then the earlier reached: the contract's order), its settlement.
+ */
+export type JoustSide = { guild_id: number, name: string | null, emblem: number | null, band: number, index: number, rating: number, total: number, eleventh: number, played: number, games: number, top: Array<JoustJouster>, settlement: JoustSettlement | null, };
+
+/**
+ * The Cobbles a jouster claimed, and the block.
+ */
+export type JoustClaim = { cobbles: number, block: number, };
+
+/**
+ * The viewer's games of a week: the guild they played for, their number there, their games, their best and its
+ * place among the guild's jousters (null: no game finished), their game entered and not recorded, their claim.
+ */
+export type JoustMe = { player_id: string, guild_id: number, member: number, games: number, best: number | null, place: number | null, open_game: number | null, claim: JoustClaim | null, };
+
+/**
+ * `GET /v1/joust/weeks/{week}/guilds/{guild}?viewer` (#1229, Rust indexer only): a guild's joust of a week at the
+ * served block: whether the week is paired and its guilds registered, the guild's side (null: not registered), its
+ * opponent's (null: not paired, or a bye), `bye`, and the viewer's games (null: no viewer, or none that week).
+ */
+export type JoustWeekAnswer = { week: number, paired: boolean, guilds: number, side: JoustSide | null, opponent: JoustSide | null, bye: boolean, me: JoustMe | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A guild of the Joust ranking: its place, its rating, its last settlement's move (null: it did not settle in the
+ * last week settled).
+ */
+export type JoustRankingEntry = { place: number, guild_id: number, name: string | null, emblem: number | null, rating: number, change: number | null, };
+
+/**
+ * A guild's place in the Joust ranking, its rating and its peak (at least 1,000).
+ */
+export type JoustPlace = { place: number, rating: number, peak: number, };
+
+/**
+ * `GET /v1/joust/ranking?limit&offset&guild` (#1229, Rust indexer only): the guilds that settled a joust, by rating
+ * (then the lower id), a page of them; the weeks settled, the guilds ranked, and `guild`'s place (null: not given,
+ * or not ranked).
+ */
+export type JoustRankingAnswer = { jousts: number, guilds: number, entries: Array<JoustRankingEntry>, own: JoustPlace | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/joust/games/{id}` (#1229, Rust indexer only): a Joust game, its week, player, guild and number among the
+ * player's games of the week; once `Trial` recorded it (ended before the week's end), its score, the player's best
+ * and the guild's total before and after it (each null until then). 404 for no Joust game.
+ */
+export type JoustGameAnswer = { game_id: number, week: number, player_id: string, guild_id: number, game: number, recorded: boolean, score: number | null, best_before: number | null, best_after: number | null, total_before: number | null, total_after: number | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */

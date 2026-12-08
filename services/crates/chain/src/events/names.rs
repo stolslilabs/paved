@@ -91,6 +91,14 @@ pub const INDEXED: &[&str] = &[
     "TournamentEntered",
     "TournamentRecorded",
     "TournamentClaimed",
+    // The Joust (#1229, part 3): Guild's registrations, pairings, games, settlements and claims, read by the Rust indexer
+    // only (`Source::rust_only`).
+    "JoustRegistered",
+    "JoustPaired",
+    "JoustEntered",
+    "JoustRecorded",
+    "JoustSettled",
+    "JoustClaimed",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,
