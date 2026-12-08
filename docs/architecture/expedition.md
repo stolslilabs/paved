@@ -169,7 +169,7 @@ tiers round each threshold.
 
 ## Not done
 
-- Contracts: done (`Voyage`, above). Indexer: none.
+- Contracts: done (`Voyage`, above). Indexer: its routes (`services.md`, #1229 part 4); the devnet comparison is part 4c.
 - The season's calendar: week 1 of each season, the holidays' weeks, the Conquest.
 - The week's map shown as a picture before the first visit (its landmarks are listed), and the landmarks marked on the board (the
   strip names them and what is done).

@@ -49,6 +49,7 @@ fn addresses(scenario: &Value) -> Addresses {
         village: named("village", fake::VILLAGE),
         trial: named("trial", fake::TRIAL),
         tournament: named("tournament", fake::TOURNAMENT),
+        voyage: named("voyage", fake::VOYAGE),
         key_history: scenario["options"]["contracts"]
             .as_array()
             .is_some_and(|n| n.iter().any(|n| n == "accounts")),
