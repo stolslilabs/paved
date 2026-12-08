@@ -44,9 +44,10 @@ transaction within its call budget. The PvP quests both deployments define are `
 
 The same loop on a fresh devnet, from one command: `scripts/devnet-loop.sh [--no-economy]` starts starknet-devnet,
 deploys the set with `scripts/deploy.sh devnet --unmerged`, plays the loop with real transactions only
-(`scripts/signer/devnet-loop.mjs`: no storage written, the node's clock moved, each transaction's calls counted in its
-trace against the same budgets), then stops the node. It needs `npm ci` in `scripts/signer` and exits 0 when every
-step passed.
+(`scripts/signer/devnet-loop.mjs`, run by bun: no storage written, the node's clock moved, the Expedition's and the
+Masterpiece's moves chosen on game-core's copy of each board, each transaction's calls counted in its trace against the
+same budgets, every claim required to pay), then stops the node. It needs `npm ci` in `scripts/signer` and the root's
+`bun install`, and exits 0 when every step passed.
 
 ## Toolchain
 
