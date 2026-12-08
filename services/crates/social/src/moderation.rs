@@ -38,11 +38,21 @@ const MODERATOR_MAX: usize = 64;
 /// A word of the list, at most (characters).
 const WORD_MAX: usize = 64;
 
-/// The end of `account`'s sanction of `kind` in force at `now`: `Some(None)` for one with no end.
+/// How a sanction in force is kept once its account's data is deleted on request (`deletion`): under the SHA-256 of its
+/// address, so that it still holds and a search of the file for the address no longer finds it.
+pub(crate) fn sealed_account(account: &str) -> String {
+    let digest = Sha256::digest(account.as_bytes());
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
+}
+
+/// The end of `account`'s sanction of `kind` in force at `now` (kept under its address, or under its sealed form after a
+/// deletion): `Some(None)` for one with no end.
 pub(crate) fn sanction(db: &Connection, account: &str, kind: &str, now: u64) -> rusqlite::Result<Option<Option<u64>>> {
-    let until = "SELECT until FROM sanctions WHERE account = ?1 AND kind = ?2 AND (until IS NULL OR until > ?3)";
+    let until = "SELECT until FROM sanctions WHERE account IN (?1, ?4) AND kind = ?2 AND (until IS NULL OR until > ?3) \
+        ORDER BY until IS NOT NULL, until DESC LIMIT 1";
     db.prepare_cached(until)?
-        .query_row(params![account, kind, sql(now)], |r| {
+        .query_row(params![account, kind, sql(now), sealed_account(account)], |r| {
             Ok(r.get::<_, Option<i64>>(0)?.map(time))
         })
         .optional()
@@ -453,8 +463,8 @@ impl<'a> Moderator<'a> {
         let target = hex(account);
         self.act(|tx, (now, me)| {
             let lifted = tx.execute(
-                "DELETE FROM sanctions WHERE account = ?1 AND kind = ?2 AND (until IS NULL OR until > ?3)",
-                params![target, kind, sql(now)],
+                "DELETE FROM sanctions WHERE account IN (?1, ?4) AND kind = ?2 AND (until IS NULL OR until > ?3)",
+                params![target, kind, sql(now), sealed_account(&target)],
             )?;
             if lifted == 0 {
                 return Ok(Err(format!("no {kind} of {target} in force")));

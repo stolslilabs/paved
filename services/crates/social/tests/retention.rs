@@ -96,6 +96,19 @@ fn none_past_its_limit(store: &Store, now: u64) {
     assert_eq!(past("messages", "world", WORLD), 0, "World, at {now}");
     assert_eq!(past("envelopes", "guild:", GUILD), 0, "guild, at {now}");
     assert_eq!(past("envelopes", "dm:", PRIVATE), 0, "private, at {now}");
+    // Nor any message whose reports were all handled more than 90 days ago, whatever its class's limit.
+    let released = |table: &str| -> i64 {
+        let query = format!(
+            "SELECT count(*) FROM {table} m WHERE EXISTS (SELECT 1 FROM reports r WHERE r.conversation = m.conversation \
+             AND r.message = m.id) AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.conversation = m.conversation \
+             AND r.message = m.id AND (r.handled_at IS NULL OR r.handled_at > ?1))"
+        );
+        let handled = sql(now - HANDLED_KEPT_S);
+        store
+            .read(|db| Ok(db.query_row(&query, [handled], |r| r.get(0))?))
+            .unwrap()
+    };
+    assert_eq!(released("messages") + released("envelopes"), 0, "released, at {now}");
 }
 
 #[test]
@@ -181,6 +194,37 @@ fn each_class_goes_at_its_limit_and_a_reported_message_stays_until_its_report_is
     none_past_its_limit(&store, at + HANDLED_KEPT_S);
     let revealed = "SELECT message FROM revealed ORDER BY message";
     assert_eq!(ids(&store, revealed), [open, guild[1]], "the open reports keep theirs");
+}
+
+#[test]
+fn a_reported_message_goes_90_days_after_its_handling_even_before_its_class_limit() {
+    let file = TempFile::new("retention-released");
+    let store = Store::open(&file.0).unwrap();
+    // A private message of 100 days and a guild's of 30, each reported and handled 91 days ago; a private one with a
+    // second report still open; a plain private one of the same age, under its year.
+    let now = START + 400 * DAY;
+    let private = sealed(&store, DM, now - 100 * DAY);
+    let guild = sealed(&store, "guild:7", now - 30 * DAY);
+    let reopened = sealed(&store, DM, now - 100 * DAY);
+    let plain = sealed(&store, DM, now - 100 * DAY);
+    let handled = Some(now - 91 * DAY);
+    report(&store, (DM, private), now - 99 * DAY, handled);
+    report(&store, ("guild:7", guild), now - 29 * DAY, Some(now - HANDLED_KEPT_S));
+    report(&store, (DM, reopened), now - 99 * DAY, handled);
+    store
+        .write(|db| {
+            db.execute(
+                "INSERT INTO reports (conversation, message, reporter, reason, at) VALUES (?1, ?2, '0xc', 'scam', ?3)",
+                params![DM, reopened, sql(now - 98 * DAY)],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let swept = retention::sweep(&store, now).unwrap();
+    assert_eq!((swept.private, swept.guild), (1, 1));
+    assert_eq!(ids(&store, "SELECT id FROM envelopes ORDER BY id"), [reopened, plain]);
+    none_past_its_limit(&store, now);
 }
 
 #[test]

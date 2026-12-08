@@ -3,8 +3,9 @@
 //! service's writes go on between them:
 //!
 //! - the World's messages older than 7 days, a guild's older than 90 days, a private conversation's older than a year
-//!   (`CHAT_RETENTION_*_S`), except a message under a report: kept until the report is handled, then 90 days
-//!   (`HANDLED_KEPT_S`), whatever its conversation's retention;
+//!   (`CHAT_RETENTION_*_S`); a message a report names goes instead 90 days after its last report is handled
+//!   (`HANDLED_KEPT_S`), whatever its conversation's retention, sooner or later than its class's limit, and never
+//!   while a report of it is open;
 //! - the texts a sealed report revealed, 90 days after the report is handled (the report itself stays, without them);
 //! - the join requests and invitations past their expiry (each write deletes them too, and no read serves one);
 //! - the sessions and the login's challenges past their expiry, the follows' rate window past its minute, and the
@@ -60,9 +61,19 @@ impl Swept {
     }
 }
 
-/// A message `m` held by a report: open, or handled after `?2`.
-const HELD: &str = "EXISTS (SELECT 1 FROM reports r WHERE r.conversation = m.conversation AND r.message = m.id \
-    AND (r.handled_at IS NULL OR r.handled_at > ?2))";
+/// A message `m` that a report names.
+const REPORTED: &str = "EXISTS (SELECT 1 FROM reports r WHERE r.conversation = m.conversation AND r.message = m.id)";
+
+/// The messages of `table` whose reports are all handled, the last at `?1` or before: their 90 days are over, whatever
+/// their conversation's retention. `kind` the conversations' prefix.
+fn released(table: &str, kind: &str) -> String {
+    format!(
+        "DELETE FROM {table} WHERE id IN (SELECT m.id FROM {table} m JOIN (SELECT conversation, message FROM reports \
+         WHERE conversation LIKE '{kind}%' GROUP BY conversation, message \
+         HAVING count(handled_at) = count(*) AND max(handled_at) <= ?1) r \
+         ON r.conversation = m.conversation AND r.message = m.id LIMIT ?2)"
+    )
+}
 
 /// Runs `delete` (its last parameter the batch's size, after `args`) in transactions of its own until one deletes fewer
 /// than `BATCH` rows: how many it deleted in all.
@@ -82,15 +93,19 @@ fn batched(store: &Store, delete: &str, args: &[i64]) -> store::Result<u64> {
 pub fn sweep(store: &Store, now: u64) -> store::Result<Swept> {
     let before = |seconds: u32| sql(now.saturating_sub(u64::from(seconds)));
     let handled = sql(now.saturating_sub(HANDLED_KEPT_S));
+    // A message no report names goes at its class's limit; a reported one, 90 days after its last report's handling.
     let world = format!(
         "DELETE FROM messages WHERE id IN (SELECT id FROM messages m WHERE conversation = 'world' AND at <= ?1 \
-         AND NOT {HELD} ORDER BY id LIMIT ?3)"
+         AND NOT {REPORTED} ORDER BY id LIMIT ?2)"
     );
     let sealed = |kind: &str| {
         format!(
             "DELETE FROM envelopes WHERE id IN (SELECT id FROM envelopes m WHERE at <= ?1 AND conversation LIKE '{kind}:%' \
-             AND NOT {HELD} ORDER BY at LIMIT ?3)"
+             AND NOT {REPORTED} ORDER BY at LIMIT ?2)"
         )
+    };
+    let class = |plain: &str, table: &str, kind: &str, limit: u32| -> store::Result<u64> {
+        Ok(batched(store, plain, &[before(limit)])? + batched(store, &released(table, kind), &[handled])?)
     };
     let revealed = "DELETE FROM revealed WHERE report IN (SELECT id FROM reports r WHERE handled_at <= ?1 \
         AND EXISTS (SELECT 1 FROM revealed v WHERE v.report = r.id) LIMIT ?2)";
@@ -99,9 +114,9 @@ pub fn sweep(store: &Store, now: u64) -> store::Result<Swept> {
     };
     let n = sql(now);
     Ok(Swept {
-        world: batched(store, &world, &[before(CHAT_RETENTION_WORLD_S), handled])?,
-        guild: batched(store, &sealed("guild"), &[before(CHAT_RETENTION_GUILD_S), handled])?,
-        private: batched(store, &sealed("dm"), &[before(CHAT_RETENTION_PRIVATE_S), handled])?,
+        world: class(&world, "messages", "world", CHAT_RETENTION_WORLD_S)?,
+        guild: class(&sealed("guild"), "envelopes", "guild:", CHAT_RETENTION_GUILD_S)?,
+        private: class(&sealed("dm"), "envelopes", "dm:", CHAT_RETENTION_PRIVATE_S)?,
         revealed: batched(store, revealed, &[handled])?,
         requests: batched(store, &expired("guild_requests", "rowid", "expiry"), &[n])?,
         invitations: batched(store, &expired("guild_invitations", "rowid", "expiry"), &[n])?,

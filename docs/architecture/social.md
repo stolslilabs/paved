@@ -270,8 +270,8 @@ Node process in TypeScript importing `@paved/game-core`'s rules, reading the ran
 both ways, blocks, mutes, the reports they made, their pending requests and invitations, and their sessions are deleted;
 the backups age them out within 7 days. As built (#1236 part 2): the player signs a `DataDeletion` request, which the
 host's operator runs within 30 days (`paved-services admin delete-account`, `services.md` section 7); a private
-conversation goes whole, both players' messages, since its id names them both; the moderation log, a sanction still in
-force and the guilds' epoch records that wrap a key for them keep their address, and the command's answer names them.
+conversation keeps the other player's messages, renamed with a random stand-in for them; a ban in force is kept under a
+hash of the address; afterwards only the moderation log names the address, and the command's answer says so.
 **What the chain holds cannot be deleted**: the guild's events (the address joined,
 was promoted, left) stay on chain and in any indexer. The address is pseudonymous; the privacy notice says so. This is one
 more reason to keep every text off chain.

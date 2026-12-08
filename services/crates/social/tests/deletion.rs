@@ -1,7 +1,7 @@
 //! Deletion on request (#1236 part 2; `social.md` 5.2): a request is taken only signed by its account, for this chain,
 //! within its 30 days; the deletion removes the player's data from every table, so that a search of the whole database
-//! for their address finds only what the deletion keeps and names (the moderation log, a sanction in force, the guilds'
-//! epoch records); their World messages read "Message deleted", the other player's data stays.
+//! for their address finds only the moderation log; their messages read "Message deleted", the other player's data
+//! stays (their private conversation renamed with a stand-in), and a ban in force still holds.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -198,10 +198,15 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
             let expiry = (START + 99_999) as i64;
             tx.execute(invitation, params![8, a, b, expiry, json!({ "invitee": short }).to_string()])?;
             tx.execute(invitation, params![9, b, a, expiry, json!({ "inviter": short }).to_string()])?;
-            tx.execute(
-                "INSERT INTO epochs (guild, number, record, accepted_at) VALUES (7, 1, ?1, 0)",
-                [json!({ "wraps": [{ "member": a }], "creator": b }).to_string()],
-            )?;
+            // Two epochs that wrap a key for both, the second created by her (the record's `creator`, short form).
+            let epoch = "INSERT INTO epochs (guild, number, record, accepted_at) VALUES (7, ?1, ?2, 0)";
+            let record = |number: u32, creator: &str| {
+                let wraps = json!([{ "member": a, "key_version": "1" }, { "member": b, "key_version": "1" }]);
+                json!({ "epoch": { "guild": "7", "number": number.to_string(), "creator": creator }, "wraps": wraps })
+                    .to_string()
+            };
+            tx.execute(epoch, params![1, record(1, &bob.account.to_hex_string())])?;
+            tx.execute(epoch, params![2, record(2, &short)])?;
             tx.execute("INSERT INTO player_facts VALUES (?1, 'alice', 5, 0)", [&a])?;
             tx.execute("INSERT INTO reads VALUES (?1, 'world', 1)", [&a])?;
             tx.commit()?;
@@ -221,45 +226,53 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
 
     let answer = ops.delete_account(alice.account).unwrap().unwrap();
     let removed = &answer["removed"];
+    let got = |names: &[&str]| names.iter().map(|n| removed[*n].clone()).collect::<Vec<_>>();
     assert_eq!(removed["world_messages"], 2);
     assert_eq!(
-        (
-            removed["private_conversations"].clone(),
-            removed["private_messages"].clone()
-        ),
-        (json!(1), json!(2))
+        got(&[
+            "private_conversations",
+            "private_messages",
+            "private_messages_kept_for_the_other"
+        ]),
+        [json!(1), json!(1), json!(1)],
+        "hers emptied, bob's kept"
     );
     assert_eq!(removed["guild_messages"], 1);
+    assert_eq!(got(&["follows", "blocks", "mutes"]), [json!(2), json!(1), json!(1)]);
     assert_eq!(
-        (
-            removed["follows"].clone(),
-            removed["blocks"].clone(),
-            removed["mutes"].clone()
-        ),
-        (json!(2), json!(1), json!(1))
+        got(&["reports", "guild_invitations", "epoch_records", "sanctions_sealed"]),
+        [json!(1), json!(2), json!(2), json!(1)],
+        "the report she made; bob's reports stay"
     );
-    assert_eq!(
-        (removed["reports"].clone(), removed["guild_invitations"].clone()),
-        (json!(2), json!(2)),
-        "hers, and the one in her conversation"
-    );
-    assert_eq!(answer["kept"].as_array().unwrap().len(), 3);
+    assert_eq!(answer["kept"].as_array().unwrap().len(), 1);
     assert!(answer["not_removable"][0].as_str().unwrap().contains("chain"));
 
-    // Her address, in either form, remains only where the answer says.
-    assert_eq!(
-        search(&store, &short[2..]),
-        ["epochs.record", "moderation_log.target", "sanctions.account"]
-    );
+    // Her address, in either form, remains only in the moderation log.
+    assert_eq!(search(&store, &short[2..]), ["moderation_log.target"]);
     let log = paved_social::moderation::log(&store, 10).unwrap();
     let actions: Vec<_> = log
         .iter()
         .map(|e| (e["action"].as_str().unwrap(), e["target"].as_str().unwrap()))
         .collect();
     assert_eq!(actions, [("ban", a.as_str()), ("delete-account", a.as_str())]);
+    // The epochs: her wrap and her name as creator gone, bob's wrap kept; the latest is due.
+    let records: Vec<(String, Option<i64>)> = store
+        .read(|db| {
+            let mut query = db.prepare("SELECT record, due_at FROM epochs ORDER BY number")?;
+            let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+        .unwrap();
+    for (record, _) in &records {
+        let record: Value = serde_json::from_str(record).unwrap();
+        assert_eq!(record["wraps"].as_array().unwrap().len(), 1);
+        assert_eq!(record["wraps"][0]["member"], b.as_str());
+    }
+    assert_eq!(records[1].1, Some(now as i64), "the latest epoch falls due");
 
     // Bob's World shows her messages deleted, by no one; his reply and his report of hers stay.
-    let world: ConversationPage = serde_json::from_str(&page(&server, &bob, "/v1/conversations/world").1).unwrap();
+    let (_, body) = page(&server, &bob, "/v1/conversations/world");
+    let world: ConversationPage = serde_json::from_str(&body).expect(&body);
     let rows: Vec<_> = world
         .messages
         .iter()
@@ -274,15 +287,32 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
             (second.id.as_str(), gone.as_str(), false)
         ]
     );
-    assert_eq!(
-        paved_social::moderation::reports(&store, false).unwrap().len(),
-        1,
-        "bob's World report stays"
+    let open = paved_social::moderation::reports(&store, false).unwrap();
+    assert_eq!(open.len(), 2, "bob's World and private reports stay");
+
+    // Their private conversation, renamed with a stand-in for her: bob still reads his message, hers "Message deleted".
+    let renamed: String = store
+        .read(|db| Ok(db.query_row("SELECT conversation FROM sides WHERE player = ?1", [&b], |r| r.get(0))?))
+        .unwrap();
+    assert_ne!(renamed, dm);
+    assert!(
+        open.iter().any(|r| r["conversation"] == renamed.as_str()),
+        "his report follows the rename"
     );
-    // Their private conversation is gone for him too; his guild message and announcement stay.
-    let (_, body) = page(&server, &bob, &format!("/v1/conversations/{dm}"));
+    let (status, body) = page(&server, &bob, &format!("/v1/conversations/{renamed}"));
+    assert_eq!(status, 200, "{body}");
     let private: ConversationPage = serde_json::from_str(&body).unwrap();
-    assert!(private.messages.is_empty());
+    let rows: Vec<_> = private
+        .messages
+        .iter()
+        .map(|r| (r.id.as_str(), r.author.address == b, r.body.is_some()))
+        .collect();
+    assert_eq!(rows, [(ids[0].as_str(), false, false), (ids[1].as_str(), true, true)]);
+    let report = paved_social::moderation::report(&store, open[1]["id"].as_i64().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(report["revealed"], json!([]), "her text it revealed is gone");
+
     let kept = |query: &str| {
         store
             .read(|db| Ok(db.query_row(query, [], |r| r.get::<_, i64>(0))?))
@@ -296,14 +326,35 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
     assert_eq!(kept("SELECT count(*) FROM keys"), 1, "bob's key");
     // Her session ended; a second run removes nothing more.
     assert_eq!(page(&server, &alice, "/v1/me/follows").0, 401);
-    // Bob's read of their conversation cached her chain facts again (name, level: the indexer's, as for any address
-    // the chain knows); a second run removes that, and nothing else.
+    // Bob's read of their conversation and his World cached facts again (name, level: the indexer's, as for any
+    // address the chain knows), and her test sessions above made her a player; a second run removes those only.
+    // Her ban still holds (these sessions are made at later times: bob's ends with them), kept under the hash of her address.
+    assert!(
+        !store
+            .create_session("again", alice.account, alice.key, now, now + 60)
+            .unwrap()
+    );
+    assert!(
+        !store
+            .create_session("later", alice.account, alice.key, now + 86_399, now + 86_460)
+            .unwrap(),
+        "until its end"
+    );
+    assert!(
+        store
+            .create_session("after", alice.account, alice.key, now + 86_400, now + 86_460)
+            .unwrap()
+    );
+    store.end_sessions_of(alice.account).unwrap();
+
     let mut again = ops.delete_account(alice.account).unwrap().unwrap();
-    assert_eq!(again["removed"]["facts"], 1);
-    again["removed"]["facts"] = 0.into();
+    for name in ["facts", "player"] {
+        again["removed"][name] = 0.into();
+    }
     assert!(
         again["removed"].as_object().unwrap().values().all(|n| *n == 0),
         "{again}"
     );
+    assert_eq!(search(&store, &short[2..]), ["moderation_log.target"]);
     assert!(ops.delete_account(DELETED_AUTHOR).unwrap().is_err());
 }
