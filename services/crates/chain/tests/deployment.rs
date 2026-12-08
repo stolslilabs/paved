@@ -94,6 +94,7 @@ fn the_addresses_are_canonical_and_the_other_contracts_of_the_file_are_not_read(
                 matchmaker: None,
                 village: None,
                 trial: None,
+                tournament: None,
                 key_history: false,
             },
         }

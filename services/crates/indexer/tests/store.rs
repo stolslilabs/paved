@@ -29,6 +29,7 @@ fn addresses() -> Addresses {
         matchmaker: None,
         village: None,
         trial: None,
+        tournament: None,
         key_history: false,
     }
 }
