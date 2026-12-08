@@ -8,6 +8,7 @@ pub mod attacks;
 pub mod chests;
 pub mod decode;
 pub mod estate;
+pub mod expedition;
 pub mod fields;
 pub mod follow;
 pub mod guild_lists;

@@ -136,6 +136,8 @@ impl Indexed {
             | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => &[Guild],
             // The Joust (#1229, part 3), in Guild.
             JoustRegistered | JoustPaired | JoustEntered | JoustRecorded | JoustSettled | JoustClaimed => &[Guild],
+            // The Expedition (#1229, part 4), in Voyage.
+            BagDrawn | ExpeditionDrawn | ExpeditionPlayed | ExpeditionClaimed => &[Voyage],
             // The crowns a guild's requirements read (#1230).
             CrownsSettled | CrownsSet | CrownsHeld | CrownsReleased | OpponentDrawn | SeasonClosed | SeasonClockSet => {
                 &[Matchmaker]
@@ -314,6 +316,15 @@ impl Indexed {
                 "d after i32"
             ),
             JoustClaimed => "k week u32, k player ContractAddress, d guild_id u32, d cobbles u32",
+            BagDrawn => "k kind u8, k period u32, d bag felt252",
+            ExpeditionDrawn => {
+                "k player_id felt252, k period u32, d game_id u32, d day u8, d hand u64, d drawn u8, d lost u8"
+            }
+            ExpeditionPlayed => concat!(
+                "k player_id felt252, k period u32, d card u8, d plan u8, d orientation u8, d x u32, d y u32, ",
+                "d total u32, d done u8"
+            ),
+            ExpeditionClaimed => "k player_id felt252, k period u32, d tier u8, d cobbles u32",
         }
     }
 }

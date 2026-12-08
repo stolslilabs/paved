@@ -189,6 +189,9 @@ fn rules(event: Indexed, keys: &[String], data: &[String]) -> Result<(), String>
         JoustRegistered | JoustEntered | JoustRecorded | JoustSettled | JoustClaimed => {
             crate::joust::decode(event, key, datum)
         }
+        BagDrawn | ExpeditionDrawn | ExpeditionPlayed | ExpeditionClaimed => {
+            crate::expedition::decode(event, key, datum, data)
+        }
         _ => Ok(()),
     }
 }

@@ -485,6 +485,9 @@ pub(crate) fn event(tx: &Transaction<'_>, block: &Header, raw: &RawEvent, event:
         JoustRegistered | JoustPaired | JoustEntered | JoustRecorded | JoustSettled | JoustClaimed => {
             crate::joust::apply(tx, &f, event, [at, t, i])
         }
+        BagDrawn | ExpeditionDrawn | ExpeditionPlayed | ExpeditionClaimed => {
+            crate::expedition::apply(tx, &f, event, [at, t, i])
+        }
         OwnerAdded | OwnerRemoved => crate::keys::apply(tx, &f, event, &raw.address, [at, t, i]),
         Renamed => {
             // The player's name from here on (Avatar checked its shape and that no other player holds its key).

@@ -30,6 +30,7 @@ fn addresses() -> Addresses {
         village: None,
         trial: None,
         tournament: None,
+        voyage: None,
         key_history: false,
     }
 }

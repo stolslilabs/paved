@@ -99,6 +99,12 @@ pub const INDEXED: &[&str] = &[
     "JoustRecorded",
     "JoustSettled",
     "JoustClaimed",
+    // The Expedition (#1229, part 4): Voyage's week bags, a board's draws, moves and claims, read by the Rust indexer
+    // only (`Source::rust_only`).
+    "BagDrawn",
+    "ExpeditionDrawn",
+    "ExpeditionPlayed",
+    "ExpeditionClaimed",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,

@@ -35,10 +35,10 @@ export type ErrorAnswer = { version: 1, status: ErrorStatus, error: string, stat
 export type UnavailableAnswer = { version: 1, status: Unavailable, reason?: string, head: ApiHead | null, };
 
 /**
- * `arena`, `vault`, `avatar`, `guild`, `matchmaker`, `village`, `trial` and `tournament` are absent for a deployment
- * without them.
+ * `arena`, `vault`, `avatar`, `guild`, `matchmaker`, `village`, `trial`, `tournament` and `voyage` are absent for a
+ * deployment without them.
  */
-export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, village?: string, trial?: string, tournament?: string, };
+export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, village?: string, trial?: string, tournament?: string, voyage?: string, };
 
 export type HeadChecks = { definitions_excluded: number, };
 
@@ -621,6 +621,62 @@ export type JoustRankingAnswer = { jousts: number, guilds: number, entries: Arra
  * and the guild's total before and after it (each null until then). 404 for no Joust game.
  */
 export type JoustGameAnswer = { game_id: number, week: number, player_id: string, guild_id: number, game: number, recorded: boolean, score: number | null, best_before: number | null, best_after: number | null, total_before: number | null, total_after: number | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * An Expedition tier claimed (`ExpeditionClaimed`): the tier (1 Scout to 4 Cartographer), its Cobbles, the block.
+ */
+export type ExpeditionClaim = { tier: number, cobbles: number, block: number, };
+
+/**
+ * The viewer's board of a week: its engine game, its moves, the week's total and the objectives done (bit 0 the
+ * crossroads, 1 the ruin, 2 the villages, 3 the season's landmark), the highest tier it reaches (0: none) and its
+ * Cobbles, its claim.
+ */
+export type ExpeditionOwn = { player_id: string, game_id: number, moves: number, total: number, done: number, tier: number, cobbles: number, claim: ExpeditionClaim | null, };
+
+/**
+ * `GET /v1/expedition/weeks/{week}?viewer` (#1197; #1229, Rust indexer only): a week of the Expedition at the served
+ * block: its season (0 winter to 3 autumn), its bag's 42 plan codes in card order (null before its first draw), its
+ * explorers (the boards opened), how many completed each objective (by bit) and reached each tier or a higher one
+ * (Scout first), the tiers claimed, the viewer's board (null: no viewer, or no board).
+ */
+export type ExpeditionWeekAnswer = { week: number, season: number, bag: Array<number> | null, explorers: number, objectives: Array<number>, tiers: Array<number>, claims: number, own: ExpeditionOwn | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A board's day drawn (`ExpeditionDrawn`): the cards held after it (bit `c` for card `c` of the bag), those it took
+ * and those a full hand lost, the block.
+ */
+export type ExpeditionDraw = { day: number, hand: number, drawn: number, lost: number, block: number, };
+
+/**
+ * A board's move (`ExpeditionPlayed`), `n` from 1: the card, its plan, its orientation (0 a discard) and cell (the
+ * contract's coordinates), the week's total and the objectives done after it, the block.
+ */
+export type ExpeditionMove = { n: number, card: number, plan: number, orientation: number, x: number, y: number, total: number, done: number, block: number, };
+
+/**
+ * `GET /v1/expedition/weeks/{week}/players/{player}` (#1229, Rust indexer only): a player's board of a week, its
+ * draws and moves in order and its claim. A week over below the history's floor is `compacted`: its draws are gone
+ * and its last move (its final total and objectives) is the only one kept. 404 for no board.
+ */
+export type ExpeditionBoardAnswer = { week: number, player_id: string, game_id: number, compacted: boolean, draws: Array<ExpeditionDraw>, moves: Array<ExpeditionMove>, claim: ExpeditionClaim | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A board of the week's standing: its place, its player, the week's total, the objectives done, its tier.
+ */
+export type ExpeditionStandingEntry = { place: number, player_id: string, name: string | null, total: number, done: number, tier: number, };
+
+/**
+ * The viewer's place in the week's standing and their total.
+ */
+export type ExpeditionPlace = { place: number, total: number, };
+
+/**
+ * `GET /v1/expedition/weeks/{week}/standing?limit&offset&viewer` (#1229, Rust indexer only): the week's boards by
+ * total (then the earlier last move, then the lower player id), a page of them, the explorers and the viewer's place
+ * (null: not given, or no board). No prize depends on a place: the tiers are absolute.
+ */
+export type ExpeditionStandingAnswer = { week: number, explorers: number, entries: Array<ExpeditionStandingEntry>, own: ExpeditionPlace | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,

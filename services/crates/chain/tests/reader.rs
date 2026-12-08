@@ -30,6 +30,7 @@ fn addresses(vault: Option<&str>) -> Addresses {
         village: None,
         trial: None,
         tournament: None,
+        voyage: None,
         key_history: false,
     }
 }

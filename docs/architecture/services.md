@@ -502,6 +502,29 @@ last settlement). A claim's block is replaced and the claim sent again; then a s
 rebuilds both weeks, compacted. On 2026-12-08 the 114 answers were equal, and the rebuild answered the same (10 games compacted
 away, 404) in 9.3 s.
 
+Part 4 reads the Expedition (#1197), whose boards live in `Voyage` (optional in the deployment file, a source only the Rust
+indexer reads): its filter is `BagDrawn`, `ExpeditionDrawn`, `ExpeditionPlayed` and `ExpeditionClaimed` (not its calendar's,
+VRF's or engine's events), into `expedition.sql`. The decoder refuses a bag of another kind than the Expedition's (3) or not of
+42 cards of plans 1 to 19, a day outside the week, a hand outside the bag, a card, plan, orientation or objectives out of range,
+a tier and Cobbles that are not `rules::tier_of`'s pair. Every event is checked (`expedition.rs`): a draw's game (the board's),
+its day (after the last drawn), its rations (`rules::due`: 6 a day since the last drawn, at most the bag's cards left, the
+hand's room taken, the rest lost) and its hand (the cards held kept, the new ones never held before); a move's card (held), plan
+(the bag's at that card), cell (on the 11 by 12 map), total and objectives (a discard takes 50 at most and completes nothing; a
+build keeps the objectives done and adds at least the bonuses of those it completes: the engine's points are not recomputed); a
+claim's tier, of the board's last total, once. A disagreement is a halt, so a board's total is the one the contract stores and
+the tiers those its claims pay. The rules are checked against the parity fixture `contracts/fixtures/expedition.json` (its
+tiers), whose four weeks (one of each season) replay through the fake node with their claims. Rows: per week one bag; per
+player and week one board (the first draw), at most seven draws, at most 42 moves and one claim. A week whose next week's bag is
+drawn at or below the history's floor is over (the contract takes no draw or move for it) and is compacted
+(`expedition::prune`, from `Store::prune`) to each board's last move, its final total and objectives (its moves counted); its
+bag, boards and claims stay. Kept depth: every past week, at most three rows per player. `GET
+/v1/expedition/weeks/{week}?viewer` serves the week's season, its bag's plan codes, its explorers, how many completed each
+objective and reached each tier or a higher one (the client's shares), the tiers claimed and the viewer's board (moves, total,
+objectives, tier, claim); `GET /v1/expedition/weeks/{week}/players/{player}` a board's draws and moves (a compacted week's last
+move only) and its claim; `GET /v1/expedition/weeks/{week}/standing?limit&offset&viewer` the boards by total (then the earlier
+last move, then the lower player id) and the viewer's place. No prize depends on a place: the tiers are absolute. The
+calendar's times (the week's opening and end, today) are the contract's, not in these answers. Schema `r18`.
+
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
 applied to the tables of `services/crates/indexer/src/guilds.sql` after the contract's checks (one that fails is a halt).
