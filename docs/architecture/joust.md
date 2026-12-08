@@ -38,7 +38,8 @@ Roads and cities are doubled in turn, a week each.
 
 ## Not done
 
-- The indexer and the client's chain source: none. The contracts are built (`Guild`, #1196, "On chain" below).
+- The client's chain source: none. The Rust indexer reads the Joust (#1229, part 3: `services.md`, I7). The contracts are built
+  (`Guild`, #1196, "On chain" below).
 - Seasons: the ratings are never pulled back toward 1,000, and the ranking has no season. Holidays and the Conquest move nothing.
 - The Joust tab of Ranking: the ranking is a view of the Joust (`/play/joust?view=ranking`).
 - The opponent's reveal as its own screen: the match card shows the opponent and the expected result.

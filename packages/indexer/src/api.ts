@@ -89,6 +89,8 @@ export interface HeadAnswer extends Envelope {
     village?: string;
     /** Trial (#1229): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
     trial?: string;
+    /** The Tournament (#1229): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
+    tournament?: string;
   };
   checks: {
     /** Quest and achievement definitions left out of every answer: a task total of 0 or a task id repeated (P-30). */

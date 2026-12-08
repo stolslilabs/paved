@@ -13,6 +13,7 @@ pub mod follow;
 pub mod guild_lists;
 pub mod guild_routes;
 pub mod guilds;
+pub mod joust;
 pub mod json;
 pub mod keys;
 pub mod names;
@@ -29,6 +30,7 @@ pub mod seasons;
 pub mod service;
 pub mod shop;
 pub mod store;
+pub mod tournament;
 pub mod trial;
 pub mod village;
 

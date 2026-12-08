@@ -1127,6 +1127,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "serde_json",
+ "starknet-types-core",
  "tokio",
  "tracing",
  "url",

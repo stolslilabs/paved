@@ -30,9 +30,9 @@ export interface Node {
 
 /**
  * Starts a fresh seeded node on `port` (DEVNET_BIN, else the asdf 0.10.0 install). `archive` keeps every block's state, which
- * `devnet_abortBlocks` needs.
+ * `devnet_abortBlocks` needs. `accounts`: the predeployed accounts (the node's default, 10, when absent).
  */
-export async function startNode(port: number, seed = 42, archive = false): Promise<Node> {
+export async function startNode(port: number, seed = 42, archive = false, accounts?: number): Promise<Node> {
   const bin =
     process.env.DEVNET_BIN || `${process.env.ASDF_DATA_DIR || `${homedir()}/.asdf`}/installs/starknet-devnet/0.10.0/bin/starknet-devnet`;
   const child: ChildProcess = spawn(bin, [
@@ -43,6 +43,7 @@ export async function startNode(port: number, seed = 42, archive = false): Promi
     "--seed",
     String(seed),
     ...(archive ? ["--state-archive-capacity", "full"] : []),
+    ...(accounts ? ["--accounts", String(accounts)] : []),
   ], {
     stdio: "ignore",
   });

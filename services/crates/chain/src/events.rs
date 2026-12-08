@@ -134,6 +134,8 @@ impl Indexed {
             // The guilds (#1230).
             GuildCreated | GuildSettingsChanged | GuildDisbanded | MemberJoined | MemberLeft | MemberKicked
             | RankChanged | LeaderChanged | RotationClaimed | RotationCancelled => &[Guild],
+            // The Joust (#1229, part 3), in Guild.
+            JoustRegistered | JoustPaired | JoustEntered | JoustRecorded | JoustSettled | JoustClaimed => &[Guild],
             // The crowns a guild's requirements read (#1230).
             CrownsSettled | CrownsSet | CrownsHeld | CrownsReleased | OpponentDrawn | SeasonClosed | SeasonClockSet => {
                 &[Matchmaker]
@@ -146,6 +148,10 @@ impl Indexed {
             TrialStarted | TrialOver | PuzzleRecorded | PuzzlePrizeClaimed => &[Trial],
             // A player's records (#1228, part 5b): the structures their Challenge games close.
             Scored => &[Challenge],
+            // The weekly Tournament (#1229, part 2).
+            TournamentRegistered | TournamentDrawn | TournamentEntered | TournamentRecorded | TournamentClaimed => {
+                &[Tournament]
+            }
         }
     }
 
@@ -287,6 +293,27 @@ impl Indexed {
             ),
             PuzzlePrizeClaimed => "k player ContractAddress, d day u32, d cobbles u32",
             Scored => "k game_id u32, d player_id felt252, d category u8, d size u32, d points u32",
+            TournamentRegistered => "k week u32, k player ContractAddress, d group u8, d index u32",
+            TournamentDrawn => "k week u32, d word felt252",
+            TournamentEntered => {
+                "k week u32, k player ContractAddress, d round u8, d game_id u32, d into u8, d bracket u32, d seat u8"
+            }
+            TournamentRecorded => {
+                "k week u32, k player ContractAddress, d round u8, d game_id u32, d score u32, d time u64"
+            }
+            TournamentClaimed => "k week u32, k player ContractAddress, d reached u8, d champion bool, d cobbles u32",
+            JoustRegistered => "k week u32, k guild_id u32, d by ContractAddress, d rating i32, d band u8, d index u32",
+            JoustPaired => "k week u32, d word felt252",
+            JoustEntered => "k week u32, k player ContractAddress, d guild_id u32, d game_id u32, d game u8",
+            JoustRecorded => concat!(
+                "k week u32, k player ContractAddress, d guild_id u32, d game_id u32, d score u32, d best u32, ",
+                "d total u64"
+            ),
+            JoustSettled => concat!(
+                "k week u32, k guild_id u32, d opponent u32, d total u64, d outcome u8, d before i32, ",
+                "d after i32"
+            ),
+            JoustClaimed => "k week u32, k player ContractAddress, d guild_id u32, d cobbles u32",
         }
     }
 }

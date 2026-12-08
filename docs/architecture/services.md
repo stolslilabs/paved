@@ -433,6 +433,69 @@ rebuild caught up in about 4 s. The devnet executes a transaction with a time a 
 most there): the routes give the blocks' times, and the indexer's check of a claim against the day's end reads the
 block's time, never earlier than the one the contract read. A Trial game's `end_time` in `Trial.game` stays 0.
 
+Part 2 reads the weekly Tournament (`Tournament`, #1194, optional in the deployment file, a source only the Rust indexer
+reads, filtered to `TournamentRegistered`, `TournamentDrawn`, `TournamentEntered`, `TournamentRecorded` and
+`TournamentClaimed`) into `tournament.sql`. The contract stores no bracket; the indexer draws it at `TournamentDrawn` with
+the contract's rules (`tournament.rs`: the groups' carry, the shuffle from `Poseidon(word, block)`, the seats), checked
+against the parity fixture `contracts/fixtures/tournament.json`, whose three weeks replay through the fake node. An entry's
+seat must be the draw's, its round a match and its previous match won (the contract's `beats`: the higher score, then the
+earlier time, then the lower side; an unrecorded game counts 0 after every finished one); a claim's round reached, title and
+Cobbles must be those the games give. A disagreement is a halt, so the brackets are those the contract plays and the
+winners those its claims accept. Rows: per player and week one registration, one seat (at the draw), at most six games (one
+per round entered, the result on the same row) and one claim; per week one draw. A past week keeps every row: its bracket
+is its final result, bounded by those rows. `GET /v1/tournament/weeks/{week}?viewer` serves the groups' registrations,
+whether the week is drawn and the viewer's run (seat, rounds up to the first not led, claim); `GET
+/v1/tournament/weeks/{week}/brackets/{into}/{bracket}` a bracket's players by seat and its games. The round's day is the
+calendar's (`clock_at`): a run's steps are the games as they stand. Schema `r16`.
+Part 2c compares the two routes on a devnet (starknet-devnet 0.10, `packages/indexer/test/devnet/tournament.test.ts`)
+against `Tournament.count`, `word`, `entrant`, `place_of`, `group_draw` and `duel`, `Trial.game` and the receipts'
+`TournamentClaimed`, the byes and the leads read through game-core's rules and the seats checked against game-core's draw.
+Twenty players register (two in Wood, who meet in the final only; sixteen in group 2 and two in group 5, carried down
+into a bracket of 18), the week is drawn on Tuesday and each round played on its day: games surrendered at once or after
+tiles, three no-shows (one a match nobody played), a game left unfinished and surrendered the day after (not recorded).
+Each run is claimed when it is over, the champions' on the next Monday; a champion's claim block is replaced and the
+claim sent again; eight refusals (a second registration, a draw on Monday, a registration on Tuesday, a start on a bye
+and after a loss, a claim before the run's end, without a game, twice). Then a second indexer keeping one block of
+history rebuilds the week. On 2026-12-08 every answer was equal, and the rebuild answered the same in 2.3 s.
+
+Part 3 reads the weekly Joust (#1196), which lives in `Guild`: its source's filter adds `JoustRegistered`, `JoustPaired`,
+`JoustEntered`, `JoustRecorded`, `JoustSettled` and `JoustClaimed` (not `JoustTrialSet`), into `joust.sql`. The decoder
+reads the `i32` ratings (a negative one is the prime less it). The contract stores no opponent; the indexer pairs the week
+at `JoustPaired` with the contract's rules (`joust.rs`: the bands from the highest, each guild at the Tournament's shuffle
+of its index from `Poseidon(word, band)`, the odd pool's last carried down to meet the next band's first, the last
+carried a bye) and keeps each guild's score as its games end (its ten best members' bests, the 11th best, the members who
+finished a game; the earlier of two equal bests ranks first, as the contract's top ten). Every event is checked: a
+registration's rating (1,000, then its last settlement's after) and band and index, an entry's guild and game number (the
+player's next, none open, the week paired, the guild registered), a result's best and the guild's total, a settlement's
+opponent, total, outcome (`rules::outcome`) and ratings (`rules::rating_change`, the contract's 32 thresholds), a claim's
+Cobbles (50 a win or a bye, else 15) for a player who finished a game. A disagreement is a halt, so the standings are those
+the contract settles and the winners those whose claims it pays. The rules are checked against the parity fixture
+`contracts/fixtures/joust.json` (its bands, rating table, outcomes, scores and seven pairings), whose two whole weeks
+replay through the fake node. Rows: per guild and week one registration, one pair (at the pairing) and one settlement;
+per player and week at most three games (the result on the same row) and one claim; per week one pairing. A guild's week
+whose settlement is at or below the history's floor (no rewind reaches it) is compacted to its final standing
+(`joust::prune`, from `Store::prune`): each player's best game (the first that reached it, with their games counted) and
+their last game when it was never recorded; its registration, pair, settlement and claims stay. Kept depth: every past
+week, at most those rows; every route answers as before but a deleted game's (404). The guild's log
+(`/v1/guilds/{id}/log`) reads the guilds' own events only: a Joust event's first key is a week. `GET /v1/joust/weeks/{week}/guilds/{guild}?viewer`
+serves whether the week is paired and its guilds registered, the guild's side and its opponent's (rating at registration,
+score, games, top ten, settlement) and the viewer's games (best, place, open game, claim); `GET
+/v1/joust/ranking?limit&offset&guild` the guilds that settled a joust by rating (then the lower id), each with its last
+settlement's move when it settled in the last week settled, the weeks settled and a guild's place and peak; `GET
+/v1/joust/games/{id}` a game's score, the player's best and the guild's total before and after it. The calendar's times
+(the joust's opening and end, the day's deck) are the contract's and `Trial`'s, not in these answers. Schema `r17`.
+Part 3c compares the three routes on a devnet (starknet-devnet 0.10, `packages/indexer/test/devnet/joust.test.ts`) against
+`Guild.joust_week`, `band_count`, `team`, `top`, `jouster`, `rating` and `opponent_of` and the receipts' `JoustRegistered`,
+`JoustEntered`, `JoustRecorded`, `JoustSettled` and `JoustClaimed`. Two weeks: five guilds (12, 3, 3, 2 and 2 members, one
+registered by an Officer) paired in one band (a bye), their members playing Friday to Sunday (one player's three games, a game
+left open a day, one left open past the week's end and surrendered late), every joust settled and claimed on the next Monday;
+then four of them again at their new ratings (two bands, one guild carried down). Fifteen refusals (a Recruit's registration, a
+second one, a pairing before the opening, a registration after it, a game on another day, from no guild, joined after the draw,
+with a game open, a fourth, a settlement early and twice, a claim early, without a game and twice, a registration before the
+last settlement). A claim's block is replaced and the claim sent again; then a second indexer keeping one block of history
+rebuilds both weeks, compacted. On 2026-12-08 the 114 answers were equal, and the rebuild answered the same (10 games compacted
+away, 404) in 9.3 s.
+
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
 applied to the tables of `services/crates/indexer/src/guilds.sql` after the contract's checks (one that fails is a halt).

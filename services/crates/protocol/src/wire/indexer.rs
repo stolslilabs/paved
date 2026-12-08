@@ -51,7 +51,8 @@ wire! {
         pub head: Option<ApiHead>,
     }
 
-    /// `arena`, `vault`, `avatar`, `guild`, `matchmaker` and `village` are absent for a deployment without them.
+    /// `arena`, `vault`, `avatar`, `guild`, `matchmaker`, `village`, `trial` and `tournament` are absent for a deployment
+    /// without them.
     pub struct HeadContracts {
         pub challenge: String,
         pub account: String,
@@ -72,6 +73,8 @@ wire! {
         pub village: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
         pub trial: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub tournament: Option<String>,
     }
 
     pub struct HeadChecks { pub definitions_excluded: u64 }
@@ -845,5 +848,172 @@ wire! {
         #[serde(flatten)] pub envelope: Envelope,
         pub player_id: String,
         pub prizes: Vec<PuzzlePrize>,
+    }
+
+    /// A game of the weekly Tournament (#1194; #1229, Rust indexer only): its round, its side of the round (the seat's
+    /// bits above the round's), its player, its id, and its score and end time once `Trial` recorded it (null: open, or
+    /// unfinished at the round's end, which counts as 0 after every finished game).
+    pub struct KnockoutGame {
+        pub round: u64,
+        pub side: u64,
+        pub player_id: String,
+        pub name: Option<String>,
+        pub game_id: u64,
+        pub score: Option<u64>,
+        pub time: Option<u64>,
+    }
+
+    /// One round of a player's run: `bye` when the other half of their match was left empty by the draw (the round is
+    /// skipped); else their game and the other half's (null: not entered), and whether theirs goes through as the games
+    /// stand (the contract's `beats`: the higher score, then the earlier time, then the lower side; no game loses). The
+    /// round's day, the calendar's, decides.
+    pub struct KnockoutStep {
+        pub round: u64,
+        pub bye: bool,
+        pub own: Option<KnockoutGame>,
+        pub theirs: Option<KnockoutGame>,
+        pub leads: bool,
+    }
+
+    /// Where a player plays a week, from its draw: the group played in (`into`, the lowest of the groups carried into
+    /// it), the bracket (0 first) and the seat (0 to 63), the bracket's players, the block's brackets and players.
+    pub struct KnockoutSeat { pub into: u64, pub bracket: u64, pub seat: u64, pub size: u64, pub brackets: u64, pub players: u64 }
+
+    /// A run claimed (`TournamentClaimed`): the last round reached, whether the bracket was won, the Cobbles, the block.
+    pub struct KnockoutClaim { pub reached: u64, pub champion: bool, pub cobbles: u64, pub block: u64 }
+
+    /// A player's run of a week: the group they registered in (0 Wood to 8) and their index there, their seat (null
+    /// before the draw), their rounds from the first to the first they do not lead (or the last), their claim.
+    pub struct KnockoutRun {
+        pub player_id: String,
+        pub group: u64,
+        pub index: u64,
+        pub seat: Option<KnockoutSeat>,
+        pub steps: Vec<KnockoutStep>,
+        pub claim: Option<KnockoutClaim>,
+    }
+
+    /// `GET /v1/tournament/weeks/{week}?viewer` (#1229, Rust indexer only): the weekly Tournament's week at the served
+    /// block: each group's registrations (nine, Wood first), whether it is drawn, the viewer's run (null: no viewer, or
+    /// not registered).
+    pub struct KnockoutWeekAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub groups: Vec<u64>,
+        pub drawn: bool,
+        pub run: Option<KnockoutRun>,
+    }
+
+    /// A player of a bracket, at their seat.
+    pub struct KnockoutEntrant { pub seat: u64, pub player_id: String, pub name: Option<String> }
+
+    /// `GET /v1/tournament/weeks/{week}/brackets/{into}/{bracket}` (#1229, Rust indexer only): a bracket of a week's
+    /// draw, its players by seat and every game entered in it, by round then side. 404 for a bracket not drawn.
+    pub struct KnockoutBracketAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub into: u64,
+        pub bracket: u64,
+        pub entrants: Vec<KnockoutEntrant>,
+        pub games: Vec<KnockoutGame>,
+    }
+
+    /// A jouster of a side's top ten (#1196; #1229, Rust indexer only): their number in the guild's week, their best
+    /// and their games entered.
+    pub struct JoustJouster { pub player_id: String, pub name: Option<String>, pub member: u64, pub best: u64, pub games: u64 }
+
+    /// A guild's joust settled (`JoustSettled`): its outcome (1 a win, 2 a loss, 3 a draw, 4 a bye), its rating before and
+    /// after, the block.
+    pub struct JoustSettlement { pub outcome: u64, pub before: i64, pub after: i64, pub block: u64 }
+
+    /// A guild's side of a week: its band and index there, its rating at registration, its score as its games stand (the
+    /// ten best members' bests, the 11th best, the members who finished a game), its games entered, its top ten (the
+    /// higher best first, then the earlier reached: the contract's order), its settlement.
+    pub struct JoustSide {
+        pub guild_id: u64,
+        pub name: Option<String>,
+        pub emblem: Option<u64>,
+        pub band: u64,
+        pub index: u64,
+        pub rating: i64,
+        pub total: u64,
+        pub eleventh: u64,
+        pub played: u64,
+        pub games: u64,
+        pub top: Vec<JoustJouster>,
+        pub settlement: Option<JoustSettlement>,
+    }
+
+    /// The Cobbles a jouster claimed, and the block.
+    pub struct JoustClaim { pub cobbles: u64, pub block: u64 }
+
+    /// The viewer's games of a week: the guild they played for, their number there, their games, their best and its
+    /// place among the guild's jousters (null: no game finished), their game entered and not recorded, their claim.
+    pub struct JoustMe {
+        pub player_id: String,
+        pub guild_id: u64,
+        pub member: u64,
+        pub games: u64,
+        pub best: Option<u64>,
+        pub place: Option<u64>,
+        pub open_game: Option<u64>,
+        pub claim: Option<JoustClaim>,
+    }
+
+    /// `GET /v1/joust/weeks/{week}/guilds/{guild}?viewer` (#1229, Rust indexer only): a guild's joust of a week at the
+    /// served block: whether the week is paired and its guilds registered, the guild's side (null: not registered), its
+    /// opponent's (null: not paired, or a bye), `bye`, and the viewer's games (null: no viewer, or none that week).
+    pub struct JoustWeekAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub paired: bool,
+        pub guilds: u64,
+        pub side: Option<JoustSide>,
+        pub opponent: Option<JoustSide>,
+        pub bye: bool,
+        pub me: Option<JoustMe>,
+    }
+
+    /// A guild of the Joust ranking: its place, its rating, its last settlement's move (null: it did not settle in the
+    /// last week settled).
+    pub struct JoustRankingEntry {
+        pub place: u64,
+        pub guild_id: u64,
+        pub name: Option<String>,
+        pub emblem: Option<u64>,
+        pub rating: i64,
+        pub change: Option<i64>,
+    }
+
+    /// A guild's place in the Joust ranking, its rating and its peak (at least 1,000).
+    pub struct JoustPlace { pub place: u64, pub rating: i64, pub peak: i64 }
+
+    /// `GET /v1/joust/ranking?limit&offset&guild` (#1229, Rust indexer only): the guilds that settled a joust, by rating
+    /// (then the lower id), a page of them; the weeks settled, the guilds ranked, and `guild`'s place (null: not given,
+    /// or not ranked).
+    pub struct JoustRankingAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub jousts: u64,
+        pub guilds: u64,
+        pub entries: Vec<JoustRankingEntry>,
+        pub own: Option<JoustPlace>,
+    }
+
+    /// `GET /v1/joust/games/{id}` (#1229, Rust indexer only): a Joust game, its week, player, guild and number among the
+    /// player's games of the week; once `Trial` recorded it (ended before the week's end), its score, the player's best
+    /// and the guild's total before and after it (each null until then). 404 for no Joust game.
+    pub struct JoustGameAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub game_id: u64,
+        pub week: u64,
+        pub player_id: String,
+        pub guild_id: u64,
+        pub game: u64,
+        pub recorded: bool,
+        pub score: Option<u64>,
+        pub best_before: Option<u64>,
+        pub best_after: Option<u64>,
+        pub total_before: Option<u64>,
+        pub total_after: Option<u64>,
     }
 }
