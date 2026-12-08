@@ -28,6 +28,11 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0011_keys.sql"),
     include_str!("migrations/0012_envelopes.sql"),
     include_str!("migrations/0013_sides.sql"),
+    include_str!("migrations/0014_epochs.sql"),
+    include_str!("migrations/0015_epoch_requests.sql"),
+    include_str!("migrations/0016_guild_requests.sql"),
+    include_str!("migrations/0017_guild_news.sql"),
+    include_str!("migrations/0018_moderation.sql"),
 ];
 
 /// The version a file has once every migration is applied.
@@ -213,7 +218,7 @@ impl Store {
 
     /// Stores a new session of `account` with the key its login checked, ending at `expires_at`, and drops the sessions
     /// already expired at `now`; the account joins the players the service knows. The token is the caller's (random);
-    /// only its hash is kept.
+    /// only its hash is kept. Whether it is stored: an account banned at `now` gets none (`moderation`).
     pub fn create_session(
         &self,
         token: &str,
@@ -221,9 +226,12 @@ impl Store {
         public_key: Felt,
         now: u64,
         expires_at: u64,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         self.write(|db| {
             let tx = db.transaction()?;
+            if crate::moderation::sanction(&tx, &hex(account), crate::moderation::BAN, now)?.is_some() {
+                return Ok(false);
+            }
             tx.execute("DELETE FROM sessions WHERE expires_at <= ?1", [sql(now)])?;
             tx.execute(
                 "INSERT INTO sessions (token_hash, account, public_key, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -232,7 +240,7 @@ impl Store {
             let player = "INSERT OR IGNORE INTO players (account, since) VALUES (?1, ?2)";
             tx.execute(player, params![hex(account), sql(now)])?;
             tx.commit()?;
-            Ok(())
+            Ok(true)
         })
     }
 

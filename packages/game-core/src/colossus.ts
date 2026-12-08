@@ -538,6 +538,112 @@ function drawBoard(size: number, holes: number, kind: ColossusMonument["kind"], 
   return tiles.filter((_, i) => !out.has(i));
 }
 
+/** The kinds of a season's site as the contracts number them (`colossus::rules::KIND_*`): the seasons in turn. */
+const CHAIN_KINDS: readonly ColossusMonument["kind"][] = ["C", "R", "W", "F"];
+
+/**
+ * The chain's stream of a board's draws (#1199, C7; `contracts/src/colossus/draw.cairo`): 32-bit words, four from the low 128 bits
+ * of each `Poseidon(seed, board, n)`, low first.
+ */
+function chainStream(seed: bigint, board: number): () => number {
+  let counter = 0;
+  let buffer = 0n;
+  let left = 0;
+  return () => {
+    if (left === 0) {
+      buffer = poseidon(seed, board, counter) & ((1n << 128n) - 1n);
+      counter += 1;
+      left = 4;
+    }
+    const value = Number(buffer & 0xffffffffn);
+    buffer >>= 32n;
+    left -= 1;
+    return value;
+  };
+}
+
+/** A plan's weight in a season's site, times 3 (the chain's integer form of `weightOf`). */
+function chainWeight(plan: number, kind: ColossusMonument["kind"]): number {
+  if (kind === "W") return wonderArea(plan) !== 0 ? 12 : 3;
+  return 3 + [...planRow(plan).name].filter((letter) => letter === kind).length;
+}
+
+/**
+ * A board's start as the contracts draw it (`colossus::draw::draw_board`), from the week's seed (the VRF word of the site's open):
+ * cell by cell, rows from the south, a plan and a turn among those whose west and south edges match, weighted by copies times the
+ * season's weight, the word modulo the total; then the holes, the last `holes` cells of a partial Fisher-Yates shuffle from the last
+ * cell down. The mock keeps `drawBoard`.
+ */
+export function colossusChainBoard(seed: bigint, board: number, size: number, holes: number, kind: ColossusMonument["kind"]): Omit<ColossusTile, "by" | "stone">[] {
+  const next = chainStream(seed, board);
+  const tiles: Omit<ColossusTile, "by" | "stone">[] = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const west = x > 0 ? edgeCategory(tiles[y * size + x - 1]!.plan, tiles[y * size + x - 1]!.orientation, EAST) : WALL;
+      const south = y > 0 ? edgeCategory(tiles[(y - 1) * size + x]!.plan, tiles[(y - 1) * size + x]!.orientation, NORTH) : WALL;
+      const fits: { plan: number; orientation: number; weight: number }[] = [];
+      let total = 0;
+      for (const plan of DISTINCT) {
+        const weight = COPIES.get(plan)! * chainWeight(plan, kind);
+        for (let orientation = 1; orientation <= 4; orientation++) {
+          if ((west !== WALL && edgeCategory(plan, orientation, WEST) !== west) || (south !== WALL && edgeCategory(plan, orientation, SOUTH) !== south)) continue;
+          fits.push({ plan, orientation, weight });
+          total += weight;
+        }
+      }
+      if (total === 0) throw new Error("Colossus: no tile fits");
+      let pick = next() % total;
+      const chosen = fits.find((f) => (pick -= f.weight) < 0)!;
+      tiles.push({ x, y, plan: chosen.plan, orientation: chosen.orientation });
+    }
+  }
+  const cells = tiles.map((_, i) => i);
+  const out = new Set<number>();
+  for (let i = cells.length - 1; i >= cells.length - holes; i--) {
+    const j = next() % (i + 1);
+    [cells[i], cells[j]] = [cells[j]!, cells[i]!];
+    out.add(cells[i]!);
+  }
+  return tiles.filter((_, i) => !out.has(i));
+}
+
+/**
+ * The three tiles `address` receives on `day` as the contracts draw them (`colossus::rules::hand_plan`): card `3 day + s` is the
+ * base deck's card of index `(word >> 32 s) mod 2^32 mod 72`, the word `Poseidon(seed, day, address)` of the week's seed.
+ */
+export function colossusChainHand(seed: bigint, day: number, address: bigint): ColossusCard[] {
+  const word = poseidon(seed, day, address);
+  return Array.from({ length: COLOSSUS_RATION }, (_, slot) => ({
+    card: day * COLOSSUS_RATION + slot,
+    day,
+    plan: DECK[Number((word >> BigInt(32 * slot)) & 0xffffffffn) % DECK.length]!,
+  }));
+}
+
+/**
+ * Where a week's site takes its boards' starts and its hands from, and how two builders of equal stones and time are ordered. The
+ * mock's (`colossusMockSource`) draws from the week; the chain's (`colossusChainSource`) from the VRF word of the site's open, and
+ * orders such builders by their address as a number, as the contracts do.
+ */
+export interface ColossusSource {
+  board(index: number, size: number, holes: number): Omit<ColossusTile, "by" | "stone">[];
+  ration(day: number, address: string): ColossusCard[];
+  /** Negative when builder `a` comes first on a tie of stones and time. */
+  tie(a: string, b: string): number;
+}
+
+export const colossusMockSource = (week: number): ColossusSource => ({
+  board: (index, size, holes) => drawBoard(size, holes, COLOSSUS_MONUMENTS[colossusSeasonOf(week)].kind, generator(SITE_SALT, week, index)),
+  ration: (day, address) => colossusRation(week, day, BigInt(address)),
+  tie: (a, b) => (a < b ? -1 : 1),
+});
+
+export const colossusChainSource = (week: number, seed: bigint): ColossusSource => ({
+  board: (index, size, holes) => colossusChainBoard(seed, index, size, holes, CHAIN_KINDS[variantOf(week, CHAIN_KINDS.length)]!),
+  ration: (day, address) => colossusChainHand(seed, day, BigInt(address)),
+  tie: (a, b) => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0),
+});
+
 /** A builder of the week: the tiles they laid, the stones they set, and when they reached that total (a tie goes to the earlier). */
 export interface ColossusBuilder {
   address: string;
@@ -585,10 +691,11 @@ export class Colossus {
   constructor(
     readonly week: number,
     rings: number,
+    private readonly source: ColossusSource = colossusMockSource(week),
   ) {
     this.monument = COLOSSUS_MONUMENTS[colossusSeasonOf(week)];
     this.size = colossusSize(rings);
-    const board = (index: number, size: number) => new ColossusBoard(index, size, drawBoard(size, (size * size * COLOSSUS_DISTRICT_HOLES) / (COLOSSUS_DISTRICT * COLOSSUS_DISTRICT), this.monument.kind, generator(SITE_SALT, week, index)));
+    const board = (index: number, size: number) => new ColossusBoard(index, size, source.board(index, size, (size * size * COLOSSUS_DISTRICT_HOLES) / (COLOSSUS_DISTRICT * COLOSSUS_DISTRICT)));
     this.boards = [board(0, COLOSSUS_HEART), ...Array.from({ length: this.size.districts }, (_, i) => board(i + 1, COLOSSUS_DISTRICT))];
     this._stones = this.boards.reduce((sum, b) => sum + b.stones, 0);
     this.reach(colossusWeekStart(week));
@@ -636,16 +743,16 @@ export class Colossus {
   builder(address: string): ColossusBuilder | null {
     return this.builders.get(address) ?? null;
   }
-  /** The builders by stones set, the first first; a tie goes to the earlier total, then to the address. */
+  /** The builders by stones set, the first first; a tie goes to the earlier total, then to the address (`ColossusSource.tie`). */
   ranking(): ColossusBuilder[] {
-    return [...this.builders.values()].sort((a, b) => b.stones - a.stones || a.at - b.at || (a.address < b.address ? -1 : 1));
+    return [...this.builders.values()].sort((a, b) => b.stones - a.stones || a.at - b.at || this.source.tie(a.address, b.address));
   }
 
   /** The tiles `address` holds on `day`: that day's three and the day before's (inside the week), less those laid. */
   hand(address: string, day: number): ColossusCard[] {
     const used = this.used.get(address);
     const cards: ColossusCard[] = [];
-    for (const d of [day - 1, day]) if (d >= 0 && d < COLOSSUS_DAYS) cards.push(...colossusRation(this.week, d, BigInt(address)));
+    for (const d of [day - 1, day]) if (d >= 0 && d < COLOSSUS_DAYS) cards.push(...this.source.ration(d, address));
     return cards.filter((c) => !used?.has(c.card));
   }
 

@@ -600,6 +600,76 @@ wire! {
         pub moves: Vec<AttackMove>,
     }
 
+    /// A player of the ranking by crowns (#1228, Rust indexer only): `place` from 1, the count `Matchmaker` keeps for
+    /// them (`crowns_of`), `name` on chain, else the cached Cartridge username (display only). Ties: who reached the
+    /// count first in the chain's order stands first.
+    pub struct RankingEntry {
+        pub place: u64,
+        pub player_id: String,
+        pub crowns: u64,
+        pub name: Option<String>,
+    }
+
+    /// `GET /v1/ranking/players?limit&offset` (#1228, Rust indexer only): a page of the players by crowns (no NPC), the
+    /// players ranked; `next_offset` is the next page's `offset`.
+    pub struct RankingPageAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub total: u64,
+        pub entries: Vec<RankingEntry>,
+        pub next_offset: Option<u64>,
+    }
+
+    /// `GET /v1/ranking/players/{id}` (#1228, Rust indexer only): the player's place, null without crowns at the served
+    /// block, and the players ranked.
+    pub struct RankingPlaceAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub entry: Option<RankingEntry>,
+        pub total: u64,
+    }
+
+    /// `GET /v1/ranking/among?players=` (#1228, Rust indexer only): the listed players (comma-separated, at most 501:
+    /// the follows' cap and the viewer) that have crowns, ranked among themselves (`place` in the list).
+    pub struct RankingAmongAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub entries: Vec<RankingEntry>,
+    }
+
+    /// A structure type that scores, as the profile's Stats name it (`Scored`'s category: 3, 2, 1, 5).
+    pub enum StructureCategory { City, Road, Forest, Wonder }
+
+    /// A structure type's figures over a span (#1228, Rust indexer only): the points its closings scored, the best
+    /// closing's points, the structures closed.
+    pub struct StructureRecord { pub category: StructureCategory, pub points: u64, pub best: u64, pub closed: u64 }
+
+    /// A player's figures over all time: the same three in all, then per structure type (City, Road, Forest, Wonder).
+    pub struct RecordSpan { pub points: u64, pub best: u64, pub closed: u64, pub structures: Vec<StructureRecord> }
+
+    /// A player's figures over a season of the Matchmaker's clock (0: before season 1, or no clock).
+    pub struct SeasonRecord {
+        pub season: u64,
+        pub points: u64,
+        pub best: u64,
+        pub closed: u64,
+        pub structures: Vec<StructureRecord>,
+    }
+
+    /// A season of the Hall of Fame: the crowns `Matchmaker.league` gave at its last second (the season under way's so
+    /// far) and their league (0 Unranked to 22 Grand Master).
+    pub struct SeasonStanding { pub season: u64, pub league: u64, pub crowns: u64 }
+
+    /// `GET /v1/players/{id}/records` (#1228, Rust indexer only): the profile's Stats from the structures the player's
+    /// Challenge games closed (`season` the one under way; `seasons` those with a closing, in order) and its Hall of Fame
+    /// (each season from 1 since the player's first count).
+    pub struct PlayerRecordsAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub player_id: String,
+        pub season: u64,
+        pub seasons: Vec<SeasonRecord>,
+        pub all_time: RecordSpan,
+        pub hall_of_fame: Vec<SeasonStanding>,
+    }
+
     /// A live guild at the served block (#1230, Rust indexer only), as `Guild.guild` and its creation's event give it: the
     /// settings in force (`join_type` 1 Open, 2 By request, 3 Invite only; `emblem` its four bytes), the leader (the member
     /// of rank 4), the member count and the creation time.

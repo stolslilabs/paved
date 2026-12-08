@@ -24,18 +24,21 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r14";
+pub const SCHEMA_VERSION: &str = "r16";
 
 const SCHEMA: &str = include_str!("schema.sql");
-/// The tables only this indexer has (#1228: the estates, the chests, the shop, the village, the attacks' moves; #1230:
-/// the guilds, the crowns, the accounts' keys; #1229: Trial, the Puzzle, the Tournament), beside the TypeScript store's.
-const RUST_SCHEMA: [&str; 10] = [
+/// The tables only this indexer has (#1228: the estates, the chests, the shop, the village, the attacks' moves, the
+/// ranking, the records; #1230: the guilds, the crowns, the accounts' keys; #1229: Trial, the Puzzle, the Tournament),
+/// beside the TypeScript store's.
+const RUST_SCHEMA: [&str; 12] = [
     include_str!("estate.sql"),
     include_str!("chests.sql"),
     include_str!("village.sql"),
     include_str!("attacks.sql"),
     include_str!("guilds.sql"),
     include_str!("crowns.sql"),
+    include_str!("ranking.sql"),
+    include_str!("records.sql"),
     include_str!("keys.sql"),
     include_str!("trial.sql"),
     include_str!("puzzle.sql"),
@@ -73,9 +76,10 @@ pub const TABLES: &[(&str, &str)] = &[
     ("blocks", "number"),
 ];
 
-/// The tables only this indexer has (`estate.sql`, `chests.sql`, `village.sql`, `attacks.sql`, #1228; `guilds.sql`,
-/// `crowns.sql`, `keys.sql`, #1230; `trial.sql`, `puzzle.sql`,
-/// `tournament.sql`, #1229), dumped after `TABLES`.
+/// The tables only this indexer has (`estate.sql`, `chests.sql`, `village.sql`, `attacks.sql`, `ranking.sql`,
+/// `records.sql`, #1228;
+/// `guilds.sql`, `crowns.sql`, `keys.sql`, #1230; `trial.sql`, `puzzle.sql`, `tournament.sql`, #1229), dumped
+/// after `TABLES`.
 pub const RUST_TABLES: &[(&str, &str)] = &[
     ("estates", "player_id"),
     ("estate_upgrades", "block, tx, idx"),
@@ -94,6 +98,8 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("guild_activity", "block, tx, idx"),
     ("crowns", "player_id, block, tx, idx"),
     ("season_clocks", "block, tx, idx"),
+    ("ranking", "player_id"),
+    ("scores", "block, tx, idx"),
     ("account_keys", "block, tx, idx"),
     ("trial_games", "game_id"),
     ("trial_ends", "game_id"),
@@ -154,6 +160,7 @@ const REWIND: &[&str] = &[
     "DELETE FROM guild_activity WHERE block > ?1",
     "DELETE FROM crowns WHERE block > ?1",
     "DELETE FROM season_clocks WHERE block > ?1",
+    "DELETE FROM scores WHERE block > ?1",
     "DELETE FROM account_keys WHERE block > ?1",
     "DELETE FROM trial_games WHERE block > ?1",
     "DELETE FROM trial_ends WHERE block > ?1",
@@ -525,6 +532,7 @@ impl Store {
         for sql in REWIND {
             tx.prepare_cached(sql)?.execute([to])?;
         }
+        crate::ranking::rewind(&tx, to)?;
         let checked: i64 = tx
             .query_row("SELECT value FROM meta WHERE key = 'checked'", [], |row| {
                 row.get::<_, String>(0)

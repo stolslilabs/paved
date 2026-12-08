@@ -3417,6 +3417,425 @@ fn test_gas_x6_voyage_claim() {
     report("x6_voyage_claim", gas, CEILING_VOYAGE_CLAIM);
 }
 
+// C6 (#1198, `Masterpiece`): mp1 the week's first open (a board made, the day's cards drawn), mp2 a
+// new board's open on a day whose cards are drawn, mp3 a board's next day, mp4 a move closing
+// nothing (a0's straight road east of the starter, as x4), mp5 a move closing the starter's city
+// (the best read from the closing, improved; not counted: the histogram untouched), mp6 the same
+// move on a board whose counted best it beats (its counter taken out of the histogram), mp7 a
+// discard whose bucket stays (asserted: no histogram felt touched), mp8 a discard whose bucket
+// moves to the felt below (two counters, two felts), mp9 a claim (the 8 felts read, one call to
+// `Account`), mp10 to mp13 the costliest move of each week of `contracts/fixtures/masterpiece.json`
+// (a city, a road, a crowned wonder, a forest), replayed from the fixture's words. Measured on the
+// Masterpiece's modules built alone with these tests (test profile, snforge 0.64.0; the whole
+// crate's test build does not fit the build machine's memory rule, 2026-12-05): mp1 11,661,182, mp2
+// 3,052,419, mp3 1,334,359, mp4 5,325,685 (`Challenge`'s same move, a0, 5,792,000 in #1275's run;
+// `Voyage`'s x4 6,202,718), mp5 6,137,961, mp6 6,360,414 (mp5 + 222,453: one felt of the
+// histogram), mp7 1,459,462 (2026-12-07), mp8 2,178,748 (mp7 + 719,286: two counters, two felts),
+// mp9 4,988,079, mp10 11,525,504, mp11 12,768,324, mp12 24,150,330, mp13 24,265,578 (the weeks:
+// 679,235,118, 688,940,432, 807,787,229 and 736,764,922 in all); + 5 %, rounded up.
+use paved::systems::masterpiece::{IMasterpieceAdminDispatcherTrait, IMasterpieceDispatcherTrait};
+
+pub const CEILING_MP_OPEN_FIRST: u128 = 12244242;
+pub const CEILING_MP_OPEN_BOARD: u128 = 3205040;
+pub const CEILING_MP_OPEN_DAY: u128 = 1401077;
+pub const CEILING_MP_MOVE: u128 = 5591970;
+pub const CEILING_MP_CLOSE: u128 = 6444860;
+pub const CEILING_MP_CLOSE_COUNTED: u128 = 6678435;
+pub const CEILING_MP_DISCARD: u128 = 1532436;
+pub const CEILING_MP_DISCARD_BUCKET: u128 = 2287686;
+pub const CEILING_MP_CLAIM: u128 = 5237483;
+pub const CEILING_MP_WEEK_CITY: u128 = 12101780;
+pub const CEILING_MP_WEEK_ROAD: u128 = 13406741;
+pub const CEILING_MP_WEEK_WONDER: u128 = 25357847;
+pub const CEILING_MP_WEEK_FOREST: u128 = 25478857;
+pub const CEILING_MP_NINE_WONDERS: u128 = 59836117;
+pub const CEILING_MP_CLOSING_CHECKED: u128 = 73251793;
+
+/// The Masterpiece's week of the gas tests (a winter: the city).
+const MP_WEEK: u32 = 2_976;
+
+fn mp_time(week: u32, day: u32) -> u64 {
+    paved::schedule::clock::FIRST_MONDAY_S
+        + week.into() * paved::schedule::clock::WEEK_S.into()
+        + day.into() * paved::schedule::clock::DAY_S
+        + 100
+}
+
+/// `Masterpiece` on `Engine` and a VRF provider of one word, its `Account` set (a reporter of
+/// it), at `week`'s first day.
+fn mp_world(week: u32) -> (ContractAddress, ContractAddress, ContractAddress) {
+    start_cheat_block_timestamp_global(mp_time(week, 0));
+    let account = mp_deploy("Account", array![OWNER().into()]);
+    let engine = (*declare("Engine").unwrap().contract_class().class_hash).into();
+    let masterpiece = mp_deploy("Masterpiece", array![OWNER().into(), engine]);
+    let vrf = mp_deploy("FixedVrfProvider", array!['MASTERPIECE WORD']);
+    start_cheat_caller_address(masterpiece, OWNER());
+    let admin = paved::systems::masterpiece::IMasterpieceAdminDispatcher {
+        contract_address: masterpiece,
+    };
+    admin.set_vrf_provider(vrf);
+    admin.set_account(account);
+    stop_cheat_caller_address(masterpiece);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(masterpiece, true);
+    stop_cheat_caller_address(account);
+    (masterpiece, account, vrf)
+}
+
+fn mp_deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
+    let (address, _) = declare(name).unwrap().contract_class().deploy(@calldata).unwrap();
+    address
+}
+
+fn mp_of(masterpiece: ContractAddress) -> paved::systems::masterpiece::IMasterpieceDispatcher {
+    paved::systems::masterpiece::IMasterpieceDispatcher { contract_address: masterpiece }
+}
+
+/// `who` opens its board of `week`, in a transaction of its own; the gas of the call.
+fn mp_open(masterpiece: ContractAddress, who: ContractAddress, week: u32) -> u128 {
+    next_tx();
+    start_cheat_caller_address(masterpiece, who);
+    let before = get_available_gas();
+    mp_of(masterpiece).open(week);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(masterpiece);
+    next_tx();
+    gas
+}
+
+/// `who`'s move on its board; the gas of the call.
+fn mp_play(
+    masterpiece: ContractAddress, who: ContractAddress, orientation: u8, x: u32, y: u32,
+) -> u128 {
+    start_cheat_caller_address(masterpiece, who);
+    let before = get_available_gas();
+    mp_of(masterpiece).play(orientation, x, y);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(masterpiece);
+    gas
+}
+
+/// Writes Monday's cards: twelve of `plan` (before their first draw, so the open keeps them).
+fn mp_cards(masterpiece: ContractAddress, plan: u8) {
+    let mut codes: Array<u8> = array![];
+    let mut n: u32 = 0;
+    while n != 12 {
+        codes.append(plan);
+        n += 1;
+    }
+    let slot = map_entry_address(
+        selector!("day_bags"),
+        array![paved::schedule::clock::KIND_MASTERPIECE.into(), MP_WEEK.into(), 0].span(),
+    );
+    store_felts(masterpiece, slot, array![paved::ration::rules::pack(codes.span())].span());
+}
+
+/// Writes `who`'s board with a counted best of `points` (size 9) and its counter in the histogram.
+fn mp_counted(masterpiece: ContractAddress, who: ContractAddress, points: u32) {
+    let mut board = mp_of(masterpiece).board(who, MP_WEEK);
+    let bucket = paved::masterpiece::rules::bucket_of(points);
+    board.points = points;
+    board.size = 9;
+    board.bucket = bucket + 1;
+    let slot = map_entry_address(
+        selector!("masterpieces"), array![who.into(), MP_WEEK.into()].span(),
+    );
+    store_felts(
+        masterpiece, slot, array![paved::masterpiece::packing::BoardPacking::pack(board)].span(),
+    );
+    let (index, _, _) = paved::masterpiece::histogram::slot_of(bucket);
+    let slot = map_entry_address(
+        selector!("histograms"), array![MP_WEEK.into(), index.into()].span(),
+    );
+    store_felts(
+        masterpiece, slot, array![paved::masterpiece::histogram::moved(0, bucket, true)].span(),
+    );
+}
+
+#[test]
+fn test_gas_mp1_masterpiece_open_first_of_week() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    report(
+        "mp1_masterpiece_open_first",
+        mp_open(masterpiece, PLAYER(), MP_WEEK),
+        CEILING_MP_OPEN_FIRST,
+    );
+}
+
+#[test]
+fn test_gas_mp2_masterpiece_open_board() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_open(masterpiece, 'OTHER'.try_into().unwrap(), MP_WEEK);
+    report(
+        "mp2_masterpiece_open_board",
+        mp_open(masterpiece, PLAYER(), MP_WEEK),
+        CEILING_MP_OPEN_BOARD,
+    );
+}
+
+#[test]
+fn test_gas_mp3_masterpiece_open_day() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    mp_open(masterpiece, 'OTHER'.try_into().unwrap(), MP_WEEK);
+    start_cheat_block_timestamp_global(mp_time(MP_WEEK, 1));
+    mp_open(masterpiece, 'OTHER'.try_into().unwrap(), MP_WEEK);
+    report(
+        "mp3_masterpiece_open_day", mp_open(masterpiece, PLAYER(), MP_WEEK), CEILING_MP_OPEN_DAY,
+    );
+}
+
+/// mp4. a0's move on a board (a straight road east of the starter, closing nothing).
+#[test]
+fn test_gas_mp4_masterpiece_move() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_cards(masterpiece, 10);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    report(
+        "mp4_masterpiece_move",
+        mp_play(masterpiece, PLAYER(), 1, CENTER + 1, CENTER),
+        CEILING_MP_MOVE,
+    );
+}
+
+/// mp5. `FFFFFFCFF` north of the starter closes its city (2 nodes, 419 points): the best improves,
+/// not counted.
+#[test]
+fn test_gas_mp5_masterpiece_close() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_cards(masterpiece, 8);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    let gas = mp_play(masterpiece, PLAYER(), 1, CENTER, CENTER + 1);
+    assert_eq!(mp_of(masterpiece).board(PLAYER(), MP_WEEK).points, 419);
+    report("mp5_masterpiece_close", gas, CEILING_MP_CLOSE);
+}
+
+/// mp6. mp5's move on a board whose counted best (100 points, 9 tiles) it beats: the best
+/// improves, its counter leaves the histogram (one felt read and written).
+#[test]
+fn test_gas_mp6_masterpiece_close_counted() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_cards(masterpiece, 8);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    mp_counted(masterpiece, PLAYER(), 100);
+    let gas = mp_play(masterpiece, PLAYER(), 1, CENTER, CENTER + 1);
+    assert_eq!(mp_of(masterpiece).board(PLAYER(), MP_WEEK).bucket, 0);
+    report("mp6_masterpiece_close_counted", gas, CEILING_MP_CLOSE_COUNTED);
+}
+
+/// mp7. A discard on a counted board of 2,120 points (bucket 35, from 2,070): a score of 2,070
+/// after it, the same bucket, so no histogram felt is read or written. The baseline of mp8.
+#[test]
+fn test_gas_mp7_masterpiece_discard() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    mp_counted(masterpiece, PLAYER(), 2_120);
+    let kept = mp_of(masterpiece).board(PLAYER(), MP_WEEK).bucket;
+    assert_eq!(kept, paved::masterpiece::rules::bucket_of(2_120) + 1);
+    let gas = mp_play(masterpiece, PLAYER(), 0, 0, 0);
+    let board = mp_of(masterpiece).board(PLAYER(), MP_WEEK);
+    assert_eq!(paved::masterpiece::rules::score_of(board.points, board.discards), 2_070);
+    assert_eq!(board.bucket, kept);
+    report("mp7_masterpiece_discard", gas, CEILING_MP_DISCARD);
+}
+
+/// mp8. A discard on a counted board at bucket 12's bound (680 points, the second felt): 630,
+/// bucket 10, in the first felt (two counters, two felts).
+#[test]
+fn test_gas_mp8_masterpiece_discard_bucket() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    let bound = paved::masterpiece::rules::bound_of(12);
+    mp_counted(masterpiece, PLAYER(), bound);
+    let gas = mp_play(masterpiece, PLAYER(), 0, 0, 0);
+    assert_eq!(mp_of(masterpiece).board(PLAYER(), MP_WEEK).bucket, 11);
+    report("mp8_masterpiece_discard_bucket", gas, CEILING_MP_DISCARD_BUCKET);
+}
+
+/// mp9. A counted board's claim the next week: the 8 felts read, one call to `Account`.
+#[test]
+fn test_gas_mp9_masterpiece_claim() {
+    let (masterpiece, _, _) = mp_world(MP_WEEK);
+    mp_open(masterpiece, PLAYER(), MP_WEEK);
+    mp_counted(masterpiece, PLAYER(), 1_000);
+    start_cheat_block_timestamp_global(mp_time(MP_WEEK + 1, 0));
+    start_cheat_caller_address(masterpiece, PLAYER());
+    let before = get_available_gas();
+    mp_of(masterpiece).claim(MP_WEEK);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(masterpiece);
+    report("mp9_masterpiece_claim", gas, CEILING_MP_CLAIM);
+}
+
+#[derive(Drop, Serde)]
+struct MasterpieceGasFixture {
+    buckets: Array<u32>,
+    ranks: Array<u32>,
+    tiers: Array<u32>,
+    version: u32,
+    weeks: Array<u64>,
+}
+
+/// Week `which` of the fixture replayed (its words, opens and moves): the gas of its costliest
+/// move, and of all its moves. The week's figures (the costliest move's index, the sum) are
+/// printed beside it.
+fn mp_week(which: u32) -> u128 {
+    let fixture = FileParser::<
+        MasterpieceGasFixture,
+    >::parse_json(@FileTrait::new("fixtures/masterpiece.json"))
+        .unwrap();
+    let weeks = fixture.weeks.span();
+    let mut pos: u32 = 0;
+    let mut count: u32 = 0;
+    while count != which {
+        let n: u32 = (*weeks[pos + 2]).try_into().unwrap();
+        pos += 3 + 9 * n;
+        count += 1;
+    }
+    let week: u32 = (*weeks[pos]).try_into().unwrap();
+    let trial: felt252 = (*weeks[pos + 1]).into();
+    let n: u32 = (*weeks[pos + 2]).try_into().unwrap();
+    let (masterpiece, _, vrf) = mp_world(week);
+    let mut worst: u128 = 0;
+    let mut worst_at: u32 = 0;
+    let mut sum: u128 = 0;
+    let mut index: u32 = 0;
+    while index != n {
+        let e = pos + 3 + 9 * index;
+        if *weeks[e] == 0 {
+            let day: u32 = (*weeks[e + 1]).try_into().unwrap();
+            start_cheat_block_timestamp_global(mp_time(week, day));
+            let word = core::poseidon::poseidon_hash_span(
+                array![week.into(), day.into(), trial].span(),
+            );
+            store_felts(vrf, selector!("word"), array![word].span());
+            sum += mp_open(masterpiece, PLAYER(), week);
+        } else {
+            let gas = mp_play(
+                masterpiece,
+                PLAYER(),
+                (*weeks[e + 1]).try_into().unwrap(),
+                (*weeks[e + 2]).try_into().unwrap(),
+                (*weeks[e + 3]).try_into().unwrap(),
+            );
+            sum += gas;
+            if gas > worst {
+                worst = gas;
+                worst_at = index;
+            }
+        }
+        index += 1;
+    }
+    println!("GAS mp_week_{}: the costliest move, entry {}; the week, {}", which, worst_at, sum);
+    worst
+}
+
+#[test]
+fn test_gas_mp10_masterpiece_week_city() {
+    report("mp10_masterpiece_week_city", mp_week(0), CEILING_MP_WEEK_CITY);
+}
+
+#[test]
+fn test_gas_mp11_masterpiece_week_road() {
+    report("mp11_masterpiece_week_road", mp_week(1), CEILING_MP_WEEK_ROAD);
+}
+
+#[test]
+fn test_gas_mp12_masterpiece_week_wonder() {
+    report("mp12_masterpiece_week_wonder", mp_week(2), CEILING_MP_WEEK_WONDER);
+}
+
+#[test]
+fn test_gas_mp13_masterpiece_week_forest() {
+    report("mp13_masterpiece_week_forest", mp_week(3), CEILING_MP_WEEK_FOREST);
+}
+
+// The crowned wonder's constructs on real moves (#1198, proposal 2; `masterpiece.md`, "The crowned
+// wonder"; the proved bounds are `masterpiece::crowns`'s `test_bound_*`): a summer board, each
+// move's card written in hand. A week holds at most 42 wonder tiles (the deck's 6, twelve cards a
+// day drawn without repeat): a connector south of the starter, then a block of 7 x 6 `WFFFFFFFF` (x
+// -3 to 3, y -7 to -2), its cell (0, -4) laid last: mp14, the move that completes 9 wonders at once
+// (the laid one and the 8 around it, each crowned from its nine tiles) with 42 stored, 20 complete.
+// Then a road along the starter's row, closed by its west cap: mp15, a closing of 9 nodes that
+// would lift the best, on no wonder's tiles, checked against the 17 complete wonders within its
+// reach (9 tiles each). The board's best stays (900, 9): the parity of the construct with
+// game-core's `masterpieceOf`. Measured as mp1 to mp13: mp14 56,986,778 (22,595,690 with the crowns
+// read as none: 3.80 M a crown here), mp15 69,763,612 (14,378,445 with no wonder checked: 3.26 M a
+// check here); + 5 %, rounded up.
+const MP_SUMMER: u32 = 2_978;
+
+/// The construct's moves: plan code, orientation, x + 10, y + 10 (from the starter).
+fn mp_worst_moves() -> Span<u32> {
+    array![
+        4, 1, 10, 9, 18, 1, 10, 8, 18, 1, 11, 8, 18, 1, 9, 8, 18, 1, 10, 7, 18, 1, 12, 8, 18, 1, 11,
+        7, 18, 1, 8, 8, 18, 1, 9, 7, 18, 1, 13, 8, 18, 1, 12, 7, 18, 1, 11, 6, 18, 1, 7, 8, 18, 1,
+        8, 7, 18, 1, 9, 6, 18, 1, 13, 7, 18, 1, 12, 6, 18, 1, 11, 5, 18, 1, 7, 7, 18, 1, 8, 6, 18,
+        1, 9, 5, 18, 1, 13, 6, 18, 1, 12, 5, 18, 1, 10, 5, 18, 1, 11, 4, 18, 1, 7, 6, 18, 1, 8, 5,
+        18, 1, 9, 4, 18, 1, 13, 5, 18, 1, 12, 4, 18, 1, 10, 4, 18, 1, 11, 3, 18, 1, 7, 5, 18, 1, 8,
+        4, 18, 1, 9, 3, 18, 1, 13, 4, 18, 1, 12, 3, 18, 1, 10, 3, 18, 1, 7, 4, 18, 1, 8, 3, 18, 1,
+        13, 3, 18, 1, 7, 3, 18, 1, 10, 6, 10, 1, 11, 10, 10, 1, 12, 10, 10, 1, 13, 10, 10, 1, 9, 10,
+        10, 1, 8, 10, 10, 1, 7, 10, 3, 2, 14, 10, 3, 4, 6, 10,
+    ]
+        .span()
+}
+
+/// Lays `plan` from the hand of `who`'s summer board (the card written in hand, Monday's cards all
+/// `plan`); the gas of the move.
+fn mp_lay(
+    masterpiece: ContractAddress, who: ContractAddress, plan: u8, o: u8, x: u32, y: u32,
+) -> u128 {
+    let mut codes: Array<u8> = array![];
+    let mut n: u32 = 0;
+    while n != 12 {
+        codes.append(plan);
+        n += 1;
+    }
+    let cards = map_entry_address(
+        selector!("day_bags"),
+        array![paved::schedule::clock::KIND_MASTERPIECE.into(), MP_SUMMER.into(), 0].span(),
+    );
+    store_felts(masterpiece, cards, array![paved::ration::rules::pack(codes.span())].span());
+    let mut board = mp_of(masterpiece).board(who, MP_SUMMER);
+    board.hand = 1;
+    board.gone = 1;
+    let slot = map_entry_address(
+        selector!("masterpieces"), array![who.into(), MP_SUMMER.into()].span(),
+    );
+    store_felts(
+        masterpiece, slot, array![paved::masterpiece::packing::BoardPacking::pack(board)].span(),
+    );
+    mp_play(masterpiece, who, o, CENTER + x - 10, CENTER + y - 10)
+}
+
+/// The construct played up to move `upto` (excluded); the gas of move `upto`.
+fn mp_worst(upto: u32) -> u128 {
+    let (masterpiece, _, _) = mp_world(MP_SUMMER);
+    mp_open(masterpiece, PLAYER(), MP_SUMMER);
+    let moves = mp_worst_moves();
+    let mut at: u32 = 0;
+    let mut gas: u128 = 0;
+    while at <= upto {
+        let m = 4 * at;
+        let plan: u8 = (*moves[m]).try_into().unwrap();
+        let o: u8 = (*moves[m + 1]).try_into().unwrap();
+        gas = mp_lay(masterpiece, PLAYER(), plan, o, *moves[m + 2], *moves[m + 3]);
+        at += 1;
+    }
+    let board = mp_of(masterpiece).board(PLAYER(), MP_SUMMER);
+    assert_eq!((board.points, board.size), (900, 9));
+    gas
+}
+
+#[test]
+fn test_gas_mp14_masterpiece_nine_wonders_completed() {
+    report("mp14_masterpiece_nine_wonders_completed", mp_worst(42), CEILING_MP_NINE_WONDERS);
+}
+
+#[test]
+fn test_gas_mp15_masterpiece_closing_checked_against_wonders() {
+    report("mp15_masterpiece_closing_checked", mp_worst(50), CEILING_MP_CLOSING_CHECKED);
+}
+
 // C2 (#1194, `Tournament`): v1 a registration (the league read once, the group's counter), v2 the
 // draw of a week of nine groups of 16 (nine blocks: nine shuffles, nine group slots), v3 an
 // entry in round 1 (the seat from the index, no match to resolve), v4 an entry in round 2 (the
@@ -4342,4 +4761,467 @@ fn test_gas_j6_joust_claim() {
     stop_cheat_caller_address(guild);
     assert(cobbles == 50, 'Gas: a win');
     report("j6_joust_claim", gas, CEILING_JOUST_CLAIM);
+}
+
+// C7 (#1199, `Colossus`): cl1 the week's open (the VRF word, the size), cl2 and cl3 a district's
+// and the heart's raise (the start drawn, its closed structures walked), cl4 the fixture's first
+// tile closing and sealing nothing, cl5 the fixture's tile setting the most stones on a district,
+// cl6 the fixture's tile that seals (three holes at once, then the holes around them searched
+// again), cl7 the worst closing: the heart one forest of 255 tiles closed by its last hole, cl8 a
+// claim (four tiers, one call to `Account`); cl9 and cl10 a round of a seal's search
+// (`GridTrait::dead_near`, every hole within 3 steps of a cell) at the middle of a district's and
+// of the heart's start (36 and 144 holes, the most a board has). cl4 to cl6 and cl8 start from the
+// fixture's checkpoint before their tile.
+// Measured on the Colossus's modules built alone with these tests (test profile, snforge 0.64.0;
+// the whole crate's test build does not fit the build machine's memory rule, 2026-12-07): cl1
+// 1,241,073, cl2 46,447,876, cl3 174,250,282, cl4 26,464,869, cl5 21,291,770, cl6 57,741,576, cl7
+// 157,813,854, cl8 1,259,058, cl9 13,970,364, cl10 13,946,667 (`docs/architecture/colossus.md`,
+// "Measures", with the release figures); + 5 %, rounded up.
+use paved::colossus::draw::draw_board;
+use paved::colossus::grid::{GridTrait, code_of};
+use paved::colossus::packing::{
+    Board as ColossusBoardState, BoardPacking as ColossusBoardPacking,
+    Builder as ColossusBuilderState, BuilderPacking as ColossusBuilderPacking, Site as ColossusSite,
+    SitePacking as ColossusSitePacking, score_word,
+};
+use paved::colossus::rules::hand_plan;
+use paved::systems::colossus::{IColossusAdminDispatcherTrait, IColossusDispatcherTrait};
+
+pub const CEILING_CL_OPEN: u128 = 1303127;
+pub const CEILING_CL_RAISE: u128 = 48770270;
+pub const CEILING_CL_RAISE_HEART: u128 = 182962797;
+pub const CEILING_CL_PLACE: u128 = 27788113;
+pub const CEILING_CL_PLACE_STONES: u128 = 22356359;
+pub const CEILING_CL_PLACE_SEAL: u128 = 60628655;
+pub const CEILING_CL_PLACE_FOREST: u128 = 165704547;
+pub const CEILING_CL_CLAIM: u128 = 1322011;
+pub const CEILING_CL_DEAD_DISTRICT: u128 = 14668883;
+pub const CEILING_CL_DEAD_HEART: u128 = 14644001;
+
+/// The Colossus's week of the gas tests (a winter: the city), the fixture's.
+const CL_WEEK: u32 = 2_980;
+
+fn cl_start() -> u64 {
+    paved::schedule::clock::FIRST_MONDAY_S + CL_WEEK.into() * paved::schedule::clock::WEEK_S.into()
+}
+
+fn cl_seed() -> felt252 {
+    core::poseidon::poseidon_hash_span(array![CL_WEEK.into(), 'COLOSSUS'].span())
+}
+
+fn cl_of(colossus: ContractAddress) -> paved::systems::colossus::IColossusDispatcher {
+    paved::systems::colossus::IColossusDispatcher { contract_address: colossus }
+}
+
+/// `Colossus` and a VRF provider of the fixture's word, its `Account` set (a reporter of it), at
+/// the week's start.
+fn cl_world() -> (ContractAddress, ContractAddress) {
+    start_cheat_block_timestamp_global(cl_start() + 100);
+    let account = mp_deploy("Account", array![OWNER().into()]);
+    let colossus = mp_deploy("Colossus", array![OWNER().into()]);
+    let vrf = mp_deploy("FixedVrfProvider", array![cl_seed()]);
+    start_cheat_caller_address(colossus, OWNER());
+    let admin = paved::systems::colossus::IColossusAdminDispatcher { contract_address: colossus };
+    admin.set_vrf_provider(vrf);
+    admin.set_account(account);
+    stop_cheat_caller_address(colossus);
+    start_cheat_caller_address(account, OWNER());
+    IAccountDispatcher { contract_address: account }.set_reporter(colossus, true);
+    stop_cheat_caller_address(account);
+    (colossus, account)
+}
+
+fn cl_open(colossus: ContractAddress) -> u128 {
+    start_cheat_transaction_hash_global('CL_OPEN');
+    let before = get_available_gas();
+    cl_of(colossus).open(CL_WEEK);
+    let gas = before - get_available_gas();
+    start_cheat_transaction_hash_global('CL_AFTER');
+    gas
+}
+
+fn cl_place(
+    colossus: ContractAddress, who: ContractAddress, board: u32, card: u8, o: u8, x: u32, y: u32,
+) -> (u128, u32) {
+    start_cheat_caller_address(colossus, who);
+    let before = get_available_gas();
+    let stones = cl_of(colossus).place(board, card, o, x, y);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(colossus);
+    (gas, stones)
+}
+
+#[derive(Drop, Serde)]
+struct ColossusGasFixture {
+    attempts: Array<u64>,
+    checkpoints: Array<u64>,
+    claims: Array<u32>,
+    ends: Array<u32>,
+    starts: Array<u32>,
+    top: Array<u64>,
+    version: u32,
+    week: u32,
+}
+
+fn cl_fixture() -> ColossusGasFixture {
+    FileParser::<ColossusGasFixture>::parse_json(@FileTrait::new("fixtures/colossus.json")).unwrap()
+}
+
+fn cl_builder(index: u64) -> ContractAddress {
+    let felt: felt252 = (0x1000 + index).into();
+    felt.try_into().unwrap()
+}
+
+/// The words of a checkpoint of the fixture (`paved::tests::colossus`, `load_checkpoint`).
+const CL_CHECKPOINT_WORDS: u32 = 4 + 171 + 30 * 4 + 10 * 3;
+
+fn cl_store(colossus: ContractAddress, name: felt252, keys: Array<felt252>, value: felt252) {
+    store_felts(colossus, map_entry_address(name, keys.span()), array![value].span());
+}
+
+/// The fixture's state at its last checkpoint before word `until`, written in storage for board
+/// `board` (the site, that board's cells and counters, the builders, the top ten); then the
+/// board's tiles laid from the checkpoint, laid again, and the attempt at `until`: its gas, its
+/// stones checked against the fixture's.
+fn cl_replay(
+    colossus: ContractAddress, fixture: @ColossusGasFixture, board: u32, until: u32,
+) -> u128 {
+    let attempts = fixture.attempts.span();
+    let checkpoints = fixture.checkpoints.span();
+    let mut c: u32 = 0;
+    while c
+        + CL_CHECKPOINT_WORDS < checkpoints.len()
+            && *checkpoints.at(c + CL_CHECKPOINT_WORDS) <= until.into() {
+        c += CL_CHECKPOINT_WORDS;
+    }
+    let checkpoint = checkpoints.slice(c, CL_CHECKPOINT_WORDS);
+    let word = |at: u32| -> u64 {
+        *checkpoint.at(at)
+    };
+    // [Setup] The site and the board
+    let site = ColossusSite {
+        opened: true,
+        rings: 1,
+        stones: word(1).try_into().unwrap(),
+        builders: word(2).try_into().unwrap(),
+        tiers: word(3).try_into().unwrap(),
+        raised: 13,
+    };
+    cl_store(
+        colossus, selector!("col_sites"), array![CL_WEEK.into()], ColossusSitePacking::pack(site),
+    );
+    let size: u32 = if board == 0 {
+        16
+    } else {
+        8
+    };
+    let first: u32 = if board == 0 {
+        0
+    } else {
+        256 + (board - 1) * 64
+    };
+    // [Setup] The board's cells, six a word in the checkpoint
+    let mut cells: Array<u8> = array![];
+    let mut w = first / 6;
+    while w * 6 < first + size * size {
+        let mut packed = word(4 + w);
+        let mut j: u32 = 0;
+        while j < 6 {
+            cells.append((packed % 0x100).try_into().unwrap());
+            packed = packed / 0x100;
+            j += 1;
+        }
+        w += 1;
+    }
+    let skip = first % 6;
+    let mut grid = GridTrait::new(size);
+    let mut holes: u16 = 0;
+    let mut stones: u16 = 0;
+    let mut cell: u32 = 0;
+    while cell < size * size {
+        let code = *cells.at(skip + cell);
+        grid.set(cell, code);
+        if code == 0 {
+            holes += 1;
+        }
+        if code & 0x80 != 0 {
+            stones += 1;
+        }
+        cell += 1;
+    }
+    let mut i: u32 = 0;
+    for felt in grid.felts() {
+        cl_store(
+            colossus, selector!("col_cells"), array![CL_WEEK.into(), board.into(), i.into()], felt,
+        );
+        i += 1;
+    }
+    let state = ColossusBoardState { raised: true, holes, stones };
+    cl_store(
+        colossus,
+        selector!("col_boards"),
+        array![CL_WEEK.into(), board.into()],
+        ColossusBoardPacking::pack(state),
+    );
+    // [Setup] The top ten and the builders
+    let top = 4 + 171 + 30 * 4;
+    let mut in_top: Array<u64> = array![];
+    let mut place: u32 = 0;
+    while place < 10 {
+        let who = word(top + 3 * place);
+        if who != 255 {
+            in_top.append(who);
+            let keys = array![CL_WEEK.into(), place.into()];
+            cl_store(colossus, selector!("col_top_players"), keys.clone(), cl_builder(who).into());
+            let score = score_word(
+                word(top + 3 * place + 1).try_into().unwrap(),
+                cl_start() + word(top + 3 * place + 2),
+            );
+            cl_store(colossus, selector!("col_top_scores"), keys, score);
+        }
+        place += 1;
+    }
+    let mut b: u64 = 0;
+    while b < 30 {
+        let at = 4 + 171 + 4 * b.try_into().unwrap();
+        let stones: u32 = word(at + 2).try_into().unwrap();
+        let tiles: u16 = word(at + 1).try_into().unwrap();
+        let mut listed = false;
+        for who in in_top.span() {
+            if *who == b {
+                listed = true;
+            }
+        }
+        let state = ColossusBuilderState {
+            used: word(at).try_into().unwrap(),
+            tiles,
+            stones,
+            at: if tiles == 0 {
+                0
+            } else {
+                cl_start() + word(at + 3)
+            },
+            claimed: 0,
+            top_claimed: false,
+            in_top: listed,
+        };
+        cl_store(
+            colossus,
+            selector!("col_builders"),
+            array![cl_builder(b).into(), CL_WEEK.into()],
+            ColossusBuilderPacking::pack(state),
+        );
+        b += 1;
+    }
+    // [Effect] The board's tiles from the checkpoint, then the attempt measured
+    let mut i: u32 = word(0).try_into().unwrap();
+    let mut gas = 0;
+    while i <= until {
+        let k: u32 = (*attempts.at(i + 10)).try_into().unwrap();
+        let on: u32 = (*attempts.at(i + 3)).try_into().unwrap();
+        if on == board && *attempts.at(i + 7) == 0 {
+            start_cheat_block_timestamp_global(cl_start() + *attempts.at(i));
+            let (spent, stones) = cl_place(
+                colossus,
+                cl_builder(*attempts.at(i + 1)),
+                board,
+                (*attempts.at(i + 2)).try_into().unwrap(),
+                (*attempts.at(i + 4)).try_into().unwrap(),
+                (*attempts.at(i + 5)).try_into().unwrap(),
+                (*attempts.at(i + 6)).try_into().unwrap(),
+            );
+            assert(stones.into() == *attempts.at(i + 8), 'Gas: the fixture\'s stones');
+            gas = spent;
+        }
+        i += 11 + k;
+    }
+    gas
+}
+
+/// The word index of the fixture's attempt on a district chosen by `pick`: 0 the first tile laid
+/// that sets no stone and seals nothing, 1 the tile setting the most stones, 2 the first that
+/// seals.
+fn cl_find(fixture: @ColossusGasFixture, pick: u8) -> (u32, u32) {
+    let attempts = fixture.attempts.span();
+    let mut i: u32 = 0;
+    let mut best: u64 = 0;
+    let mut found: (u32, u32) = (0, 0);
+    while i < attempts.len() {
+        let k = *attempts.at(i + 10);
+        let board: u32 = (*attempts.at(i + 3)).try_into().unwrap();
+        let laid = *attempts.at(i + 7) == 0 && board != 0;
+        let stones = *attempts.at(i + 8);
+        if laid && pick == 0 && stones == 0 && k == 0 {
+            return (board, i);
+        }
+        if laid && pick == 1 && stones > best {
+            best = stones;
+            found = (board, i);
+        }
+        if laid && pick == 2 && k != 0 {
+            return (board, i);
+        }
+        i += 11 + k.try_into().unwrap();
+    }
+    found
+}
+
+/// cl1. The week's open: the VRF word, the size from the last builders.
+#[test]
+fn test_gas_cl1_colossus_open() {
+    let (colossus, _) = cl_world();
+    report("cl1_colossus_open", cl_open(colossus), CEILING_CL_OPEN);
+}
+
+/// cl2. A district's raise: 64 cells drawn, 36 holes, the closed structures walked.
+#[test]
+fn test_gas_cl2_colossus_raise_district() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let before = get_available_gas();
+    cl_of(colossus).raise(CL_WEEK, 1);
+    let gas = before - get_available_gas();
+    report("cl2_colossus_raise_district", gas, CEILING_CL_RAISE);
+}
+
+/// cl3. The heart's raise: 256 cells drawn, 144 holes.
+#[test]
+fn test_gas_cl3_colossus_raise_heart() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let before = get_available_gas();
+    cl_of(colossus).raise(CL_WEEK, 0);
+    let gas = before - get_available_gas();
+    report("cl3_colossus_raise_heart", gas, CEILING_CL_RAISE_HEART);
+}
+
+/// cl4. The fixture's first tile that closes nothing and seals nothing.
+#[test]
+fn test_gas_cl4_colossus_place() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let fixture = cl_fixture();
+    let (board, at) = cl_find(@fixture, 0);
+    report("cl4_colossus_place", cl_replay(colossus, @fixture, board, at), CEILING_CL_PLACE);
+}
+
+/// cl5. The fixture's tile setting the most stones on a district, its board replayed to it.
+#[test]
+fn test_gas_cl5_colossus_place_stones() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let fixture = cl_fixture();
+    let (board, at) = cl_find(@fixture, 1);
+    let gas = cl_replay(colossus, @fixture, board, at);
+    report("cl5_colossus_place_stones", gas, CEILING_CL_PLACE_STONES);
+}
+
+/// cl6. The fixture's tile that seals, its board replayed to it.
+#[test]
+fn test_gas_cl6_colossus_place_seal() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let fixture = cl_fixture();
+    let (board, at) = cl_find(@fixture, 2);
+    assert(at != 0, 'Gas: a seal in the fixture');
+    let gas = cl_replay(colossus, @fixture, board, at);
+    report("cl6_colossus_place_seal", gas, CEILING_CL_PLACE_SEAL);
+}
+
+/// cl7. The worst closing: the heart filled with `WFFFFFFFF` (a forest on every edge, one forest
+/// over every tile), its centre hole laid last by a forest tile: 255 tiles walked and set as
+/// stones, nine wonders checked. A state written to the bound (the holes' counter left at 2, so
+/// the move walks instead of taking the full board's path).
+#[test]
+fn test_gas_cl7_colossus_place_forest() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    cl_of(colossus).raise(CL_WEEK, 0);
+    let site = ColossusSite {
+        opened: true, rings: 1, stones: 512, builders: 0, tiers: 0x3, raised: 13,
+    };
+    store_felts(
+        colossus,
+        map_entry_address(selector!("col_sites"), array![CL_WEEK.into()].span()),
+        array![ColossusSitePacking::pack(site)].span(),
+    );
+    let mut grid = GridTrait::new(16);
+    let mut cell: u32 = 0;
+    while cell < 256 {
+        if cell != 8 * 16 + 8 {
+            grid.set(cell, code_of(18, 1));
+        }
+        cell += 1;
+    }
+    let felts = grid.felts();
+    let mut i: u32 = 0;
+    for felt in felts {
+        store_felts(
+            colossus,
+            map_entry_address(selector!("col_cells"), array![CL_WEEK.into(), 0, i.into()].span()),
+            array![felt].span(),
+        );
+        i += 1;
+    }
+    let state = ColossusBoardState { raised: true, holes: 2, stones: 0 };
+    store_felts(
+        colossus,
+        map_entry_address(selector!("col_boards"), array![CL_WEEK.into(), 0].span()),
+        array![ColossusBoardPacking::pack(state)].span(),
+    );
+    // [Setup] A builder whose first card is `WFFFFFFFF`
+    let mut player: felt252 = 1;
+    while hand_plan(cl_seed(), player, 0) != 18 {
+        player += 1;
+    }
+    let (gas, stones) = cl_place(colossus, player.try_into().unwrap(), 0, 0, 1, 8, 8);
+    assert(stones == 256, 'Gas: the whole forest');
+    report("cl7_colossus_place_forest", gas, CEILING_CL_PLACE_FOREST);
+}
+
+/// cl8. A claim after the week: four tiers (and its place, in the top ten), one call to `Account`.
+#[test]
+fn test_gas_cl8_colossus_claim() {
+    let (colossus, _) = cl_world();
+    cl_open(colossus);
+    let fixture = cl_fixture();
+    let (board, at) = cl_find(@fixture, 1);
+    cl_replay(colossus, @fixture, board, at);
+    let who = cl_builder(*fixture.attempts.at(at + 1));
+    let site = cl_of(colossus).site(CL_WEEK);
+    store_felts(
+        colossus,
+        map_entry_address(selector!("col_sites"), array![CL_WEEK.into()].span()),
+        array![ColossusSitePacking::pack(ColossusSite { tiers: 0xf, ..site })].span(),
+    );
+    start_cheat_block_timestamp_global(cl_start() + paved::schedule::clock::WEEK_S.into() + 100);
+    start_cheat_caller_address(colossus, who);
+    let before = get_available_gas();
+    let cobbles = cl_of(colossus).claim(array![CL_WEEK]);
+    let gas = before - get_available_gas();
+    stop_cheat_caller_address(colossus);
+    assert(cobbles >= 75, 'Gas: the four tiers');
+    report("cl8_colossus_claim", gas, CEILING_CL_CLAIM);
+}
+
+/// cl9. A seal search's round at the middle of a district's start: every hole within 3 steps.
+#[test]
+fn test_gas_cl9_colossus_dead_district() {
+    let mut grid = draw_board(cl_seed(), 1, 8, 36, 0);
+    let before = get_available_gas();
+    let dead = grid.dead_near(array![3 * 8 + 3].span());
+    let gas = before - get_available_gas();
+    assert(dead.len() == 0, 'Gas: no dead hole at start');
+    report("cl9_colossus_dead_district", gas, CEILING_CL_DEAD_DISTRICT);
+}
+
+/// cl10. The same at the middle of the heart's start.
+#[test]
+fn test_gas_cl10_colossus_dead_heart() {
+    let mut grid = draw_board(cl_seed(), 0, 16, 144, 0);
+    let before = get_available_gas();
+    let dead = grid.dead_near(array![8 * 16 + 8].span());
+    let gas = before - get_available_gas();
+    assert(dead.len() == 0, 'Gas: no dead hole at start');
+    report("cl10_colossus_dead_heart", gas, CEILING_CL_DEAD_HEART);
 }

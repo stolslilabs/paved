@@ -5,16 +5,23 @@
 //! writes and presence (part 2), then the profiles and the follow status (part 3), the lists, the mutes and the
 //! suggestions (part 4); and the World's rules (S3, #1233): its levels and word list, writing in it, then reading,
 //! deleting and reporting, the events a socket resumes from, the socket, and the read marks and the overview; the key
-//! directory (S4, #1234 part 1), the private conversations' messages (part 2), their requests and page (part 3).
+//! directory (S4, #1234 part 1), the private conversations' messages (part 2), their requests and page (part 3),
+//! the guilds' epochs and conversations (part 4); the guilds' join requests and invitations (S5, #1235 part 1), their
+//! descriptions, announcements and the joined read of their page (part 2); the reports' queue and the moderators'
+//! actions (S6, #1236 part 1).
 
 pub mod accounts;
 pub mod auth;
 pub mod events;
 pub mod follows;
+pub mod guild_chat;
+pub mod guild_news;
+pub mod guild_requests;
 pub mod keys;
 pub mod levels;
 pub mod limits;
 pub mod login;
+pub mod moderation;
 pub mod presence;
 pub mod private;
 pub mod profiles;
@@ -29,11 +36,11 @@ pub mod world;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Router, extract::State};
 use paved_protocol::Felt;
 use paved_protocol::wire::social::ErrorCode;
@@ -68,6 +75,9 @@ struct Inner {
     seen: Mutex<HashMap<Felt, u64>>,
     /// The World's events, as they are written, for the sockets.
     hub: socket::Hub,
+    /// The World's last event `seq` in the file and when it was read (`world_head`): an event another process wrote
+    /// (a moderator's deletion) is broadcast by no hub, so the sockets compare their cursor with it.
+    world_head: Mutex<Option<(Instant, u64)>>,
     clock: Box<Clock>,
 }
 
@@ -82,17 +92,19 @@ impl Social {
     /// The service on the database file at `path`, migrated to this build's version, its logins checked against `login`, the World's
     /// levels and words from `world`.
     pub fn open(path: impl AsRef<Path>, login: LoginSetup, world: WorldSetup) -> store::Result<Social> {
-        Ok(Social::new(Store::open(path)?, login, world, system_now))
+        Social::new(Store::open(path)?, login, world, system_now)
     }
 
-    /// The service on `store`, its time read from `clock` (the tests').
+    /// The service on `store`, its time read from `clock` (the tests'); `world`'s words seed the database's list while
+    /// it has none (`moderation::seed_words`).
     pub fn new(
         store: Store,
         login: LoginSetup,
         world: WorldSetup,
         clock: impl Fn() -> u64 + Send + Sync + 'static,
-    ) -> Social {
-        Social {
+    ) -> store::Result<Social> {
+        moderation::seed_words(&store, &world.words)?;
+        Ok(Social {
             inner: Arc::new(Inner {
                 store,
                 limits: Limits::default(),
@@ -103,9 +115,10 @@ impl Social {
                 head: Mutex::default(),
                 seen: Mutex::default(),
                 hub: socket::Hub::default(),
+                world_head: Mutex::default(),
                 clock: Box::new(clock),
             }),
-        }
+        })
     }
 
     /// Now, in seconds.
@@ -116,6 +129,25 @@ impl Social {
     /// The rate limits' counts.
     pub fn limits(&self) -> &Limits {
         &self.inner.limits
+    }
+
+    /// The World's last event `seq` in the file, read at most once a second for every socket together.
+    pub(crate) async fn world_head(&self) -> Result<u64, Refusal> {
+        // The machine's monotonic time, not the service's clock: the tests' clock stands still.
+        let cached = *self.inner.world_head.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((_, head)) = cached.filter(|(at, _)| at.elapsed() < Duration::from_secs(1)) {
+            return Ok(head);
+        }
+        let head = self
+            .db(|store| store.read(|db| Ok(events::head(db, world::WORLD)?)))
+            .await?;
+        *self.inner.world_head.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), head));
+        Ok(head)
+    }
+
+    /// The World's word list, as the moderators keep it.
+    pub async fn words(&self) -> Result<Vec<String>, Refusal> {
+        self.db(|store| store.read(|db| Ok(moderation::words(db)?))).await
     }
 
     /// Runs `f` on the store, off the async workers; a failure is answered `internal`.
@@ -164,6 +196,40 @@ pub fn routes(social: Social) -> Router {
         .route("/keys/{address}", get(keys::read))
         .route("/conversations/{id}", get(private::page).post(private::post))
         .route("/conversations/{id}/answer", post(private::answer_request))
+        .route("/guilds/{id}/epochs", get(guild_chat::read).post(guild_chat::publish))
+        .route("/guilds/{id}/epochs/current", get(guild_chat::current))
+        .route("/guilds/{id}/epochs/request", post(guild_chat::request))
+        .route(
+            "/guilds/{id}/requests",
+            get(guild_requests::requests).post(guild_requests::post_request),
+        )
+        .route(
+            "/guilds/{id}/requests/{player}/answer",
+            post(guild_requests::answer_request),
+        )
+        .route(
+            "/guilds/{id}/invitations",
+            get(guild_requests::invitations).post(guild_requests::post_invitation),
+        )
+        .route("/me/request/cancel", post(guild_requests::cancel_request))
+        .route("/me/invitations", get(guild_requests::my_invitations))
+        .route(
+            "/me/invitations/{guild}/answer",
+            post(guild_requests::answer_invitation),
+        )
+        .route("/me/guild", get(guild_requests::me))
+        .route("/guilds/{id}", get(guild_news::page))
+        .route(
+            "/guilds/{id}/description",
+            get(guild_news::description).put(guild_news::describe),
+        )
+        .route(
+            "/guilds/{id}/announcements",
+            get(guild_news::announcements).post(guild_news::post),
+        )
+        .route("/guilds/{id}/announcements/read", post(guild_news::read))
+        .route("/guilds/{id}/announcements/{n}", put(guild_news::edit))
+        .route("/guilds/{id}/announcements/{n}/delete", post(guild_news::delete))
         .route("/chat", get(reads::overview))
         .route("/conversations/world/read", post(reads::read))
         .route("/me/notice-seen", post(reads::notice_seen))
@@ -178,8 +244,8 @@ async fn health() -> Response {
 }
 
 async fn config(State(social): State<Social>) -> Result<Response, Refusal> {
-    let body =
-        serde_json::to_string(&rules::config(social.inner.world.version())).map_err(|e| Refusal::internal(&e))?;
+    let version = moderation::version(&social.words().await?);
+    let body = serde_json::to_string(&rules::config(version)).map_err(|e| Refusal::internal(&e))?;
     Ok(json(StatusCode::OK, body))
 }
 

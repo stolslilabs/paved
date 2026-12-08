@@ -224,6 +224,50 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   page of 50, oldest first, without the authors they block, with the standing, `awaits_reply`, the `write_refusal` and
   `next_send_at`. The envelopes are kept a year, then dropped; an unanswered request lapses with them. Migration 13
   counts a message kept from before it as its author's acceptance.
+  Guild epochs and conversation (part 4, `messaging-encryption.md` 6 and 7), each route a member's at the indexer's head
+  (`GET /v1/guilds/{id}` and `/log?kinds=membership`, #1230, both answers of one served block, number and hash;
+  `not-in-guild` otherwise): `POST /v1/guilds/{id}/epochs` takes an
+  `EpochRecord` signed by its creator within 5 minutes, epoch N+1 once (`epoch-taken` after; a number skipped is
+  `invalid`), when its block is not past the indexer's head (`chain-behind`) nor before the guild's last joining, leave
+  or kick (`epoch-stale`), its wraps are the members at the head, in order, as signed (so the set at its block: no change
+  lies between), and each wrap names the member's current key version (`invalid`; `no-key` for a member with none).
+  `GET /v1/guilds/{id}/epochs?from=` serves them in pages of 50, oldest first, and
+  `GET /v1/guilds/{id}/epochs/current` the latest (`not-found` before the first). `POST /v1/guilds/{id}/epochs/request`
+  keeps when a member asked for the next (a change their client saw first, part 4a2). The next epoch falls due (6.2) at
+  the first of: a joining, a leave or a kick after the latest's block (the indexer's membership log), a binding taken of
+  a member it wraps (a new key version, or the same key signed again by a rotated account key; marked on the epoch as
+  the directory takes it, migration 15) and a member's request; a guild with no epoch has its first due from its last
+  change. A membership change seen is marked too, so its time stays once the log (its latest 100) drops it; one the log
+  dropped unseen, with nothing marked, counts from the earlier of the epoch's acceptance and the oldest change served.
+  `GET /v1/conversations/guild:<id>?before=` serves a member a page of 50, oldest first, without the authors they block
+  or mute (`not-found` for another; `chain-unavailable` while the indexer cannot be read). While the next epoch is due,
+  its `write_refusal` is `epoch-stale` (also with no epoch yet), so that a member's client starts the next. `POST /v1/conversations/guild:<id>` (part 4b) takes a `SealedPost` with the private
+  form checks, sealed under the latest epoch (an older one is `epoch-stale`) by a member holding a wrap of the version it
+  names, at most one each `chat_interval_s`; once the next is due it is still taken 60 seconds (#1234's open point 1),
+  then refused `epoch-stale`. The envelopes are kept 90 days; the socket does not serve the guild's or the private
+  conversations' events yet.
+- **Moderation** (S6, #1236 part 1, `social.md` 5.2, `messaging-encryption.md` 8). `POST /v1/reports` also takes a
+  guild's or a private conversation's message, from a reader of it (any other is `not-found`), with `revealed`: the
+  reported message and up to the 5 before it, each with its text and franking key. Every one must give the commitment
+  its sender signed (the stored envelope, whose signature the service checked when it took it), the reported one
+  included, none outside that window nor twice; one that does not refuses the whole report (`invalid`), so nothing forged
+  enters the queue. The queue keeps the revealed texts, never the keys, and nothing else of the conversation. A World
+  report reveals nothing: the service holds the original signed text. The rows of those conversations now say
+  `may_report` for another's message. The moderators' tools are a command line on the host, on the database file
+  (`paved-services admin --social-db <file> --moderator <name> ...`, never over the network), answering JSON lines:
+  `reports [--all]` and `report <id>` (a World message's original text, its signature and signed fields, its filtered
+  text and the 5 messages on each side; a sealed report's revealed messages only), `handle <id>`,
+  `delete <conversation> <id>` (served "Message deleted"; a reported World message keeps its original, filtered text and
+  signature for review, which only the report shows), `mute <address> --for <duration>` and `unmute` (the World refuses the account's messages, `muted`, with the
+  end as `retry_at`; its page says `write_refusal` `muted` and `next_send_at` the end), `ban <address> [--for <duration>]`
+  and `unban` (its sessions end, a login is refused `banned` with the end, none for a ban with no end), `words`,
+  `words add <word>` and `words remove <word>` (the World's list is the database's from migration 18: `--social-words`
+  seeds it once, while it holds no word and no moderator changed it), and `log`. Each action is appended to the
+  moderation log with its moderator in the same transaction; the database refuses to edit or delete a log entry. The
+  running service reads the changes from the file: a ban at the next request, a mute and the word list at the next
+  message. A World deletion is numbered as the World's event in the file, which no broadcast carries: a socket sends the
+  events it skipped before the next one it is broadcast, and one left behind the file's head for a whole tick (2 seconds;
+  the head read at most once a second for every socket together) reads them from the file; a resume replays them.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in
@@ -315,6 +359,26 @@ while open, no event carrying it before the end) and `GET /v1/players/{id}/attac
 `AttackPlayed`, read by the Rust indexer only) come from `attacks.sql`. The v1 routes `/attacks`, `/defences` and
 `/attacks/{n}` keep the TypeScript indexer's bytes. Part 4c compares both on a devnet against `Arena.attack`, `Arena.queue`
 and the moves sent (a skip, an attack played to its end, a surrender: `packages/indexer/test/devnet/attack.test.ts`).
+The players' ranking by crowns (part 5) is `ranking.sql`'s table, kept as the Matchmaker's events are applied (one row
+per player village, no NPC), read as of the served block: each player at the crowns `Matchmaker.league` gives at its time
+(a season ended since a village's last roll resets it), ties by the chain order of the event that brought each to its
+count, then by address. `GET /v1/ranking/players?limit&offset`, `GET /v1/ranking/players/{id}` and
+`GET /v1/ranking/among?players=` (at most 501 players ranked among themselves: the friends' ranking) read it.
+A player's records (part 5b, `GET /v1/players/{id}/records`) are the profile's Stats and Hall of Fame. The Stats come
+from `records.sql`'s `scores`, one row per structure a Challenge game closes (`Scored`, read from Challenge by the Rust
+indexer only; Arena's are an attack's replay, skipped), for the game's player, in the season of its block: by season and
+in all, the points, the best closing and the structures closed, per structure type. The Hall of Fame comes from
+`crowns`: each season's crowns at its last second (a `time` column places each count in its season) and their league.
+Part 5c compares the four routes on a devnet (starknet-devnet 0.10, `packages/indexer/test/devnet/ranking.test.ts`)
+against `Matchmaker.league` and the receipts' `Scored` and crowns events. Setup:
+- five players and an NPC village get crowns, with ties set in one transaction and in separate ones;
+- the node's time crosses four seasons, one with no transaction, so a count that no call rolls is reset;
+- whole Challenge games are played in seasons 0, 1 and 2;
+- a block is replaced, and a second indexer is rebuilt from block 0.
+
+The contract's views are read at the tip as the steps go: the node runs a call at a past block with its current time.
+It also gives a replacement block the replaced block's hash, so the test waits for the indexer to go back to the parent
+first. On 2026-12-07 every answer was equal, the rewind took 1.7 ms, and the rebuild answered every route in 2.7 s.
 
 I7 (#1229, part 1a) reads `Trial`'s `TrialStarted`, `TrialOver` and `PuzzlePrizeClaimed` (`Trial`, optional in the
 deployment file, a source only the Rust indexer reads, filtered to those three: its engine's game events are not a
@@ -358,7 +422,7 @@ per round entered, the result on the same row) and one claim; per week one draw.
 is its final result, bounded by those rows. `GET /v1/tournament/weeks/{week}?viewer` serves the groups' registrations,
 whether the week is drawn and the viewer's run (seat, rounds up to the first not led, claim); `GET
 /v1/tournament/weeks/{week}/brackets/{into}/{bracket}` a bracket's players by seat and its games. The round's day is the
-calendar's (`clock_at`): a run's steps are the games as they stand. Schema `r14`. Part 2c compares them on a devnet.
+calendar's (`clock_at`): a run's steps are the games as they stand. Schema `r16`. Part 2c compares them on a devnet.
 
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
@@ -370,7 +434,8 @@ hold and last roll go to `crowns.sql`. An open join or an accepted request halts
 own table of seasons), is under the guild's minimum. With no Matchmaker in the file the crowns are not checked.
 Part 1b serves them (`guild_routes.rs`, their wire types in `packages/chain/src/wire.ts`): `GET /v1/guilds/{id}` (the guild
 live at the served block, its settings in force, its members by rank; 404 otherwise), `GET /v1/guilds/{id}/log` (its latest
-100 events, oldest first, read from the `events` table: no table of its own) and `GET /v1/players/{id}/guild` (the
+100 events, oldest first, read from the `events` table: no table of its own; `?kinds=membership` keeps only its
+creation, joinings, leaves and kicks, so its last membership change is always served) and `GET /v1/players/{id}/guild` (the
 membership and rank at the served head, which the social service authorises a write against). Part 1b-c
 compares them on a devnet against `Guild.guild` and `Guild.membership` (`packages/indexer/test/devnet/guild.test.ts`).
 Part 2 serves the search (`guild_lists.rs`, by game-core's rules in `social/guild.ts`, at most 30 guilds): `GET /v1/guilds`

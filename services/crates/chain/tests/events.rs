@@ -291,6 +291,7 @@ fn a_changed_abi_fails_the_check_and_names_the_event() {
             "PavedEvent (Challenge): a variant emitted under another first key (paved::events::Event)",
             "GameSpawned: declared by no ABI of its emitters",
             "GameOver: declared by no ABI of its emitters",
+            "Scored: declared by no ABI of its emitters",
         ]
     );
 }
@@ -440,7 +441,7 @@ fn the_lists_are_those_of_the_typescript_indexer() {
                 s.name().to_owned(),
                 Indexed::ALL
                     .into_iter()
-                    .filter(|e| e.past_from(s))
+                    .filter(|e| e.past_from(s) && !RUST_ONLY.contains(e))
                     .map(|e| e.name().to_owned())
                     .collect::<Vec<_>>(),
             )

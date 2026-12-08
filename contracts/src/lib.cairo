@@ -138,6 +138,22 @@ pub mod ration {
     pub mod rules;
 }
 
+pub mod colossus {
+    pub mod draw;
+    pub mod grid;
+    pub mod packing;
+    pub mod rules;
+    pub mod stones;
+    pub mod tables;
+}
+
+pub mod masterpiece {
+    pub mod crowns;
+    pub mod histogram;
+    pub mod packing;
+    pub mod rules;
+}
+
 pub mod expedition {
     pub mod maps;
     pub mod packing;
@@ -206,6 +222,7 @@ pub mod components {
     pub mod campaigns;
     pub mod challenge;
     pub mod chest;
+    pub mod colossus;
     pub mod crownable;
     pub mod deckable;
     pub mod drawable;
@@ -218,6 +235,7 @@ pub mod components {
     pub mod layout;
     pub mod leagueable;
     pub mod level;
+    pub mod masterpiece;
     pub mod milestone;
     pub mod missions;
     pub mod ownable;
@@ -245,10 +263,12 @@ pub mod systems {
     pub mod avatar;
     pub mod challenge;
     pub mod collection;
+    pub mod colossus;
     pub mod economy;
     pub mod engine;
     pub mod faucet;
     pub mod guild;
+    pub mod masterpiece;
     pub mod matchmaker;
     pub mod missions;
     pub mod story;
@@ -308,6 +328,7 @@ pub mod tests {
     pub mod challenge_vrf;
     pub mod chests;
     pub mod collection;
+    pub mod colossus;
     pub mod deck_walk;
     pub mod differential;
     pub mod differential_g7a;
@@ -326,6 +347,7 @@ pub mod tests {
     pub mod legacy_g1;
     pub mod legacy_g5;
     pub mod legacy_g7a;
+    pub mod masterpiece;
     pub mod matchmaker;
     pub mod matchmaker_system;
     pub mod milestones;

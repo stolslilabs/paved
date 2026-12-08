@@ -11,11 +11,15 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use paved_protocol::wire::chat::{ChatRow, WorldPost};
+use paved_protocol::e2e::KeyPair;
+use paved_protocol::wire::chat::{ChatRow, KeyBinding, WorldPost};
+use paved_protocol::wire::indexer::{self, ApiHead, Envelope, GuildMemberRow, GuildRow, OkStatus};
 use paved_protocol::wire::social::{ErrorCode, SocialError};
-use paved_protocol::{Felt, Signature, TypedMessage, WorldMessage, short_string, string_hash, verify};
+use paved_protocol::{
+    Felt, MessagingKey, Signature, TypedMessage, U256, WorldMessage, short_string, string_hash, verify,
+};
 use paved_social::accounts::{Accounts, Answer};
-use paved_social::levels::{Facts, FactsAnswer, LevelAnswer, Levels};
+use paved_social::levels::{Facts, FactsAnswer, GuildAnswer, GuildFacts, LevelAnswer, Levels, PlayerGuildAnswer};
 use paved_social::store::Store;
 use paved_social::{LoginSetup, Social, WorldSetup, routes};
 use serde_json::Value;
@@ -51,12 +55,14 @@ impl Drop for TempFile {
 
 /// The deployed accounts and their keys, as the tests set them; each judges a signature as OpenZeppelin's account does.
 /// `rotation` is a key set right after the next key is read (a rotation between a login's two calls); `down` makes the
-/// node fail every key read. An account of key 0 tells no key, and its contract takes any signature.
+/// node fail every key read. An account of key 0 tells no key, and its contract takes any signature. Then the players'
+/// nonces in `GUILD_CONTRACT` (0 for a player with none); `down` fails their reads too.
 #[derive(Default)]
 pub struct Chain(
     pub Mutex<HashMap<Felt, Felt>>,
     pub Mutex<Option<(Felt, Felt)>>,
     pub AtomicBool,
+    pub Mutex<HashMap<Felt, u64>>,
 );
 
 impl Chain {
@@ -87,6 +93,25 @@ impl Accounts for Chain {
             Ok(key)
         })
     }
+
+    fn guild_nonce(&self, guild: Felt, player: Felt) -> Answer<'_, u64> {
+        let nonce = self.3.lock().unwrap().get(&player).copied().unwrap_or(0);
+        let down = self.2.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if down {
+                return Err(paved_chain::Error::Transport {
+                    method: "starknet_call",
+                    kind: "connect",
+                });
+            }
+            Ok((guild == guild_contract()).then_some(nonce))
+        })
+    }
+}
+
+/// The `Guild` contract's address: the one the fixture's signed requests and invitations name.
+pub fn guild_contract() -> Felt {
+    Felt::from_hex("0x7e1d5a3b2c4f60918273645566778899aabbccddeeff00112233445566778").unwrap()
 }
 
 /// The login's origin and chain: those of the fixture's signed `Login`.
@@ -97,7 +122,8 @@ pub fn chain_id() -> Felt {
 }
 
 /// The indexer's levels, as the tests set them (1 for a player with none, as the indexer's); `down` fails every read and
-/// `reads` counts them; then the names (a player the indexer knows has a name or a level) and its head.
+/// `reads` counts them; then the names (a player the indexer knows has a name or a level), its head, the guilds and the
+/// crowns. A player's guild is the one whose members name them.
 #[derive(Default)]
 pub struct Indexer(
     pub Mutex<HashMap<Felt, u64>>,
@@ -105,6 +131,8 @@ pub struct Indexer(
     pub AtomicU64,
     pub Mutex<HashMap<Felt, String>>,
     pub Mutex<(u64, String)>,
+    pub Mutex<HashMap<u64, GuildFacts>>,
+    pub Mutex<HashMap<Felt, u64>>,
 );
 
 impl Levels for Indexer {
@@ -133,6 +161,80 @@ impl Levels for Indexer {
             })
         })
     }
+
+    fn guild(&self, guild: u64) -> GuildAnswer<'_> {
+        let answer = match self.1.load(Ordering::SeqCst) {
+            true => Err("the indexer is down".into()),
+            false => Ok(self.5.lock().unwrap().get(&guild).cloned().map(|f| answered(guild, f))),
+        };
+        Box::pin(async move { answer })
+    }
+
+    fn guild_of(&self, account: Felt) -> PlayerGuildAnswer<'_> {
+        let answer = match self.1.load(Ordering::SeqCst) {
+            true => Err("the indexer is down".into()),
+            false => Ok(self
+                .5
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(_, f)| f.members.contains(&account))
+                .map(|(id, _)| *id)),
+        };
+        Box::pin(async move { answer })
+    }
+
+    fn crowns(&self, account: Felt) -> LevelAnswer<'_> {
+        let answer = match self.1.load(Ordering::SeqCst) {
+            true => Err("the indexer is down".into()),
+            false => Ok(self.6.lock().unwrap().get(&account).copied().unwrap_or(0)),
+        };
+        Box::pin(async move { answer })
+    }
+}
+
+/// `facts` with the indexer's answer they stand for, when the test set none: its card (guild `id`, named "Paved", of
+/// `facts`' join type and requirements) and its members, read at `facts.head`.
+pub fn answered(id: u64, mut facts: GuildFacts) -> GuildFacts {
+    if facts.answer.is_some() {
+        return facts;
+    }
+    let members: Vec<GuildMemberRow> = facts
+        .members
+        .iter()
+        .zip(&facts.ranks)
+        .map(|(m, r)| GuildMemberRow {
+            player_id: m.to_fixed_hex_string(),
+            rank: u64::from(*r),
+            joined_at: 1,
+        })
+        .collect();
+    let leader = members.iter().find(|m| m.rank == 4).map(|m| m.player_id.clone());
+    facts.answer = Some(indexer::GuildAnswer {
+        envelope: Envelope {
+            version: 1,
+            status: OkStatus::Ok,
+            head: ApiHead {
+                number: facts.head,
+                hash: "0x1".into(),
+                timestamp: 1,
+            },
+            behind: 0,
+        },
+        guild: GuildRow {
+            guild_id: id,
+            name: "Paved".into(),
+            emblem: 0,
+            join_type: facts.join_type,
+            min_level: facts.requirements.0,
+            min_crowns: facts.requirements.1,
+            leader: leader.unwrap_or_default(),
+            members: members.len() as u64,
+            created_at: 1,
+        },
+        members,
+    });
+    facts
 }
 
 /// The service on `file`, served on a free port, its clock the test's.
@@ -163,6 +265,7 @@ impl Server {
             origin: ORIGIN.into(),
             chain_id: chain_id(),
             accounts: chain.clone(),
+            guild: Some(guild_contract()),
         };
         let indexer = Arc::new(Indexer::default());
         let world = WorldSetup {
@@ -171,7 +274,8 @@ impl Server {
         };
         let social = Social::new(Store::open(&file.0).unwrap(), login, world, move || {
             read.load(Ordering::SeqCst)
-        });
+        })
+        .unwrap();
         let router = axum::Router::new().nest("/v1", routes(social.clone()));
         let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
         let addr = listener.local_addr().unwrap();
@@ -338,4 +442,32 @@ impl Writer {
         assert_eq!(status, 200, "{body}");
         serde_json::from_str(&body).unwrap()
     }
+}
+
+pub fn now(server: &Server) -> u64 {
+    server.clock.load(Ordering::SeqCst)
+}
+
+/// `writer`'s binding of `key`, signed, at `time`.
+pub fn binding(writer: &Writer, key: &KeyPair, time: u64) -> String {
+    let binding = MessagingKey {
+        account: writer.account,
+        public_key: U256::from_be_bytes(&key.public().bytes),
+        key_version: key.public().version.into(),
+        time,
+    };
+    let signature = writer.sign(binding.message_hash(chain_id(), writer.account));
+    let accepted_at = None;
+    serde_json::to_string(&KeyBinding {
+        binding,
+        signature,
+        accepted_at,
+    })
+    .unwrap()
+}
+
+/// Publishes `writer`'s binding of `key` now: the status.
+pub fn publish(server: &Server, writer: &Writer, key: &KeyPair) -> u16 {
+    let body = binding(writer, key, now(server));
+    server.send("POST", "/v1/keys", Some(&writer.token), &body).0
 }

@@ -27,6 +27,8 @@ use paved_social::{LoginSetup, Social, WorldSetup, accounts, levels};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
+pub mod admin;
+
 /// The indexer's port when `--port` is not given (as the TypeScript indexer's).
 pub const INDEXER_PORT: u16 = 8787;
 /// The social service's port when `--port` is not given.
@@ -280,10 +282,15 @@ impl Config {
             ),
             None => Vec::new(),
         };
+        let guild = match &deployment.addresses.guild {
+            Some(address) => Some(Felt::from_hex(address).map_err(|_| "the deployment's guild is not an address")?),
+            None => None,
+        };
         let login = LoginSetup {
             origin,
             chain_id,
             accounts: Arc::new(rpc),
+            guild,
         };
         Ok(Some((
             login,

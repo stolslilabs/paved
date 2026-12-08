@@ -1,6 +1,7 @@
 //! The Matchmaker's seasons (#644), as `contracts/src/matchmaker/leagues.cairo` counts them, for the crowns a guild's
 //! requirements read (#1230, part 1a''): the calendar seasons from its own table of equinoxes and solstices (read from that
-//! file, so they cannot drift), a clock's season of a time, and the reset at a season's end.
+//! file, so they cannot drift), a clock's season of a time, and the reset at a season's end; and the leagues of a count
+//! (`league_of`), for a player's Hall of Fame (#1228, part 5b).
 
 use std::sync::LazyLock;
 
@@ -10,19 +11,29 @@ const SEASONS_PER_YEAR: u64 = 4;
 /// The mean tropical year in seconds: the step past the table's last year (`TROPICAL_YEAR`).
 const TROPICAL_YEAR: u64 = 31_556_925;
 
-/// `SEASON_STARTS`: the first second of each calendar season, 2026 to 2075, as the contract's source writes it.
-pub static SEASON_STARTS: LazyLock<Vec<u64>> = LazyLock::new(|| {
-    let source = include_str!("../../../../contracts/src/matchmaker/leagues.cairo");
-    let table = source
-        .split_once("SEASON_STARTS: [u64; 200] = [")
-        .map_or("", |(_, rest)| rest);
+const LEAGUES: &str = include_str!("../../../../contracts/src/matchmaker/leagues.cairo");
+
+/// The numbers of the contract's table that starts with `head` (`NAME: [type; length] = [`), comments left out.
+fn table<T: std::str::FromStr>(head: &str) -> Vec<T> {
+    let table = LEAGUES.split_once(head).map_or("", |(_, rest)| rest);
     let table = table.split_once("];").map_or("", |(table, _)| table);
     let numbers = table.lines().map(|line| line.split("//").next().unwrap_or_default());
     numbers
         .flat_map(|line| line.split(','))
         .filter_map(|n| n.trim().parse().ok())
         .collect()
-});
+}
+
+/// `SEASON_STARTS`: the first second of each calendar season, 2026 to 2075, as the contract's source writes it.
+pub static SEASON_STARTS: LazyLock<Vec<u64>> = LazyLock::new(|| table("SEASON_STARTS: [u64; 200] = ["));
+
+/// `LEAGUE_FLOORS`: the first crown count of leagues 1 to 22, as the contract's source writes it.
+pub static LEAGUE_FLOORS: LazyLock<Vec<i64>> = LazyLock::new(|| table("LEAGUE_FLOORS: [u32; 22] = ["));
+
+/// The league of `crowns` (`league_of`): the highest whose floor is at or below them, 0 (Unranked) under the first.
+pub fn league_of(crowns: i64) -> usize {
+    LEAGUE_FLOORS.partition_point(|&floor| floor <= crowns)
+}
 
 /// The first second of calendar season `index` (0: spring 2026); past the table, its last year's same season plus whole
 /// tropical years (`season_boundary`).
@@ -63,6 +74,11 @@ pub fn season_of(start: u64, time: u64) -> u64 {
         return 0;
     }
     (calendar_season(time) - calendar_season(start) + 1).min(u32::MAX.into())
+}
+
+/// The first second of season `season` (at least 1) on a clock whose season 1 starts at `start` (`season_start`).
+pub fn season_start(start: u64, season: u32) -> u64 {
+    season_boundary((calendar_season(start) + u64::from(season)).saturating_sub(2))
 }
 
 /// The crowns `Matchmaker.league(village).crowns` gives at `time`: its `count` and `held` (a hold is out of the count),
@@ -120,6 +136,17 @@ mod tests {
             );
         }
         assert_eq!(calendar_season(season_boundary(4200)), 4201);
+    }
+
+    #[test]
+    fn the_leagues_and_the_season_starts_are_the_contract_s() {
+        assert_eq!(LEAGUE_FLOORS.len(), 22);
+        assert_eq!((LEAGUE_FLOORS[0], LEAGUE_FLOORS[21]), (400, 5000));
+        let leagues = [0, 399, 400, 999, 1000, 4999, 5000, 9000].map(league_of);
+        assert_eq!(leagues, [0, 0, 1, 4, 5, 21, 22, 22]);
+        assert_eq!(season_start(MAR_2027, 1), MAR_2027);
+        assert_eq!(season_start(MAR_2027, 2), JUN_2027);
+        assert_eq!(season_start(MAR_2027 + 5, 5), MAR_2028);
     }
 
     #[test]

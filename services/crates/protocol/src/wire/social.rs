@@ -25,17 +25,22 @@ wire! {
         InviteExpired, CreateTooSoon,
         // The service's: no or an expired session, a bad signature; the indexer behind the client's block or down;
         // a request that does not parse; a rate limit outside the chat's (follows, invitations); a private message to a
-        // player with no messaging key (`messaging-encryption.md` 5); an epoch another client published first (6.2).
-        Unauthenticated, ChainBehind, ChainUnavailable, Invalid, RateLimited, NoKey, EpochTaken,
+        // player with no messaging key (`messaging-encryption.md` 5); an epoch another client published first (6.2); a
+        // guild message or epoch made before the guild's last membership or key change, past the grace (6.3).
+        Unauthenticated, ChainBehind, ChainUnavailable, Invalid, RateLimited, NoKey, EpochTaken, EpochStale,
         // The service failed (its database): nothing about the request, try again later (S1, #1231).
         Internal,
         // The login's (S1, #1231): a challenge past its expiry, one used already or never given, one naming another
         // origin or signed for another chain, a signature the account (or the key sent) does not make.
         ChallengeExpired, ChallengeUnknown, WrongOrigin, WrongChain, BadSignature,
+        // A moderator's (S6, #1236): an address banned from the service (its login refused), an account muted in the
+        // World (its messages there refused); `retry_at` is the end, absent for a ban with none.
+        Banned, Muted,
     }
 
     /// Every refusal of the social service (a 4xx or 5xx, and the socket's `error` frame): `code` is stable, `detail`
-    /// is for a human and never parsed; `retry_at` (seconds) when a rate limit lets the player try again.
+    /// is for a human and never parsed; `retry_at` (seconds) when a rate limit lets the player try again, or when their ban
+    /// or World mute ends.
     pub struct SocialError {
         pub code: ErrorCode,
         pub detail: String,

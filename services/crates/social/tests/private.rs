@@ -8,50 +8,18 @@
 mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use common::{START, Server, TempFile, Writer, chain_id, refused};
+use common::{START, Server, TempFile, Writer, binding, chain_id, publish, refused};
 use paved_protocol::e2e::{self, Header, KeyPair, Scope, Sealed};
 use paved_protocol::franking::sealed_hash;
 use paved_protocol::wire::chat::{
     ChatBody, ChatRow, ConversationPage, KeyBinding, KeyBindings, PrivateStanding, SealedEnvelope, SealedPost,
 };
 use paved_protocol::wire::social::ErrorCode;
-use paved_protocol::{Felt, Message, MessagingKey, TypedMessage, U256};
-
-fn now(server: &Server) -> u64 {
-    server.clock.load(Ordering::SeqCst)
-}
-
-fn binding(writer: &Writer, key: &KeyPair, time: u64) -> String {
-    let binding = MessagingKey {
-        account: writer.account,
-        public_key: U256::from_be_bytes(&key.public().bytes),
-        key_version: key.public().version.into(),
-        time,
-    };
-    let signature = writer.sign(binding.message_hash(chain_id(), writer.account));
-    let accepted_at = None;
-    serde_json::to_string(&KeyBinding {
-        binding,
-        signature,
-        accepted_at,
-    })
-    .unwrap()
-}
-
-fn publish(server: &Server, writer: &Writer, key: &KeyPair) -> u16 {
-    server
-        .send(
-            "POST",
-            "/v1/keys",
-            Some(&writer.token),
-            &binding(writer, key, now(server)),
-        )
-        .0
-}
+use paved_protocol::{Felt, Message, TypedMessage, U256};
 
 fn conversation(a: &Writer, b: &Writer) -> String {
     let [x, y] = [e2e::player_key(a.account), e2e::player_key(b.account)];
@@ -202,9 +170,11 @@ fn two_clients_talk_in_private_a_strangers_message_waits_as_a_request_and_no_tex
     let first = seal(&mut alice, &bob, (&ka, &kb), "hello bob", START);
     let (status, body) = send(&server, &alice, first.clone());
     assert_eq!(status, 200, "{body}");
-    let row: ChatRow = serde_json::from_str(&body).unwrap();
+    let mut row: ChatRow = serde_json::from_str(&body).unwrap();
+    assert!(!row.may_report, "one's own");
 
     let theirs = page(&server, &bob, &alice);
+    row.may_report = true;
     assert_eq!(
         (theirs.standing, theirs.awaits_reply),
         (Some(PrivateStanding::Request), false)
@@ -366,7 +336,10 @@ fn a_request_pages_back_lapses_after_a_year_and_once_accepted_is_open() {
         let message = seal(&mut alice, &bob, (&ka, &kb), &format!("m{i}"), START + 2 * i);
         let (status, body) = send(&server, &alice, message);
         assert_eq!(status, 200, "{body}");
-        sent.push(serde_json::from_str::<ChatRow>(&body).unwrap());
+        let mut row = serde_json::from_str::<ChatRow>(&body).unwrap();
+        // Bob may report Alice's messages.
+        row.may_report = true;
+        sent.push(row);
     }
 
     // Bob reads the request 50 at a time, oldest first, back to the first message.

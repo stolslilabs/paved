@@ -182,6 +182,7 @@ fn rules(event: Indexed, keys: &[String], data: &[String]) -> Result<(), String>
         LayoutSaved | LayoutActivated => crate::village::decode(event, data, datum),
         TrialStarted | TrialOver | PuzzlePrizeClaimed => crate::trial::decode(event, datum),
         PuzzleRecorded => crate::puzzle::decode(datum),
+        Scored => crate::records::decode(datum),
         TournamentRegistered | TournamentEntered | TournamentRecorded | TournamentClaimed => {
             crate::tournament::decode(event, datum)
         }

@@ -11,8 +11,10 @@ use paved_protocol::Felt;
 use paved_protocol::wire::social::{ErrorCode, Session};
 
 use crate::Social;
+use crate::moderation::{self, BAN};
 use crate::refusal::Refusal;
 use crate::rules::{SESSION_RENEW_EVERY_S, SESSION_TTL_S};
+use crate::store::hex;
 
 /// The bytes of a token; it is sent as their lowercase hex (64 characters).
 const TOKEN_BYTES: usize = 32;
@@ -45,14 +47,25 @@ pub struct Player {
 }
 
 impl Social {
-    /// Opens a session for `account`, whose login checked `public_key`.
+    /// Opens a session for `account`, whose login checked `public_key`; `banned`, with the ban's end, for an account a
+    /// moderator banned.
     pub async fn start_session(&self, account: Felt, public_key: Felt) -> Result<Session, Refusal> {
         let token = new_token().map_err(|e| Refusal::internal(&e))?;
         let now = self.now();
         let expires_at = now + SESSION_TTL_S;
         let stored = token.clone();
-        self.db(move |store| store.create_session(&stored, account, public_key, now, expires_at))
+        let opened = self
+            .db(move |store| {
+                if store.create_session(&stored, account, public_key, now, expires_at)? {
+                    return Ok(None);
+                }
+                let ban = |db: &rusqlite::Connection| Ok(moderation::sanction(db, &hex(account), BAN, now)?);
+                Ok(Some(store.read(ban)?.flatten()))
+            })
             .await?;
+        if let Some(until) = opened {
+            return Err(moderation::sanctioned(BAN, until));
+        }
         Ok(Session { token, expires_at })
     }
 

@@ -351,6 +351,65 @@ export type AttackMove = { index: number, plan: number, discard: boolean, orient
 export type AttackMovesAnswer = { attacker: string, id: number, defender: string, game: number | null, moves: Array<AttackMove>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
+ * A player of the ranking by crowns (#1228, Rust indexer only): `place` from 1, the count `Matchmaker` keeps for
+ * them (`crowns_of`), `name` on chain, else the cached Cartridge username (display only). Ties: who reached the
+ * count first in the chain's order stands first.
+ */
+export type RankingEntry = { place: number, player_id: string, crowns: number, name: string | null, };
+
+/**
+ * `GET /v1/ranking/players?limit&offset` (#1228, Rust indexer only): a page of the players by crowns (no NPC), the
+ * players ranked; `next_offset` is the next page's `offset`.
+ */
+export type RankingPageAnswer = { total: number, entries: Array<RankingEntry>, next_offset: number | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/ranking/players/{id}` (#1228, Rust indexer only): the player's place, null without crowns at the served
+ * block, and the players ranked.
+ */
+export type RankingPlaceAnswer = { player_id: string, entry: RankingEntry | null, total: number, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * `GET /v1/ranking/among?players=` (#1228, Rust indexer only): the listed players (comma-separated, at most 501:
+ * the follows' cap and the viewer) that have crowns, ranked among themselves (`place` in the list).
+ */
+export type RankingAmongAnswer = { entries: Array<RankingEntry>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A structure type that scores, as the profile's Stats name it (`Scored`'s category: 3, 2, 1, 5).
+ */
+export type StructureCategory = "City" | "Road" | "Forest" | "Wonder";
+
+/**
+ * A structure type's figures over a span (#1228, Rust indexer only): the points its closings scored, the best
+ * closing's points, the structures closed.
+ */
+export type StructureRecord = { category: StructureCategory, points: number, best: number, closed: number, };
+
+/**
+ * A player's figures over all time: the same three in all, then per structure type (City, Road, Forest, Wonder).
+ */
+export type RecordSpan = { points: number, best: number, closed: number, structures: Array<StructureRecord>, };
+
+/**
+ * A player's figures over a season of the Matchmaker's clock (0: before season 1, or no clock).
+ */
+export type SeasonRecord = { season: number, points: number, best: number, closed: number, structures: Array<StructureRecord>, };
+
+/**
+ * A season of the Hall of Fame: the crowns `Matchmaker.league` gave at its last second (the season under way's so
+ * far) and their league (0 Unranked to 22 Grand Master).
+ */
+export type SeasonStanding = { season: number, league: number, crowns: number, };
+
+/**
+ * `GET /v1/players/{id}/records` (#1228, Rust indexer only): the profile's Stats from the structures the player's
+ * Challenge games closed (`season` the one under way; `seasons` those with a closing, in order) and its Hall of Fame
+ * (each season from 1 since the player's first count).
+ */
+export type PlayerRecordsAnswer = { player_id: string, season: number, seasons: Array<SeasonRecord>, all_time: RecordSpan, hall_of_fame: Array<SeasonStanding>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
  * A guild as the search, the suggestions and the ranking list it (#1230, part 2): its settings in force, its member
  * count, `score` the sum of its members' crowns at the served time, `active` its Guild events of the last week.
  */
@@ -505,11 +564,12 @@ export type KnockoutBracketAnswer = { week: number, into: number, bracket: numbe
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,
  * `GuildRefusal`, the sources' `unknown-player`), then the service's own. A code is never renamed, only added.
  */
-export type ErrorCode = "empty" | "too-long" | "level-low" | "too-fast" | "per-minute" | "repeat" | "not-in-guild" | "not-yours" | "blocking" | "blocked" | "declined" | "not-author" | "rank-not-above" | "deleted" | "self" | "reported-already" | "reason" | "not-a-request" | "not-found" | "limit" | "unknown-player" | "in-guild" | "member-already" | "name-length" | "name-chars" | "name-taken" | "description-length" | "emblem" | "join-type" | "requirements" | "full" | "crowns-low" | "open" | "by-request" | "invite-only" | "request-pending" | "no-request" | "message-length" | "rank" | "kick-cooldown" | "reason-length" | "top-rank" | "bottom-rank" | "leader-must-transfer" | "announcement-empty" | "announcement-length" | "invited-already" | "invite-expired" | "create-too-soon" | "unauthenticated" | "chain-behind" | "chain-unavailable" | "invalid" | "rate-limited" | "no-key" | "epoch-taken" | "internal" | "challenge-expired" | "challenge-unknown" | "wrong-origin" | "wrong-chain" | "bad-signature";
+export type ErrorCode = "empty" | "too-long" | "level-low" | "too-fast" | "per-minute" | "repeat" | "not-in-guild" | "not-yours" | "blocking" | "blocked" | "declined" | "not-author" | "rank-not-above" | "deleted" | "self" | "reported-already" | "reason" | "not-a-request" | "not-found" | "limit" | "unknown-player" | "in-guild" | "member-already" | "name-length" | "name-chars" | "name-taken" | "description-length" | "emblem" | "join-type" | "requirements" | "full" | "crowns-low" | "open" | "by-request" | "invite-only" | "request-pending" | "no-request" | "message-length" | "rank" | "kick-cooldown" | "reason-length" | "top-rank" | "bottom-rank" | "leader-must-transfer" | "announcement-empty" | "announcement-length" | "invited-already" | "invite-expired" | "create-too-soon" | "unauthenticated" | "chain-behind" | "chain-unavailable" | "invalid" | "rate-limited" | "no-key" | "epoch-taken" | "epoch-stale" | "internal" | "challenge-expired" | "challenge-unknown" | "wrong-origin" | "wrong-chain" | "bad-signature" | "banned" | "muted";
 
 /**
  * Every refusal of the social service (a 4xx or 5xx, and the socket's `error` frame): `code` is stable, `detail`
- * is for a human and never parsed; `retry_at` (seconds) when a rate limit lets the player try again.
+ * is for a human and never parsed; `retry_at` (seconds) when a rate limit lets the player try again, or when their ban
+ * or World mute ends.
  */
 export type SocialError = { code: ErrorCode, detail: string, retry_at?: number, };
 
@@ -815,7 +875,8 @@ export type InvitationPost = { invitation: Invitation, signature: Signature, };
 export type InvitationRow = { guild: number, inviter: PublicProfile, invitee: PublicProfile, sent_at: number, expires_at: number, invitation: Invitation, signature: Signature, };
 
 /**
- * `GET /v1/guilds/{id}/description`, and `PUT` its `text` (the ranks with the settings' right).
+ * `GET /v1/guilds/{id}/description`; `PUT` writes it with an `AnnouncementPost` (the ranks with the settings'
+ * right).
  */
 export type GuildDescription = { text: string, edited_at: number | null, };
 
@@ -831,13 +892,27 @@ export type Announcement = { id: number, author: string, author_name: string | n
 export type Announcements = { announcements: Array<Announcement>, unread: number, };
 
 /**
- * `POST /v1/guilds/{id}/announcements`, answered with the `Announcement`, and `PUT .../{n}` an edit by its author;
- * `POST .../{n}/delete` removes one.
+ * A guild text signed by its author (`social.md` 6.3): `POST /v1/guilds/{id}/announcements`, answered with the
+ * `Announcement`, `PUT .../{n}` an edit by its author or the Leader, `POST .../{n}/delete` a deletion (`text` ""),
+ * and `PUT /v1/guilds/{id}/description`. `message` is a `WorldMessage` whose `conversation` is
+ * `guild:<id>:announcements` (`guild:<id>:description` for the description), `sender` the author, `text_hash`
+ * the `string_hash` of `text`, `reply_to` the announcement's id for an edit or a deletion (0 otherwise), `at`
+ * within 5 minutes of the service's clock, and `counter` rising for each author and guild. The service keeps the
+ * text as signed: an announcement is trimmed before it is signed (spaces around it are refused).
  */
-export type AnnouncementPost = { text: string, };
+export type AnnouncementPost = { text: string, message: WorldMessage, signature: Signature, };
 
 /**
  * `GET /v1/me/guild`: `me`'s guild state on the service's side: the pending request, the open invitations newest
  * first, the unread announcements, and the Guild tab's badge (for the ranks that answer, the requests too).
  */
 export type MyGuild = { request: GuildRequestRow | null, invitations: Array<InvitationRow>, unread: number, badge: number, };
+
+/**
+ * `GET /v1/guilds/{id}` of the social service: the joined read of a guild's page, the client's one call. The
+ * indexer's `GuildAnswer` as it served it (its envelope, the card, the members), then the service's parts as the
+ * bearer (if any) may see them: the description; the announcements, for its members; the invitations sent, for
+ * the ranks that invite; the pending requests, for the ranks that answer them; and `badge`, the viewer's Guild tab
+ * badge as `MyGuild`'s when the page is their guild's (0 otherwise).
+ */
+export type GuildPage = { description: GuildDescription, announcements: Announcements | null, invitations: Array<InvitationRow> | null, requests: Array<GuildRequestRow> | null, badge: number, guild: GuildRow, members: Array<GuildMemberRow>, version: 1, status: OkStatus, head: ApiHead, behind: number, };

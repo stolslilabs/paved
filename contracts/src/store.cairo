@@ -27,12 +27,14 @@ const TWO_POW_56: u128 = 0x100000000000000;
 const TWO_POW_64: u128 = 0x10000000000000000;
 const TWO_POW_72: u128 = 0x1000000000000000000;
 const TWO_POW_88: u128 = 0x10000000000000000000000;
+const TWO_POW_95: u128 = 0x800000000000000000000000;
 const TWO_POW_96: u128 = 0x1000000000000000000000000;
 const TWO_POW_108: u128 = 0x1000000000000000000000000000;
 const TWO_POW_112: u128 = 0x10000000000000000000000000000;
 const TWO_POW_128: felt252 = 0x100000000000000000000000000000000;
 const TWO_POW_88_FELT: felt252 = 0x10000000000000000000000;
 const MASK_1: u128 = 0x1;
+const MASK_6: u128 = 0x3f;
 const MASK_8: u128 = 0xff;
 const MASK_11: u128 = 0x7ff;
 const MASK_16: u128 = 0xffff;
@@ -250,6 +252,14 @@ pub impl StoreImpl of StoreTrait {
     /// trail).
     fn tile_id_at(game_id: u32, x: u32, y: u32) -> u32 {
         storage().tile_positions.entry((game_id, x, y)).read() % POSITION_WONDER
+    }
+
+    /// The count of forests a game scored (`Game::forests`, 6 bits, saturating at 63): one read of
+    /// the second slot of `GameState` (#1198, the Masterpiece's closings: a forest scores even with
+    /// 0 points).
+    fn forests_of(game_id: u32) -> u8 {
+        let state: u256 = storage().game_states.entry(game_id).b.read().into();
+        ((state.high / TWO_POW_95) & MASK_6).try_into().unwrap()
     }
 
     /// The tile at a position and its refs, the zero tile (and no refs) when the position is

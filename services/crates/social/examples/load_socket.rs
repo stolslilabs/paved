@@ -54,6 +54,7 @@ async fn serve(sockets: usize, messages: usize, rate: u64) {
         origin: ORIGIN.into(),
         chain_id: chain_id(),
         accounts: Arc::new(Chain::default()),
+        guild: None,
     };
     let world = WorldSetup {
         levels: indexer.clone(),
@@ -61,7 +62,8 @@ async fn serve(sockets: usize, messages: usize, rate: u64) {
     };
     let social = Social::new(Store::open(&file.0).unwrap(), login, world, move || {
         read.load(Ordering::SeqCst)
-    });
+    })
+    .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let app = axum::Router::new().nest("/v1", routes(social.clone()));

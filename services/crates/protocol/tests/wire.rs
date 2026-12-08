@@ -47,6 +47,8 @@ fn declaration() -> String {
         PendingChest, OpenChest, PlayerChestsAnswer, ShopPurchase, PlayerShopAnswer, GuildRow, GuildMemberRow, GuildAnswer,
         GuildLogKind, GuildLogRow, GuildLogAnswer, Membership, PlayerGuildAnswer,
         VillageLayout, PlayerVillageAnswer, ArenaAttack, PlayerArenaAttackAnswer, AttackMove, AttackMovesAnswer,
+        RankingEntry, RankingPageAnswer, RankingPlaceAnswer, RankingAmongAnswer,
+        StructureCategory, StructureRecord, RecordSpan, SeasonRecord, SeasonStanding, PlayerRecordsAnswer,
         GuildListingRow, GuildSearchAnswer, GuildSuggestionsAnswer, GuildRankingAnswer, GuildPlaceAnswer,
         AccountKey, AccountKeysAnswer, TrialGameEnd, TrialGameAnswer, TrialPrize, PlayerTrialPrizesAnswer,
         PuzzleEntry, PuzzlePlace, PuzzleStandingAnswer, PuzzleResultAnswer, PuzzlePrize, PlayerPuzzlePrizesAnswer,
@@ -62,7 +64,7 @@ fn declaration() -> String {
         ChatKind, PrivateStanding, ChatAuthor, SealedEnvelope, ChatBody, ChatRow, ConversationSummary, ChatOverview,
         ConversationPage, ChatHead, WorldPost, SealedPost, AnswerRequest, KeyBinding, KeyBindings, Wrap, EpochRecord,
         JoinRequestPost, GuildRequestRow, InvitationPost, InvitationRow, GuildDescription, Announcement, Announcements,
-        AnnouncementPost, MyGuild,
+        AnnouncementPost, MyGuild, GuildPage,
     }
     out
 }
