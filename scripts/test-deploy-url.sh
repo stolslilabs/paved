@@ -2041,9 +2041,9 @@ else
   echo "ok: the fresh path's definitions step stops on a PvP quest defined otherwise than quests.json, nothing sent"
 fi
 # A resumed record's classes are the build's, every class of the set (review of #1200): fresh_classes_check, cut from
-# deploy.sh with V2_CLASSES and run with the record's reads and sncast stubbed, refuses a record whose class of one
+# deploy.sh and run with the record's reads and sncast stubbed, refuses a record whose class of one
 # contract (a v1 one, the first and the last of the v2 set) differs from the build's, naming it, and passes when none does.
-fcc="$(sed -n '/^V2_CLASSES=/p;/^fresh_classes_check() {/,/^}/p' "$here/deploy.sh")"
+fcc="$(sed -n '/^fresh_classes_check() {/,/^}/p' "$here/deploy.sh")"
 fcc_run() { # [the contract whose recorded class differs]
   bash -c "$fcc"'
 OUT="$(mktemp)"; trap '\''rm -f "$OUT"'\'' EXIT
