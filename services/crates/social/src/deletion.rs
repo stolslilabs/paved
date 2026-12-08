@@ -7,20 +7,21 @@
 //! - their World messages: texts, original, signature and repeat key, served as "Message deleted" (a deletion's event
 //!   each, as a sender's own), their author no longer named (`DELETED_AUTHOR`); their guild messages: envelopes
 //!   emptied, likewise; their guild announcements and descriptions;
-//! - in their private conversations, their messages emptied likewise, their side, read marks and reports; the
-//!   conversation is renamed with a random stand-in for them (its id named both players), the other player's messages,
-//!   side and reports kept;
+//! - in their private conversations, their messages emptied likewise and their side; the conversations stay as signed
+//!   (the default decision on #1236 while the owner's answer is pending): the other player's messages, side and reports
+//!   are untouched;
 //! - follows, blocks and mutes, both ways; the reports they made, and the texts of theirs any report revealed;
-//! - their join requests, the invitations they sent or were sent; their messaging keys, read marks, sessions, counters,
-//!   and the player's row and facts.
-//!
+//! - their join requests, the invitations they sent or were sent; their read marks, sessions, counters, the player's
+//!   row and facts, and their messaging keys once no other player's private message to them is kept;
 //! - the guilds' epoch records: their wrap taken out, and their name as an epoch's creator (each guild's latest epoch
 //!   falls due); a ban or World mute in force is kept under the SHA-256 of the address, so that it still holds.
 //!
 //! What still names the address, and the answer says so: the moderation log (never edited: the actions taken about them
-//! and this deletion's own entry). Not removable: the chain's events. The backups age the deleted data out within their
-//! 7 days. A later read of their profile caches the chain's facts about the address again (`player_facts`: name and
-//! level, as for any address the indexer knows).
+//! and this deletion's own entry), and, while the other player's messages to them are kept (a year at most, the
+//! retention's), those conversations as signed (their ids, the other's side, messages and reports) and their messaging
+//! keys, needed to check those signatures and open those messages. Not removable: the chain's events. The backups age
+//! the deleted data out within their 7 days. A later read of their profile caches the chain's facts about the address
+//! again (`player_facts`: name and level, as for any address the indexer knows).
 
 use paved_protocol::e2e::player_key;
 use paved_protocol::wire::social::DeletionRequest;
@@ -43,8 +44,11 @@ pub const REQUEST_AHEAD_S: u64 = 300;
 pub const DELETED_AUTHOR: Felt = Felt::ZERO;
 
 /// What the deletion keeps that names the address, and why.
-pub const KEPT: &[&str] =
-    &["the moderation log's entries about the address, and this deletion's own: the log is never edited"];
+pub const KEPT: &[&str] = &[
+    "the moderation log's entries about the address, and this deletion's own: the log is never edited",
+    "the private conversations with another player, as signed, while that player's messages are kept (a year at most): \
+     their ids name the address, and the deleted player's messaging keys stay to check and open those messages",
+];
 
 /// What the service cannot delete.
 pub const NOT_REMOVABLE: &[&str] = &[
@@ -139,7 +143,6 @@ fn remove(tx: &Transaction<'_>, (full, short): (&str, &str), now: u64) -> rusqli
         ("follow_requests", by("follow_requests", "follower")),
         ("blocks", both("blocks", "blocker", "blocked")),
         ("mutes", both("mutes", "muter", "muted")),
-        ("keys", by("keys", "account")),
         ("sessions", by("sessions", "account")),
         ("counters", by("counters", "account")),
         ("facts", by("player_facts", "account")),
@@ -177,18 +180,11 @@ fn remove(tx: &Transaction<'_>, (full, short): (&str, &str), now: u64) -> rusqli
     Ok(removed)
 }
 
-/// A random address that is no account's, below 2^251: a deleted player's stand-in in a private conversation.
-fn pseudonym() -> rusqlite::Result<Felt> {
-    let mut bytes = [0u8; 32];
-    getrandom::getrandom(&mut bytes).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-    bytes[0] &= 0x07;
-    Ok(Felt::from_bytes_be(&bytes))
-}
-
-/// Each private conversation of `full` (`short` in its id): their messages emptied ("Message deleted"), their side,
-/// read marks and reports gone, and the conversation renamed with a random stand-in for them, so that the other player
-/// keeps their own messages, side and reports and no id names the deleted address. The other's envelopes name the
-/// conversation in their signed message: renamed too.
+/// Each private conversation of `full` (`short` in its id): their messages emptied ("Message deleted", no author named),
+/// their side gone. The conversations stay as signed (the default decision on #1236 while the owner's answer is
+/// pending): the other player's messages, side and reports are untouched, and their signed envelopes name the
+/// conversation, hence the deleted address. The deleted player's messaging keys stay while such a message does, so that
+/// its signature and its sealing can still be checked; the retention deletes both with the last of them (a year).
 fn private(
     tx: &Transaction<'_>,
     (full, short): (&str, &str),
@@ -196,57 +192,26 @@ fn private(
     removed: &mut Map<String, Value>,
 ) -> rusqlite::Result<()> {
     let dm = "(conversation LIKE 'dm:' || ?1 || ':%' OR conversation LIKE 'dm:%:' || ?1)";
-    let all = format!(
-        "SELECT conversation FROM envelopes WHERE {dm} UNION SELECT conversation FROM sides WHERE {dm} \
-         UNION SELECT conversation FROM reads WHERE {dm} UNION SELECT conversation FROM reports WHERE {dm}"
-    );
-    let mut query = tx.prepare(&all)?;
-    let conversations: Vec<String> = query
-        .query_map([short], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    drop(query);
-    let (mut deleted, mut kept) = (0, 0);
-    for old in &conversations {
-        let other = old
-            .strip_prefix("dm:")
-            .and_then(|pair| pair.split(':').find(|p| *p != short))
-            .unwrap_or_default()
-            .to_owned();
-        let stand_in = pseudonym()?;
-        let (a, b) = (player_key(stand_in), other);
-        let new = if a < b {
-            format!("dm:{a}:{b}")
-        } else {
-            format!("dm:{b}:{a}")
-        };
-        let theirs = tx.execute(
+    let conversations =
+        format!("SELECT count(DISTINCT conversation) FROM envelopes WHERE {dm} AND author = ?2 AND envelope <> ''");
+    let n: i64 = tx.query_row(&conversations, [short, full], |r| r.get(0))?;
+    removed.insert("private_conversations".into(), n.into());
+    let emptied = tx.execute(
+        &format!(
             "UPDATE envelopes SET author = ?3, envelope = '', deleted_at = coalesce(deleted_at, ?4) \
-             WHERE conversation = ?1 AND author = ?2",
-            params![old, full, hex(stand_in), sql(now)],
-        )?;
-        let renamed = tx.execute(
-            "UPDATE envelopes SET conversation = ?2, envelope = replace(envelope, ?1, ?2) WHERE conversation = ?1",
-            params![old, new],
-        )?;
-        (deleted, kept) = (deleted + theirs, kept + renamed - theirs);
-        tx.execute(
-            "DELETE FROM sides WHERE conversation = ?1 AND player = ?2",
-            params![old, full],
-        )?;
-        tx.execute(
-            "DELETE FROM reads WHERE conversation = ?1 AND player = ?2",
-            params![old, full],
-        )?;
-        for table in ["sides", "reads", "reports"] {
-            tx.execute(
-                &format!("UPDATE {table} SET conversation = ?2 WHERE conversation = ?1"),
-                params![old, new],
-            )?;
-        }
-    }
-    removed.insert("private_conversations".into(), conversations.len().into());
-    removed.insert("private_messages".into(), deleted.into());
-    removed.insert("private_messages_kept_for_the_other".into(), kept.into());
+             WHERE {dm} AND author = ?2"
+        ),
+        params![short, full, hex(DELETED_AUTHOR), sql(now)],
+    )?;
+    removed.insert("private_messages".into(), emptied.into());
+    tx.execute("DELETE FROM sides WHERE player = ?1", [full])?;
+    let others = format!("SELECT EXISTS (SELECT 1 FROM envelopes WHERE {dm} AND envelope <> '')");
+    let kept: bool = tx.query_row(&others, [short], |r| r.get(0))?;
+    let keys = match kept {
+        true => 0,
+        false => tx.execute("DELETE FROM keys WHERE account = ?1", [full])?,
+    };
+    removed.insert("keys".into(), keys.into());
     Ok(())
 }
 

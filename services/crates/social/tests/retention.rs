@@ -228,6 +228,31 @@ fn a_reported_message_goes_90_days_after_its_handling_even_before_its_class_limi
 }
 
 #[test]
+fn a_deleted_players_key_goes_with_the_last_message_kept_to_them() {
+    let file = TempFile::new("retention-keys");
+    let store = Store::open(&file.0).unwrap();
+    let (a, b) = (format!("0x{:0>64}", "a"), format!("0x{:0>64}", "b"));
+    store
+        .write(|db| {
+            // 0xa's data deleted (no player row), a message of their conversation with 0xb still kept; 0xb a player.
+            db.execute("INSERT INTO players (account, since) VALUES (?1, 0)", [&b])?;
+            let key = "INSERT INTO keys (account, version, binding, accepted_at) VALUES (?1, 1, '{}', 0)";
+            db.execute(key, [&a])?;
+            db.execute(key, [&b])?;
+            Ok(())
+        })
+        .unwrap();
+    let kept = sealed(&store, DM, START);
+    let keys = "SELECT count(*) FROM keys";
+    assert_eq!(retention::sweep(&store, START + PRIVATE - 1).unwrap().keys, 0);
+    assert_eq!(count(&store, keys), 2, "while the message to them is kept");
+    let swept = retention::sweep(&store, START + PRIVATE).unwrap();
+    assert_eq!((swept.private, swept.keys), (1, 1));
+    assert_eq!(ids(&store, "SELECT id FROM envelopes"), Vec::<i64>::new(), "{kept}");
+    assert_eq!(count(&store, keys), 1, "a player's key stays");
+}
+
+#[test]
 fn expired_requests_invitations_sessions_and_sanctions_go_at_once() {
     let file = TempFile::new("retention-expired");
     let store = Store::open(&file.0).unwrap();

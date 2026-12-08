@@ -9,7 +9,8 @@
 //! - the texts a sealed report revealed, 90 days after the report is handled (the report itself stays, without them);
 //! - the join requests and invitations past their expiry (each write deletes them too, and no read serves one);
 //! - the sessions and the login's challenges past their expiry, the follows' rate window past its minute, and the
-//!   moderators' sanctions past their end (the moderation log keeps each).
+//!   moderators' sanctions past their end (the moderation log keeps each);
+//! - a deleted player's messaging keys, once no other player's message to them is kept (`deletion`).
 //!
 //! The reads never serve a message past its retention meanwhile: the guilds' and the private conversations' filter by
 //! time; the World's last 7 days are what a reader scrolls back, the job's delay at most a day.
@@ -41,6 +42,7 @@ pub struct Swept {
     pub challenges: u64,
     pub follow_requests: u64,
     pub sanctions: u64,
+    pub keys: u64,
 }
 
 impl Swept {
@@ -57,6 +59,7 @@ impl Swept {
             "challenges": self.challenges,
             "follow_requests": self.follow_requests,
             "sanctions": self.sanctions,
+            "keys": self.keys,
         })
     }
 }
@@ -112,6 +115,13 @@ pub fn sweep(store: &Store, now: u64) -> store::Result<Swept> {
     let expired = |table: &str, key: &str, column: &str| {
         format!("DELETE FROM {table} WHERE {key} IN (SELECT {key} FROM {table} WHERE {column} <= ?1 LIMIT ?2)")
     };
+    // A deleted player's messaging keys (no player row: a player publishes keys signed in), once no other player's
+    // message in their private conversations is kept (`deletion`): its id names them in its short form.
+    let keys = "DELETE FROM keys WHERE (account, version) IN (SELECT account, version FROM keys k \
+        WHERE NOT EXISTS (SELECT 1 FROM players p WHERE p.account = k.account) \
+        AND NOT EXISTS (SELECT 1 FROM envelopes e WHERE e.envelope <> '' \
+        AND (e.conversation LIKE 'dm:0x' || ltrim(substr(k.account, 3), '0') || ':%' \
+        OR e.conversation LIKE 'dm:%:0x' || ltrim(substr(k.account, 3), '0'))) LIMIT ?1)";
     let n = sql(now);
     Ok(Swept {
         world: class(&world, "messages", "world", CHAT_RETENTION_WORLD_S)?,
@@ -128,6 +138,7 @@ pub fn sweep(store: &Store, now: u64) -> store::Result<Swept> {
             "DELETE FROM sanctions WHERE (account, kind) IN (SELECT account, kind FROM sanctions WHERE until <= ?1 LIMIT ?2)",
             &[n],
         )?,
+        keys: batched(store, keys, &[])?,
     })
 }
 

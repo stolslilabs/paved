@@ -1,7 +1,8 @@
 //! Deletion on request (#1236 part 2; `social.md` 5.2): a request is taken only signed by its account, for this chain,
-//! within its 30 days; the deletion removes the player's data from every table, so that a search of the whole database
-//! for their address finds only the moderation log; their messages read "Message deleted", the other player's data
-//! stays (their private conversation renamed with a stand-in), and a ban in force still holds.
+//! within its 30 days; the deletion removes the player's data, so that a search of the whole database for their address
+//! finds only the moderation log and, as signed, the other player's side of their private conversations with her key
+//! (the default decision on #1236 while the owner's answer is pending); her messages read "Message deleted", the other
+//! player still opens his, and a ban in force still holds.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -11,9 +12,11 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use common::{START, Server, TempFile, Writer, chain_id, conversation, publish, seal};
-use paved_protocol::e2e::KeyPair;
-use paved_protocol::wire::chat::{ConversationPage, SealedPost};
+use paved_protocol::e2e::{self, Header, KeyPair, Scope, Sealed};
+use paved_protocol::wire::chat::{ChatBody, ConversationPage, SealedPost};
 use paved_protocol::wire::social::DeletionRequest;
 use paved_protocol::{DataDeletion, Felt, TypedMessage};
 use paved_social::deletion::{self, DELETED_AUTHOR, REQUEST_VALID_S};
@@ -136,7 +139,7 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
 
     // A private conversation, both ways, and bob's report of alice's message there.
     let dm = conversation(&alice, &bob);
-    let mut ids = Vec::new();
+    let (mut ids, mut sent) = (Vec::new(), Vec::new());
     for (n, from_alice) in [(1, true), (2, false)] {
         let at = START + 20 + n;
         server.at(at);
@@ -145,6 +148,7 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
             false => (&mut bob, &alice, (&kb, &ka)),
         };
         let envelope = seal(from, to, keys, &format!("message {n}"), at);
+        sent.push(envelope.clone());
         let body = serde_json::to_string(&SealedPost { envelope }).unwrap();
         let (status, body) = server.send("POST", &format!("/v1/conversations/{dm}"), Some(&from.token), &body);
         assert_eq!(status, 200, "{body}");
@@ -229,13 +233,9 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
     let got = |names: &[&str]| names.iter().map(|n| removed[*n].clone()).collect::<Vec<_>>();
     assert_eq!(removed["world_messages"], 2);
     assert_eq!(
-        got(&[
-            "private_conversations",
-            "private_messages",
-            "private_messages_kept_for_the_other"
-        ]),
-        [json!(1), json!(1), json!(1)],
-        "hers emptied, bob's kept"
+        got(&["private_conversations", "private_messages", "keys"]),
+        [json!(1), json!(1), json!(0)],
+        "hers emptied; bob's kept, so her key stays"
     );
     assert_eq!(removed["guild_messages"], 1);
     assert_eq!(got(&["follows", "blocks", "mutes"]), [json!(2), json!(1), json!(1)]);
@@ -244,11 +244,21 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
         [json!(1), json!(2), json!(2), json!(1)],
         "the report she made; bob's reports stay"
     );
-    assert_eq!(answer["kept"].as_array().unwrap().len(), 1);
+    assert_eq!(answer["kept"].as_array().unwrap().len(), 2);
     assert!(answer["not_removable"][0].as_str().unwrap().contains("chain"));
 
-    // Her address, in either form, remains only in the moderation log.
-    assert_eq!(search(&store, &short[2..]), ["moderation_log.target"]);
+    // Her address, in either form, remains only in the moderation log and, as signed, in bob's side of their private
+    // conversation (its id: his envelope, side and report) with her messaging key, needed to check and open his message.
+    let signed = [
+        "envelopes.conversation",
+        "envelopes.envelope",
+        "keys.account",
+        "keys.binding",
+        "moderation_log.target",
+        "reports.conversation",
+        "sides.conversation",
+    ];
+    assert_eq!(search(&store, &short[2..]), signed);
     let log = paved_social::moderation::log(&store, 10).unwrap();
     let actions: Vec<_> = log
         .iter()
@@ -290,16 +300,17 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
     let open = paved_social::moderation::reports(&store, false).unwrap();
     assert_eq!(open.len(), 2, "bob's World and private reports stay");
 
-    // Their private conversation, renamed with a stand-in for her: bob still reads his message, hers "Message deleted".
-    let renamed: String = store
-        .read(|db| Ok(db.query_row("SELECT conversation FROM sides WHERE player = ?1", [&b], |r| r.get(0))?))
-        .unwrap();
-    assert_ne!(renamed, dm);
+    // Their private conversation stays as signed: bob reads his message and opens it, hers reads "Message deleted".
     assert!(
-        open.iter().any(|r| r["conversation"] == renamed.as_str()),
-        "his report follows the rename"
+        open.iter().any(|r| r["conversation"] == dm.as_str()),
+        "his report stays"
     );
-    let (status, body) = page(&server, &bob, &format!("/v1/conversations/{renamed}"));
+    assert_eq!(
+        page(&server, &bob, &format!("/v1/keys/{short}")).0,
+        200,
+        "her key, to open it"
+    );
+    let (status, body) = page(&server, &bob, &format!("/v1/conversations/{dm}"));
     assert_eq!(status, 200, "{body}");
     let private: ConversationPage = serde_json::from_str(&body).unwrap();
     let rows: Vec<_> = private
@@ -308,6 +319,32 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
         .map(|r| (r.id.as_str(), r.author.address == b, r.body.is_some()))
         .collect();
     assert_eq!(rows, [(ids[0].as_str(), false, false), (ids[1].as_str(), true, true)]);
+    assert_eq!(private.messages[0].author.address, gone, "hers names no one");
+    let Some(ChatBody::Sealed { envelope }) = &private.messages[1].body else {
+        panic!("sealed")
+    };
+    assert_eq!(**envelope, sent[1], "his envelope as he signed it");
+    let m = &envelope.message;
+    let key = e2e::conversation_key(&m.conversation, bob.account, &kb, &ka.public()).unwrap();
+    let sealed = Sealed {
+        nonce: STANDARD.decode(&envelope.nonce).unwrap().try_into().unwrap(),
+        ciphertext: STANDARD.decode(&envelope.ciphertext).unwrap(),
+        commitment: m.commitment.to_be_bytes(),
+    };
+    let versions = e2e::private_versions(&m.conversation, m.sender, 1, 1).unwrap();
+    let header = Header {
+        conversation: m.conversation.clone(),
+        sender: m.sender,
+        scope: Scope::Private { versions },
+        at: m.at,
+        counter: m.counter as u64,
+        reply_to: None,
+    };
+    assert_eq!(
+        e2e::open(&key, &header, &sealed).unwrap().text,
+        "message 2",
+        "bob opens it"
+    );
     let report = paved_social::moderation::report(&store, open[1]["id"].as_i64().unwrap())
         .unwrap()
         .unwrap();
@@ -323,7 +360,11 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
         1
     );
     assert_eq!(kept("SELECT count(*) FROM guild_announcements"), 1);
-    assert_eq!(kept("SELECT count(*) FROM keys"), 1, "bob's key");
+    assert_eq!(
+        kept("SELECT count(*) FROM keys"),
+        2,
+        "bob's, and hers while his message is kept"
+    );
     // Her session ended; a second run removes nothing more.
     assert_eq!(page(&server, &alice, "/v1/me/follows").0, 401);
     // Bob's read of their conversation and his World cached facts again (name, level: the indexer's, as for any
@@ -355,6 +396,6 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
         again["removed"].as_object().unwrap().values().all(|n| *n == 0),
         "{again}"
     );
-    assert_eq!(search(&store, &short[2..]), ["moderation_log.target"]);
+    assert_eq!(search(&store, &short[2..]), signed);
     assert!(ops.delete_account(DELETED_AUTHOR).unwrap().is_err());
 }
