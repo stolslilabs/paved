@@ -460,6 +460,17 @@ score, games, top ten, settlement) and the viewer's games (best, place, open gam
 settlement's move when it settled in the last week settled, the weeks settled and a guild's place and peak; `GET
 /v1/joust/games/{id}` a game's score, the player's best and the guild's total before and after it. The calendar's times
 (the joust's opening and end, the day's deck) are the contract's and `Trial`'s, not in these answers. Schema `r17`.
+Part 3c compares the three routes on a devnet (starknet-devnet 0.10, `packages/indexer/test/devnet/joust.test.ts`) against
+`Guild.joust_week`, `band_count`, `team`, `top`, `jouster`, `rating` and `opponent_of` and the receipts' `JoustRegistered`,
+`JoustEntered`, `JoustRecorded`, `JoustSettled` and `JoustClaimed`. Two weeks: five guilds (12, 3, 3, 2 and 2 members, one
+registered by an Officer) paired in one band (a bye), their members playing Friday to Sunday (one player's three games, a game
+left open a day, one left open past the week's end and surrendered late), every joust settled and claimed on the next Monday;
+then four of them again at their new ratings (two bands, one guild carried down). Fifteen refusals (a Recruit's registration, a
+second one, a pairing before the opening, a registration after it, a game on another day, from no guild, joined after the draw,
+with a game open, a fourth, a settlement early and twice, a claim early, without a game and twice, a registration before the
+last settlement). A claim's block is replaced and the claim sent again; then a second indexer keeping one block of history
+rebuilds both weeks, compacted. On 2026-12-08 the 114 answers were equal, and the rebuild answered the same (10 games compacted
+away, 404) in 9.3 s.
 
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
