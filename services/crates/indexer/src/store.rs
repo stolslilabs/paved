@@ -563,12 +563,14 @@ impl Store {
     }
 
     /// Forgets the block headers below `floor`: the rows are the state and stay, but for the Puzzle's days ended by the
-    /// time of block `floor`, which keep their final ranking only (`puzzle::prune`, from the rows at or below `floor`).
+    /// time of block `floor`, which keep their final ranking only (`puzzle::prune`, from the rows at or below `floor`), and
+    /// the Joust's guild weeks settled at or below `floor`, which keep their final standing only (`joust::prune`).
     pub fn prune(&mut self, floor: i64) -> Result<()> {
         let sql = "SELECT timestamp FROM blocks WHERE number = ?1";
         if let Some(time) = self.db.query_row(sql, [floor], |r| r.get::<_, i64>(0)).optional()? {
             crate::puzzle::prune(&self.db, time / crate::puzzle::DAY, floor)?;
         }
+        crate::joust::prune(&self.db, floor)?;
         self.db.execute("DELETE FROM blocks WHERE number < ?1", [floor])?;
         Ok(())
     }

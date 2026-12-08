@@ -448,8 +448,12 @@ Cobbles (50 a win or a bye, else 15) for a player who finished a game. A disagre
 the contract settles and the winners those whose claims it pays. The rules are checked against the parity fixture
 `contracts/fixtures/joust.json` (its bands, rating table, outcomes, scores and seven pairings), whose two whole weeks
 replay through the fake node. Rows: per guild and week one registration, one pair (at the pairing) and one settlement;
-per player and week at most three games (the result on the same row) and one claim; per week one pairing. A past week
-keeps every row: its standing is its final result, bounded by those rows. `GET /v1/joust/weeks/{week}/guilds/{guild}?viewer`
+per player and week at most three games (the result on the same row) and one claim; per week one pairing. A guild's week
+whose settlement is at or below the history's floor (no rewind reaches it) is compacted to its final standing
+(`joust::prune`, from `Store::prune`): each player's best game (the first that reached it, with their games counted) and
+their last game when it was never recorded; its registration, pair, settlement and claims stay. Kept depth: every past
+week, at most those rows; every route answers as before but a deleted game's (404). The guild's log
+(`/v1/guilds/{id}/log`) reads the guilds' own events only: a Joust event's first key is a week. `GET /v1/joust/weeks/{week}/guilds/{guild}?viewer`
 serves whether the week is paired and its guilds registered, the guild's side and its opponent's (rating at registration,
 score, games, top ten, settlement) and the viewer's games (best, place, open game, claim); `GET
 /v1/joust/ranking?limit&offset&guild` the guilds that settled a joust by rating (then the lower id), each with its last

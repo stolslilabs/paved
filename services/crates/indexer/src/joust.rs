@@ -166,7 +166,7 @@ fn jousters(
     of: std::result::Result<i64, &str>,
 ) -> rusqlite::Result<Vec<Jouster>> {
     let sql = "SELECT player, guild_id, member, game_id, CASE WHEN recorded_block <= ?1 THEN score END, recorded_block,
-               recorded_tx, recorded_idx FROM joust_games WHERE week = ?2 AND block <= ?1 AND (guild_id = ?3 OR player = ?4)
+               recorded_tx, recorded_idx, coalesce(entered, game) FROM joust_games WHERE week = ?2 AND block <= ?1 AND (guild_id = ?3 OR player = ?4)
                ORDER BY player, game";
     let (guild, player) = match of {
         Ok(guild) => (guild, ""),
@@ -194,7 +194,9 @@ fn jousters(
             });
         }
         let Some(j) = out.last_mut() else { continue };
-        j.games += 1;
+        // The game's number (or, compacted, the player's games), not a count of rows: a compacted week keeps a player's
+        // best game and last open one only
+        j.games = j.games.max(r.get(8)?);
         j.open = score.is_none().then_some(r.get(3)?);
         if let Some(score) = score.filter(|&s| j.best.is_none_or(|b| s > b)) {
             (j.best, j.reached) = (Some(score), at);
@@ -202,6 +204,32 @@ fn jousters(
     }
     out.sort_by_key(|j| (j.best.is_none(), j.best.map(|b| -b), j.reached, j.member));
     Ok(out)
+}
+
+/// Compacts the weeks settled at or below `floor` (`Store::prune`: no rewind reaches them) to their final standing: of
+/// each settled guild's games, each player's best (the first that reached it) and their last game when it was never
+/// recorded (the contract's game still open), each with the player's games counted (`entered`); every other game row
+/// is deleted. What stays answers every route as
+/// before but `/v1/joust/games/{id}` of a deleted game (404), and is what a later claim is checked against (a finished
+/// game for the guild). Kept: every past week, at most two game rows per player (one per player who finished a game but
+/// for an open game left at the week's end), beside the guild's registration, pair and settlement and the claims.
+pub fn prune(db: &Connection, floor: i64) -> rusqlite::Result<usize> {
+    let settled = "EXISTS (SELECT 1 FROM joust_settlements s WHERE s.week = g.week AND s.guild_id = g.guild_id
+                   AND s.block <= ?1)";
+    let sql = format!(
+        "UPDATE joust_games AS g SET entered = (SELECT max(game) FROM joust_games o WHERE o.week = g.week
+         AND o.player = g.player) WHERE entered IS NULL AND {settled}"
+    );
+    db.execute(&sql, [floor])?;
+    let sql = format!(
+        "DELETE FROM joust_games AS g WHERE {settled} AND CASE WHEN g.recorded_block IS NULL
+         THEN EXISTS (SELECT 1 FROM joust_games o WHERE o.week = g.week AND o.player = g.player AND o.game > g.game)
+         ELSE EXISTS (SELECT 1 FROM joust_games o WHERE o.week = g.week AND o.player = g.player
+         AND o.recorded_block IS NOT NULL AND (o.score > g.score OR (o.score = g.score
+         AND (o.recorded_block, o.recorded_tx, o.recorded_idx) < (g.recorded_block, g.recorded_tx, g.recorded_idx))))
+         END"
+    );
+    db.execute(&sql, [floor])
 }
 
 /// A guild's score of `week` at `head`.

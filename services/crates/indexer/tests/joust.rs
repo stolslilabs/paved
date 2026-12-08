@@ -271,13 +271,18 @@ fn blocks(change: Change) -> Value {
 
 /// The weeks replayed into a database file of the temporary folder: the indexer, and the file's path.
 async fn replayed(name: &str, change: Change) -> (Indexer, String) {
+    replayed_at(name, change, 1000).await
+}
+
+/// The same, keeping `depth` blocks of history.
+async fn replayed_at(name: &str, change: Change, depth: u64) -> (Indexer, String) {
     let path = format!(
         "{}/paved-joust-{}-{name}",
         std::env::temp_dir().display(),
         std::process::id()
     );
     _ = ["", "-wal", "-shm"].map(|suffix| std::fs::remove_file(format!("{path}{suffix}")));
-    let case = json!({"name": name, "options": {"depth": 1000, "contracts": ["guild"]},
+    let case = json!({"name": name, "options": {"depth": depth, "contracts": ["guild"]},
         "steps": [{"mine": blocks(change)}, {"settle": true}]});
     (common::replay(&case, &path).await.0, path)
 }
@@ -391,6 +396,74 @@ async fn the_parity_weeks_replay_and_the_routes_give_the_contracts_results() {
     assert_eq!(
         (game["recorded"].as_bool(), game["score"].clone()),
         (Some(false), Value::Null)
+    );
+}
+
+/// Every route of the replayed weeks: each guild's week with its first and its last member as the viewer, the ranking,
+/// and the kept games.
+fn answers(indexer: &Indexer, db: &rusqlite::Connection) -> Vec<Value> {
+    let mut out = Vec::new();
+    for (w, (_, guilds)) in weeks().iter().enumerate() {
+        for g in guilds {
+            for k in [0, g.games.len() as i64 - 1] {
+                let viewer = format!("{:#066x}", player(g.index, k));
+                let target = format!("/v1/joust/weeks/{}/guilds/{}?viewer={viewer}", w + 1, g.index + 1);
+                out.push(read(indexer, db, &target, typed!(JoustWeekAnswer)));
+            }
+        }
+    }
+    out.push(read(
+        indexer,
+        db,
+        "/v1/joust/ranking?limit=100&guild=3",
+        typed!(JoustRankingAnswer),
+    ));
+    out
+}
+
+#[tokio::test]
+async fn a_settled_week_below_the_floor_keeps_its_standing_only() {
+    let (whole, path) = replayed("kept", None).await;
+    let (compacted, compacted_path) = replayed_at("compacted", None, 1).await;
+    assert_eq!(compacted.status, Status::Ok, "{}", compacted.reason);
+    let (db, small) = (
+        rusqlite::Connection::open(&path).unwrap(),
+        rusqlite::Connection::open(&compacted_path).unwrap(),
+    );
+    for (a, b) in answers(&whole, &db).iter().zip(answers(&compacted, &small)) {
+        assert_eq!(a, &b);
+    }
+    let count = |db: &rusqlite::Connection, sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    let games = "SELECT count(*) FROM joust_games";
+    let players = "SELECT count(*) FROM (SELECT DISTINCT week, player FROM joust_games)";
+    // Every game kept at depth 1000; at depth 1, one per player but for the unfinished games
+    let (all, kept, jousters) = (count(&db, games), count(&small, games), count(&small, players));
+    assert!(kept < all, "{kept} of {all}");
+    assert_eq!(kept, jousters, "one game per player and week");
+    let best =
+        "SELECT count(*) FROM joust_games g WHERE score IS NOT NULL AND score < (SELECT max(score) FROM joust_games o
+                WHERE o.week = g.week AND o.player = g.player)";
+    assert_eq!(count(&small, best), 0, "only bests kept");
+    // A kept game still answers; a deleted one is not found
+    let kept_id = count(&small, "SELECT min(game_id) FROM joust_games");
+    let ids = |db: &rusqlite::Connection| {
+        let mut statement = db.prepare("SELECT game_id FROM joust_games").unwrap();
+        let ids = statement.query_map([], |r| r.get::<_, i64>(0)).unwrap();
+        ids.collect::<rusqlite::Result<std::collections::BTreeSet<i64>>>()
+            .unwrap()
+    };
+    let gone = *ids(&db).difference(&ids(&small)).next().unwrap();
+    let route = format!("/v1/joust/games/{gone}");
+    let parts: Vec<&str> = route.split('/').collect();
+    let read_gone = paved_indexer::joust::route(&parts, "").unwrap().unwrap();
+    assert!(
+        read_gone(&small, compacted.served.as_ref().unwrap(), None).is_err(),
+        "{route}: not found"
+    );
+    let target = format!("/v1/joust/games/{kept_id}");
+    assert_eq!(
+        read(&whole, &db, &target, typed!(JoustGameAnswer)),
+        read(&compacted, &small, &target, typed!(JoustGameAnswer))
     );
 }
 
