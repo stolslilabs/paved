@@ -1,5 +1,7 @@
 # Class headroom and the split of the game contracts (P-25, design)
 
+> Removed contracts (#1200): `Setup`, `Rewards`, `Daily`, `Tutorial` and `Lobby` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182), `Rewards` went into `Account` (B3, #1187), `Daily` is `Challenge` since D-23, `Tutorial` left in D-21 (the tutorial is off chain), `Lobby`, a class declared and never deployed, left in D-24). Where this document names them, it describes those contracts as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Ruling P-25 of the project manager: before the P8 design, a note on the headroom of every class (contents, size,
 margin, how P8 fits), and "split a contract if needed rather than squeeze". This document measures where the bytes
 go, measures the split options in prototypes, and recommends one split with its plan of pull requests.

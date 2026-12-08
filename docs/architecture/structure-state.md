@@ -1,5 +1,7 @@
 # Structure state (phase P5)
 
+> Removed contracts (#1200): `Daily` and `Lobby` no longer exist (`Daily` is `Challenge` since D-23, `Lobby`, a class declared and never deployed, left in D-24). Where this document names them, it describes those contracts as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Design of the persistent structure state that replaces the recursive walks of
 `helpers/generic.cairo`, `conflict.cairo`, `wonder.cairo`, `forest.cairo` (and `simple.cairo`, which
 the forest walk calls), with the `Game` split and the packing that go with it. The PRs that build it
