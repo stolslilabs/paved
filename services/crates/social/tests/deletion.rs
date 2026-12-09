@@ -20,7 +20,7 @@ use paved_protocol::wire::chat::{ChatBody, ConversationPage, SealedPost};
 use paved_protocol::wire::social::{DeletionRequest, ErrorCode};
 use paved_protocol::{DataDeletion, Felt, TypedMessage};
 use paved_social::deletion::{self, DELETED_AUTHOR, REQUEST_VALID_S};
-use paved_social::moderation::{BAN, Moderator};
+use paved_social::moderation::{BAN, MUTE, Moderator, sealed_account};
 use paved_social::store::{Store, hex};
 use rusqlite::params;
 use serde_json::{Value, json};
@@ -503,5 +503,51 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
             .create_session("back", alice.account, alice.key, later, later + 60)
             .unwrap(),
         "her ban ended long ago"
+    );
+}
+
+#[test]
+fn a_sanction_kept_after_a_deletion_is_replaced_by_a_later_one() {
+    let file = TempFile::new("deletion-sanction");
+    let store = Store::open(&file.0).unwrap();
+    let (account, key) = (Felt::from(0xa11cu32), Felt::from(0x5eedu32));
+    let full = hex(account);
+    let now = START;
+    let ops = Moderator::new(&store, "ops", now).unwrap();
+    ops.sanction(account, BAN, None, None).unwrap().unwrap();
+    ops.sanction(account, MUTE, Some(now + 86_400), None).unwrap().unwrap();
+    let answer = ops.delete_account(account).unwrap().unwrap();
+    assert_eq!(answer["removed"]["sanctions_sealed"], 2);
+
+    // A ban of 60 seconds, then a mute of 60, replace the ones kept: both end then, and the address is not written back.
+    let later = Moderator::new(&store, "ops", now + 10).unwrap();
+    later.sanction(account, BAN, Some(now + 70), None).unwrap().unwrap();
+    later.sanction(account, MUTE, Some(now + 70), None).unwrap().unwrap();
+    let rows: Vec<(String, String, Option<i64>)> = store
+        .read(|db| {
+            let mut query = db.prepare("SELECT account, kind, until FROM sanctions ORDER BY kind")?;
+            let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+        .unwrap();
+    let sealed = sealed_account(&full);
+    let until = Some((now + 70) as i64);
+    assert_eq!(
+        rows,
+        [
+            (sealed.clone(), BAN.to_owned(), until),
+            (sealed, MUTE.to_owned(), until)
+        ]
+    );
+    assert!(
+        !store
+            .create_session("during", account, key, now + 69, now + 120)
+            .unwrap()
+    );
+    assert!(
+        store
+            .create_session("after", account, key, now + 70, now + 120)
+            .unwrap(),
+        "the ban ended"
     );
 }

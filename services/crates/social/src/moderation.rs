@@ -423,7 +423,8 @@ impl<'a> Moderator<'a> {
     }
 
     /// Bans `account` (`BAN`: its sessions end, its logins are refused) or mutes it in the World (`MUTE`), until `until`
-    /// (none: a ban with no end; a mute always has one). A second sanction of a kind replaces the first.
+    /// (none: a ban with no end; a mute always has one). A second sanction of a kind replaces the first, also one kept
+    /// under the SHA-256 of the address after a deletion on request.
     pub fn sanction(
         &self,
         account: Felt,
@@ -436,10 +437,22 @@ impl<'a> Moderator<'a> {
             if until.is_some_and(|until| until <= now) || (kind == MUTE && until.is_none()) {
                 return Ok(Err("the end must be ahead; a mute has one".into()));
             }
+            // One sanction of a kind per account, under either form: one kept under the SHA-256 of the address after a
+            // deletion on request is replaced too, and its replacement stays under that form (the address is not
+            // written back).
+            let sealed = sealed_account(&target);
+            let held = "SELECT EXISTS (SELECT 1 FROM sanctions WHERE account = ?1 AND kind = ?2)";
+            let under = match tx.query_row(held, params![sealed, kind], |r| r.get::<_, bool>(0))? {
+                true => &sealed,
+                false => &target,
+            };
             tx.execute(
-                "INSERT INTO sanctions (account, kind, until, at) VALUES (?1, ?2, ?3, ?4) \
-                 ON CONFLICT (account, kind) DO UPDATE SET until = excluded.until, at = excluded.at",
-                params![target, kind, until.map(sql), sql(now)],
+                "DELETE FROM sanctions WHERE account IN (?1, ?2) AND kind = ?3",
+                params![target, sealed, kind],
+            )?;
+            tx.execute(
+                "INSERT INTO sanctions (account, kind, until, at) VALUES (?1, ?2, ?3, ?4)",
+                params![under, kind, until.map(sql), sql(now)],
             )?;
             let ended = match kind {
                 BAN => tx.execute("DELETE FROM sessions WHERE account = ?1", [&target])?,
