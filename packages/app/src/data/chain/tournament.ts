@@ -25,7 +25,7 @@ import type {
   TournamentStatus,
   TournamentStep,
 } from "../tournament-source";
-import { noGame, type PlayChain } from "./play";
+import { afterStep, noGame, once, type PlayChain } from "./play";
 import { playTrial, trialRecord } from "./puzzle";
 
 // The Tournament on chain (#1329): `Tournament`'s calendar and entrants, its games `Trial`'s in the round's context
@@ -235,9 +235,16 @@ export function chainTournament(chain: PlayChain): TournamentSource {
       await chain.writes().tournament.register();
     },
 
+    // A week's games start once it is drawn (`Tournament: not drawn`): anyone may draw it once registration closes, so the first
+    // game of the week draws it (another player's draw first is the state wanted).
     async start() {
       const t = await today();
-      const { gameId } = await chain.writes().trial.start(tournamentContext(t.week, t.round));
+      const writes = chain.writes();
+      const { gameId } = await afterStep(
+        () => writes.trial.start(tournamentContext(t.week, t.round)),
+        { reason: "not-drawn", revert: "Tournament: not drawn" },
+        () => once(() => writes.tournament.draw(t.week), { reason: "drawn", revert: "Tournament: already drawn" }),
+      );
       return game(gameId);
     },
 

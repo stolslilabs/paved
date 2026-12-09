@@ -61,8 +61,28 @@ export function playChain(signer: GameSigner | null): PlayChain {
   };
 }
 
-/** The chain's source of `mode` for `signer`, or null where the deployment lacks its contracts (or the chain has no source for it). */
+type Built = Partial<{ [M in PlayMode]: PlaySources[M] | null }>;
+
+/** The sources built, by signer (null: no account): one source per mode and signer, so what it keeps lasts between calls. */
+const bySigner = new WeakMap<GameSigner, Built>();
+const unsigned: Built = {};
+
+/**
+ * The chain's source of `mode` for `signer`, or null where the deployment lacks its contracts (or the chain has no source for it).
+ * Built once per signer and kept: a source holds what its writes' receipts said until the indexer has it (the Expedition's draw of
+ * the day, its cards' map), and `routes/sources.ts`' `lazyPlay` asks for it at each call.
+ */
 export function playSource<M extends PlayMode>(mode: M, signer: GameSigner | null): PlaySources[M] | null {
+  let built = signer ? bySigner.get(signer) : unsigned;
+  if (!built) {
+    built = {};
+    if (signer) bySigner.set(signer, built);
+  }
+  if (!(mode in built)) built[mode] = buildSource(mode, signer) as Built[M];
+  return built[mode] as PlaySources[M] | null;
+}
+
+function buildSource<M extends PlayMode>(mode: M, signer: GameSigner | null): PlaySources[M] | null {
   const build = BUILDERS[mode];
   if (!build) return null;
   const { addresses } = chainClient().deployment;

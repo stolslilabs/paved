@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { COLOSSUS_TIERS, Colossus, colossusChainHand, colossusChainSource, colossusDayOf, colossusWeekStart, type ColossusBoard } from "@paved/game-core";
 import type { ColossusSite, EventIndexer, EventViews, EventWrites, wire } from "@paved/chain";
-import { IndexerError, colossusBoardCount } from "@paved/chain";
+import { IndexerError, RefusedError, colossusBoardCount } from "@paved/chain";
 import { chainColossus } from "../src/data/chain/colossus";
 import type { PlayChain } from "../src/data/chain/play";
 
@@ -38,6 +38,7 @@ function fakeChain() {
   const result = { transactionHash: "0x1", events: [] };
   const writes = {
     colossus: {
+      player: ME,
       open: vi.fn(async () => {
         opened = true;
         return result;
@@ -126,19 +127,19 @@ async function firstTile(source: ReturnType<typeof chainColossus>) {
 }
 
 describe("the Colossus on chain (#1329)", () => {
-  it("reads the week before its site opens: no stone, the lots its rings will have", async () => {
+  it("reads the week before its site opens, for a visitor who does not open it: no stone, the lots its rings will have", async () => {
     const { source } = fakeChain();
-    const state = await source.state(ME);
+    const OTHER = "0xb0b";
+    const state = await source.state(OTHER);
     expect(state).toMatchObject({ week: WEEK, stones: 0, builders: 0, heartOpen: false, hardHoles: [], top: [] });
     expect(state.lots).toHaveLength(16);
     expect(state.me).toMatchObject({ hand: [], tiles: 0, place: null, behind: null });
     expect(state.result).toMatchObject({ week: WEEK - 1, stones: 0, me: null });
-    await expect(source.board(ME, 1)).rejects.toMatchObject({ kind: "not-available" });
+    await expect(source.board(OTHER, 1)).rejects.toMatchObject({ kind: "not-available" });
   });
 
   it("opens the site and raises its boards before a first tile, then reads the tile as the viewer's", async () => {
     const { site, writes, source } = fakeChain();
-    await writes.colossus.open();
     const before = await source.board(ME, 1);
     expect(before.tiles.every((t) => t.prebuilt && !t.mine)).toBe(true);
     expect(before.hand).toHaveLength(3);
@@ -156,8 +157,7 @@ describe("the Colossus on chain (#1329)", () => {
   });
 
   it("refuses the options of a board the indexer has not caught up with", async () => {
-    const { writes, source, setLag } = fakeChain();
-    await writes.colossus.open();
+    const { source, setLag } = fakeChain();
     await source.place(ME, await firstTile(source));
     const card = (await source.state(ME)).me!.hand[0]!.card;
     setLag(true);
@@ -168,5 +168,24 @@ describe("the Colossus on chain (#1329)", () => {
     const { writes, source } = fakeChain();
     await expect(source.claim(ME, WEEK - 1)).resolves.toEqual({ cobbles: 25 });
     expect(writes.colossus.claim).toHaveBeenCalledWith([WEEK - 1]);
+  });
+
+  // A fresh site: no seed, so no board, no hand and no placement until someone opens it. The signer's visit opens it (#1329).
+  it("opens a fresh site at the signer's first visit: its boards, its hand and its placements follow", async () => {
+    const { writes, source } = fakeChain();
+    expect(await source.board(ME, 1)).toMatchObject({ board: 1, open: true });
+    expect(writes.colossus.open).toHaveBeenCalledTimes(1);
+    const card = (await source.state(ME)).me!.hand[0]!.card;
+    expect((await source.options(ME, 1, card)).placements.length).toBeGreaterThan(0);
+    expect(writes.colossus.open).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens no site for a visitor who is not the signer, and takes another builder's open first as the site wanted", async () => {
+    const { writes, source } = fakeChain();
+    await source.state(null);
+    await source.state("0xb0b");
+    expect(writes.colossus.open).not.toHaveBeenCalled();
+    writes.colossus.open.mockRejectedValueOnce(new RefusedError("Colossus", "opened", "This week's site is open already.", "0x1"));
+    await expect(source.state(ME)).resolves.toBeDefined();
   });
 });

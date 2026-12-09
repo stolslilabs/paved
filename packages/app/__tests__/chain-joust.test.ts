@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { SeededChallenge, joustBoostOf } from "@paved/game-core";
-import { joustContext, type DrawView, type EventIndexer, type EventViews, type EventWrites, type TrialGame, type TrialTile, type wire } from "@paved/chain";
+import { SeededChallenge, joustBoostOf, joustRatingChange } from "@paved/game-core";
+import { RefusedError, WriteError, joustContext, type DrawView, type EventIndexer, type EventViews, type EventWrites, type TrialGame, type TrialTile, type wire } from "@paved/chain";
 import { chainJoust, emblemOf } from "../src/data/chain/joust";
 import type { PlayChain } from "../src/data/chain/play";
 
@@ -89,7 +89,13 @@ function fakeChain(now = NOW) {
     joustGame: async () => ({ game_id: GAME, week: WEEK, player_id: PLAYER, guild_id: GUILD, game: 2, recorded: true, score: 900, best_before: 800, best_after: 900, total_before: 1_500, total_after: 1_600 }),
   };
   const writes = {
-    guild: { player: PLAYER, register: vi.fn(async () => ({})), claim: vi.fn(async () => ({ cobbles: 50 })) },
+    guild: {
+      player: PLAYER,
+      register: vi.fn(async () => ({})),
+      claim: vi.fn(async () => ({ cobbles: 50 })),
+      pair: vi.fn(async () => ({})),
+      settle: vi.fn(async () => ({})),
+    },
     trial: { start: vi.fn(async () => ({ gameId: GAME })), build: vi.fn(async () => ({})), discard: vi.fn(async () => ({})), surrender: vi.fn(async () => ({})) },
   };
   const play: PlayChain = {
@@ -98,7 +104,7 @@ function fakeChain(now = NOW) {
     indexer: () => indexer as unknown as EventIndexer,
     now: async () => now,
   };
-  return { game, writes, indexer, trial, source: chainJoust(play) };
+  return { game, writes, indexer, trial, guild, source: chainJoust(play) };
 }
 
 describe("the Joust on chain (#1329)", () => {
@@ -147,5 +153,53 @@ describe("the Joust on chain (#1329)", () => {
     expect(writes.guild.register).toHaveBeenCalledWith(GUILD);
     expect(await source.claim(PLAYER, WEEK - 1)).toEqual({ cobbles: 50 });
     expect(writes.guild.claim).toHaveBeenCalledWith(WEEK - 1);
+  });
+
+  // The steps anyone may take, which the contract asks before a game, a claim or a registration: the client takes them (#1329).
+  const refused = (revert: string) => new WriteError(`Transaction execution has failed: ${revert}`);
+
+  it("pairs the week before its first game when nobody has, and starts again", async () => {
+    const { source, writes } = fakeChain();
+    writes.trial.start.mockRejectedValueOnce(refused("Joust: not paired"));
+    expect(await source.start(PLAYER)).toMatchObject({ id: GAME });
+    expect(writes.guild.pair).toHaveBeenCalledWith(WEEK);
+    expect(writes.trial.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts when another player paired the week first, and never pairs a paired week", async () => {
+    const { source, writes } = fakeChain();
+    writes.trial.start.mockRejectedValueOnce(refused("Joust: not paired"));
+    writes.guild.pair.mockRejectedValueOnce(new RefusedError("Guild", "paired", "This week is paired already.", "0x1"));
+    expect(await source.start(PLAYER)).toMatchObject({ id: GAME });
+    await source.start(PLAYER);
+    expect(writes.guild.pair).toHaveBeenCalledTimes(1);
+  });
+
+  it("settles a finished joust before its claim when nobody has", async () => {
+    const { source, writes } = fakeChain(weekStart + DAY);
+    writes.guild.claim.mockRejectedValueOnce(new RefusedError("Guild", "not-settled", "Your guild's joust is not settled yet.", "0x1"));
+    expect(await source.claim(PLAYER, WEEK - 1)).toEqual({ cobbles: 50 });
+    expect(writes.guild.settle).toHaveBeenCalledWith(WEEK - 1, GUILD);
+    expect(writes.guild.claim).toHaveBeenCalledTimes(2);
+  });
+
+  it("settles the guild's last joust before it registers again", async () => {
+    const { source, writes, guild } = fakeChain(weekStart + 7 * DAY + 3_600);
+    guild.team = async (week: number) => ({ registered: week === WEEK, band: 1_000, index: 0, entrants: 2, played: 1, eleventh: 0, outcome: 0, total: 900 });
+    writes.guild.register.mockRejectedValueOnce(refused("Joust: last joust not settled"));
+    await source.register(PLAYER);
+    expect(writes.guild.settle).toHaveBeenCalledWith(WEEK, GUILD);
+    expect(writes.guild.register).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows last week's result before anyone settles it, by the contract's rules on the totals", async () => {
+    const { source, indexer } = fakeChain();
+    const read = indexer.joustWeek;
+    indexer.joustWeek = async (week: number, guildId: number) => {
+      const a = await read(week, guildId);
+      return { ...a, side: a.side && { ...a.side, settlement: null }, opponent: a.opponent && { ...a.opponent, settlement: null } };
+    };
+    const { result } = await source.state(PLAYER);
+    expect(result).toMatchObject({ week: WEEK - 1, outcome: "win", ratingBefore: 1_040, ratingAfter: 1_040 + joustRatingChange(1_040, 1_000, "win"), cobbles: 50, claimed: false });
   });
 });

@@ -1,4 +1,4 @@
-import { ViewError, joustContext, type GuildViews, type wire } from "@paved/chain";
+import { ViewError, joustContext, type GuildViews, type GuildWrites, type wire } from "@paved/chain";
 import {
   GUILD_RANK,
   JOUST_GAMES,
@@ -8,12 +8,14 @@ import {
   joustEndsAt,
   joustExpected,
   joustOpensAt,
+  joustOutcome,
+  joustRatingChange,
   type GuildEmblem,
   type JoustOutcome,
   type JoustPhase,
 } from "@paved/game-core";
 import type { JoustGameRecord, JoustGameResult, JoustGuild, JoustRanking, JoustResult, JoustSide, JoustSource, JoustState } from "../joust-source";
-import { chainProfile, noGame, type PlayChain } from "./play";
+import { afterStep, chainProfile, noGame, once, type PlayChain } from "./play";
 import { playTrial, trialRecord } from "./puzzle";
 
 // The Joust on chain (#1329): `Guild`'s weeks, teams and jousters, its games `Trial`'s in the Joust's context (`joustContext(week,
@@ -51,8 +53,31 @@ function sideOf(side: wire.JoustSide, members: number): JoustSide {
   };
 }
 
+/** The Joust's refusals the client takes the missing step for, and those that say the step is taken (`GUILD_REFUSALS`). */
+const NOT_PAIRED = { reason: "not-paired", revert: "Joust: not paired" };
+const NOT_SETTLED = { reason: "not-settled", revert: "Joust: not settled" };
+const LAST_NOT_SETTLED = { reason: "last-not-settled", revert: "Joust: last joust not settled" };
+const PAIRED = { reason: "paired", revert: "Joust: already paired" };
+const SETTLED = { reason: "settled", revert: "Joust: settled" };
+
+/** How far back a registration looks for its guild's last joust to settle: a year of weeks. */
+const LAST_WEEKS = 52;
+
+const pairOnce = (writes: GuildWrites, week: number) => once(() => writes.pair(week), PAIRED);
+const settleOnce = (writes: GuildWrites, week: number, guildId: number) => once(() => writes.settle(week, guildId), SETTLED);
+
 export function chainJoust(chain: PlayChain): JoustSource {
   const { guild, trial } = chain.views;
+
+  /** Settles the guild's last joust: the latest week before `week` it registered in, if paired and not settled. */
+  const settleLast = async (writes: GuildWrites, guildId: number, week: number): Promise<void> => {
+    for (let last = week - 1; last >= Math.max(0, week - LAST_WEEKS); last -= 1) {
+      const team = await guild.team(last, guildId);
+      if (!team.registered) continue;
+      if (team.outcome === 0 && (await guild.joustWeek(last)).paired) await settleOnce(writes, last, guildId);
+      return;
+    }
+  };
 
   /** A guild's members since before `opensAt` (those who may joust that week), from the indexer; 0 for a guild it does not know. */
   const eligibleOf = async (guildId: number, opensAt: number): Promise<number> => {
@@ -69,14 +94,26 @@ export function chainJoust(chain: PlayChain): JoustSource {
     return { opensAt: w.opens || joustOpensAt(week), endsAt: w.ends || joustEndsAt(week) };
   };
 
-  /** The joust of `week` of guild `guildId` as `viewer` lived it, once settled; null: it did not joust, or is not settled. */
+  /**
+   * The joust of `week` of guild `guildId` as `viewer` lived it; null: it did not joust (not registered, or never paired). Before
+   * anyone settles it, its outcome and its rating's move are the contract's rules on the indexer's totals (`joustOutcome`,
+   * `joustRatingChange`): the claim settles it first (`claim`), so the screen shows the result to claim either way.
+   */
   const resultOf = async (week: number, guildId: number, viewer: string): Promise<JoustResult | null> => {
     const a = await chain.indexer().joustWeek(week, guildId, viewer);
     const side = a.side;
-    const settled = side?.settlement;
-    if (!side || !settled) return null;
-    const outcome = OUTCOMES[settled.outcome] ?? "bye";
+    if (!side || !a.paired) return null;
     const theirs = a.opponent;
+    const score = (x: wire.JoustSide) => ({ total: x.total, eleventh: x.eleventh, played: x.played });
+    const provisional = (): { outcome: JoustOutcome | "bye"; before: number; after: number } => {
+      if (a.bye || !theirs) return { outcome: "bye", before: side.rating, after: side.rating };
+      const outcome = joustOutcome(score(side), score(theirs));
+      return { outcome, before: side.rating, after: side.rating + joustRatingChange(side.rating, theirs.rating, outcome) };
+    };
+    const settled = side.settlement
+      ? { outcome: OUTCOMES[side.settlement.outcome] ?? ("bye" as const), before: side.settlement.before, after: side.settlement.after }
+      : provisional();
+    const outcome = settled.outcome;
     const me = a.me && a.me.guild_id === guildId ? a.me : null;
     const champion = side.top[0];
     return {
@@ -202,15 +239,27 @@ export function chainJoust(chain: PlayChain): JoustSource {
       };
     },
 
+    // The guild's last joust must be settled before it registers again (`Joust: last joust not settled`): anyone may settle it,
+    // so the registration settles it first, found among the weeks before.
     async register() {
       const writes = chain.writes().guild;
       const { guild: id } = await guild.membership(writes.player);
-      await writes.register(id);
+      await afterStep(
+        () => writes.register(id),
+        LAST_NOT_SETTLED,
+        async () => settleLast(writes, id, (await guild.clock(await chain.now())).period),
+      );
     },
 
+    // A week's games start once it is paired (`Joust: not paired`): anyone may pair it, once, so the first game of the week pairs it.
     async start() {
       const clock = await guild.clock(await chain.now());
-      const { gameId } = await chain.writes().trial.start(joustContext(clock.period, clock.day));
+      const writes = chain.writes();
+      const { gameId } = await afterStep(
+        () => writes.trial.start(joustContext(clock.period, clock.day)),
+        NOT_PAIRED,
+        () => pairOnce(writes.guild, clock.period),
+      );
       return game(gameId);
     },
 
@@ -218,8 +267,14 @@ export function chainJoust(chain: PlayChain): JoustSource {
       return playTrial(chain, gameId, move);
     },
 
+    // A claim needs its joust settled (`Joust: not settled`): anyone may settle it, so the claim settles it first.
     async claim(_player, week) {
-      const { cobbles } = await chain.writes().guild.claim(week);
+      const writes = chain.writes().guild;
+      const { cobbles } = await afterStep(
+        () => writes.claim(week),
+        NOT_SETTLED,
+        async () => settleOnce(writes, week, (await guild.jouster(writes.player, week)).guild),
+      );
       return { cobbles };
     },
   };

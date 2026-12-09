@@ -33,7 +33,7 @@ import type {
   ColossusState,
   ColossusTierState,
 } from "../colossus-source";
-import { chainProfile, type PlayChain } from "./play";
+import { chainProfile, once, type PlayChain } from "./play";
 
 // The Colossus on chain (#1329): `Colossus`'s site, boards, hands and builders from its views, the week's gauge, tiers, lots, builders
 // and history from the Rust indexer (`/v1/colossus/weeks/*`). What the chain does not hold is derived as the mock derives it, with
@@ -175,6 +175,25 @@ export function chainColossus(chain: PlayChain): ColossusSource {
     return { week: clock.period, day: Math.min(clock.day, COLOSSUS_DAYS - 1), open: clock.open };
   };
 
+  /**
+   * The week's site, opened first when it is not (#1329: the mock's site is always there). Opening asks the VRF for the site's
+   * seed, which every board's start and every hand follow: before it nothing can be shown or played. Anyone may open it, once, while
+   * the week runs; the viewer's own visit opens it when they are the signer. Another builder's open first is the state wanted.
+   */
+  const siteOf = async (week: number, open: boolean, viewer: string | null): Promise<ColossusSite> => {
+    const site = await views.site(week);
+    if (site.opened || !open || viewer === null) return site;
+    let writes;
+    try {
+      writes = chain.writes().colossus;
+    } catch {
+      return site;
+    }
+    if (!same(writes.player, viewer)) return site;
+    await once(() => writes.open(week), { reason: "opened", revert: "Colossus: opened" });
+    return views.site(week);
+  };
+
   /** Whether `board` of a site takes tiles: the week runs, the site is not complete, and the heart asks a gauge of 50%. */
   const openOf = (site: ColossusSite, open: boolean, board: number): boolean => {
     const cells = colossusSize(site.rings).cells;
@@ -230,8 +249,8 @@ export function chainColossus(chain: PlayChain): ColossusSource {
     async state(viewer) {
       const { week, day, open } = await today();
       const indexer = chain.indexer();
-      const [site, answer, last, hand, builder] = await Promise.all([
-        views.site(week),
+      const site = await siteOf(week, open, viewer);
+      const [answer, last, hand, builder] = await Promise.all([
         found(indexer.colossusWeek(week, viewer)),
         week > 0 ? found(indexer.colossusWeek(week - 1, viewer)) : Promise.resolve(null),
         viewer === null ? Promise.resolve([]) : handOf(views, viewer, week, day),
@@ -301,7 +320,7 @@ export function chainColossus(chain: PlayChain): ColossusSource {
 
     async board(viewer, board) {
       const { week, day, open } = await today();
-      const site = await views.site(week);
+      const site = await siteOf(week, open, viewer);
       if (!site.opened || !Number.isSafeInteger(board) || board < 0 || board >= colossusBoardCount(site.rings)) {
         throw new ViewError("not-available", `Colossus: the site has no board ${board}`);
       }
@@ -343,7 +362,7 @@ export function chainColossus(chain: PlayChain): ColossusSource {
 
     async options(viewer, board, card) {
       const { week, day, open } = await today();
-      const site = await views.site(week);
+      const site = await siteOf(week, open, viewer);
       if (!site.opened || board < 0 || board >= colossusBoardCount(site.rings) || !openOf(site, open, board)) return { placements: [], refused: [] };
       const held = (await handOf(views, viewer, week, day)).find((c) => c.card === card);
       if (!held) return { placements: [], refused: [] };
@@ -364,7 +383,7 @@ export function chainColossus(chain: PlayChain): ColossusSource {
       // The site opened and every board raised first: the chain asks both before a first tile.
       let site = await views.site(week);
       if (!site.opened) {
-        await writes.open(week);
+        await once(() => writes.open(week), { reason: "opened", revert: "Colossus: opened" });
         site = await views.site(week);
       }
       const boards = colossusBoardCount(site.rings);

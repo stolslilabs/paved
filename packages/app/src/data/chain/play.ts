@@ -1,4 +1,4 @@
-import { ViewError, type EventIndexer, type EventViews, type EventWrites } from "@paved/chain";
+import { RefusedError, ViewError, holdsRevert, type EventIndexer, type EventViews, type EventWrites } from "@paved/chain";
 import type { PublicProfile } from "../social-source";
 
 // The chain's sources of the Puzzle and the weekly events (#1329, `docs/architecture/chain-conventions.md`): each mode's source
@@ -34,3 +34,37 @@ export const noGame = (what: string): ViewError => new ViewError("game-not-found
 
 /** Whether a player id is none (`0x0`). */
 export const isNone = (id: string): boolean => BigInt(id) === 0n;
+
+/** A contract's refusal, by its client code and its revert text. */
+export interface Refusal {
+  reason: string;
+  revert: string;
+}
+
+/** Whether `error` is the refusal `refusal`: a `RefusedError` of its code, or a write's error that carries its revert text. */
+export const isRefusal = (error: unknown, refusal: Refusal): boolean =>
+  (error instanceof RefusedError && error.reason === refusal.reason) || (error instanceof Error && holdsRevert(error.message, refusal.revert));
+
+/** Runs a write anyone may send, once: its refusal for being sent already (`done`, another player first) is the state wanted. */
+export async function once(write: () => Promise<unknown>, done: Refusal): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    if (!isRefusal(error, done)) throw error;
+  }
+}
+
+/**
+ * Sends `write`; when the contract refuses it for a step nobody took yet (`missing`: a week not drawn, not paired, not settled),
+ * takes that step (`first`, which anyone may send) and sends `write` again. The step costs nothing when it was taken already, and a
+ * player never waits on another one to take it (#1329).
+ */
+export async function afterStep<T>(write: () => Promise<T>, missing: Refusal, first: () => Promise<unknown>): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (!isRefusal(error, missing)) throw error;
+    await first();
+    return write();
+  }
+}

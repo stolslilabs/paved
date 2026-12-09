@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SeededChallenge, TOURNAMENT_COBBLES } from "@paved/game-core";
-import { tournamentContext, type DrawView, type EventIndexer, type EventViews, type EventWrites, type TrialGame, type TrialTile, type wire } from "@paved/chain";
+import { RefusedError, WriteError, tournamentContext, type DrawView, type EventIndexer, type EventViews, type EventWrites, type TrialGame, type TrialTile, type wire } from "@paved/chain";
 import { chainTournament } from "../src/data/chain/tournament";
 import type { PlayChain } from "../src/data/chain/play";
 
@@ -59,7 +59,7 @@ function fakeChain(now: number, games: wire.KnockoutGame[]) {
     tournamentBracket: vi.fn(async () => ({ week: WEEK, into: 3, bracket: 0, entrants: PLAYERS.map((p, seat) => ({ seat, player_id: p, name: NAMES[seat] ?? null })), games })),
   };
   const writes = {
-    tournament: { register: vi.fn(async () => ({})), claim: vi.fn(async () => ({ cobbles: 10 })) },
+    tournament: { register: vi.fn(async () => ({})), claim: vi.fn(async () => ({ cobbles: 10 })), draw: vi.fn(async () => ({})) },
     trial: { start: vi.fn(async () => ({ gameId: GAME })), build: vi.fn(async () => ({})), discard: vi.fn(async () => ({})), surrender: vi.fn(async () => ({})) },
   };
   const play: PlayChain = {
@@ -129,5 +129,23 @@ describe("the Tournament on chain (#1329)", () => {
     expect(writes.tournament.register).toHaveBeenCalled();
     expect(await source.claim(ME, WEEK - 1)).toEqual({ cobbles: 10 });
     expect(writes.tournament.claim).toHaveBeenCalledWith(WEEK - 1);
+  });
+
+  // The week's draw, which anyone sends once registration closes and every game asks first: the client sends it (#1329).
+  it("draws the week before its first game when nobody has, and starts again", async () => {
+    const { source, writes } = fakeChain(at(2), [...ROUND_1, knock(2, 3, 250)]);
+    writes.trial.start.mockRejectedValueOnce(new WriteError("Transaction execution has failed: Tournament: not drawn"));
+    expect(await source.start(ME)).toMatchObject({ id: GAME });
+    expect(writes.tournament.draw).toHaveBeenCalledWith(WEEK);
+    expect(writes.trial.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts when another player drew the week first; a drawn week is never drawn again", async () => {
+    const { source, writes } = fakeChain(at(2), [...ROUND_1, knock(2, 3, 250)]);
+    writes.trial.start.mockRejectedValueOnce(new WriteError("Transaction execution has failed: Tournament: not drawn"));
+    writes.tournament.draw.mockRejectedValueOnce(new RefusedError("Tournament", "drawn", "This week is drawn already.", "0x1"));
+    expect(await source.start(ME)).toMatchObject({ id: GAME });
+    await source.start(ME);
+    expect(writes.tournament.draw).toHaveBeenCalledTimes(1);
   });
 });
