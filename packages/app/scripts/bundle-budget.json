@@ -4,8 +4,8 @@
   },
   "limits": {
     "entry": {
-      "raw": 279552,
-      "gzip": 86382
+      "raw": 294912,
+      "gzip": 94208
     },
     "largestRoute": {
       "raw": 610944,

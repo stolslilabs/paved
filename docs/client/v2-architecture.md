@@ -3982,12 +3982,15 @@ files of `dist/assets` (not the source maps). The limits are the measured sizes 
 
 | Metric | What it counts | Measured raw / gzip | Limit raw / gzip |
 |---|---|---|---|
-| `entry` | the module script of `index.html` | 273,124 / 83,701 | 279,552 / 86,016 |
+| `entry` | the module script of `index.html` | 289,026 / 91,480 | 294,912 / 94,208 |
 | `largestRoute` | the biggest page chunk of `src/routes/pages` (`board`) | 854,735 / 244,650 | 872,448 / 249,856 |
 | `firstLoadJs` | the entry, the chunks `index.html` preloads, the `home` chunk and what those import statically | 537,586 / 181,633 | 548,352 / 185,344 |
 | `css` | the stylesheets of `dist/assets` | 65,462 / 11,961 | 67,584 / 12,288 |
 | `fontAwesome` | the three scripts of `dist/fontawesome/js` | 92,910 / 33,332 | 95,232 / 34,816 |
 
+`entry` moved in #1329: main measured 288,311 / 91,318 at `0a79bd881`, already past its limit of 279,552 / 86,382,
+and the Puzzle's and the weekly events' switch between the chain's and the mock's sources
+(`routes/sources.ts`' `lazyPlay`, the wallet's signer) adds 715 / 162; the limit is the new figure plus 2 %.
 A limit moves in the pull request that needs it, with the reason; a smaller build does not move it by itself (lower it by hand
 when a cut lands). `board` is the renderer, three and the engine, and is fetched only for a game.
 
