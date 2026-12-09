@@ -141,7 +141,15 @@ export interface DataSources {
   story?: StoryViews | null;
   /** Where the device's own data is saved (Story's progress): `localStorage` by default. */
   store?: () => KeyValueStore | null;
+  /**
+   * The Puzzle's and the weekly events' sources of a signer (#1329), the chain's: `WalletProvider` spreads them over the sources
+   * above whenever the signer changes (null: no account, the reads only). Left out (the mock, a test): the sources above as they are.
+   */
+  play?: ((signer: GameSigner | null) => PlaySources) | null;
 }
+
+/** The sources of the Puzzle and the weekly events, which a signer's writes play (`DataSources.play`). */
+export type PlaySources = Pick<DataSources, "puzzle" | "joust" | "expedition" | "masterpiece" | "colossus" | "tournament">;
 
 /** The sources, or null outside a `DataProvider` (a view that reads only where they are: the profile sheet's league). */
 export const DataContext = createContext<DataSources | null>(null);

@@ -75,13 +75,14 @@ export class ExpeditionGame {
     private readonly engine: Expedition,
     private readonly send: ((move: ExpeditionPlay) => Promise<void>) | null,
   ) {
-    this.bag = expeditionBag(record.week);
+    this.bag = record.bag ? record.bag.map((code) => PLANS[code]!) : expeditionBag(record.week);
     this.current = this.project({ delta: null, lastScored: [], completed: [], selected: null, writeError: null, sending: 0, refused: null });
   }
 
   /** The board of `record`, its log played again; `send` takes each new move to the source. Without it the board is only shown. */
   static open(record: ExpeditionBoardRecord, send: ((move: ExpeditionPlay) => Promise<void>) | null): ExpeditionGame {
-    return new ExpeditionGame(record, Expedition.replay(record.week, BigInt(record.seed), record.log), send);
+    const order = record.order?.map((code) => PLANS[code]!);
+    return new ExpeditionGame(record, Expedition.replay(record.week, BigInt(record.seed), record.log, order), send);
   }
 
   get writable(): boolean {

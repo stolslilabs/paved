@@ -171,6 +171,11 @@ export class ColossusWrites extends ContractWriter<ColossusRefusal> {
     return this.send(() => [this.call("raise", [period, board])]);
   }
 
+  /** Raises several boards of the week's site in one transaction (`raise` once each): a place asks every board raised. */
+  raiseAll(period: number, boards: readonly number[]): Promise<WriteResult> {
+    return this.send(() => boards.map((board) => this.call("raise", [period, board])));
+  }
+
   /** Lays card `card` (`3 d + s`) of the hand with `orientation` (1 to 4) at `(x, y)` of `board`. Returns the stones set. */
   async place(board: number, card: number, orientation: number, x: number, y: number): Promise<WriteResult & { stones: number; gauge: number }> {
     const result = await this.send(() => [this.call("place", [board, card, orientation, x, y])]);

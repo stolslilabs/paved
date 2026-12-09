@@ -212,6 +212,15 @@ describe("the events' writes", () => {
     expect(p.calls).toEqual([]);
   });
 
+  test("Colossus.raiseAll raises several boards in one transaction, with no draw", async () => {
+    const p = provider();
+    const w = writer();
+    await eventWrites(p, deployment(), createCodecs(), w).colossus.raiseAll(3000, [0, 1, 2]);
+    expect(w.sent).toHaveLength(1);
+    expect(w.sent[0]!.map((c) => `${c.contractAddress}.${c.entrypoint}(${c.calldata.join(",")})`)).toEqual(["0x76.raise(0xbb8,0x0)", "0x76.raise(0xbb8,0x1)", "0x76.raise(0xbb8,0x2)"]);
+    expect(p.calls).toEqual([]);
+  });
+
   test("a contract's revert is a typed refusal with the player's text; another stays a WriteError", async () => {
     const refused = eventWrites(provider(), deployment(), createCodecs(), writer([], "Failure reason: 'Puzzle: not the day's winner'.")).trial.claimPuzzle([1]);
     await expect(refused).rejects.toBeInstanceOf(RefusedError);

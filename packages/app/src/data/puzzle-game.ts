@@ -16,7 +16,7 @@ import {
 } from "@paved/game-core";
 import { addressKey } from "./keys";
 import { puzzleKeys, usePuzzleGameRecord, type PuzzleRead } from "./puzzle";
-import type { PuzzleGameRecord } from "./puzzle-source";
+import type { PuzzleGameRecord, SeededPlayAnswer } from "./puzzle-source";
 import { useDataSources } from "./sources";
 import type { Closing } from "./session-board";
 
@@ -51,7 +51,7 @@ export type SeededRecord = PuzzleGameRecord & { boost?: ScoreBoost };
 
 /** The game's engine from its record, its moves played again, and its closings with the tile that closed each. */
 export function replayPuzzle(record: SeededRecord): { engine: SeededChallenge; closings: Closing[] } {
-  const engine = new SeededChallenge(BigInt(record.seed), BigInt(record.player), BigInt(record.deckSeed), record.boost);
+  const engine = new SeededChallenge(BigInt(record.seed), BigInt(record.player), BigInt(record.deckSeed), record.boost, record.drawn);
   const closings: Closing[] = [];
   for (const move of record.moves) {
     const outcome = engine.play(move);
@@ -59,6 +59,9 @@ export function replayPuzzle(record: SeededRecord): { engine: SeededChallenge; c
   }
   return { engine, closings };
 }
+
+/** Takes a move to the source; a game on chain answers the plans the move drew (#1329), which the board draws then. */
+type SendMove = (move: SeededMove) => Promise<SeededPlayAnswer | void>;
 
 export class PuzzleGame {
   private readonly listeners = new Set<() => void>();
@@ -71,7 +74,7 @@ export class PuzzleGame {
     readonly record: SeededRecord,
     private readonly engine: SeededChallenge,
     closings: Closing[],
-    private readonly send: ((move: SeededMove) => Promise<void>) | null,
+    private readonly send: SendMove | null,
   ) {
     this.deck = puzzleDeck(BigInt(record.deckSeed));
     this.current = { state: this.project([], null), delta: null, closings, sending: 0, refused: null };
@@ -81,7 +84,7 @@ export class PuzzleGame {
    * The game of `record`, its moves played again; `send` takes each new move to the source. Without `send` (another player's game)
    * the game is only shown: it takes no move.
    */
-  static open(record: SeededRecord, send: ((move: SeededMove) => Promise<void>) | null): PuzzleGame {
+  static open(record: SeededRecord, send: SendMove | null): PuzzleGame {
     const { engine, closings } = replayPuzzle(record);
     return new PuzzleGame(record, engine, closings, send);
   }
@@ -171,8 +174,12 @@ export class PuzzleGame {
     this.queue = this.queue.then(async () => {
       if (this.current.refused) return;
       try {
-        await send(move);
-        this.set({ ...this.current, sending: this.current.sending - 1 });
+        const answer = await send(move);
+        // A game on chain: the tiles the move drew come with the chain's answer, then the board shows them
+        if (answer?.drawn) {
+          this.engine.supplyDrawn(answer.drawn);
+          this.set({ ...this.current, state: this.project(this.current.state.lastScored, null), sending: this.current.sending - 1 });
+        } else this.set({ ...this.current, sending: this.current.sending - 1 });
       } catch (error) {
         this.set({ ...this.current, sending: 0, refused: error instanceof Error ? error.message : String(error) });
       }
@@ -212,7 +219,7 @@ export function useSeededSession(
   gameId: number,
   viewer: string | null,
   record: PuzzleRead<SeededRecord>,
-  puzzle: { play(player: string, gameId: number, move: SeededMove): Promise<void> } | null,
+  puzzle: { play(player: string, gameId: number, move: SeededMove): Promise<SeededPlayAnswer | void> } | null,
   keys: { game: (gameId: number) => readonly unknown[]; all: readonly unknown[] },
 ) {
   const client = useQueryClient();

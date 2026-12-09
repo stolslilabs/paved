@@ -1,13 +1,20 @@
 import { IndexerError, indexerPlayerId, type IndexerAnswer, type IndexerClient } from "./indexer";
 import type {
+  ColossusBoardAnswer,
+  ColossusBuildersAnswer,
+  ColossusWeekAnswer,
   ExpeditionBoardAnswer,
   ExpeditionStandingAnswer,
   ExpeditionWeekAnswer,
+  GuildAnswer,
   JoustGameAnswer,
   JoustRankingAnswer,
   JoustWeekAnswer,
   KnockoutBracketAnswer,
   KnockoutWeekAnswer,
+  MasterpieceBoardAnswer,
+  MasterpieceRankingAnswer,
+  MasterpieceWeekAnswer,
   PlayerPuzzlePrizesAnswer,
   PlayerTrialPrizesAnswer,
   PuzzleResultAnswer,
@@ -92,6 +99,11 @@ export class EventIndexer {
     return data(this.indexer.wire<JoustGameAnswer>(`/v1/joust/games/${id(gameId, "game id")}`));
   }
 
+  /** A live guild (`/v1/guilds/{id}`, #1230): its name, emblem and members, which the Joust's screens show. 404 for none. */
+  guild(guildId: number): Promise<GuildAnswer> {
+    return data(this.indexer.wire<GuildAnswer>(`/v1/guilds/${id(guildId, "guild id")}`));
+  }
+
   // The Expedition
 
   expeditionWeek(week: number, player?: string | null): Promise<ExpeditionWeekAnswer> {
@@ -106,5 +118,43 @@ export class EventIndexer {
     return data(
       this.indexer.wire<ExpeditionStandingAnswer>(`/v1/expedition/weeks/${id(week, "week")}/standing`, { limit: params.limit, offset: params.offset, viewer: viewer(params.viewer) }),
     );
+  }
+
+  // The Masterpiece
+
+  /** A week of the Masterpiece as `player` sees it: its counts, the tiers' bars, the master and the viewer's board. */
+  masterpieceWeek(week: number, player?: string | null): Promise<MasterpieceWeekAnswer> {
+    return data(this.indexer.wire<MasterpieceWeekAnswer>(`/v1/masterpiece/weeks/${id(week, "week")}`, { viewer: viewer(player) }));
+  }
+
+  /** A page of the week's counted boards by score, and the viewer's place. */
+  masterpieceRanking(week: number, params: { limit?: number; offset?: number; viewer?: string | null } = {}): Promise<MasterpieceRankingAnswer> {
+    return data(
+      this.indexer.wire<MasterpieceRankingAnswer>(`/v1/masterpiece/weeks/${id(week, "week")}/ranking`, { limit: params.limit, offset: params.offset, viewer: viewer(params.viewer) }),
+    );
+  }
+
+  /** A player's board of a week: the days' cards, its opens and moves in order, its claim. 404 for no board. */
+  masterpieceBoard(week: number, player: string): Promise<MasterpieceBoardAnswer> {
+    return data(this.indexer.wire<MasterpieceBoardAnswer>(`/v1/masterpiece/weeks/${id(week, "week")}/players/${indexerPlayerId(player)}`));
+  }
+
+  // The Colossus
+
+  /** A week's site as `player` sees it: its gauge, tiers, boards, top ten and the viewer's week. 404 before the site opens. */
+  colossusWeek(week: number, player?: string | null): Promise<ColossusWeekAnswer> {
+    return data(this.indexer.wire<ColossusWeekAnswer>(`/v1/colossus/weeks/${id(week, "week")}`, { viewer: viewer(player) }));
+  }
+
+  /** A page of the week's builders by stones set, and the viewer's place. 404 before the site opens. */
+  colossusBuilders(week: number, params: { limit?: number; offset?: number; viewer?: string | null } = {}): Promise<ColossusBuildersAnswer> {
+    return data(
+      this.indexer.wire<ColossusBuildersAnswer>(`/v1/colossus/weeks/${id(week, "week")}/builders`, { limit: params.limit, offset: params.offset, viewer: viewer(params.viewer) }),
+    );
+  }
+
+  /** A raised board of a week's site: its counters, the tiles laid and the holes sealed, in order. 404 for a board not raised. */
+  colossusBoard(week: number, board: number): Promise<ColossusBoardAnswer> {
+    return data(this.indexer.wire<ColossusBoardAnswer>(`/v1/colossus/weeks/${id(week, "week")}/boards/${id(board, "board")}`));
   }
 }

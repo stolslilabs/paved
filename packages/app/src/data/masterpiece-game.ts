@@ -1,5 +1,5 @@
-import { CENTER, CategoryType, MASTERPIECE_DAYS, Masterpiece, OrientationType, PlanType, masterpieceCards, pageStateOf, type BoardTile, type ClosedTileAreas, type MasterpieceEntry, type MasterpieceProspect, type PlaceMove, type ScoredStructure } from "@paved/game-core";
-import type { MasterpieceBoardRecord, MasterpieceShown } from "./masterpiece-source";
+import { CENTER, CategoryType, MASTERPIECE_DAYS, MASTERPIECE_TILES, Masterpiece, OrientationType, PlanType, masterpieceCards, pageStateOf, type BoardTile, type ClosedTileAreas, type MasterpieceEntry, type MasterpieceProspect, type PlaceMove, type ScoredStructure } from "@paved/game-core";
+import type { MasterpieceBoardRecord, MasterpiecePlayAnswer, MasterpieceShown } from "./masterpiece-source";
 
 // A Masterpiece board on the page (the weekly individual event): its engine on the device (game-core's `Masterpiece`, the record's
 // log played again), each move applied at once and sent to the source in order, as a Puzzle game's (`PuzzleGame`). One tile in hand at
@@ -8,6 +8,19 @@ import type { MasterpieceBoardRecord, MasterpieceShown } from "./masterpiece-sou
 const ORIENTATIONS = Object.values(OrientationType);
 const CATEGORIES = Object.values(CategoryType);
 const PLANS = Object.values(PlanType);
+
+/** Takes a move to the source; a board on chain answers the tiles it draws next (#1329), which the board draws then. */
+type SendMove = (move: MasterpieceEntry) => Promise<MasterpiecePlayAnswer | void>;
+
+/**
+ * A board's order on the engine. On the mock, null: the seed's. On chain, the record's plans, the places the chain has not fixed yet
+ * filled with a stand-in that is never in hand (`known` stops it), so that the week still counts its 84 tiles (`toCome`).
+ */
+function orderOf(record: MasterpieceBoardRecord): { order: PlanType[] | null; known: number } {
+  if (!record.order) return { order: null, known: Number.POSITIVE_INFINITY };
+  const order = Array.from({ length: MASTERPIECE_TILES }, (_, place) => PLANS[record.order![place] ?? 1] ?? PLANS[1]!);
+  return { order, known: record.order.length };
+}
 
 /** What the page reads of a board; a new object after each move or day. */
 export interface MasterpieceSnapshot {
@@ -55,14 +68,18 @@ export class MasterpieceGame {
     readonly record: MasterpieceBoardRecord,
     private readonly engine: Masterpiece,
     private day: number,
-    private readonly send: ((move: MasterpieceEntry) => Promise<void>) | null,
+    private readonly send: SendMove | null,
+    private readonly order: PlanType[] | null,
+    private known: number,
   ) {
     this.current = this.project({ delta: null, lastScored: [], improved: false, writeError: null, sending: 0, refused: null });
   }
 
   /** The board of `record` on `day`, its log played again; `send` takes each new move to the source. Without it the board is only shown. */
-  static open(record: MasterpieceBoardRecord, day: number, send: ((move: MasterpieceEntry) => Promise<void>) | null): MasterpieceGame {
-    return new MasterpieceGame(record, Masterpiece.replay(record.week, BigInt(record.seed), record.log), day, send);
+  static open(record: MasterpieceBoardRecord, day: number, send: SendMove | null): MasterpieceGame {
+    const { order, known } = orderOf(record);
+    // The engine keeps the order it is given: the chain's answers fill its places as they come (`fill`).
+    return new MasterpieceGame(record, Masterpiece.replay(record.week, BigInt(record.seed), record.log, order ?? undefined), day, send, order, known);
   }
 
   get writable(): boolean {
@@ -92,6 +109,8 @@ export class MasterpieceGame {
 
   /** The cards the days opened so far brought, in day order: the deck sheet's. */
   cards(): PlanType[] {
+    const dealt = this.record.cards;
+    if (dealt) return dealt.slice(0, Math.min(this.day, 6) + 1).flatMap((day) => day.map((code) => PLANS[code]!));
     return Array.from({ length: Math.min(this.day, 6) + 1 }, (_, day) => masterpieceCards(this.record.week, day)).flat();
   }
 
@@ -136,6 +155,7 @@ export class MasterpieceGame {
   private run(move: MasterpieceEntry): boolean {
     const send = this.send;
     if (!send || !this.playing()) return false;
+    const place = this.engine.played;
     let outcome;
     try {
       outcome = this.engine.apply(move);
@@ -156,13 +176,32 @@ export class MasterpieceGame {
     this.queue = this.queue.then(async () => {
       if (this.current.refused) return;
       try {
-        await send(move);
-        this.set({ ...this.current, sending: this.current.sending - 1 });
+        const answer = await send(move);
+        const refused = answer ? this.fill(place + 1, answer.next) : null;
+        if (refused) this.set({ ...this.current, sending: 0, refused });
+        else this.set(answer ? this.project({ ...this.current, sending: this.current.sending - 1 }) : { ...this.current, sending: this.current.sending - 1 });
       } catch (error) {
         this.set({ ...this.current, sending: 0, refused: error instanceof Error ? error.message : String(error) });
       }
     });
     return true;
+  }
+
+  /**
+   * The chain's plans from place `from` on, after a move: they fill the order. A tile already played there on another plan (the chain
+   * drew again after a new day's open) cannot be taken back: the board is refused, and reads its record again.
+   */
+  private fill(from: number, next: readonly number[]): string | null {
+    const order = this.order;
+    if (!order) return null;
+    for (let place = from; place < this.engine.played; place++) {
+      if (next[place - from] === undefined || PLANS[next[place - from]!] !== order[place]) return "The chain dealt another tile: the board is read again";
+    }
+    next.forEach((code, i) => {
+      if (from + i < order.length) order[from + i] = PLANS[code]!;
+    });
+    this.known = from + next.length;
+    return null;
   }
 
   private project(rest: Rest): MasterpieceSnapshot {
@@ -185,7 +224,7 @@ export class MasterpieceGame {
       score: this.engine.score,
       piece: piece && { kind: piece.kind, size: piece.size, points: piece.points },
       prospect: this.engine.prospect(),
-      hand: waiting > 0 && next ? PLANS.indexOf(next) : null,
+      hand: waiting > 0 && next && this.engine.played < this.known ? PLANS.indexOf(next) : null,
       waiting,
       toCome: over ? 0 : this.engine.toCome(this.day),
       played: this.engine.played,
