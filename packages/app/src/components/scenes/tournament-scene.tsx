@@ -375,6 +375,9 @@ export function TournamentScene({ state, error, errorDetail, onRetry, now, view 
   const run = state.run;
   const today = run && run.status !== "out" && run.status !== "champion" ? (run.path[run.path.length - 1] ?? null) : null;
   const canPlay = run !== null && (run.status === "to-play" || run.status === "playing");
+  // Registered, the rounds on, and no bracket yet: the week is not drawn (anyone draws it once registration closes, and the first
+  // game of the week does, #1329), or the indexer has not caught up with the draw. Play starts that first game.
+  const undrawn = !registration && run === null && state.registered;
   const left = formatShortRemaining(state.endsAt - now);
   const day = tournamentRoundDay(state.round);
   // Last week's run on Monday, and after it while its Cobbles wait.
@@ -404,6 +407,12 @@ export function TournamentScene({ state, error, errorDetail, onRetry, now, view 
               <span className="text-xs font-semibold text-muted-foreground">registered</span>
             </span>
           </div>
+          <HowItGoes />
+          <Prizes />
+        </>
+      ) : undrawn ? (
+        <>
+          <p data-slot="tournament-undrawn" className="drawer-carved rounded-2xl px-3.5 py-3 text-sm font-semibold text-muted-foreground">You are registered. This week's brackets are not drawn yet: your first game draws them, and your duel follows.</p>
           <HowItGoes />
           <Prizes />
         </>
@@ -453,6 +462,11 @@ export function TournamentScene({ state, error, errorDetail, onRetry, now, view 
                 Register
               </Button>
             )
+          ) : undrawn ? (
+            <Button variant="ghost" style={GOLD_ACTION} className="relative h-12 min-w-0 flex-1 px-2 text-lg font-black text-foreground" disabled={busy === "start"} aria-busy={busy === "start" || undefined} onClick={onPlay}>
+              {busy !== "start" && <GoldShine />}
+              Play
+            </Button>
           ) : run ? (
             <>
               <Button variant="secondary" className="h-12 flex-1" onClick={() => onBracket?.(run.week)}>
