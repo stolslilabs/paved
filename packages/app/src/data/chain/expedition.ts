@@ -1,4 +1,4 @@
-import { EXPEDITION_BAG_SIZE, bagPlans, cardsOf, type wire } from "@paved/chain";
+import { EXPEDITION_BAG_SIZE, IndexerError, ViewError, bagPlans, cardsOf, type wire } from "@paved/chain";
 import {
   CENTER,
   EXPEDITION_MAPS,
@@ -48,7 +48,7 @@ const keyOf = (week: number, player: string): string => `${week}:${BigInt(player
  * The replica of a board from its draws and moves (the indexer's, in block order: a draw before a move of its block, as a move needs
  * its day drawn), `extra` a draw it has not indexed yet. Throws on a week compacted below the indexer's floor (its draws are gone).
  */
-function replicaOf(week: number, player: string, answer: wire.ExpeditionBoardAnswer, bag: number[], endsAt: number, extra: Drawn | null): Replica {
+function replicaOf(week: number, player: string, answer: Pick<wire.ExpeditionBoardAnswer, "compacted" | "draws" | "moves">, bag: number[], endsAt: number, extra: Drawn | null): Replica {
   if (answer.compacted) throw new Error("Expedition: this week's board is no longer kept in full");
   type Event = { block: number; draw: wire.ExpeditionDraw } | { block: number; move: wire.ExpeditionMove };
   const events: Event[] = [...answer.draws.map((draw) => ({ block: draw.block, draw })), ...answer.moves.map((move) => ({ block: move.block, move }))];
@@ -141,6 +141,13 @@ function resultOf(a: wire.ExpeditionWeekAnswer, claimed: boolean): ExpeditionRes
   };
 }
 
+/** Null for the indexer's 404 of a board when this device holds its draw (`extra`), else the error again ("try again" for a 404). */
+function notIndexed(error: unknown, extra: Drawn | null): null {
+  if (!(error instanceof IndexerError) || error.kind !== "not-found") throw error;
+  if (extra) return null;
+  throw new ViewError("not-available", "Expedition: the board is not indexed yet, try again");
+}
+
 export function chainExpedition(chain: PlayChain): ExpeditionSource {
   const { voyage } = chain.views;
   /** Each board's chain card by place, as last built: a move names a place, the contract a card. */
@@ -158,9 +165,13 @@ export function chainExpedition(chain: PlayChain): ExpeditionSource {
   const replicaFor = async (week: number, player: string, endsAt: number): Promise<Replica> => {
     const view = await voyage.board(player, week);
     if (view.gameId === 0) throw noGame("Expedition");
-    const [answer, bag] = await Promise.all([chain.indexer().expeditionBoard(week, player), voyage.bag(week)]);
     const key = keyOf(week, player);
-    const replica = replicaOf(week, player, answer, bagPlans(bag, EXPEDITION_BAG_SIZE), endsAt, opened.get(key) ?? null);
+    const extra = opened.get(key) ?? null;
+    const [indexed, bag] = await Promise.all([chain.indexer().expeditionBoard(week, player).catch((error: unknown) => notIndexed(error, extra)), voyage.bag(week)]);
+    // A board the indexer has not indexed yet (its route's 404) whose draw this device just sent: the first open of the week, its
+    // only draw the receipt's. Without that draw the board cannot be built here: read again once the indexer has it.
+    const answer = indexed ?? { compacted: false, draws: [], moves: [] };
+    const replica = replicaOf(week, player, answer, bagPlans(bag, EXPEDITION_BAG_SIZE), endsAt, extra);
     placed.set(key, replica.cards);
     return replica;
   };

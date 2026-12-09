@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CENTER, Expedition, OrientationType, PlanType, expeditionChainBag, type ExpeditionEntry } from "@paved/game-core";
-import type { EventIndexer, EventViews, EventWrites, wire } from "@paved/chain";
+import { IndexerError, type EventIndexer, type EventViews, type EventWrites, type wire } from "@paved/chain";
 import { chainExpedition } from "../src/data/chain/expedition";
 import type { PlayChain } from "../src/data/chain/play";
 import { ExpeditionGame } from "../src/data/expedition-game";
@@ -35,6 +35,8 @@ function fakeChain() {
   let block = 10;
   let now = weekStart + 3_600;
   let lag = false;
+  /** The indexer has not indexed the board at all yet: its route answers 404. */
+  let unindexed = false;
   const hand = () => bitmap(truth.hand.map((c) => chainCard(c.card)));
   const voyageWrites = {
     player: ME,
@@ -64,7 +66,10 @@ function fakeChain() {
     bag: async () => PACKED,
   };
   const indexer = {
-    expeditionBoard: async (week: number, player: string) => ({ week, player_id: player, game_id: 3, compacted: false, draws: lag ? draws.slice(0, -1) : [...draws], moves: [...moves], claim: null }),
+    expeditionBoard: async (week: number, player: string) => {
+      if (unindexed) throw new IndexerError("not-found", "Indexer HTTP 404: board not found");
+      return { week, player_id: player, game_id: 3, compacted: false, draws: lag ? draws.slice(0, -1) : [...draws], moves: [...moves], claim: null };
+    },
     expeditionWeek: async (week: number) => ({
       week,
       season: 0,
@@ -89,6 +94,7 @@ function fakeChain() {
     /** Moves the chain's clock to `day` of the week. */
     toDay: (day: number) => (now = weekStart + day * DAY + 3_600),
     setLag: (value: boolean) => (lag = value),
+    setUnindexed: (value: boolean) => (unindexed = value),
     /** The chain's own move: the first legal build of its hand, else a discard. */
     chainMove: async () => {
       for (const card of truth.hand) {
@@ -161,6 +167,27 @@ describe("the Expedition on chain (#1329)", () => {
     expect(board.snapshot.lastDay).toBe(1);
     expect(plansOf(board.snapshot.hand)).toEqual(plansOf(chain.truth.hand));
     expect(board.snapshot.toCome).toBe(chain.truth.toCome);
+  });
+
+  // The week's first open lands on chain before the indexer knows the board (its route's 404): the receipt's draw is the board.
+  it("opens the week's first draw while the indexer has not indexed the board yet", async () => {
+    const chain = fakeChain();
+    chain.setUnindexed(true);
+    const record = await chain.source.open(ME);
+    expect(chain.voyageWrites.open).toHaveBeenCalledWith(WEEK, 0);
+    const board = ExpeditionGame.open(record, null);
+    expect(board.snapshot.lastDay).toBe(0);
+    expect(plansOf(board.snapshot.hand)).toEqual(plansOf(chain.truth.hand));
+    expect(board.snapshot.toCome).toBe(chain.truth.toCome);
+    // Read again before the indexer has it, the board is still the receipt's.
+    expect((await chain.source.board(ME)).log).toEqual(record.log);
+  });
+
+  it("asks to try again for a board the indexer has not indexed and this device did not open", async () => {
+    const chain = fakeChain();
+    await chain.voyageWrites.open(WEEK, 0);
+    chain.setUnindexed(true);
+    await expect(chain.source.board(ME)).rejects.toMatchObject({ kind: "not-available" });
   });
 
   it("refuses a board not opened, and reads last week's result from the indexer", async () => {
