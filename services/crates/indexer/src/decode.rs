@@ -192,6 +192,12 @@ fn rules(event: Indexed, keys: &[String], data: &[String]) -> Result<(), String>
         BagDrawn | ExpeditionDrawn | ExpeditionPlayed | ExpeditionClaimed => {
             crate::expedition::decode(event, key, datum, data)
         }
+        DayBagDrawn | MasterpieceOpened | MasterpiecePlayed | MasterpieceClaimed => {
+            crate::masterpiece::decode(event, key, datum, data)
+        }
+        ColossusOpened | BoardRaised | TilePlaced | TierReached | ColossusClaimed => {
+            crate::colossus::decode(event, datum)
+        }
         _ => Ok(()),
     }
 }

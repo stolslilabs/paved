@@ -4,7 +4,8 @@
 -- `r6` since #1230's crowns, `r7` since #1228's village, `r8` since #1228's attack, `r9` since #1230's search, `r10` since
 -- its lists' activity, `r11` since #1230's keys, `r12` since #1229's Trial, `r13` since its Puzzle, `r14` since #1228's
 -- ranking, `r15` since its records,
--- `r16` since #1229's Tournament, `r17` since its Joust, `r18` since its Expedition): each indexer refuses the other's database.
+-- `r16` since #1229's Tournament, `r17` since its Joust, `r18` since its Expedition, `r19` since its
+-- Masterpiece, `r20` since its Colossus): each indexer refuses the other's database.
 --
 -- Bounded integers (game id, score, mode, day id, every time: all below 2^53) are INTEGER; felts (player id, price,
 -- referrer) are fixed-width lowercase hex text, 66 characters; Economy's amounts (u256, u128) are decimal text.

@@ -138,6 +138,11 @@ impl Indexed {
             JoustRegistered | JoustPaired | JoustEntered | JoustRecorded | JoustSettled | JoustClaimed => &[Guild],
             // The Expedition (#1229, part 4), in Voyage.
             BagDrawn | ExpeditionDrawn | ExpeditionPlayed | ExpeditionClaimed => &[Voyage],
+            // The Masterpiece (#1229, part 5) and the Colossus (part 6), each its own class.
+            DayBagDrawn | MasterpieceOpened | MasterpiecePlayed | MasterpieceClaimed => &[Masterpiece],
+            ColossusOpened | BoardRaised | TilePlaced | TierReached | ColossusCompleted | ColossusClaimed => {
+                &[Colossus]
+            }
             // The crowns a guild's requirements read (#1230).
             CrownsSettled | CrownsSet | CrownsHeld | CrownsReleased | OpponentDrawn | SeasonClosed | SeasonClockSet => {
                 &[Matchmaker]
@@ -325,6 +330,24 @@ impl Indexed {
                 "d total u32, d done u8"
             ),
             ExpeditionClaimed => "k player_id felt252, k period u32, d tier u8, d cobbles u32",
+            DayBagDrawn => "k kind u8, k period u32, k day u8, d bag felt252",
+            MasterpieceOpened => "k player_id felt252, k period u32, d game_id u32, d day u8, d hand u8",
+            MasterpiecePlayed => concat!(
+                "k player_id felt252, k period u32, d plan u8, d orientation u8, d x u32, d y u32, d points u32, ",
+                "d size u16, d score u32, d bucket u8, d hand u8"
+            ),
+            MasterpieceClaimed => {
+                "k player_id felt252, k period u32, d place u32, d counted u32, d tier u8, d cobbles u32"
+            }
+            ColossusOpened => "k period u32, d rings u8, d seed felt252",
+            BoardRaised => "k period u32, d board u32, d stones u32",
+            TilePlaced => concat!(
+                "k player_id felt252, k period u32, d board u32, d card u8, d plan u8, d orientation u8, d x u32, ",
+                "d y u32, d stones u32, d sealed Span<u32>, d gauge u32"
+            ),
+            TierReached => "k period u32, d tier u8, d at u64",
+            ColossusCompleted => "k period u32, d capstone felt252",
+            ColossusClaimed => "k player_id felt252, k period u32, d tiers u8, d place u8, d cobbles u32",
         }
     }
 }

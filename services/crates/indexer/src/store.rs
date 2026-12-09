@@ -24,14 +24,14 @@ use serde_json::{Map, Value, json};
 
 /// The layout of the tables: a new series (`r`), refused by the TypeScript indexer as it refuses its own schema 22. A
 /// database of another version is refused when it is opened: the indexer is rebuilt from the chain, never migrated.
-pub const SCHEMA_VERSION: &str = "r18";
+pub const SCHEMA_VERSION: &str = "r20";
 
 const SCHEMA: &str = include_str!("schema.sql");
 /// The tables only this indexer has (#1228: the estates, the chests, the shop, the village, the attacks' moves, the
 /// ranking, the records; #1230: the guilds, the crowns, the accounts' keys; #1229: Trial, the Puzzle, the Tournament, the Joust,
-/// the Expedition),
+/// the Expedition, the Masterpiece, the Colossus),
 /// beside the TypeScript store's.
-const RUST_SCHEMA: [&str; 14] = [
+const RUST_SCHEMA: [&str; 16] = [
     include_str!("estate.sql"),
     include_str!("chests.sql"),
     include_str!("village.sql"),
@@ -46,6 +46,8 @@ const RUST_SCHEMA: [&str; 14] = [
     include_str!("tournament.sql"),
     include_str!("joust.sql"),
     include_str!("expedition.sql"),
+    include_str!("masterpiece.sql"),
+    include_str!("colossus.sql"),
 ];
 const DAY_SECONDS: u64 = 86_400;
 
@@ -82,7 +84,7 @@ pub const TABLES: &[(&str, &str)] = &[
 /// The tables only this indexer has (`estate.sql`, `chests.sql`, `village.sql`, `attacks.sql`, `ranking.sql`,
 /// `records.sql`, #1228;
 /// `guilds.sql`, `crowns.sql`, `keys.sql`, #1230; `trial.sql`, `puzzle.sql`, `tournament.sql`, `joust.sql`, `expedition.sql`,
-/// #1229), dumped
+/// `masterpiece.sql`, `colossus.sql`, #1229), dumped
 /// after `TABLES`.
 pub const RUST_TABLES: &[(&str, &str)] = &[
     ("estates", "player_id"),
@@ -125,6 +127,19 @@ pub const RUST_TABLES: &[(&str, &str)] = &[
     ("expedition_draws", "week, player, day"),
     ("expedition_moves", "week, player, n"),
     ("expedition_claims", "week, player"),
+    ("masterpiece_days", "week, day"),
+    ("masterpiece_boards", "week, player"),
+    ("masterpiece_opens", "week, player, day"),
+    ("masterpiece_moves", "week, player, n"),
+    ("masterpiece_claims", "week, player"),
+    ("colossus_sites", "week"),
+    ("colossus_boards", "week, board"),
+    ("colossus_tiles", "week, board, x, y"),
+    ("colossus_seals", "week, board, cell"),
+    ("colossus_tiers", "week, tier"),
+    ("colossus_completions", "week"),
+    ("colossus_builders", "week, player"),
+    ("colossus_claims", "week, player, block, idx"),
 ];
 
 /// Every table back to block `?1`, in this order (as `store.ts`'s `rewind`): the rows created after it are deleted,
@@ -200,6 +215,19 @@ const REWIND: &[&str] = &[
     "DELETE FROM expedition_draws WHERE block > ?1",
     "DELETE FROM expedition_moves WHERE block > ?1",
     "DELETE FROM expedition_claims WHERE block > ?1",
+    "DELETE FROM masterpiece_days WHERE block > ?1",
+    "DELETE FROM masterpiece_boards WHERE block > ?1",
+    "DELETE FROM masterpiece_opens WHERE block > ?1",
+    "DELETE FROM masterpiece_moves WHERE block > ?1",
+    "DELETE FROM masterpiece_claims WHERE block > ?1",
+    "DELETE FROM colossus_sites WHERE block > ?1",
+    "DELETE FROM colossus_boards WHERE block > ?1",
+    "DELETE FROM colossus_tiles WHERE block > ?1",
+    "DELETE FROM colossus_seals WHERE block > ?1",
+    "DELETE FROM colossus_tiers WHERE block > ?1",
+    "DELETE FROM colossus_completions WHERE block > ?1",
+    "DELETE FROM colossus_builders WHERE block > ?1",
+    "DELETE FROM colossus_claims WHERE block > ?1",
     "DELETE FROM chests WHERE block > ?1",
     "UPDATE chests SET claimed_block = NULL, claimed_tx = NULL, claimed_idx = NULL, plan = NULL, claimed_time = NULL \
      WHERE claimed_block > ?1",
@@ -296,6 +324,8 @@ impl Config {
             ("trial", &a.trial),
             ("tournament", &a.tournament),
             ("voyage", &a.voyage),
+            ("masterpiece", &a.masterpiece),
+            ("colossus", &a.colossus),
         ] {
             if let Some(address) = address {
                 addresses.push_str(&format!(r#","{name}":{}"#, json!(felt(address))));
@@ -579,7 +609,9 @@ impl Store {
     /// Forgets the block headers below `floor`: the rows are the state and stay, but for the Puzzle's days ended by the
     /// time of block `floor`, which keep their final ranking only (`puzzle::prune`, from the rows at or below `floor`), and
     /// the Joust's guild weeks settled at or below `floor`, which keep their final standing only (`joust::prune`), and
-    /// the Expedition's weeks over at `floor`, which keep each board's final result only (`expedition::prune`).
+    /// the Expedition's weeks over at `floor`, which keep each board's final result only (`expedition::prune`), the
+    /// Masterpiece's, which keep each board's last open and move (`masterpiece::prune`), and the Colossus's, which keep
+    /// each builder's and each board's totals (`colossus::prune`).
     pub fn prune(&mut self, floor: i64) -> Result<()> {
         let sql = "SELECT timestamp FROM blocks WHERE number = ?1";
         if let Some(time) = self.db.query_row(sql, [floor], |r| r.get::<_, i64>(0)).optional()? {
@@ -587,6 +619,8 @@ impl Store {
         }
         crate::joust::prune(&self.db, floor)?;
         crate::expedition::prune(&self.db, floor)?;
+        crate::masterpiece::prune(&self.db, floor)?;
+        crate::colossus::prune(&self.db, floor)?;
         self.db.execute("DELETE FROM blocks WHERE number < ?1", [floor])?;
         Ok(())
     }

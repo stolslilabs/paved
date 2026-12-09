@@ -244,6 +244,8 @@ fn route(path: &str, query: &str) -> Result<Option<Read>, BadRequest> {
         ["", "v1", "puzzle", ..] | ["", "v1", "players", _, "puzzle", ..] => crate::puzzle::route(&parts, query),
         ["", "v1", "tournament", ..] => crate::tournament::route(&parts, query),
         ["", "v1", "expedition", ..] => crate::expedition::route(&parts, query),
+        ["", "v1", "masterpiece", ..] => crate::masterpiece::route(&parts, query),
+        ["", "v1", "colossus", ..] => crate::colossus::route(&parts, query),
         ["", "v1", "joust", ..] => crate::joust::route(&parts, query),
         ["", "v1", "players", _, "records"] => crate::records::route(&parts, query),
         ["", "v1", "players", ..] => crate::players::route(&parts, query),

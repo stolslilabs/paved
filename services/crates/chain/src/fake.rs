@@ -36,6 +36,8 @@ pub const VILLAGE: &str = "0xcccc";
 pub const TRIAL: &str = "0xdddd";
 pub const TOURNAMENT: &str = "0xeeee";
 pub const VOYAGE: &str = "0xffff";
+pub const MASTERPIECE: &str = "0x1212";
+pub const COLOSSUS: &str = "0x1313";
 /// `SN_SEPOLIA`.
 pub const CHAIN_ID: &str = "0x534e5f5345504f4c4941";
 
@@ -56,6 +58,8 @@ pub fn address(source: Source) -> &'static str {
         Source::Trial => TRIAL,
         Source::Tournament => TOURNAMENT,
         Source::Voyage => VOYAGE,
+        Source::Masterpiece => MASTERPIECE,
+        Source::Colossus => COLOSSUS,
         Source::Accounts => "",
     }
 }

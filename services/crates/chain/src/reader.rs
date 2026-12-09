@@ -109,6 +109,8 @@ impl Chain {
             Source::Trial => addresses.trial.as_ref(),
             Source::Tournament => addresses.tournament.as_ref(),
             Source::Voyage => addresses.voyage.as_ref(),
+            Source::Masterpiece => addresses.masterpiece.as_ref(),
+            Source::Colossus => addresses.colossus.as_ref(),
             Source::Accounts => None,
         };
         let mut sources: Vec<_> = Source::ALL

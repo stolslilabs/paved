@@ -56,7 +56,10 @@ fn declaration() -> String {
         KnockoutBracketAnswer, JoustJouster, JoustSettlement, JoustSide, JoustClaim, JoustMe, JoustWeekAnswer,
         JoustRankingEntry, JoustPlace, JoustRankingAnswer, JoustGameAnswer, ExpeditionClaim, ExpeditionOwn,
         ExpeditionWeekAnswer, ExpeditionDraw, ExpeditionMove, ExpeditionBoardAnswer, ExpeditionStandingEntry,
-        ExpeditionPlace, ExpeditionStandingAnswer,
+        ExpeditionPlace, ExpeditionStandingAnswer, MasterpieceClaim, MasterpieceBar, MasterpieceEntry, MasterpieceOwn,
+        MasterpieceWeekAnswer, MasterpiecePlace, MasterpieceRankingAnswer, MasterpieceDay, MasterpieceOpen, MasterpieceMove,
+        MasterpieceBoardAnswer, ColossusTier, ColossusCompletion, ColossusLot, ColossusBuilder, ColossusClaim, ColossusMe,
+        ColossusWeekAnswer, ColossusPlace, ColossusBuildersAnswer, ColossusTile, ColossusCell, ColossusBoardAnswer,
         // The social service's.
         // The social service's: its frame, then the signed messages its requests carry, then its routes'.
         ErrorCode, SocialError, LoginChallenge, LoginRequest, Session, GuildRights, SocialConfig, WordList,

@@ -96,6 +96,8 @@ fn the_addresses_are_canonical_and_the_other_contracts_of_the_file_are_not_read(
                 trial: None,
                 tournament: None,
                 voyage: None,
+                masterpiece: None,
+                colossus: None,
                 key_history: false,
             },
         }

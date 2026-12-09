@@ -488,6 +488,12 @@ pub(crate) fn event(tx: &Transaction<'_>, block: &Header, raw: &RawEvent, event:
         BagDrawn | ExpeditionDrawn | ExpeditionPlayed | ExpeditionClaimed => {
             crate::expedition::apply(tx, &f, event, [at, t, i])
         }
+        DayBagDrawn | MasterpieceOpened | MasterpiecePlayed | MasterpieceClaimed => {
+            crate::masterpiece::apply(tx, &f, event, [at, t, i])
+        }
+        ColossusOpened | BoardRaised | TilePlaced | TierReached | ColossusCompleted | ColossusClaimed => {
+            crate::colossus::apply(tx, &f, event, [at, t, i, time])
+        }
         OwnerAdded | OwnerRemoved => crate::keys::apply(tx, &f, event, &raw.address, [at, t, i]),
         Renamed => {
             // The player's name from here on (Avatar checked its shape and that no other player holds its key).
