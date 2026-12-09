@@ -740,3 +740,7 @@ jobs:
           echo '${{ toJSON(needs.*.result) }}'
           if ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}; then exit 1; fi
         shell: bash
+      - name: Merge-queue proof (#1126), fails on purpose in the queue only; never merged
+        if: github.event_name == 'merge_group'
+        run: exit 1
+        shell: bash
