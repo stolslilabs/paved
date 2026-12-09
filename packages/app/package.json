@@ -16,6 +16,7 @@
     "chest-art": "node scripts/compress-chest-art.ts",
     "bundle-budget": "node scripts/bundle-budget.ts",
     "test": "vitest run",
+    "test:events": "PAVED_E2E=1 vitest run __tests__/events-devnet.test.ts",
     "e2e": "tsc -p e2e/tsconfig.json && vitest run --config e2e/vitest.config.ts",
     "preview": "vite preview",
     "storybook": "storybook dev -p 6006",
