@@ -70,19 +70,28 @@ export class SeededChallenge {
    * `deckSeed`: the seed the deck's cards are withdrawn from (a Puzzle game's day seed, `EngineConfig.deckSeed`); left out, `seed`'s,
    * as a Challenge game's. `boost`: the structure a Joust game doubles (`EngineConfig.boost`); left out, none.
    */
+  /** The chain's draws (#1329): tile id to plan code, for a game on chain, whose later draws are the VRF's. Null: the seed's. */
+  private readonly drawn: Map<number, number> | null;
+
+  /**
+   * `drawn`: a game on chain (`Trial`'s, #1329). Its spawn is the seed's, as here, but every later tile is the VRF's: only the tiles
+   * named are drawn (`supplyPlan`), any other stays to draw (no move) until `supplyDrawn` names it.
+   */
   constructor(
     readonly seed: bigint,
     readonly player: bigint,
     readonly deckSeed?: bigint,
     readonly boost?: ScoreBoost,
+    drawn?: Iterable<readonly [number, number]>,
   ) {
+    this.drawn = drawn ? new Map(drawn) : null;
     this.engine = EngineGame.start({ deck: "simple", seed, player, vrf: true, ...(deckSeed === undefined ? {} : { deckSeed }), ...(boost ? { boost } : {}) });
     this.drawPending();
   }
 
   /** The game of `seed` (its deck from `deckSeed` when given) with `moves` played again, in order. Throws when a move is not legal. */
-  static replay(seed: bigint, player: bigint, moves: readonly SeededMove[], deckSeed?: bigint, boost?: ScoreBoost): SeededChallenge {
-    const game = new SeededChallenge(seed, player, deckSeed, boost);
+  static replay(seed: bigint, player: bigint, moves: readonly SeededMove[], deckSeed?: bigint, boost?: ScoreBoost, drawn?: Iterable<readonly [number, number]>): SeededChallenge {
+    const game = new SeededChallenge(seed, player, deckSeed, boost, drawn);
     for (const move of moves) game.play(move);
     return game;
   }
@@ -162,12 +171,29 @@ export class SeededChallenge {
     return { next: plans[0] ?? 0, after: plans[1] ?? 0, tiles: g.tiles, vrf: true, draws: g.drawsNext };
   }
 
-  /** Draws every tile left to draw (the hand, then the queue, in id order) from the seed, as the VRF's answer would. */
+  /** A game on chain: the plans the chain drew since (`Trial.game`'s tile in hand, `draw`'s next two), drawn at once. */
+  supplyDrawn(plans: Iterable<readonly [number, number]>): void {
+    if (!this.drawn) throw new Error("SeededChallenge: its draws are its seed's");
+    for (const [id, plan] of plans) if (plan !== 0) this.drawn.set(id, plan);
+    this.drawPending();
+  }
+
+  /**
+   * Draws every tile left to draw (the hand, then the queue, in id order) from the seed, as the VRF's answer would; on chain, those
+   * the chain drew.
+   */
   private drawPending(): void {
     const g = this.engine;
     if (g.over) return;
     const pending = [...(g.handPending ? [g.tileCount] : []), ...g.queue.filter((t) => t.plan === null).map((t) => t.id)];
-    for (const id of pending) g.supply(poseidon(this.seed, SEEDED_DRAW_SALT, id));
+    for (const id of pending) {
+      if (!this.drawn) {
+        g.supply(poseidon(this.seed, SEEDED_DRAW_SALT, id));
+        continue;
+      }
+      const plan = this.drawn.get(id);
+      if (plan) g.supplyPlan(id, PLANS[plan] as PlanType);
+    }
   }
 }
 
