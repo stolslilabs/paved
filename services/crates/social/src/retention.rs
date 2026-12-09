@@ -239,31 +239,49 @@ fn orphaned(store: &Store) -> store::Result<u64> {
 }
 
 /// A deleted account's address in the moderation log, once the private messages kept for the other player are gone
-/// and a year has passed since the deletion: each of its entries up to its latest deletion takes the SHA-256 of the
-/// address instead (`moderation::sealed_account`, as its sanctions in force did), the one edit the log allows. How
+/// and a year has passed since its latest deletion (and it has not signed in since): each entry about the account takes
+/// the SHA-256 of the address instead, and each about a message of its private conversations (`dm:<a>:<b>#<id>`) the
+/// SHA-256 of its target (`moderation::sealed_account`, as its sanctions in force did); the one edit the log allows. How
 /// many entries.
 fn sealed_log(store: &Store, now: u64) -> store::Result<u64> {
     let due = sql(now.saturating_sub(CHAT_RETENTION_PRIVATE_S as u64));
     store.write(|db| {
         let short = "'0x' || ltrim(substr(l.target, 3), '0')";
         let accounts = format!(
-            "SELECT l.target, max(l.at) FROM moderation_log l WHERE l.action = 'delete-account' \
+            "SELECT l.target FROM moderation_log l WHERE l.action = 'delete-account' \
              AND l.target NOT LIKE 'sha256:%' GROUP BY l.target HAVING max(l.at) <= ?1 \
              AND NOT EXISTS (SELECT 1 FROM players p WHERE p.account = l.target) \
              AND NOT EXISTS (SELECT 1 FROM envelopes e WHERE e.envelope <> '' \
              AND (e.conversation LIKE 'dm:' || {short} || ':%' OR e.conversation LIKE 'dm:%:' || {short})) LIMIT ?2"
         );
         let mut query = db.prepare(&accounts)?;
-        let due: Vec<(String, i64)> = query
-            .query_map(params![due, BATCH], |r| Ok((r.get(0)?, r.get(1)?)))?
+        let due: Vec<String> = query
+            .query_map(params![due, BATCH], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         drop(query);
         let mut n = 0;
-        for (account, deleted) in due {
+        for account in due {
             let tx = db.transaction()?;
+            // The entries about a message of their private conversations (`dm:<a>:<b>#<id>`) name them too: each takes
+            // the SHA-256 of its target. Then those about the account, the deletion's own last.
+            let short = format!("0x{}", account.trim_start_matches("0x").trim_start_matches('0'));
+            let mut query = tx.prepare(
+                "SELECT id, target FROM moderation_log \
+                 WHERE target LIKE 'dm:' || ?1 || ':%' OR target LIKE 'dm:%:' || ?1 || '#%'",
+            )?;
+            let messages: Vec<(i64, String)> = query
+                .query_map([short], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            drop(query);
+            for (id, target) in messages {
+                n += tx.execute(
+                    "UPDATE moderation_log SET target = ?2 WHERE id = ?1",
+                    params![id, sealed_account(&target)],
+                )?;
+            }
             n += tx.execute(
-                "UPDATE moderation_log SET target = ?2 WHERE target = ?1 AND at <= ?3",
-                params![account, sealed_account(&account), deleted],
+                "UPDATE moderation_log SET target = ?2 WHERE target = ?1",
+                params![account, sealed_account(&account)],
             )?;
             tx.commit()?;
         }

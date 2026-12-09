@@ -220,6 +220,25 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
     let now = START + 100;
     server.at(now);
     let ops = Moderator::new(&store, "ops", now).unwrap();
+    // A conversation in which only she wrote (to carol, who read it): one of her two messages deleted by a moderator.
+    let lone = format!("dm:{short}:0xca");
+    let carol = format!("0x{:0>64}", "ca");
+    let lone_ids: Vec<i64> = store
+        .write(|db| {
+            let mut ids = Vec::new();
+            for n in 1..=2 {
+                db.execute(
+                    "INSERT INTO envelopes (conversation, author, at, counter, envelope) VALUES (?1, ?2, ?3, ?4, '{}')",
+                    params![lone, a, (START + 30) as i64, n],
+                )?;
+                ids.push(db.last_insert_rowid());
+            }
+            db.execute("INSERT INTO reads VALUES (?1, ?2, ?3)", params![carol, lone, ids[1]])?;
+            db.execute("INSERT INTO sides VALUES (?1, ?2, 0, 0)", params![carol, lone])?;
+            Ok(ids)
+        })
+        .unwrap();
+    ops.delete(&lone, lone_ids[0], None).unwrap().unwrap();
     ops.sanction(alice.account, BAN, Some(now + 86_400), Some("spam"))
         .unwrap()
         .unwrap();
@@ -234,8 +253,24 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
     assert_eq!(removed["world_messages"], 2);
     assert_eq!(
         got(&["private_conversations", "private_messages", "keys"]),
-        [json!(1), json!(1), json!(0)],
+        [json!(2), json!(3), json!(0)],
         "hers emptied; bob's kept, so her key stays"
+    );
+    assert_eq!(
+        got(&["private_conversations_gone_whole", "private_placeholders_gone"]),
+        [json!(1), json!(2)],
+        "the conversation only she wrote in goes whole, at once"
+    );
+    let rows = |table: &str| -> i64 {
+        let query = format!("SELECT count(*) FROM {table} WHERE conversation = ?1");
+        store
+            .read(|db| Ok(db.query_row(&query, [&lone], |r| r.get(0))?))
+            .unwrap()
+    };
+    assert_eq!(
+        ["envelopes", "reads", "sides"].map(rows),
+        [0, 0, 0],
+        "carol's side and read mark with it"
     );
     assert_eq!(removed["guild_messages"], 1);
     assert_eq!(got(&["follows", "blocks", "mutes"]), [json!(2), json!(1), json!(1)]);
@@ -266,7 +301,15 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
         .iter()
         .map(|e| (e["action"].as_str().unwrap(), e["target"].as_str().unwrap()))
         .collect();
-    assert_eq!(actions, [("ban", a.as_str()), ("delete-account", a.as_str())]);
+    let deleted = format!("{lone}#{}", lone_ids[0]);
+    assert_eq!(
+        actions,
+        [
+            ("delete", deleted.as_str()),
+            ("ban", a.as_str()),
+            ("delete-account", a.as_str())
+        ]
+    );
     // The epochs: kept as signed, her wrap included; the latest is due.
     let records: Vec<(String, Option<i64>)> = store
         .read(|db| {
@@ -425,11 +468,14 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
             Ok(())
         })
         .unwrap();
+    // An entry logged after the deletion names her too: a moderator deletes bob's message in their conversation.
+    let after = Moderator::new(&store, "ops", now + 10).unwrap();
+    after.delete(&dm, ids[1].parse().unwrap(), None).unwrap().unwrap();
     let later = now + 2 * 365 * 86_400;
     let swept = paved_social::retention::sweep(&store, later).unwrap();
     assert_eq!(
         (swept.keys, swept.epochs, swept.log_sealed),
-        (1, 2, 3),
+        (1, 2, 5),
         "{}",
         swept.json()
     );
@@ -445,6 +491,12 @@ fn a_deletion_leaves_the_address_only_where_it_says_and_the_others_data_whole() 
         log.iter().filter(|e| e["target"] == sealed.as_str()).count(),
         3,
         "the ban, both runs"
+    );
+    let message = paved_social::moderation::sealed_account(&deleted);
+    assert_eq!(
+        log.iter().filter(|e| e["target"] == message.as_str()).count(),
+        1,
+        "the moderator's deletion of her message, its target sealed"
     );
     assert!(
         store

@@ -7,9 +7,10 @@
 //! - their World messages: texts, original, signature and repeat key, served as "Message deleted" (a deletion's event
 //!   each, as a sender's own), their author no longer named (`DELETED_AUTHOR`); their guild messages: envelopes
 //!   emptied, likewise; their guild announcements and descriptions;
-//! - in their private conversations, their messages emptied likewise and their side; the conversations stay as signed
-//!   (the default decision on #1236 while the owner's answer is pending): the other player's messages, side and reports
-//!   are untouched;
+//! - in their private conversations, their messages emptied likewise and their side; a conversation that keeps another
+//!   player's message stays as signed (the default decision on #1236 while the owner's answer is pending): that
+//!   player's messages, side and reports are untouched; any other goes whole (the placeholders, the other player's side
+//!   and read mark, and the reports of it);
 //! - follows, blocks and mutes, both ways; the reports they made, and the texts of theirs any report revealed;
 //! - their join requests, the invitations they sent or were sent; their read marks, sessions, counters, the player's
 //!   row and facts, and their messaging keys once no other player's private message to them is kept;
@@ -191,9 +192,9 @@ fn remove(tx: &Transaction<'_>, (full, short): (&str, &str), now: u64) -> rusqli
 }
 
 /// Each private conversation of `full` (`short` in its id): their messages emptied ("Message deleted", no author named),
-/// their side gone. The conversations stay as signed (the default decision on #1236 while the owner's answer is
-/// pending): the other player's messages, side and reports are untouched, and their signed envelopes name the
-/// conversation, hence the deleted address. The deleted player's messaging keys stay while such a message does, so that
+/// their side gone. A conversation that keeps another player's message stays as signed (the default decision on #1236
+/// while the owner's answer is pending): that player's messages, side and reports are untouched, and their signed
+/// envelopes name the conversation, hence the deleted address; any other goes whole, at once. The deleted player's messaging keys stay while such a message does, so that
 /// its signature and its sealing can still be checked; the retention deletes both with the last of them (a year).
 fn private(
     tx: &Transaction<'_>,
@@ -215,6 +216,32 @@ fn private(
     )?;
     removed.insert("private_messages".into(), emptied.into());
     tx.execute("DELETE FROM sides WHERE player = ?1", [full])?;
+    // A conversation in which no other player's message is kept goes whole at once: its emptied messages, the other
+    // player's side and read mark, and the reports of it (their revealed texts with them).
+    let empty = format!(
+        "SELECT DISTINCT conversation FROM (SELECT conversation FROM envelopes WHERE {dm} \
+         UNION SELECT conversation FROM sides WHERE {dm} UNION SELECT conversation FROM reads WHERE {dm} \
+         UNION SELECT conversation FROM reports WHERE {dm}) c \
+         WHERE NOT EXISTS (SELECT 1 FROM envelopes e WHERE e.conversation = c.conversation AND e.envelope <> '')"
+    );
+    let mut query = tx.prepare(&empty)?;
+    let empty: Vec<String> = query
+        .query_map([short], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    drop(query);
+    let mut gone = 0;
+    for conversation in &empty {
+        tx.execute(
+            "DELETE FROM revealed WHERE report IN (SELECT id FROM reports WHERE conversation = ?1)",
+            [conversation],
+        )?;
+        for table in ["reports", "reads", "sides"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE conversation = ?1"), [conversation])?;
+        }
+        gone += tx.execute("DELETE FROM envelopes WHERE conversation = ?1", [conversation])?;
+    }
+    removed.insert("private_conversations_gone_whole".into(), empty.len().into());
+    removed.insert("private_placeholders_gone".into(), gone.into());
     let others = format!("SELECT EXISTS (SELECT 1 FROM envelopes WHERE {dm} AND envelope <> '')");
     let kept: bool = tx.query_row(&others, [short], |r| r.get(0))?;
     let keys = match kept {

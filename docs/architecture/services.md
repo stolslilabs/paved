@@ -282,7 +282,8 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   deletion's event each), their guild messages' envelopes likewise, their guild announcements and descriptions, their
   private messages likewise (no content, no author) and their side of each private conversation; their follows, blocks
   and mutes both ways, the reports they made and the texts of theirs a report revealed, their requests and invitations,
-  read marks, sessions, counters and the player's rows. The private conversations stay as signed (the default decision
+  read marks, sessions, counters and the player's rows. A private conversation that keeps no other player's message goes
+  whole at once (with the other player's side, read mark and reports of it); the others stay as signed (the default decision
   on #1236 while the owner's answer is pending): the other player's messages, side and reports are untouched, and since
   their signed envelopes name the conversation (its id holds both addresses, and feeds the message's key and its
   authenticated data), the deleted address stays there, with the deleted player's messaging keys to check and open
@@ -293,7 +294,8 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   so the guild talks on with no change on chain; the retention deletes an epoch record 90 days after a later one. A ban
   or mute in force is kept under the SHA-256 of the address, so that it still holds. It is logged as `delete-account`.
   The moderation log keeps the address exactly as long as those private messages: a year after the deletion, once none
-  is kept, the retention replaces it in the log's entries by its SHA-256 (the one edit the log's trigger allows). Its
+  is kept, the retention replaces it in the log's entries by its SHA-256 (an entry about a message of its private
+  conversations, `dm:<a>:<b>#<id>`, takes the SHA-256 of its target) (the one edit the log's trigger allows). Its
   answer lists what was removed, what still names the address and until when (the moderation log, those conversations
   and keys, the epoch records) and what cannot be removed (the chain's events, and the backups until they age out). A
   reported message goes 90 days after its last report is
