@@ -54,6 +54,17 @@ export async function once(write: () => Promise<unknown>, done: Refusal): Promis
   }
 }
 
+/** Sends `write`: true once it lands, false when the contract refuses it as `done` (another player took the step first). */
+export async function sent(write: () => Promise<unknown>, done: Refusal): Promise<boolean> {
+  try {
+    await write();
+    return true;
+  } catch (error) {
+    if (!isRefusal(error, done)) throw error;
+    return false;
+  }
+}
+
 /**
  * Sends `write`; when the contract refuses it for a step nobody took yet (`missing`: a week not drawn, not paired, not settled),
  * takes that step (`first`, which anyone may send) and sends `write` again. The step costs nothing when it was taken already, and a

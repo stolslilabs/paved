@@ -33,7 +33,7 @@ import type {
   ColossusState,
   ColossusTierState,
 } from "../colossus-source";
-import { chainProfile, once, type PlayChain } from "./play";
+import { chainProfile, once, sent, type PlayChain } from "./play";
 
 // The Colossus on chain (#1329): `Colossus`'s site, boards, hands and builders from its views, the week's gauge, tiers, lots, builders
 // and history from the Rust indexer (`/v1/colossus/weeks/*`). What the chain does not hold is derived as the mock derives it, with
@@ -167,6 +167,9 @@ async function handOf(views: ColossusViews, viewer: string, week: number, day: n
     .flatMap((d, i) => plans[i]!.map((plan, slot) => ({ card: d * 3 + slot, day: d, plan })))
     .filter((c) => ((builder.used >> c.card) & 1) === 0);
 }
+
+/** A board raised already, by another builder first: the state wanted (`Colossus`'s refusal `raised`). */
+const RAISED = { reason: "raised", revert: "Colossus: raised" };
 
 export function chainColossus(chain: PlayChain): ColossusSource {
   const views = chain.views.colossus;
@@ -389,10 +392,15 @@ export function chainColossus(chain: PlayChain): ColossusSource {
         site = await views.site(week);
       }
       const boards = colossusBoardCount(site.rings);
-      if (site.raised < boards) {
+      // Anyone may raise a board, once (`Colossus: raised` after): a batch another builder raised a board of first reverts whole, so
+      // the boards still down are read again and raised, until none is (each pass raises at least one, or finds it raised).
+      for (let pass = 0; site.raised < boards && pass <= boards; pass += 1) {
         const counters = await Promise.all(Array.from({ length: boards }, (_, b) => views.board(week, b)));
         const unraised = counters.flatMap((c, b) => (c.raised ? [] : [b]));
-        for (let at = 0; at < unraised.length; at += RAISE_BATCH) await writes.raiseAll(week, unraised.slice(at, at + RAISE_BATCH));
+        for (let at = 0; at < unraised.length; at += RAISE_BATCH) {
+          const raised = await sent(() => writes.raiseAll(week, unraised.slice(at, at + RAISE_BATCH)), RAISED);
+          if (!raised) break;
+        }
         site = await views.site(week);
       }
       const cells = colossusSize(site.rings).cells;

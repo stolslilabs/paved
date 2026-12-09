@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { COLOSSUS_TIERS, Colossus, colossusChainHand, colossusChainSource, colossusDayOf, colossusWeekStart, type ColossusBoard } from "@paved/game-core";
 import type { ColossusSite, EventIndexer, EventViews, EventWrites, wire } from "@paved/chain";
-import { IndexerError, RefusedError, colossusBoardCount } from "@paved/chain";
+import { IndexerError, RefusedError, WriteError, colossusBoardCount } from "@paved/chain";
 import { chainColossus } from "../src/data/chain/colossus";
 import type { PlayChain } from "../src/data/chain/play";
 
@@ -216,5 +216,32 @@ describe("the Colossus on chain (#1329)", () => {
     };
     const { result } = await source.state(ME);
     expect(result?.me).toMatchObject({ place: 1, stones: 0, cobbles: COLOSSUS_TIERS[0]!.cobbles + 150 });
+  });
+
+  // Anyone may raise a board, once: another builder's raise first reverts our batch whole (`Colossus: raised`), and the first tile
+  // goes on once every board is up.
+  it("places the first tile when another builder raised every board first", async () => {
+    const { writes, source, site } = fakeChain();
+    writes.colossus.raiseAll.mockImplementationOnce(async (_week: number, list: readonly number[]) => {
+      for (const b of list) await writes.colossus.raiseAll.getMockImplementation()!(_week, [b]);
+      throw new RefusedError("Colossus", "raised", "That board is raised already.", "0x1");
+    });
+    const placed = await source.place(ME, await firstTile(source));
+    expect(placed.after).toBe(site.stones);
+    expect(writes.colossus.place).toHaveBeenCalledTimes(1);
+  });
+
+  it("raises the boards still down when another builder raised some of them first", async () => {
+    const { writes, source } = fakeChain();
+    const raise = writes.colossus.raiseAll.getMockImplementation()!;
+    writes.colossus.raiseAll.mockImplementationOnce(async (week: number, list: readonly number[]) => {
+      await raise(week, list.slice(0, 1));
+      throw new WriteError("Transaction execution has failed: Colossus: raised");
+    });
+    await source.place(ME, await firstTile(source));
+    const calls = writes.colossus.raiseAll.mock.calls.map(([, list]) => [...list]);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]!.slice(1));
+    expect(writes.colossus.place).toHaveBeenCalledTimes(1);
   });
 });
