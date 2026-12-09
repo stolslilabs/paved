@@ -112,7 +112,7 @@ function fakeChain() {
     indexer: () => indexer as unknown as EventIndexer,
     now: async () => AT,
   };
-  return { site, writes, source: chainColossus(chain), setLag: (on: boolean) => (lag = on) };
+  return { site, writes, indexer, source: chainColossus(chain), setLag: (on: boolean) => (lag = on) };
 }
 
 /** The first card of the viewer's hand that fits board 1, and its first legal placement there. */
@@ -187,5 +187,34 @@ describe("the Colossus on chain (#1329)", () => {
     expect(writes.colossus.open).not.toHaveBeenCalled();
     writes.colossus.open.mockRejectedValueOnce(new RefusedError("Colossus", "opened", "This week's site is open already.", "0x1"));
     await expect(source.state(ME)).resolves.toBeDefined();
+  });
+
+  // The contract ranks a builder from their first tile, with no stone too, and pays the top ten's place whatever their stones.
+  it("counts the top ten's Cobbles in last week's result for a builder ranked with no stone", async () => {
+    const { indexer, source } = fakeChain();
+    const read = indexer.colossusWeek;
+    indexer.colossusWeek = async (week: number) => {
+      if (week !== WEEK - 1) return read(week);
+      const tier = COLOSSUS_TIERS[0]!;
+      return {
+        ...head,
+        week,
+        season: week % 4,
+        rings: RINGS,
+        seed: SEED,
+        cells: 64,
+        raised: 13,
+        stones: 0,
+        builders: 1,
+        heart_open: false,
+        tiers: COLOSSUS_TIERS.map((t, i) => ({ tier: i, share: t.share, stones: 0, cobbles: t.cobbles, reached_at: i === 0 ? AT - 7 * 86_400 : null })),
+        completed: null,
+        boards: [],
+        top: [{ place: 1, player_id: ME, name: "Alice", tiles: 1, stones: 0, at: AT - 7 * 86_400, cobbles: tier.cobbles + 150 }],
+        own: { player_id: ME, place: 1, tiles: 1, stones: 0, at: AT - 7 * 86_400, used: 1, claimed: 1, top_claimed: true, to_claim: 0, top_cobbles: 0, claims: [{ tiers: 1, place: 1, cobbles: tier.cobbles + 150, block: 9 }] },
+      } as never;
+    };
+    const { result } = await source.state(ME);
+    expect(result?.me).toMatchObject({ place: 1, stones: 0, cobbles: COLOSSUS_TIERS[0]!.cobbles + 150 });
   });
 });

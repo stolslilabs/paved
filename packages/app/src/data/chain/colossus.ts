@@ -150,7 +150,9 @@ function resultOf(week: number, answer: wire.ColossusWeekAnswer | null, viewer: 
             tiles: own.tiles,
             stones: own.stones,
             named: own.tiles >= COLOSSUS_NAME_TILES,
-            cobbles: reached + (own.stones > 0 ? colossusTopCobbles(own.place) : 0),
+            // The contract ranks a builder from their first tile, with no stone too, and pays the top ten's place whatever its
+            // stones (`Colossus::claim`): a top-ten builder with no stone still gets it (0 past the tenth).
+            cobbles: reached + colossusTopCobbles(own.place),
             toClaim: own.to_claim + own.top_cobbles,
           }
         : null,
