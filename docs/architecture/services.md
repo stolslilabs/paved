@@ -528,6 +528,18 @@ objectives, tier, claim); `GET /v1/expedition/weeks/{week}/players/{player}` a b
 move only) and its claim; `GET /v1/expedition/weeks/{week}/standing?limit&offset&viewer` the boards by total (then the earlier
 last move, then the lower player id) and the viewer's place. No prize depends on a place: the tiers are absolute. The
 calendar's times (the week's opening and end, today) are the contract's, not in these answers. Schema `r18`.
+Part 4c compares the three routes on a devnet (starknet-devnet 0.10, `packages/indexer/test/devnet/expedition.test.ts`)
+against `Voyage.board` and `bag` and the receipts' `BagDrawn`, `ExpeditionDrawn`, `ExpeditionPlayed` and `ExpeditionClaimed`.
+The explorers play with a greedy bot on game-core's `Expedition`, fed the chain's draws, and every total is game-core's too.
+Week 1 has four explorers: one lays every card and discards on Sunday; one stops at 4,000 points; one keeps its hand from
+Monday to Thursday (Thursday's draw loses cards) and stops at 6,000; one discards a card and stops. On the next Monday the
+tiers are claimed, one claim first refused at level 2. In week 2, two explorers play again (its bag drawn ends week 1), and
+one tier is claimed the Monday after. There are thirteen refusals: a move with no board, an open of another week, a second
+open of a day, a card not held, a cell off the map, a cell off the trail, a move before the day's draw, and five claims
+(before the week's end, without a tier, at level 2, twice, without a board), plus an open of a week over. A claim's block
+is replaced and the claim sent again. Then a second indexer keeping one block of history rebuilds both weeks: week 1 is
+compacted to each board's last move, and week 2 is kept whole. On 2026-12-08 the 36 answers were equal, and the rebuild
+answered the same in 2.8 s (112 draws and moves of week 1 compacted away).
 
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
