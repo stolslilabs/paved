@@ -44,6 +44,17 @@ function world(start = T0, now?: () => number) {
   const clock = { now: start };
   const ledger = new MockLedger({ store: () => store, seller: "0x3", latencyMs: 0, now: now ?? (() => clock.now) });
   const social = mockSocial(ledger) as Social;
+  // The keyless badge (#1221) is the overview's in every flow of this file: read first, before the overview settles what is due.
+  const chat = social.chat;
+  social.chat = {
+    ...chat,
+    overview: async (player) => {
+      const badge = await chat.badge(player);
+      const overview = await chat.overview(player);
+      expect(badge, "the keyless badge").toBe(overview.badge);
+      return overview;
+    },
+  };
   return { ledger, store, clock, social, chat: social.chat };
 }
 
@@ -168,6 +179,32 @@ describe("the World on the mock (#955)", () => {
     const seen = (await again.chat.conversation(OTHER, WORLD_CONVERSATION))!.messages.find((m) => m.id === sent.id)!;
     expect(seen).toMatchObject({ deleted: true, text: "", mayReport: false });
     await expect(chat.deleteMessage(ME, WORLD_CONVERSATION, sent.id)).rejects.toEqual(refused("deleted"));
+  });
+
+  it("shows above a reply the message it answers, until that one is deleted or its author hidden; one not there is refused", async () => {
+    const { chat, store, clock } = world();
+    levelUp(store, 2, ME, OTHER);
+    const asked = await chat.send(OTHER, WORLD_CONVERSATION, "who is up for a raid?");
+    expect(asked.replyTo).toBeNull();
+    clock.now += CHAT_WORLD_INTERVAL_S;
+    const reply = await chat.send(ME, WORLD_CONVERSATION, "me", asked.id);
+    const seenBy = async (viewer: string) => (await allOf(chat, viewer, WORLD_CONVERSATION)).find((m) => m.id === reply.id)!.replyTo;
+    expect(reply.replyTo).toEqual({ id: asked.id, state: "shown", author: asked.author, text: "who is up for a raid?", mine: false });
+    // Its author reads it as theirs; kept with the ledger.
+    expect(await seenBy(OTHER)).toMatchObject({ state: "shown", mine: true });
+    expect(JSON.parse(store.getItem(MOCK_KEY)!).chat.messages[WORLD_CONVERSATION].map((m: { replyTo?: string }) => m.replyTo)).toEqual([undefined, asked.id]);
+    // To no message of the conversation: refused.
+    clock.now += CHAT_WORLD_INTERVAL_S;
+    await expect(chat.send(ME, WORLD_CONVERSATION, "to none", "m999")).rejects.toEqual(refused("not-found"));
+    // A player who mutes the answered message's author reads the reply, not what it answers; nor may they answer it.
+    await chat.mute(THIRD, OTHER);
+    expect(await seenBy(THIRD)).toEqual({ id: asked.id, state: "unavailable", author: null, text: "", mine: false });
+    levelUp(store, 2, ME, OTHER, THIRD);
+    await expect(chat.send(THIRD, WORLD_CONVERSATION, "to a muted one", asked.id)).rejects.toEqual(refused("not-found"));
+    // Deleted since: the reply stays and says so; a new reply to it is refused.
+    await chat.deleteMessage(OTHER, WORLD_CONVERSATION, asked.id);
+    expect(await seenBy(ME)).toEqual({ id: asked.id, state: "deleted", author: null, text: "", mine: false });
+    await expect(chat.send(ME, WORLD_CONVERSATION, "too late", asked.id)).rejects.toEqual(refused("deleted"));
   });
 
   it("records a report once, for a listed reason, never of one's own message", async () => {
@@ -517,6 +554,22 @@ describe("the mock's subscriptions (#955)", () => {
     expect(all.some((e) => e.type === "message" && e.message.conversation === id && !e.message.mine)).toBe(true);
     stop();
     stopAll();
+  });
+});
+
+describe("the cached pages (#955)", () => {
+  it("show a deletion on the replies to the deleted message too", async () => {
+    const { chat, store, clock } = world();
+    levelUp(store, 2, ME, OTHER);
+    const asked = await chat.send(OTHER, WORLD_CONVERSATION, "anyone?");
+    clock.now += CHAT_WORLD_INTERVAL_S;
+    const reply = await chat.send(ME, WORLD_CONVERSATION, "here", asked.id);
+    const first = (await chat.conversation(ME, WORLD_CONVERSATION))!;
+    const { messages: _, before: __, ...head } = first;
+    const cached = applyChatEvent({ pages: [first], pageParams: [null] }, { type: "deleted", conversation: WORLD_CONVERSATION, id: asked.id, head })!;
+    const shown = cached.pages[0]!.messages;
+    expect(shown.find((m) => m.id === asked.id)).toMatchObject({ deleted: true, text: "" });
+    expect(shown.find((m) => m.id === reply.id)!.replyTo).toEqual({ id: asked.id, state: "deleted", author: null, text: "", mine: false });
   });
 });
 

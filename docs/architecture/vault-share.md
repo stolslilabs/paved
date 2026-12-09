@@ -1,5 +1,7 @@
 # P-55: the Vault's share token with votes
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 ## Addendum 2: USDC rewards, as Nums' Vault (owner, 2026-11-07, D-31)
 
 The owner asked, on 2026-11-07, that vPAVED holders earn USDC they can claim from the Vault whenever they like, and that

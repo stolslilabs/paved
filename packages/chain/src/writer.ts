@@ -12,6 +12,7 @@ import { buyParcelCall, foundVillageCall, type VillageCell, type VillageViews } 
 import { claimRewardCall, openRewardCalls, type RewardClaim } from "./rewards";
 import { nextCalls, searchCalls, type PvpViews } from "./matchmaker";
 import { playCall, playCalls, startAttackCalls, surrenderCall, type AttackPlay } from "./arena";
+import { submitRunCall, type StoryRunRequest } from "./story";
 
 export interface Call {
   contractAddress: string;
@@ -194,7 +195,7 @@ function faucetRevert(error: unknown): unknown {
   return error;
 }
 
-/** Why `Setup` refused a Cobbles claim, by its revert (`setup.cairo`, `errors`). */
+/** Why `Missions` refused a Cobbles claim, by its revert (`purse/errors.cairo`; the messages kept the `Setup:` prefix). */
 export type ClaimRefusal = "no-cobbles" | "not-live" | "not-completed" | "claimed" | "no-live-quest" | "credit-claimed";
 
 /** Each refusal's revert reason; `credit claimed` first, so it is never read as `claimed`. */
@@ -218,7 +219,7 @@ export const CLAIM_REFUSAL_TEXT: Record<ClaimRefusal, string> = {
 };
 
 /**
- * `Setup` refused a claim (`claim_quest`, `claim_achievement`, `claim_daily_credit`, `claim_weekly_credit`): nothing was
+ * `Missions` refused a claim (`claim_quest`, `claim_achievement`, `claim_daily_credit`, `claim_weekly_credit`): nothing was
  * credited. In a multicall (`PavedWriter.claim`) one refusal reverts every claim of the transaction. `claimed` and
  * `credit-claimed` mean an earlier claim landed: the page reads the ledger again.
  */
@@ -238,8 +239,8 @@ function claimRevert(error: unknown): never {
   throw error;
 }
 
-/** Why `Setup` refused a skin's purchase or a `set_skins` batch, by its revert (`setup.cairo`, `errors`). */
-export type SkinRefusal = "owned" | "not-for-sale" | "not-enough-cobbles" | "not-owned" | "invalid-skin" | "tier-too-low";
+/** Why `Avatar` refused a skin's purchase or a `set_skins` batch, by its revert (`purse/errors.cairo`; the `Setup:` prefix kept). */
+export type SkinRefusal = "owned" | "not-for-sale" | "not-enough-cobbles" | "not-owned" | "invalid-skin";
 
 /** Each refusal's revert reason; `skin not owned` before `skin owned`, so the one is never read as the other. */
 const SKIN_REVERTS: Array<[string, SkinRefusal]> = [
@@ -248,7 +249,6 @@ const SKIN_REVERTS: Array<[string, SkinRefusal]> = [
   ["Setup: skin not for sale", "not-for-sale"],
   ["Setup: not enough cobbles", "not-enough-cobbles"],
   ["Setup: invalid skin", "invalid-skin"],
-  ["Setup: tier too low", "tier-too-low"],
 ];
 
 /** What the player reads for each refusal. */
@@ -258,11 +258,10 @@ export const SKIN_REFUSAL_TEXT: Record<SkinRefusal, string> = {
   "not-enough-cobbles": "Not enough Cobbles for this skin: earn them from quests and achievements, or buy a pack.",
   "not-owned": "A skin in this change is not yours: buy it before switching it on. Nothing was saved.",
   "invalid-skin": "This tile has no skin.",
-  "tier-too-low": "This skin is reserved to a higher tier of its tile: take more copies of it from village rewards.",
 };
 
 /**
- * `Setup` refused `buy_skin` or `set_skins`: no Cobbles were spent and nothing changed (`set_skins` reverts the whole
+ * `Avatar` refused `buy_skin` or `set_skins`: no Cobbles were spent and nothing changed (`set_skins` reverts the whole
  * batch). `owned` means an earlier purchase landed: the page reads the skins again.
  */
 export class SkinRefusedError extends WriteError {
@@ -297,7 +296,7 @@ function skinRevert(error: unknown): never {
   throw error;
 }
 
-/** Why `Avatar` refused an item's purchase or a `set_avatar`, by its revert (`avatar.cairo`, `errors`; `setup.cairo` for the Cobbles). */
+/** Why `Avatar` refused an item's purchase or a `set_avatar`, by its revert (`avatar.cairo`, `errors`; `purse/errors.cairo` for the Cobbles). */
 export type AvatarRefusal = "owned" | "not-for-sale" | "sold-out" | "sale-ended" | "price-changed" | "not-enough-cobbles" | "not-owned" | "invalid-look";
 
 /** Each refusal's revert reason; `item not owned` before `item owned`, so the one is never read as the other. */
@@ -349,7 +348,7 @@ function avatarRevert(error: unknown): never {
   throw error;
 }
 
-/** Why a rename was refused (PLAYER-RENAME), by `Avatar`'s revert (`avatar.cairo`, `errors`; `setup.cairo` for the Cobbles) or before sending. */
+/** Why a rename was refused (PLAYER-RENAME), by `Avatar`'s revert (`avatar.cairo`, `errors`; `purse/errors.cairo` for the Cobbles) or before sending. */
 export type RenameRefusal = "invalid-name" | "same-name" | "taken" | "not-priced" | "price-changed" | "not-enough-cobbles";
 
 /** Each refusal's revert reason. */
@@ -402,7 +401,7 @@ export interface BuyAvatarItemRequest {
   confirmedPrice: number;
 }
 
-/** Why `Village` or `Rewards` refused a village write, by its revert (`village.cairo`, `rewards.cairo`, `errors`; `setup.cairo` for the Cobbles). */
+/** Why `Village` or `Rewards` refused a village write, by its revert (`village.cairo`, `rewards.cairo`, `errors`; `purse/errors.cairo` for the Cobbles). */
 export type VillageRefusal =
   | "founded"
   | "no-village"
@@ -477,7 +476,7 @@ function villageRevert(error: unknown): never {
   throw error;
 }
 
-/** Why `Matchmaker` or `Arena` refused a PvP write, by its revert (`matchmaker.cairo`, `arena.cairo`, `errors`; `setup.cairo` for the Cobbles). */
+/** Why `Matchmaker` or `Arena` refused a PvP write, by its revert (`matchmaker.cairo`, `arena.cairo`, `errors`; `purse/errors.cairo` for the Cobbles). */
 export type PvpRefusal =
   | "not-joined"
   | "no-opponent"
@@ -555,8 +554,8 @@ export interface BuyParcelRequest {
 }
 
 /**
- * A pack's purchase as `Setup.buy_pack` takes it (cobbles v1, part 2, CORE #453). `price` is not an argument of the entry
- * point: it is what the approve allows `Setup` to take, exactly the pack's price.
+ * A pack's purchase as `Account.buy_pack` takes it (cobbles v1, part 2, CORE #453). `price` is not an argument of the entry
+ * point: it is what the approve allows `Account` to take, exactly the pack's price.
  */
 export interface BuyPackRequest {
   packId: number;
@@ -569,12 +568,12 @@ export interface BuyPackRequest {
 }
 
 /**
- * `Setup.buy_pack`'s arguments, in ABI order: the one place they are listed (main's ABI, db6c6bc4: `pack_id`, `referrer`,
+ * `Account.buy_pack`'s arguments, in ABI order: the one place they are listed (main's ABI, db6c6bc4: `pack_id`, `referrer`,
  * `min_out`). A new argument of the entry point (a `max_price`) is one line here and one field of `BuyPackRequest`.
  */
 export const buyPackArgs = (request: BuyPackRequest): Encodable[] => [request.packId, request.referrer, request.minOut];
 
-/** Why a pack's purchase was refused, by its revert (`setup.cairo`'s and `economy.cairo`'s `errors`, OpenZeppelin's ERC20). */
+/** Why a pack's purchase was refused, by its revert (`purse/errors.cairo`'s and `economy.cairo`'s `errors`, OpenZeppelin's ERC20). */
 export type PackRefusal = "not-on-sale" | "no-economy" | "payment-failed" | "price-moved" | "no-allowance" | "no-balance";
 
 /** Each refusal's revert reason. */
@@ -597,7 +596,7 @@ export const PACK_REFUSAL_TEXT: Record<PackRefusal, string> = {
   "no-balance": "Not enough USDC for this pack. Your USDC was not spent.",
 };
 
-/** `Setup` refused a pack's purchase (`buy_pack`): nothing moved. */
+/** `Account` refused a pack's purchase (`buy_pack`): nothing moved. */
 export class PackRefusedError extends WriteError {
   constructor(readonly reason: PackRefusal, transactionHash?: string) {
     super(PACK_REFUSAL_TEXT[reason], transactionHash, transactionHash !== undefined);
@@ -616,7 +615,7 @@ export class PackOutcomeUnknownError extends WriteError {
   }
 }
 
-/** `Setup`'s `PackBought`: the pack, its price, the referrer that counted ("0x0" for none) and the player's Cobbles after it. */
+/** `Account`'s `PackBought`: the pack, its price, the referrer that counted ("0x0" for none) and the player's Cobbles after it. */
 export interface PackBought {
   playerId: string;
   packId: number;
@@ -726,76 +725,94 @@ export class PavedWriter {
   }
 
   /**
-   * The tutorial claim (D-21, P-49): one call to `Setup.claim_tutorial()`, which credits First Stone (task 10) to the
+   * The tutorial claim (D-21, P-49): one call to `Missions.claim_tutorial()`, which credits First Stone (task 10) to the
    * caller. It is idempotent and unchecked on chain: a second call has no effect, no revert and no event, so the receipt
-   * cannot tell "claimed" from "already claimed". Without a Setup address (a deployment from before step D) nothing is sent.
+   * cannot tell "claimed" from "already claimed". Without a Missions address nothing is sent.
    */
   claimTutorial(): Promise<WriteResult> {
-    if (!this.options.deployment.addresses.Setup) {
-      return Promise.reject(new WriteError("No Setup contract in this deployment: the tutorial cannot be claimed"));
+    if (!this.options.deployment.addresses.Missions) {
+      return Promise.reject(new WriteError("No Missions contract in this deployment: the tutorial cannot be claimed"));
     }
-    return this.send("Setup", [this.call("Setup", "claim_tutorial", [])]);
+    return this.send("Missions", [this.call("Missions", "claim_tutorial", [])]);
   }
 
-  /** `Setup.claim_quest(quest_id, period)`: a quest's Cobbles for its day (daily) or week (weekly) number. */
+  /**
+   * A finished Story run (#1192): `Story.submit_run(campaign_id, level_index, moves)`, which replays it, keeps the best stars and
+   * grants the stars gained their XP and the level's chest on its first 3 stars (`storyRunOf` reads its `RunSubmitted`). An
+   * illegal move or a locked level reverts. Without a Story address nothing is sent.
+   */
+  submitStoryRun(run: StoryRunRequest): Promise<WriteResult> {
+    if (!this.options.deployment.addresses.Story) {
+      return Promise.reject(new WriteError("No Story contract in this deployment: the run stays on this device"));
+    }
+    let call: Call;
+    try {
+      call = submitRunCall(this.options.deployment.addresses.Story, run);
+    } catch (error) {
+      return Promise.reject(new WriteError(error instanceof Error ? error.message : String(error)));
+    }
+    return this.send("Story", [call]);
+  }
+
+  /** `Missions.claim_quest(quest_id, period)`: a quest's Cobbles for its day (daily) or week (weekly) number. */
   claimQuest(questId: number, period: number): Promise<WriteResult> {
     return this.claim([{ kind: "quest", questId, period }]);
   }
 
-  /** `Setup.claim_achievement(achievement_id)`. */
+  /** `Missions.claim_achievement(achievement_id)`. */
   claimAchievement(achievementId: number): Promise<WriteResult> {
     return this.claim([{ kind: "achievement", achievementId }]);
   }
 
-  /** `Setup.claim_daily_credit(day)`: the day's free game, once every daily with Cobbles live that day is done. */
+  /** `Missions.claim_daily_credit(day)`: the day's free game, once every daily with Cobbles live that day is done. */
   claimDailyCredit(day: number): Promise<WriteResult> {
     return this.claim([{ kind: "credit", credit: "daily", period: day }]);
   }
 
-  /** `Setup.claim_weekly_credit(week)`: the same for the weeklies and a week number (`weekOfDay`). */
+  /** `Missions.claim_weekly_credit(week)`: the same for the weeklies and a week number (`weekOfDay`). */
   claimWeeklyCredit(week: number): Promise<WriteResult> {
     return this.claim([{ kind: "credit", credit: "weekly", period: week }]);
   }
 
   /**
-   * Several claims in one transaction (Claim all): one call each to `Setup`, in the order given, so one signature and one
+   * Several claims in one transaction (Claim all): one call each to `Missions`, in the order given, so one signature and one
    * receipt. The multicall is atomic: one refusal (`ClaimRefusedError`) reverts all of them. Its receipt holds one
-   * `CobblesClaimed` or `CreditClaimed` per claim. Without a Setup address, or with no claim, nothing is sent.
+   * `CobblesClaimed` or `CreditClaimed` per claim. Without a Missions address, or with no claim, nothing is sent.
    */
   claim(claims: readonly CobbleClaim[]): Promise<WriteResult> {
-    if (!this.options.deployment.addresses.Setup) {
-      return Promise.reject(new WriteError("No Setup contract in this deployment: nothing can be claimed"));
+    if (!this.options.deployment.addresses.Missions) {
+      return Promise.reject(new WriteError("No Missions contract in this deployment: nothing can be claimed"));
     }
     if (claims.length === 0) return Promise.reject(new WriteError("Nothing to claim"));
     const calls = claims.map((c) =>
       c.kind === "quest"
-        ? this.call("Setup", "claim_quest", [c.questId, c.period])
+        ? this.call("Missions", "claim_quest", [c.questId, c.period])
         : c.kind === "achievement"
-          ? this.call("Setup", "claim_achievement", [c.achievementId])
-          : this.call("Setup", c.credit === "daily" ? "claim_daily_credit" : "claim_weekly_credit", [c.period]),
+          ? this.call("Missions", "claim_achievement", [c.achievementId])
+          : this.call("Missions", c.credit === "daily" ? "claim_daily_credit" : "claim_weekly_credit", [c.period]),
     );
-    return this.send("Setup", calls).catch(claimRevert);
+    return this.send("Missions", calls).catch(claimRevert);
   }
 
   /**
-   * Buys a pack of Cobbles for the account (cobbles v1, part 2): approves `Setup` on `usdc` for exactly `price`, then
-   * `Setup.buy_pack(pack_id, referrer, min_out)` (`buyPackArgs`), in one multicall. `Setup` moves the price to `Economy`,
+   * Buys a pack of Cobbles for the account (cobbles v1, part 2): approves `Account` on `usdc` for exactly `price`, then
+   * `Account.buy_pack(pack_id, referrer, min_out)` (`buyPackArgs`), in one multicall. `Account` moves the price to `Economy`,
    * which runs the game's split (`Economy.sell`) with the referrer and `min_out`. `usdc` is the economy's USDC
-   * (`EconomyDeployment.addresses.USDC`), the token `Setup` pulls. Sends what it is given: `PackBuyer` (`packs.ts`) reads
+   * (`EconomyDeployment.addresses.USDC`), the token `Account` pulls. Sends what it is given: `PackBuyer` (`packs.ts`) reads
    * the pack, the router and the pool again first and refuses an amount the player did not confirm. Its receipt holds the
-   * `PackBought` (`bought`). Without a Setup address nothing is sent.
+   * `PackBought` (`bought`). Without an Account address nothing is sent.
    */
   async buyPack(request: BuyPackRequest, usdc: string): Promise<WriteResult & { bought: PackBought }> {
-    const setup = this.options.deployment.addresses.Setup;
-    if (!setup) throw new WriteError("No Setup contract in this deployment: no pack can be bought");
+    const account = this.options.deployment.addresses.Account;
+    if (!account) throw new WriteError("No Account contract in this deployment: no pack can be bought");
     if (!Number.isInteger(request.packId) || request.packId < 1 || request.packId > 255) throw new WriteError(`Not a pack id: ${String(request.packId)}`);
     if (request.price <= 0n) throw new WriteError("A pack's price must be above 0");
     if (request.minOut <= 0n) throw new WriteError("No minimum PAVED: confirm again");
     if (!usdc) throw new WriteError("No USDC in this deployment: no pack can be bought");
-    const approve: Call = { contractAddress: usdc, entrypoint: "approve", calldata: new Codec(FAUCET_ABI).encodeCall("approve", [setup, request.price]) };
+    const approve: Call = { contractAddress: usdc, entrypoint: "approve", calldata: new Codec(FAUCET_ABI).encodeCall("approve", [account, request.price]) };
     let result: WriteResult;
     try {
-      result = await this.send("Setup", [approve, this.call("Setup", "buy_pack", buyPackArgs(request))]);
+      result = await this.send("Account", [approve, this.call("Account", "buy_pack", buyPackArgs(request))]);
     } catch (error) {
       packRevert(error);
     }
@@ -820,16 +837,16 @@ export class PavedWriter {
   }
 
   /**
-   * `Setup.buy_skin(theme, plan)`: the caller buys the skin of `plan` (1 to 19) in `theme` (1 to 255) for its price in
+   * `Avatar.buy_skin(theme, plan)`: the caller buys the skin of `plan` (1 to 19) in `theme` (1 to 255) for its price in
    * Cobbles, once; buying does not activate it. The receipt's `SkinBought` carries the price and the balance after. A
    * refusal is a `SkinRefusedError` (owned, not for sale, not enough Cobbles): nothing moved. Theme 0 (the default, free)
-   * and a plan outside 1 to 19 are refused before anything is sent, as is a deployment without Setup. `skin_price` is read
+   * and a plan outside 1 to 19 are refused before anything is sent, as is a deployment without Avatar. `skin_price` is read
    * again inside the serialised send (`views.skinPrice`): a price other than `confirmedPrice`, the one the card showed, is a
    * `SkinPriceChangedError` and nothing is sent, as for a pack (`PackPriceChangedError`); a failed read sends nothing.
    */
   buySkin(request: BuySkinRequest, views: Pick<SkinViews, "skinPrice">): Promise<WriteResult> {
     const { theme, plan, confirmedPrice } = request;
-    if (!this.options.deployment.addresses.Setup) return Promise.reject(new WriteError("No Setup contract in this deployment: no skin is for sale"));
+    if (!this.options.deployment.addresses.Avatar) return Promise.reject(new WriteError("No Avatar contract in this deployment: no skin is for sale"));
     if (!Number.isInteger(theme) || theme < 1 || theme > 255 || !isSkinPlan(plan)) return Promise.reject(new SkinRefusedError("invalid-skin"));
     if (!Number.isInteger(confirmedPrice) || confirmedPrice <= 0) return Promise.reject(new WriteError("No confirmed price for this skin: nothing was sent"));
     return this.serialised(async () => {
@@ -840,33 +857,33 @@ export class PavedWriter {
         throw new WriteError(`Cannot read the skin's price: ${error instanceof Error ? error.message : String(error)}. Nothing was sent.`);
       }
       if (current !== confirmedPrice) throw new SkinPriceChangedError(confirmedPrice, current);
-      return this.sendNow("Setup", [this.call("Setup", "buy_skin", [theme, plan])]);
+      return this.sendNow("Avatar", [this.call("Avatar", "buy_skin", [theme, plan])]);
     }).catch(skinRevert);
   }
 
   /**
-   * `Setup.set_skins(changes)`: the active theme of each plan named, one write for the batch (about 0.12M gas per changed
+   * `Avatar.set_skins(changes)`: the active theme of each plan named, one write for the batch (about 0.12M gas per changed
    * plan, so the page sends only the plans that changed). Theme 0 always passes; any other only if the caller owns that
    * skin, else the whole batch reverts (`SkinRefusedError`, `not-owned`). The receipt's `SkinsActivated` carries the whole
    * active set (`activeThemes`). An empty batch, a plan outside 1 to 19, a theme outside 0 to 255 or a plan named twice is
    * refused before anything is sent.
    */
   setSkins(changes: readonly SkinChange[]): Promise<WriteResult> {
-    if (!this.options.deployment.addresses.Setup) return Promise.reject(new WriteError("No Setup contract in this deployment: no skin can be set"));
+    if (!this.options.deployment.addresses.Avatar) return Promise.reject(new WriteError("No Avatar contract in this deployment: no skin can be set"));
     if (changes.length === 0) return Promise.reject(new WriteError("No skin changed"));
     const plans = new Set(changes.map((c) => c.plan));
     if (plans.size !== changes.length || changes.length > SKIN_PLANS) return Promise.reject(new WriteError("A plan is named twice"));
     if (changes.some((c) => !isSkinPlan(c.plan) || !Number.isInteger(c.theme) || c.theme < 0 || c.theme > 255)) return Promise.reject(new SkinRefusedError("invalid-skin"));
     // `Span<(u8, u8)>` by hand: its length, then each tuple's members in order. The codec encodes neither arrays nor
-    // tuples; a test checks the input's type against `contracts/abis/Setup.json`.
+    // tuples; a test checks the input's type against `contracts/abis/Avatar.json`.
     const calldata = [changes.length, ...changes.flatMap((c) => [c.plan, c.theme])].map((n) => `0x${n.toString(16)}`);
-    const call: Call = { contractAddress: this.options.deployment.addresses.Setup, entrypoint: "set_skins", calldata };
-    return this.send("Setup", [call]).catch(skinRevert);
+    const call: Call = { contractAddress: this.options.deployment.addresses.Avatar, entrypoint: "set_skins", calldata };
+    return this.send("Avatar", [call]).catch(skinRevert);
   }
 
   /**
    * `Avatar.buy_avatar_item(part, id, confirmedPrice)`: the caller buys a paid avatar item for itself, once, for its price
-   * in Cobbles (debited on `Setup`'s ledger), never above `confirmedPrice`: the contract refuses a higher price, so an owner's
+   * in Cobbles (debited on `Account`'s ledger), never above `confirmedPrice`: the contract refuses a higher price, so an owner's
    * change after the read below never charges more (`AvatarRefusedError` `price-changed`). Buying does not set the avatar.
    * The receipt's `AvatarItemBought` carries the price and the balance after. A refusal is an `AvatarRefusedError` (owned,
    * not for sale, sold out, sale ended, price changed, not enough Cobbles): nothing moved. The item is read again inside the
@@ -906,7 +923,7 @@ export class PavedWriter {
 
   /**
    * `Avatar.rename(name, confirmedPrice)` (PLAYER-RENAME): the caller renames itself, its first change free, a later one at the
-   * owner's rename price in Cobbles (debited on `Setup`'s ledger), never above `confirmedPrice`: the contract refuses a higher
+   * owner's rename price in Cobbles (debited on `Account`'s ledger), never above `confirmedPrice`: the contract refuses a higher
    * price. Inside the serialised send the count, the price, the name's holder and the current name are read again (`views`):
    * another price than `confirmedPrice` (`price-changed`), no price set for a paid change (`not-priced`), a name another player
    * holds in any case (`taken`) or the current name (`same-name`) is a `RenameRefusedError` and nothing is sent; a failed read
@@ -944,7 +961,7 @@ export class PavedWriter {
   }
 
   /**
-   * `Village.buy_parcel(x, y)`: the parcel at `cell`, paid in Cobbles on `Setup`'s ledger, gated by the caller's level. The
+   * `Village.buy_parcel(x, y)`: the parcel at `cell`, paid in Cobbles on `Account`'s ledger, gated by the caller's level. The
    * village's next price is read again inside the serialised send (`views.village`): another price than `confirmedPrice`, the
    * one the sheet showed, is a `VillageRefusedError` (`price-changed`) and nothing is sent; a failed read sends nothing. A
    * refusal on chain (level, Cobbles, a cell not next to the village) is a `VillageRefusedError`: nothing moved.

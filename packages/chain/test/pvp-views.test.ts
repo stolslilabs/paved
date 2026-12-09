@@ -1,7 +1,7 @@
 /** The PvP flow's reads and writes (#647 PR 2): `Matchmaker`'s and `Arena`'s views through the codec, the fakes, the writes and their typed refusals, the crowns and the leagues. */
 import { describe, expect, test, vi } from "vitest";
 import matchmakerAbi from "../../../contracts/abis/Matchmaker.json";
-import arenaAbi from "../../../contracts/abis/Arena.json";
+import arenaAbi from "../src/legacy/arena-v1.abi.json";
 import { createCodecs } from "../src/abis";
 import { CONTROLLER_ENTRY_POINTS, controllerPolicies } from "../src/auth/controller";
 import { AbiCodec, type Abi } from "../src/codec";
@@ -34,10 +34,10 @@ const ARENA = "0xb";
 const PLAYER = "0x5";
 const CENTER = 0x7fffffff;
 const hex = (n: number | bigint) => `0x${n.toString(16)}`;
-const env = (extra: Record<string, string> = {}) => ({ rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3", Matchmaker: MATCHMAKER, Arena: ARENA, ...extra } });
+const env = (extra: Record<string, string> = {}) => ({ rpcUrl: "http://x", addresses: { Challenge: "0x2", Missions: "0x3", Matchmaker: MATCHMAKER, Arena: ARENA, ...extra } });
 const deployment = resolveDeployment({ network: "devnet", env: env() });
 const withVrf = resolveDeployment({ network: "devnet", env: env(), file: { contracts: { MockVrfProvider: { address: "0x77" } } } });
-const bare = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: "0x3" } } });
+const bare = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Missions: "0x3" } } });
 const codecs = createCodecs();
 
 function views(answer: (entrypoint: string, calldata: string[]) => string[], dep = deployment) {

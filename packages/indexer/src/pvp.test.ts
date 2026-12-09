@@ -70,11 +70,11 @@ describe("the PvP attacks", () => {
   test("the engine's game events of an attack's finish are skipped", async () => {
     const { indexer } = await open((node) => {
       node.mine([ev.attackOpened(A, B, 1)]);
-      node.mine([raw("arena", "GameSpawned", [7, A], [1, 0, 1000, 0]), raw("arena", "AttackPlayed", [A], [1, 0, 3, 0, 1, 0, 0]), ev.attackFinished(A, B, 1, { score: 900, stars: 1, gained: 10 })]);
+      node.mine([raw("arena", "GameSpawned", [7, A], [1, 0, 1000, 0]), raw("arena", "TileDrawn", [A], [1, 3, 5]), ev.attackFinished(A, B, 1, { score: 900, stars: 1, gained: 10 })]);
     });
     expect(indexer.status).not.toBe("halted");
     expect(indexer.store.dump().games).toEqual([]);
-    expect(SELECTORS.AttackPlayed).toBeTruthy();
+    expect(SELECTORS.TileDrawn).toBeTruthy();
   });
 
   test("an end without its opening halts", async () => {

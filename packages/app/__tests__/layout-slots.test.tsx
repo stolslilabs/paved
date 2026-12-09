@@ -6,7 +6,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { LazyMotion, domMax } from "motion/react";
 import type { ComponentProps } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { slow } from "../test-slow";
 import { formatInteger, randomLayout } from "@paved/game-core";
 import { layoutScore, stockOf } from "../src/components/containers/layout-rules";
@@ -14,6 +14,10 @@ import type { LayoutSlotsProps } from "../src/components/containers/layout-slots
 import VillageStage from "../src/components/containers/village-stage";
 import { STILL } from "../src/mocks/random-layout";
 import { DRAFT_VALID, INVENTORY, LAYOUT_GROWING, LAYOUT_SLOTS } from "../src/mocks/village-v2";
+import { settleStageChunks } from "./lazy-chunks";
+
+// The scene's lazy chunks loaded before the environment goes (`lazy-chunks.ts`).
+afterAll(settleStageChunks, slow(30_000));
 
 afterEach(cleanup);
 
@@ -113,7 +117,7 @@ describe("the saved layouts' carousel (#804, EDIT-VILLAGE)", () => {
   });
 
   it("saves the die's village into another layout through Save, and then leaving does not ask: it is kept", async () => {
-    const tiles = randomLayout(stockOf(INVENTORY, LAYOUT_GROWING.tiles), 28, 1, STILL).tiles;
+    const tiles = randomLayout(stockOf(INVENTORY, LAYOUT_GROWING.tiles), 27, 1, STILL).tiles;
     const randomizer = { run: async () => ({ tiles }), cancel: () => {}, dispose: () => {} };
     const onSaveTo = vi.fn();
     const onSave = vi.fn();
@@ -130,7 +134,8 @@ describe("the saved layouts' carousel (#804, EDIT-VILLAGE)", () => {
     expect(onSaveTo).toHaveBeenCalledTimes(1);
     expect(onSaveTo.mock.calls[0]![0]).toBe(1);
     const saved = onSaveTo.mock.calls[0]![1];
-    expect(saved).toHaveLength(28);
+    // 27 slots: the Town Hall's four cells and 26 tiles.
+    expect(saved).toHaveLength(30);
     // Kept nowhere yet: Back asks
     fireEvent.click(screen.getByRole("button", { name: "Leave edit mode" }));
     expect(screen.getByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();

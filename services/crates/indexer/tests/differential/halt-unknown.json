@@ -1,0 +1,162 @@
+{
+ "about": "An event of an unknown selector halts the indexer at its block, the blocks before it applied.",
+ "options": {
+  "depth": 1000
+ },
+ "steps": [
+  {
+   "mine": [
+    [
+     []
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x1",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      },
+      {
+       "source": "challenge",
+       "name": "Built",
+       "keys": [
+        "0x1"
+       ],
+       "data": [
+        "0x5",
+        "0x3"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x2",
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x3",
+        "0xa1"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x1",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x32",
+        "0xf4240",
+        "0xf42a4"
+       ]
+      }
+     ],
+     [
+      {
+       "source": "economy",
+       "name": "Upgraded",
+       "keys": [],
+       "data": [
+        "0x123"
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameOver",
+       "keys": [
+        "0x3",
+        "0xa1",
+        "0xc"
+       ],
+       "data": [
+        "0x1",
+        "0x9",
+        "0xf4240",
+        "0xf42a4"
+       ]
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "mine": [
+    [
+     [
+      {
+       "source": "challenge",
+       "name": "GameSpawned",
+       "keys": [
+        "0x7",
+        "0xb2"
+       ],
+       "data": [
+        "0x1",
+        "0xb",
+        "0xf4240",
+        "0x0"
+       ]
+      },
+      {
+       "source": "challenge",
+       "name": "NotAnEvent",
+       "keys": [
+        "0x1"
+       ],
+       "data": []
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "empty": 2
+  },
+  {
+   "settle": true
+  }
+ ]
+}

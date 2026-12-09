@@ -277,7 +277,7 @@ pub mod Collection {
     }
 
     /// The minters were set (`set_minters`, once): the Challenge minter and the Tutorial one (zero
-    /// on a network with no Tutorial). No key, in the style of `Setup`'s `EconomySet`.
+    /// on a network with no Tutorial). No key, in the style of `Challenge`'s `EconomySet`.
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
     pub struct MintersSet {
         pub challenge: ContractAddress,

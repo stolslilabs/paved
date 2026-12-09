@@ -126,7 +126,7 @@ describe("/pvp on the board module", { timeout: slow(30_000) }, () => {
     expect(last().settings?.dayNight).toEqual({ enabled: false, freezeAt: null });
   });
 
-  it("plays the attack as a Training game: the 3D board, the red void, a slot chosen, the bubble's hold, the green flash", async () => {
+  it("plays the attack as a Puzzle game is played: the 3D board, the red void, a slot chosen, the bubble's hold, the green flash", async () => {
     const s = await open("/pvp", async (s, me) => {
       const writes = s.ledger.writesFor(me);
       await writes.foundFreeVillage();
@@ -143,7 +143,7 @@ describe("/pvp on the board module", { timeout: slow(30_000) }, () => {
     // The attack keeps the boards' season (#788): the cycle as the setting runs it.
     expect(last().settings?.dayNight).toEqual({ enabled: true, freezeAt: null });
     expect(last().bubble).toBeNull();
-    // A tap on a lit cell places the tile there: the ghost and the bubble go to the canvas, as on Training's board.
+    // A tap on a lit cell places the tile there: the ghost and the bubble go to the canvas, as on the Puzzle's board.
     const slot = last().slots!.find((c) => c.fits) ?? last().slots![0]!;
     act(() => last().onCellClick?.({ x: slot.x, y: slot.y }));
     await waitFor(() => expect(last().bubble).not.toBeNull(), WAIT);
@@ -153,7 +153,8 @@ describe("/pvp on the board module", { timeout: slow(30_000) }, () => {
     const move = (await s.ledger.attackV2(s.me)).attack!.moves[0]!;
     expect(move).toMatchObject({ discard: false, cell: { x: slot.x - CENTER, y: slot.y - CENTER } });
     // The move lands: the tile on the board, the confirm's green flash, the bubble gone.
-    await waitFor(() => expect(last().tiles).toHaveLength(2), WAIT);
+    // The defender's Town Hall (four cells) and the tile.
+    await waitFor(() => expect(last().tiles).toHaveLength(5), WAIT);
     expect(last().confirmed).toMatchObject({ x: slot.x, y: slot.y });
     expect(last().bubble).toBeNull();
   });
@@ -204,7 +205,7 @@ describe("/village/:player on the board module (open point 5)", { timeout: slow(
     drawn.board.length = 0;
     await open(`/village/${match!.opponent}`);
     expect(await screen.findByText(/Read-only/, {}, WAIT)).toBeInTheDocument();
-    await waitFor(() => expect(last().tiles).toHaveLength(rival.tiles.length + 1), WAIT);
+    await waitFor(() => expect(last().tiles).toHaveLength(rival.tiles.length + 4), WAIT);
     expect(screen.getByTestId("board-3d").closest("[data-visit-board]")).not.toBeNull();
     expect(last().slots).toBeUndefined();
     expect(backdropOf(last())).toMatchObject(RIVAL_BACKDROP);

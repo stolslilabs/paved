@@ -75,7 +75,7 @@ export function isLiveOnDay(schedule: QuestSchedule, day: number): boolean {
 export const WEEK_START_S = 345_600;
 
 /**
- * The week number of a UTC day as `Setup`'s ledger counts it (Monday to Sunday, week 0 from 1970-01-05): a weekly quest's
+ * The week number of a UTC day as `Missions`' ledger counts it (Monday to Sunday, week 0 from 1970-01-05): a weekly quest's
  * claim period and its free game's. Null before week 0. `@paved/chain`'s `weekOfDay`, repeated here so the quests' route
  * brings no starknet.js (a test checks they agree).
  */

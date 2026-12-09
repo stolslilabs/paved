@@ -25,8 +25,8 @@ pub mod PayableComponent {
     // Storage
 
     #[storage]
-    struct Storage {
-        token_address: ContractAddress,
+    pub struct Storage {
+        pub token_address: ContractAddress,
     }
 
     // Events

@@ -23,6 +23,11 @@ export const CHAT_WORLD_PER_MINUTE = 10;
 export const CHAT_INTERVAL_S = 2;
 /** The messages kept (open point 6's default on the mock): the World's last 200, a guild's last 500, every private one. */
 export const CHAT_KEPT = { world: 200, guild: 500, private: Number.POSITIVE_INFINITY } as const;
+/**
+ * How long the service keeps a conversation's messages, in seconds (`social.md` 5.2, open point 6): the World 7 days, a guild 90
+ * days, a private conversation a year. Served in `GET /v1/config` (#1231); the mock keeps `CHAT_KEPT`'s counts.
+ */
+export const CHAT_RETENTION_S = { world: 7 * 86_400, guild: 90 * 86_400, private: 365 * 86_400 } as const;
 /** What the word filter puts in place of a listed word. */
 export const CHAT_FILTER_MASK = "•••";
 /** Why a message is reported. */
@@ -335,6 +340,16 @@ export function reportRefusal(reporter: string, message: ChatMessageRef, reason:
   if (!(CHAT_REPORT_REASONS as readonly string[]).includes(reason)) return "reason";
   if (reportedAlready) return "reported-already";
   return null;
+}
+
+/**
+ * Replying to a message (the reply shows it above its own text): one of the same conversation that the sender sees (`target`;
+ * null: none of that ID there, an event of the guild's log, or one hidden from them), not deleted. A reply stays once its
+ * target is deleted later: it then says so in the place of the target's text.
+ */
+export function replyRefusal(target: ChatMessageRef | null): ChatRefusal | null {
+  if (target === null) return "not-found";
+  return target.deleted ? "deleted" : null;
 }
 
 // --- Mutes and what is shown -----------------------------------------------------------------------------------------

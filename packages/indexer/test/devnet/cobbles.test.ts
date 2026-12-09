@@ -3,8 +3,8 @@
  * gives cobbles to Daily Run (quest 1) and to Settler I (achievement 2), one account plays a paid game, claims the quest, the
  * achievement and the day's credit, then spends the credit on a free game; a second account plays a paid game. The real
  * indexer (`src/main.ts`) follows live. The API must rank both players with the free game marked, and its cobbles, credits and
- * claims must equal the contract's own views (`Setup.account`, `Setup.day_progress`, `Setup.quest_cobbles`,
- * `Setup.achievement_cobbles`).
+ * claims must equal the contracts' own views (`Account.purse`, `Missions.record`, `Missions.day_progress`,
+ * `Missions.quest_cobbles`, `Missions.achievement_cobbles`).
  *
  * Runs only with PAVED_DEVNET=1 (`bun run test:devnet`), as the scenario does; the same prerequisites, and one Cairo build at a
  * time (the deploy builds the contracts through the `scarb` shim).
@@ -37,7 +37,7 @@ describe.skipIf(!enabled)("devnet cobbles and free games", () => {
   let node: Node;
   let work: string;
   let committed: string;
-  let deployment: { contracts: Record<"Challenge" | "Setup" | "Economy" | "Faucet", { address: string }> };
+  let deployment: { contracts: Record<"Challenge" | "Account" | "Missions" | "Economy" | "Faucet", { address: string }> };
   let owner: Player;
   let alice: Player;
   let bo: Player;
@@ -48,7 +48,8 @@ describe.skipIf(!enabled)("devnet cobbles and free games", () => {
     return (await response.json()) as T;
   };
   const challenge = () => deployment.contracts.Challenge.address;
-  const setup = () => deployment.contracts.Setup.address;
+  const account = () => deployment.contracts.Account.address;
+  const missions = () => deployment.contracts.Missions.address;
   const send = (p: Player, address: string, entrypoint: string, calldata: (string | number | bigint)[] = []) =>
     p.send({ contractAddress: address, entrypoint, calldata });
   const u256 = (low: bigint, high: bigint) => low + (high << 128n);
@@ -133,9 +134,9 @@ describe.skipIf(!enabled)("devnet cobbles and free games", () => {
     const boAddress = padded(bo.address);
     // The owner (the deployer) gives cobbles to Daily Run (the only daily with cobbles, so one paid game completes the day) and to Settler I.
     // deploy.sh sets the cobbles of every fresh quest; the rotating dailies (5 to 13) are cleared so the day's credit needs Daily Run alone.
-    for (let id = 5; id <= 13; id++) await send(owner, setup(), "set_quest_cobbles", [id, 0]);
-    await send(owner, setup(), "set_quest_cobbles", [1, 5]);
-    await send(owner, setup(), "set_achievement_cobbles", [2, 10]);
+    for (let id = 5; id <= 13; id++) await send(owner, missions(), "set_quest_cobbles", [id, 0]);
+    await send(owner, missions(), "set_quest_cobbles", [1, 5]);
+    await send(owner, missions(), "set_achievement_cobbles", [2, 10]);
 
     // Alice (not the deployer, whose smoke game would be in her lists): a paid game she gives up, then her claims.
     const paid = await spawnPaid(alice);
@@ -145,9 +146,9 @@ describe.skipIf(!enabled)("devnet cobbles and free games", () => {
     const gameOver = (await alice.call(challenge(), "game", [paid.id]))!;
     const day = Math.floor(Number(gameOver[14]) / DAY);
     expect(paidOver.game.free).toBe(false);
-    await send(alice, setup(), "claim_quest", [1, day]);
-    await send(alice, setup(), "claim_achievement", [2]);
-    await send(alice, setup(), "claim_daily_credit", [day]);
+    await send(alice, missions(), "claim_quest", [1, day]);
+    await send(alice, missions(), "claim_achievement", [2]);
+    await send(alice, missions(), "claim_daily_credit", [day]);
 
     // Alice's free game, with a few moves; Bo's paid game, with more.
     const free = await spawnFree(alice);
@@ -183,20 +184,22 @@ describe.skipIf(!enabled)("devnet cobbles and free games", () => {
     const dayEconomy = await get<{ economy: { games_purchased: number; games_recorded: number } }>(`/v1/tournaments/${day}`);
     expect(dayEconomy.economy).toMatchObject({ games_purchased: 2, games_recorded: 2 });
 
-    // Cobbles, credits and claims against the contract's views. Account: cobbles, credits, games, forests, wonders, big, high, achievements_claimed.
-    const account = await alice.call(setup(), "account", [alice.address]);
+    // Cobbles, credits and claims against the contracts' views. Purse: cobbles, xp. Record: credits, games, forests, wonders,
+    // big, high, achievements_claimed.
+    const purse = await alice.call(account(), "purse", [alice.address]);
+    const record = await alice.call(missions(), "record", [alice.address]);
     const cobbles = await get<PlayerCobblesAnswer>(`/v1/players/${aliceAddress}/cobbles`);
-    expect(cobbles.cobbles).toBe(Number(account[0]));
+    expect(cobbles.cobbles).toBe(Number(purse[0]));
     expect(cobbles.cobbles).toBe(15);
-    expect(cobbles.credits).toBe(Number(account[1]));
+    expect(cobbles.credits).toBe(Number(record[0]));
     expect(cobbles.credits).toBe(0);
     expect(cobbles.credits_claimed).toBe(1);
     expect(cobbles.credits_spent).toBe(1);
-    const claimedBits = account[account.length - 1]!;
+    const claimedBits = record[record.length - 1]!;
     expect(cobbles.achievements_claimed).toEqual([2].filter((id) => ((claimedBits >> BigInt(id)) & 1n) === 1n));
     expect(cobbles.achievements_claimed).toEqual([2]);
     // Progress: games, structures, forests, points, claimed, credit. Quest 1 is bit 1; the credit bit is set.
-    const progress = await alice.call(setup(), "day_progress", [alice.address, day]);
+    const progress = await alice.call(missions(), "day_progress", [alice.address, day]);
     const claims = await get<PlayerClaimsAnswer>(`/v1/players/${aliceAddress}/claims?day=${day}`);
     const questClaimed = ((progress[4]! >> 1n) & 1n) === 1n;
     expect(questClaimed).toBe(true);
@@ -204,15 +207,16 @@ describe.skipIf(!enabled)("devnet cobbles and free games", () => {
     expect(progress[5]).toBe(1n);
     expect(claims.credits.some((c) => c.kind === "daily" && c.period === day)).toBe(true);
     // Bo claimed nothing.
-    const boAccount = await bo.call(setup(), "account", [bo.address]);
+    const boPurse = await bo.call(account(), "purse", [bo.address]);
+    const boRecord = await bo.call(missions(), "record", [bo.address]);
     expect(await get<PlayerCobblesAnswer>(`/v1/players/${boAddress}/cobbles`)).toMatchObject({
-      cobbles: Number(boAccount[0]),
-      credits: Number(boAccount[1]),
+      cobbles: Number(boPurse[0]),
+      credits: Number(boRecord[0]),
     });
     // The amounts per quest and per achievement against `quest_cobbles` and `achievement_cobbles`.
     const definitions = await get<DefinitionsAnswer>("/v1/definitions");
-    const questCobbles = await owner.call(setup(), "quest_cobbles", [1]);
-    const achievementCobbles = await owner.call(setup(), "achievement_cobbles", [2]);
+    const questCobbles = await owner.call(missions(), "quest_cobbles", [1]);
+    const achievementCobbles = await owner.call(missions(), "achievement_cobbles", [2]);
     expect(definitions.quests.find((q) => q.quest_id === 1)).toMatchObject({ cobbles: Number(questCobbles[0]), cobbles_kind: "daily" });
     expect(definitions.achievements.find((a) => a.achievement_id === 2)!.cobbles).toBe(Number(achievementCobbles[0]));
   });

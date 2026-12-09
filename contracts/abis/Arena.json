@@ -20,7 +20,7 @@
   },
   {
     "type": "struct",
-    "name": "paved::systems::arena::Attack",
+    "name": "paved::attack::packing::Attack",
     "members": [
       {
         "name": "id",
@@ -39,19 +39,19 @@
         "type": "core::bool"
       },
       {
-        "name": "parcels",
-        "type": "core::integer::u8"
-      },
-      {
         "name": "target",
         "type": "core::integer::u32"
       },
       {
-        "name": "board",
+        "name": "game",
         "type": "core::integer::u32"
       },
       {
-        "name": "placed",
+        "name": "size",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "played",
         "type": "core::integer::u8"
       },
       {
@@ -70,7 +70,7 @@
   },
   {
     "type": "struct",
-    "name": "paved::systems::arena::NpcLevel",
+    "name": "paved::components::attacks::AttacksComponent::NpcLevel",
     "members": [
       {
         "name": "campaign",
@@ -89,7 +89,12 @@
       {
         "type": "function",
         "name": "start",
-        "inputs": [],
+        "inputs": [
+          {
+            "name": "defender",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
         "outputs": [
           {
             "type": "core::integer::u32"
@@ -134,18 +139,6 @@
       },
       {
         "type": "function",
-        "name": "expire",
-        "inputs": [
-          {
-            "name": "attacker",
-            "type": "core::starknet::contract_address::ContractAddress"
-          }
-        ],
-        "outputs": [],
-        "state_mutability": "external"
-      },
-      {
-        "type": "function",
         "name": "attack",
         "inputs": [
           {
@@ -155,7 +148,23 @@
         ],
         "outputs": [
           {
-            "type": "paved::systems::arena::Attack"
+            "type": "paved::attack::packing::Attack"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "queue",
+        "inputs": [
+          {
+            "name": "attacker",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::array::Array::<core::integer::u8>"
           }
         ],
         "state_mutability": "view"
@@ -171,7 +180,7 @@
         ],
         "outputs": [
           {
-            "type": "paved::systems::arena::NpcLevel"
+            "type": "paved::components::attacks::AttacksComponent::NpcLevel"
           }
         ],
         "state_mutability": "view"
@@ -277,6 +286,40 @@
   },
   {
     "type": "impl",
+    "name": "EngineHostImpl",
+    "interface_name": "paved::engine::IEngineHost"
+  },
+  {
+    "type": "interface",
+    "name": "paved::engine::IEngineHost",
+    "items": [
+      {
+        "type": "function",
+        "name": "set_engine_class",
+        "inputs": [
+          {
+            "name": "class_hash",
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "engine_class",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
     "name": "OwnableImpl",
     "interface_name": "paved::components::ownable::IOwnable"
   },
@@ -350,116 +393,6 @@
     ]
   },
   {
-    "type": "impl",
-    "name": "DeckableImpl",
-    "interface_name": "paved::components::deckable::IDeckable"
-  },
-  {
-    "type": "struct",
-    "name": "paved::components::deckable::Deck",
-    "members": [
-      {
-        "name": "size",
-        "type": "core::integer::u8"
-      },
-      {
-        "name": "drawn",
-        "type": "core::integer::u8"
-      },
-      {
-        "name": "hand",
-        "type": "core::integer::u8"
-      },
-      {
-        "name": "bitmap",
-        "type": "core::integer::u128"
-      }
-    ]
-  },
-  {
-    "type": "interface",
-    "name": "paved::components::deckable::IDeckable",
-    "items": [
-      {
-        "type": "function",
-        "name": "deck",
-        "inputs": [
-          {
-            "name": "attacker",
-            "type": "core::starknet::contract_address::ContractAddress"
-          },
-          {
-            "name": "id",
-            "type": "core::integer::u32"
-          }
-        ],
-        "outputs": [
-          {
-            "type": "paved::components::deckable::Deck"
-          }
-        ],
-        "state_mutability": "view"
-      }
-    ]
-  },
-  {
-    "type": "impl",
-    "name": "RecordableImpl",
-    "interface_name": "paved::components::recordable::IRecordable"
-  },
-  {
-    "type": "struct",
-    "name": "paved::components::recordable::AttackMove",
-    "members": [
-      {
-        "name": "plan",
-        "type": "core::integer::u8"
-      },
-      {
-        "name": "discard",
-        "type": "core::bool"
-      },
-      {
-        "name": "orientation",
-        "type": "core::integer::u8"
-      },
-      {
-        "name": "x",
-        "type": "core::integer::u32"
-      },
-      {
-        "name": "y",
-        "type": "core::integer::u32"
-      }
-    ]
-  },
-  {
-    "type": "interface",
-    "name": "paved::components::recordable::IRecordable",
-    "items": [
-      {
-        "type": "function",
-        "name": "moves",
-        "inputs": [
-          {
-            "name": "attacker",
-            "type": "core::starknet::contract_address::ContractAddress"
-          },
-          {
-            "name": "id",
-            "type": "core::integer::u32"
-          }
-        ],
-        "outputs": [
-          {
-            "type": "core::array::Array::<paved::components::recordable::AttackMove>"
-          }
-        ],
-        "state_mutability": "view"
-      }
-    ]
-  },
-  {
     "type": "constructor",
     "name": "constructor",
     "inputs": [
@@ -482,6 +415,10 @@
       {
         "name": "provider",
         "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "engine_class",
+        "type": "core::starknet::class_hash::ClassHash"
       }
     ]
   },
@@ -869,66 +806,7 @@
   },
   {
     "type": "event",
-    "name": "paved::components::recordable::RecordableComponent::AttackPlayed",
-    "kind": "struct",
-    "members": [
-      {
-        "name": "attacker",
-        "type": "core::starknet::contract_address::ContractAddress",
-        "kind": "key"
-      },
-      {
-        "name": "id",
-        "type": "core::integer::u32",
-        "kind": "data"
-      },
-      {
-        "name": "index",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "plan",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "discard",
-        "type": "core::bool",
-        "kind": "data"
-      },
-      {
-        "name": "orientation",
-        "type": "core::integer::u8",
-        "kind": "data"
-      },
-      {
-        "name": "x",
-        "type": "core::integer::u32",
-        "kind": "data"
-      },
-      {
-        "name": "y",
-        "type": "core::integer::u32",
-        "kind": "data"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::components::recordable::RecordableComponent::Event",
-    "kind": "enum",
-    "variants": [
-      {
-        "name": "AttackPlayed",
-        "type": "paved::components::recordable::RecordableComponent::AttackPlayed",
-        "kind": "nested"
-      }
-    ]
-  },
-  {
-    "type": "event",
-    "name": "paved::systems::arena::Arena::WiringSet",
+    "name": "paved::components::attacks::AttacksComponent::WiringSet",
     "kind": "struct",
     "members": [
       {
@@ -950,7 +828,7 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::arena::Arena::NpcLevelSet",
+    "name": "paved::components::attacks::AttacksComponent::NpcLevelSet",
     "kind": "struct",
     "members": [
       {
@@ -972,7 +850,7 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::arena::Arena::AttackOpened",
+    "name": "paved::components::attacks::AttacksComponent::AttackOpened",
     "kind": "struct",
     "members": [
       {
@@ -1014,7 +892,59 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::arena::Arena::AttackFinished",
+    "name": "paved::components::attacks::AttacksComponent::AttackPlayed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "attacker",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "index",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "plan",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "discard",
+        "type": "core::bool",
+        "kind": "data"
+      },
+      {
+        "name": "orientation",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "x",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "y",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "score",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::attacks::AttacksComponent::AttackFinished",
     "kind": "struct",
     "members": [
       {
@@ -1066,7 +996,7 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::arena::Arena::AttackSkipped",
+    "name": "paved::components::attacks::AttacksComponent::AttackSkipped",
     "kind": "struct",
     "members": [
       {
@@ -1083,6 +1013,67 @@
         "name": "id",
         "type": "core::integer::u32",
         "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::attacks::AttacksComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "WiringSet",
+        "type": "paved::components::attacks::AttacksComponent::WiringSet",
+        "kind": "nested"
+      },
+      {
+        "name": "NpcLevelSet",
+        "type": "paved::components::attacks::AttacksComponent::NpcLevelSet",
+        "kind": "nested"
+      },
+      {
+        "name": "AttackOpened",
+        "type": "paved::components::attacks::AttacksComponent::AttackOpened",
+        "kind": "nested"
+      },
+      {
+        "name": "AttackPlayed",
+        "type": "paved::components::attacks::AttacksComponent::AttackPlayed",
+        "kind": "nested"
+      },
+      {
+        "name": "AttackFinished",
+        "type": "paved::components::attacks::AttacksComponent::AttackFinished",
+        "kind": "nested"
+      },
+      {
+        "name": "AttackSkipped",
+        "type": "paved::components::attacks::AttacksComponent::AttackSkipped",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "class_hash",
+        "type": "core::starknet::class_hash::ClassHash",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::engine_host::EngineHostComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "EngineClassSet",
+        "type": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
+        "kind": "nested"
       }
     ]
   },
@@ -1117,34 +1108,14 @@
         "kind": "flat"
       },
       {
-        "name": "RecordableEvent",
-        "type": "paved::components::recordable::RecordableComponent::Event",
+        "name": "AttacksEvent",
+        "type": "paved::components::attacks::AttacksComponent::Event",
         "kind": "flat"
       },
       {
-        "name": "WiringSet",
-        "type": "paved::systems::arena::Arena::WiringSet",
-        "kind": "nested"
-      },
-      {
-        "name": "NpcLevelSet",
-        "type": "paved::systems::arena::Arena::NpcLevelSet",
-        "kind": "nested"
-      },
-      {
-        "name": "AttackOpened",
-        "type": "paved::systems::arena::Arena::AttackOpened",
-        "kind": "nested"
-      },
-      {
-        "name": "AttackFinished",
-        "type": "paved::systems::arena::Arena::AttackFinished",
-        "kind": "nested"
-      },
-      {
-        "name": "AttackSkipped",
-        "type": "paved::systems::arena::Arena::AttackSkipped",
-        "kind": "nested"
+        "name": "EngineHostEvent",
+        "type": "paved::components::engine_host::EngineHostComponent::Event",
+        "kind": "flat"
       }
     ]
   }

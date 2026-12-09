@@ -26,6 +26,23 @@ export interface PlaySceneProps extends PlayModesProps {
    * omitted: the modes.
    */
   puzzle?: ReactNode;
+  /**
+   * The Joust (`/play/joust`, Play's Limited mode): its body (`JoustScene`), the panel's view in the modes' place, as the Puzzle's;
+   * `joustTitle` names its own view on the header ("Both top 10", "Ranking"). Null or omitted: the modes.
+   */
+  joust?: ReactNode;
+  joustTitle?: string;
+  /** The Expedition (`/play/expedition`, Play's Limited mode): its body (`ExpeditionScene`), a view as the Joust's. Null or omitted: the modes. */
+  expedition?: ReactNode;
+  /** The Masterpiece (`/play/masterpiece`, Play's Limited mode): its body (`MasterpieceScene`), a view as the Joust's; `masterpieceTitle` names its own view ("Ranking"). Null or omitted: the modes. */
+  masterpiece?: ReactNode;
+  masterpieceTitle?: string;
+  /** The Colossus (`/play/colossus`, Play's Limited mode): its body (`ColossusScene`), as the Joust's; `colossusTitle` names its own view. */
+  colossus?: ReactNode;
+  colossusTitle?: string;
+  /** The Tournament (`/play/tournament`, Play's Limited mode): its body (`TournamentScene`), as the Joust's; `tournamentTitle` names its own view ("Bracket"). */
+  tournament?: ReactNode;
+  tournamentTitle?: string;
   /** Play's close, back to the village. */
   onBack?: () => void;
   /** The stake's Back, to the modes. */
@@ -34,6 +51,16 @@ export interface PlaySceneProps extends PlayModesProps {
   onStoryBack?: () => void;
   /** The Puzzle's Back, to the modes (never into the game just played). */
   onPuzzleBack?: () => void;
+  /** The Joust's Back: to the modes, or from one of its views to the joust. */
+  onJoustBack?: () => void;
+  /** The Expedition's Back, to the modes. */
+  onExpeditionBack?: () => void;
+  /** The Masterpiece's Back: to the modes, or from its ranking to the week. */
+  onMasterpieceBack?: () => void;
+  /** The Colossus's Back: to the modes, or from one of its views to the site. */
+  onColossusBack?: () => void;
+  /** The Tournament's Back: to the modes, or from its bracket to the tournament. */
+  onTournamentBack?: () => void;
 }
 
 /** The stake's balance at the header's end (the drawers' rule: the page's balance at the top right), USDC, what it spends. */
@@ -49,14 +76,14 @@ const keepForDialogs = (event: Event) => {
 /**
  * Play (`/play`, PLAY-PAGE, the Paved UX Book's "modes", "modes-resume" and "challenge"), opened by the dock's Play: the HUD's drawer, as
  * Missions and the Shop (`HudDrawer`): a full page with Back on a phone, a side panel docked at the right from `tablet` (the book draws a
- * centred window, which no drawer is: docked as the Shop). In it the modes (`PlayModes`): Ranked, Paid, Free, Limited. The Challenge's stake
+ * centred window, which no drawer is: docked as the Shop). In it the modes (`PlayModes`): Ranked, Paid, Limited (the Puzzle) beside Free (Story), the weekly events. The Challenge's stake
  * (`/play/challenge`) is a panel of its own in the modes' place at every width (the owner's ask of 2026-11-06: no sheet from the bottom;
  * Guild's menu pattern), sliding in from the right, its Back to the modes and the red cross out to the village, the USDC balance at its
  * header's end (the drawers' rule, where the book writes it under the title). Story's campaigns (`/story`, STORY-PAGE) are a view of
- * the same kind, "Story" on the header, its Back to the modes. A pause says so under the modes: Training and Story stay open.
+ * the same kind, "Story" on the header, its Back to the modes. A pause says so under the modes: the other modes stay open.
  */
-export function PlayScene({ open = true, returnFocus, challenge = null, story = null, puzzle = null, onBack, onChallengeBack, onStoryBack, onPuzzleBack, ...modes }: PlaySceneProps) {
-  const view = challenge !== null ? "challenge" : story !== null ? "story" : puzzle !== null ? "puzzle" : "modes";
+export function PlayScene({ open = true, returnFocus, challenge = null, story = null, puzzle = null, joust = null, joustTitle, expedition = null, masterpiece = null, masterpieceTitle, colossus = null, colossusTitle, tournament = null, tournamentTitle, onBack, onChallengeBack, onStoryBack, onPuzzleBack, onJoustBack, onExpeditionBack, onMasterpieceBack, onColossusBack, onTournamentBack, ...modes }: PlaySceneProps) {
+  const view = challenge !== null ? "challenge" : story !== null ? "story" : puzzle !== null ? "puzzle" : joust !== null ? "joust" : expedition !== null ? "expedition" : masterpiece !== null ? "masterpiece" : colossus !== null ? "colossus" : tournament !== null ? "tournament" : "modes";
   // The first view comes with the drawer's own slide; only a move between views slides.
   const [last, setLast] = useState(view);
   const [moved, setMoved] = useState(false);
@@ -70,7 +97,7 @@ export function PlayScene({ open = true, returnFocus, challenge = null, story = 
       onOpenChange={(next) => {
         if (!next) onBack?.();
       }}
-      title={view === "challenge" ? "Challenge" : view === "story" ? "Story" : view === "puzzle" ? "Puzzle" : "Play"}
+      title={view === "challenge" ? "Challenge" : view === "story" ? "Story" : view === "puzzle" ? "Puzzle" : view === "joust" ? (joustTitle ?? "Joust") : view === "expedition" ? "Expedition" : view === "masterpiece" ? (masterpieceTitle ?? "Masterpiece") : view === "colossus" ? (colossusTitle ?? "Colossus") : view === "tournament" ? (tournamentTitle ?? "Tournament") : "Play"}
       side="right"
       slot="play"
       returnFocus={returnFocus}
@@ -78,11 +105,11 @@ export function PlayScene({ open = true, returnFocus, challenge = null, story = 
       end={
         view === "challenge" ? (
           <BalancesSlot layout="pill" kinds={USDC} className="hidden mobile:flex" />
-        ) : view === "puzzle" ? (
+        ) : view === "puzzle" || view === "joust" || view === "expedition" || view === "masterpiece" || view === "colossus" || view === "tournament" ? (
           <BalancesSlot layout="pill" kinds={COBBLES} className="hidden mobile:flex" />
         ) : undefined
       }
-      onBack={view === "challenge" ? onChallengeBack : view === "story" ? onStoryBack : view === "puzzle" ? onPuzzleBack : undefined}
+      onBack={view === "challenge" ? onChallengeBack : view === "story" ? onStoryBack : view === "puzzle" ? onPuzzleBack : view === "joust" ? onJoustBack : view === "expedition" ? onExpeditionBack : view === "masterpiece" ? onMasterpieceBack : view === "colossus" ? onColossusBack : view === "tournament" ? onTournamentBack : undefined}
       onInteractOutside={keepForDialogs}
     >
       <m.div
@@ -99,10 +126,20 @@ export function PlayScene({ open = true, returnFocus, challenge = null, story = 
           story
         ) : view === "puzzle" ? (
           puzzle
+        ) : view === "joust" ? (
+          joust
+        ) : view === "expedition" ? (
+          expedition
+        ) : view === "masterpiece" ? (
+          masterpiece
+        ) : view === "colossus" ? (
+          colossus
+        ) : view === "tournament" ? (
+          tournament
         ) : (
           <>
             <PlayModes {...modes} />
-            {modes.spawnPaused && <Notice tone="warning">New Challenge games are paused. Training and Story mode stay open.</Notice>}
+            {modes.spawnPaused && <Notice tone="warning">New Challenge games are paused. The other modes stay open.</Notice>}
           </>
         )}
       </m.div>

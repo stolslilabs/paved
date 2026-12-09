@@ -1,7 +1,9 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { guildConversation, playerKey, privateConversation, type GuildDraft } from "@paved/game-core";
-import { checkCommitment, hexToBytes, openEpoch, safetyCode } from "@paved/game-core/e2e";
-import { MOCK_REPLY_MIN_S, MOCK_REQUEST_S, type StoredChat, type StoredChatV1 } from "../src/data/mock/chat";
+import { checkCommitment, conversationKey, guildMessageKey, hexToBytes, keyPairOf, legacyConversationKey, open, openEpoch, publicOf, safetyCode, seal, sealLegacy, wrapLegacyKey, type Envelope } from "@paved/game-core/e2e";
+import { MOCK_REPLY_MIN_S, MOCK_REQUEST_S, type StoredChat, type StoredChatV1, type StoredChatV2, type StoredChatV3 } from "../src/data/mock/chat";
 import { REPLY_LINES, REQUEST_LINES } from "../src/data/mock/chat-lines";
 import { followBackDelay } from "../src/data/mock/follows";
 import { seededGuildWorld } from "../src/data/mock/guilds";
@@ -74,6 +76,28 @@ describe("private messages, sealed end to end (#997)", () => {
     }
     // Each sender's counter, from 1.
     expect(stored().messages[id]!.map((m) => m.sealed!.header.counter)).toEqual([1, 1]);
+  });
+
+  it("bind a reply to the message it answers in its header: both read it, and a changed target makes the reply unreadable", async () => {
+    const { chat, store, clock, stored, restore } = world();
+    known(store, ME, OTHER);
+    const id = privateConversation(ME, OTHER);
+    const asked = await chat.send(ME, id, "raid at eight?");
+    clock.now += 3;
+    const reply = await chat.send(OTHER, id, "yes", asked.id);
+    expect(reply.replyTo).toMatchObject({ id: asked.id, state: "shown", text: "raid at eight?", mine: false });
+    expect((await messagesOf(chat, ME, id))[1]!.replyTo).toMatchObject({ id: asked.id, state: "shown", mine: true });
+    // The target is in the reply's header, with no text; a message that answers none has no such field.
+    const [first, second] = stored().messages[id]!;
+    expect(second!.sealed!.header.replyTo).toBe(asked.id);
+    expect(first!.sealed!.header).not.toHaveProperty("replyTo");
+    // "yes" moved under another question: the header no longer matches its seal.
+    clock.now += 3;
+    const later = await chat.send(ME, id, "or shall we skip it?");
+    restore((c) => {
+      c.messages[id]![1]!.sealed!.header.replyTo = later.id;
+    });
+    expect((await messagesOf(chat, ME, id))[1]).toMatchObject({ id: reply.id, unreadable: true, text: "", replyTo: null });
   });
 
   it("are answered by the community, whose answers and requests are stored sealed too", async () => {
@@ -485,7 +509,7 @@ describe("reports that reveal (#997, point 7)", () => {
   });
 });
 
-describe("the stored chat's version 2 (#997, point 5)", () => {
+describe("the stored chat's versions 2 (#997, point 5) and 3 (#1220)", () => {
   it("seals version 1's private and guild texts in place on load, keeps the World's, and converts its reports", async () => {
     const { chat, social, store, clock, stored } = world();
     known(store, ME, OTHER);
@@ -520,13 +544,101 @@ describe("the stored chat's version 2 (#997, point 5)", () => {
     expect((await messagesOf(chat, OTHER, dm)).map((m) => m.text)).toEqual(["old private line", "old answer"]);
     expect((await messagesOf(chat, ME, guild)).map((m) => m.text)).toEqual(["old guild line"]);
     const now = stored();
-    expect(now.version).toBe(2);
+    expect(now.version).toBe(4);
     const raw = JSON.stringify({ ...now, reports: [] });
     expect(raw).not.toContain("old private line");
     expect(raw).not.toContain("old answer");
     expect(raw).not.toContain("old guild line");
     expect(now.messages.world).toEqual(v1.messages.world);
     expect(now.reports).toEqual([expect.objectContaining({ message: "m2", revealed: [expect.objectContaining({ id: "m2", text: "old private line", checked: null })] })]);
+  });
+});
+
+describe("the stored chat's version 3 (#1220)", () => {
+  it("opens version 2's envelopes, sealed with the scheme of before #1220, and seals them again under the same headers", async () => {
+    const { chat, social, store, clock, stored, restore, reopen } = world();
+    known(store, ME, OTHER);
+    const gid = await social.createGuild(ME, draft());
+    await social.joinGuild(OTHER, gid);
+    const dm = privateConversation(ME, OTHER);
+    const guild = guildConversation(gid);
+    clock.now += 1;
+    const asked = await chat.send(ME, dm, "saved private message");
+    await chat.send(OTHER, dm, "saved answer", asked.id);
+    await chat.send(OTHER, guild, "saved guild message");
+    const texts = new Map((await Promise.all([messagesOf(chat, ME, dm), messagesOf(chat, ME, guild)])).flat().map((m) => [m.id, m.text] as const));
+    const before = stored();
+    restore((c) => {
+      const pair = (p: string) => keyPairOf(hexToBytes(c.keys[playerKey(p)]![0]!.secretKey), 1);
+      const legacyKey = (id: string, h: Envelope) => {
+        if ("versions" in h.header) return legacyConversationKey(id, ME, pair(ME), publicOf(pair(OTHER)));
+        const epoch = h.header.epoch;
+        return guildMessageKey(openEpoch(c.epochs[id]!.find((e) => e.epoch === epoch)!, ME, [pair(ME)])!, id, epoch);
+      };
+      for (const id of [dm, guild])
+        c.messages[id] = c.messages[id]!.map((m) => (m.sealed ? { ...m, sealed: sealLegacy(legacyKey(id, m.sealed), m.sealed.header, texts.get(m.id)!) } : m));
+      (c as unknown as StoredChatV2).version = 2;
+    });
+    const v2 = stored();
+    const reader = reopen().chat as MockChatSource;
+    expect((await messagesOf(reader, OTHER, dm)).map((m) => [m.text, m.replyTo?.id ?? null])).toEqual([["saved private message", null], ["saved answer", asked.id]]);
+    expect((await messagesOf(reader, ME, guild)).map((m) => m.text)).toContain("saved guild message");
+    const now = stored();
+    expect(now.version).toBe(4);
+    for (const id of [dm, guild])
+      for (const [i, m] of now.messages[id]!.entries()) {
+        if (!m.sealed) continue;
+        expect(m.sealed.header).toEqual(before.messages[id]![i]!.sealed!.header);
+        expect(m.sealed.commitment).not.toBe(v2.messages[id]![i]!.sealed!.commitment);
+      }
+    expect(JSON.stringify(now)).not.toContain("saved private message");
+  });
+});
+
+describe("the stored chat's version 4 (#1220 part 2)", () => {
+  it("wraps version 3's epochs again with HPKE and commits to their keys, so that their messages open as before", async () => {
+    const { chat, social, store, clock, stored, restore, reopen } = world();
+    known(store, ME, OTHER);
+    const gid = await social.createGuild(ME, draft());
+    await social.joinGuild(OTHER, gid);
+    const guild = guildConversation(gid);
+    clock.now += 1;
+    await chat.send(OTHER, guild, "kept guild message");
+    const before = stored();
+    restore((c) => {
+      const ring = c.keys[playerKey(ME)]!.map((k) => keyPairOf(hexToBytes(k.secretKey), k.version));
+      (c as unknown as StoredChatV3).epochs[guild] = c.epochs[guild]!.map(({ keyCommitment, ...record }) => {
+        const key = openEpoch({ ...record, keyCommitment }, ME, ring)!;
+        const wrap = (m: string, w: (typeof record.wraps)[string]) => wrapLegacyKey(key, guild, record.epoch, m, { version: w.version, publicKey: hexToBytes(w.publicKey) });
+        return { ...record, wraps: Object.fromEntries(Object.entries(record.wraps).map(([m, w]) => [m, wrap(m, w)])) };
+      });
+      (c as unknown as StoredChatV3).version = 3;
+    });
+    expect(JSON.stringify(stored().epochs[guild])).toContain("ephemeral");
+    const reader = reopen().chat as MockChatSource;
+    expect((await messagesOf(reader, ME, guild)).map((m) => m.text)).toContain("kept guild message");
+    const now = stored();
+    expect(now.version).toBe(4);
+    expect(now.messages[guild]).toEqual(before.messages[guild]);
+    expect(now.epochs[guild]!.map((e) => [e.epoch, e.members, e.keyCommitment])).toEqual(before.epochs[guild]!.map((e) => [e.epoch, e.members, e.keyCommitment]));
+    expect(JSON.stringify(now.epochs[guild])).not.toContain("ephemeral");
+  });
+
+  it("refuses an epoch whose stored commitment changed, even with its key already read (warm cache)", async () => {
+    const { chat, social, store, clock, restore, reopen } = world();
+    known(store, ME, OTHER);
+    const gid = await social.createGuild(ME, draft());
+    await social.joinGuild(OTHER, gid);
+    const guild = guildConversation(gid);
+    clock.now += 1;
+    await chat.send(OTHER, guild, "committed guild message");
+    expect((await messagesOf(chat, ME, guild)).find((m) => m.text === "committed guild message")).toMatchObject({ unreadable: false });
+    restore((c) => {
+      c.epochs[guild] = c.epochs[guild]!.map((e) => ({ ...e, keyCommitment: "00".repeat(32) }));
+    });
+    const shown = await messagesOf(reopen().chat as MockChatSource, ME, guild);
+    expect(shown.map((m) => m.text)).not.toContain("committed guild message");
+    expect(shown.some((m) => m.unreadable)).toBe(true);
   });
 });
 
@@ -557,4 +669,28 @@ it("safety codes agree with game-core's for the directory's keys", async () => {
   await chat.send(ME, id, "hi");
   const keys = stored().keys;
   expect((await chat.conversation(ME, id))!.encryption.safetyCode).toBe(safetyCode(hexToBytes(keys[ME]![0]!.publicKey), hexToBytes(keys[OTHER]![0]!.publicKey)));
+});
+
+it("seals what game-core's e2e.ts opens, and opens what it seals (#1221): the app's WebAssembly and the reference agree", async () => {
+  const { chat, store, clock, stored, restore, reopen } = world();
+  known(store, ME, OTHER);
+  const id = privateConversation(ME, OTHER);
+  clock.now += 1;
+  await chat.send(ME, id, "sealed by the crate");
+  const pair = (c: StoredChat, p: string) => keyPairOf(hexToBytes(c.keys[playerKey(p)]![0]!.secretKey), 1);
+  const keyOf = (c: StoredChat) => conversationKey(id, ME, pair(c, ME), publicOf(pair(c, OTHER)));
+  const first = stored().messages[id]![0]!.sealed!;
+  expect(open(keyOf(stored()), first)?.text).toBe("sealed by the crate");
+  restore((c) => {
+    c.messages[id] = c.messages[id]!.map((m) => ({ ...m, sealed: seal(keyOf(c), m.sealed!.header, "sealed by game-core") }));
+  });
+  expect((await messagesOf(reopen().chat as MockChatSource, OTHER, id)).map((m) => [m.text, m.unreadable])).toEqual([["sealed by game-core", false]]);
+});
+
+it("leaves game-core's e2e.ts to the tests and the chats stored before #1220: no other module of the app imports it (#1221)", () => {
+  const files = readdirSync(join(__dirname, "../src"), { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
+  const text = (f: string) => readFileSync(join(__dirname, "../src", f), "utf8");
+  expect(files.filter((f) => /["']@paved\/game-core\/e2e["']/.test(text(f)))).toEqual(["data/mock/chat-legacy.ts"]);
+  // There, by `import()` only (and types), never a module's static import: a chat of today never fetches it.
+  expect(text("data/mock/chat-legacy.ts").match(/^import .*@paved\/game-core\/e2e.*$/gm)).toEqual(['import type * as E2e from "@paved/game-core/e2e";']);
 });

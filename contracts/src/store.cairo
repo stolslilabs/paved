@@ -27,23 +27,30 @@ const TWO_POW_56: u128 = 0x100000000000000;
 const TWO_POW_64: u128 = 0x10000000000000000;
 const TWO_POW_72: u128 = 0x1000000000000000000;
 const TWO_POW_88: u128 = 0x10000000000000000000000;
+const TWO_POW_95: u128 = 0x800000000000000000000000;
 const TWO_POW_96: u128 = 0x1000000000000000000000000;
 const TWO_POW_108: u128 = 0x1000000000000000000000000000;
 const TWO_POW_112: u128 = 0x10000000000000000000000000000;
 const TWO_POW_128: felt252 = 0x100000000000000000000000000000000;
 const TWO_POW_88_FELT: felt252 = 0x10000000000000000000000;
 const MASK_1: u128 = 0x1;
+const MASK_6: u128 = 0x3f;
 const MASK_8: u128 = 0xff;
 const MASK_11: u128 = 0x7ff;
 const MASK_16: u128 = 0xffff;
 const MASK_24: u128 = 0xffffff;
 const MASK_32: u128 = 0xffffffff;
 const MASK_64: u128 = 0xffffffffffffffff;
+const MASK_48: u128 = 0xffffffffffff;
 
 /// Flag of a position that holds a wonder tile, above the 8 bits of the tile id.
 const POSITION_WONDER: u32 = 0x100;
-/// The wonder plans (`WFFFFFFFF`, `WFFFFFFFR`) are the last two plan codes
-/// (`test_store_wonder_plans_are_the_last_codes`).
+/// The wonder plans (`WFFFFFFFF`, `WFFFFFFFR`) are the last two shipped plan codes
+/// (`test_store_wonder_plans_are_the_last_codes`). A6: the flag says that the position may hold a
+/// wonder, so that `wonder_at` reads its tile: a plan of a later code (the test-only plan) is
+/// flagged too, and costs one more read of a diagonal tile, never a wrong answer (the neighbourhood
+/// checks the plan's wonder area, `oriented::wonder_area`). A new plan with a wonder takes a code
+/// from 18 up (`tile-properties.md`).
 const FIRST_WONDER_PLAN: u8 = 18;
 
 // Storage
@@ -182,6 +189,10 @@ pub impl StoreImpl of StoreTrait {
             counts: ((s.high / TWO_POW_88) & MASK_24).try_into().unwrap(),
             // [Info] Above them, the queue (#645): free in every slot written before, so 0 there
             queue: ((s.high / TWO_POW_112) & MASK_11).try_into().unwrap(),
+            // [Info] A seeded game's (#1193): the high half of `GameConfig`, 0 in every other
+            ends_at: (c.high & MASK_64).try_into().unwrap(),
+            context: ((c.high / TWO_POW_64) & MASK_48).try_into().unwrap(),
+            boost: (c.high / TWO_POW_112).try_into().unwrap(),
         }
     }
 
@@ -235,6 +246,20 @@ pub impl StoreImpl of StoreTrait {
     fn tile_position(self: Store, game: Game, x: u32, y: u32) -> TilePosition {
         let value = storage().tile_positions.entry((game.id, x, y)).read();
         TilePosition { game_id: game.id, x, y, tile_id: value % POSITION_WONDER }
+    }
+
+    /// The id of the tile at a position, 0 when it is empty: one read (#1197, the Expedition's
+    /// trail).
+    fn tile_id_at(game_id: u32, x: u32, y: u32) -> u32 {
+        storage().tile_positions.entry((game_id, x, y)).read() % POSITION_WONDER
+    }
+
+    /// The count of forests a game scored (`Game::forests`, 6 bits, saturating at 63): one read of
+    /// the second slot of `GameState` (#1198, the Masterpiece's closings: a forest scores even with
+    /// 0 points).
+    fn forests_of(game_id: u32) -> u8 {
+        let state: u256 = storage().game_states.entry(game_id).b.read().into();
+        ((state.high / TWO_POW_95) & MASK_6).try_into().unwrap()
     }
 
     /// The tile at a position and its refs, the zero tile (and no refs) when the position is
@@ -300,12 +325,33 @@ pub impl StoreImpl of StoreTrait {
         }
     }
 
-    /// `GameConfig`: the player, the mode, the start time and the tile limit. Written at spawn.
+    /// `GameConfig`: the player, the mode, the start time and the tile limit (the low half), and a
+    /// seeded game's end, context and boost (#1193, the high half: `ends_at` in bits 128 to 192,
+    /// the context's 48 bits from 192, the boost's 8 from 240). Written at spawn.
     fn set_game_config(self: Store, game: Game) {
-        let b: u128 = game.mode.into()
+        let low: u128 = game.mode.into()
             + game.start_time.into() * TWO_POW_8
             + game.tile_limit.into() * TWO_POW_72;
-        storage().game_configs.entry(game.id).write(Slots2 { a: game.player_id, b: b.into() });
+        let high: u128 = game.ends_at.into()
+            + game.context.into() * TWO_POW_64
+            + game.boost.into() * TWO_POW_112;
+        let b: felt252 = low.into() + high.into() * TWO_POW_128;
+        storage().game_configs.entry(game.id).write(Slots2 { a: game.player_id, b });
+    }
+
+    /// The player, the context and the end of a seeded game (#1193): its `GameConfig` alone, one
+    /// read, for the end of a game whose state the engine kept.
+    fn seeded_of(self: Store, game_id: u32) -> (felt252, u64, u64) {
+        let config = storage().game_configs.entry(game_id).read();
+        let c: u256 = config.b.into();
+        let ends_at: u64 = (c.high & MASK_64).try_into().unwrap();
+        let context: u64 = ((c.high / TWO_POW_64) & MASK_48).try_into().unwrap();
+        (config.a, context, ends_at)
+    }
+
+    /// The id the next game will take (`uuid` gives it): one read, no write.
+    fn next_id(self: Store) -> u32 {
+        storage().game_count.read() + 1
     }
 
     /// `GameState`: the seed and the hot fields, rewritten by every action. Bits 72 to 88 of the
@@ -431,6 +477,11 @@ mod tests {
         let mut plan: u8 = 1;
         while plan <= tables::PLAN_COUNT {
             assert_eq!(plan >= FIRST_WONDER_PLAN, oriented::wonder_area(plan) != 0);
+            plan += 1;
+        }
+        // A6: every plan with a wonder is flagged, a later one too
+        while plan <= tables::TEST_PLAN {
+            assert!(oriented::wonder_area(plan) == 0 || plan >= FIRST_WONDER_PLAN);
             plan += 1;
         }
     }

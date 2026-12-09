@@ -342,6 +342,23 @@ export interface ChatAuthor {
 }
 
 /**
+ * The message a reply answers, as the connected player sees it above the reply: its author and its text while it is `shown`;
+ * `deleted` since; `unreadable` on this device (#997); or `unavailable`: no longer kept, from before the player joined the
+ * guild, or hidden from them (a muted or blocked author), none of which is told apart.
+ */
+export interface ChatReplyTarget {
+  /** The answered message's ID, in the reply's conversation. */
+  id: string;
+  state: "shown" | "deleted" | "unreadable" | "unavailable";
+  /** Its author when `shown` or `unreadable`, else null. */
+  author: ChatAuthor | null;
+  /** Its text, filtered, when `shown`; else "". */
+  text: string;
+  /** The connected player wrote it. */
+  mine: boolean;
+}
+
+/**
  * One line of a conversation, as the connected player sees it: a player's message, or (in a guild's conversation) an event of
  * its log (joined, left, kicked, promoted, new leader, #953). Its text is plain: links and addresses are never made clickable.
  */
@@ -364,6 +381,8 @@ export interface ChatMessage {
   unreadable: boolean;
   /** An event's log entry, else null. */
   event: GuildLogEntry | null;
+  /** A reply: the message it answers, shown above its text. Null: it answers none (and for a deleted or unreadable message). */
+  replyTo: ChatReplyTarget | null;
   /** The connected player wrote it. */
   mine: boolean;
   /** The connected player may delete it: their own, or a guild member's they rank above (game-core's `deleteRefusal`). */
@@ -471,6 +490,13 @@ export class ChatRefusedError extends Error {
 export interface ChatSource {
   overview(player: string): Promise<ChatOverview>;
   /**
+   * The overview's badge alone, read with no key (#1221): what the home's Social button shows, so that the home never loads the
+   * encryption. A service counts it from what it stores; the mock, from what its envelopes leave in clear.
+   */
+  badge(player: string): Promise<number>;
+  /** Hears when `player`'s badge may have changed (the community's lines, a write on the device), with no key as `badge`. */
+  subscribeBadge(player: string, listener: () => void): () => void;
+  /**
    * A page of a conversation (`before`: an older page's cursor; null, the latest), or null when the player may not read it (a
    * guild's they are not in, a private one not theirs, an ID that names none).
    */
@@ -480,8 +506,11 @@ export interface ChatSource {
    * follow), from now on; answers the function that stops it. Only what the player sees: a muted or blocked author is left out.
    */
   subscribe(player: string, id: ConversationId | null, listener: (event: ChatEvent) => void): () => void;
-  /** Sends a message; resolves with it as kept (filtered). In private, a first message to a stranger becomes their request. */
-  send(player: string, id: ConversationId, text: string): Promise<ChatMessage>;
+  /**
+   * Sends a message; resolves with it as kept (filtered). In private, a first message to a stranger becomes their request.
+   * `replyTo`: the ID of the message of this conversation it answers (game-core's `replyRefusal`); null or left out, none.
+   */
+  send(player: string, id: ConversationId, text: string, replyTo?: string | null): Promise<ChatMessage>;
   deleteMessage(player: string, id: ConversationId, message: string): Promise<void>;
   report(player: string, id: ConversationId, message: string, reason: ChatReportReason): Promise<void>;
   /** Hides `target`'s messages from the player in the World and the guild's conversation; private, undone by `unmute`. */

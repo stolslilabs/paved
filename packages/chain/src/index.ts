@@ -70,6 +70,8 @@ export type { AchievementCobbles, CobbleAccount, CobbleClaim, CobbleKind, Cobble
 export { DEFAULT_THEME, FOREST_THEME, SKIN_PLANS, activeThemes, isSkinPlan, ownsSkin } from "./skins";
 export { LEVEL_STEP, MAX_XP, PLAYER_LEVEL_FIELDS, XP_SOURCE, levelFloor, levelOf, playerLevelOf } from "./level";
 export type { LevelViews, PlayerLevel } from "./level";
+export { STORY_MAX_LEVELS, storyRunOf, storyStarsOf, submitRunCall } from "./story";
+export type { StoryCampaignProgress, StoryMoveArg, StoryRunRequest, StoryRunResult, StoryViews } from "./story";
 export {
   DEMOLITION_OFFER_FIELDS,
   VILLAGE_CELL_FIELDS,
@@ -317,3 +319,6 @@ export type { VrfRequest } from "./vrf";
 export { ECONOMY_ABIS, createEconomyCodecs } from "./abis";
 export type { EconomyCodecs, EconomyContractName } from "./abis";
 export * from "./economy";
+
+// The services' wire types (#1219), generated from the protocol crate: `wire.IndexerState`, `wire.SocialError`, ...
+export type * as wire from "./wire";

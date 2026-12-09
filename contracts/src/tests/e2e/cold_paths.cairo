@@ -10,12 +10,14 @@ use paved::constants;
 use paved::models::game::GameImpl;
 use paved::models::tile::CENTER;
 use paved::quests::{achievement_entries, quest_entries, tally};
-use paved::systems::challenge::{IChallengeSafeDispatcher, IChallengeSafeDispatcherTrait};
+use paved::systems::challenge::{
+    IChallengeSafeDispatcher, IChallengeSafeDispatcherTrait, IChallengeWiringDispatcher,
+    IChallengeWiringDispatcherTrait,
+};
 use paved::systems::collection::{ICollectionDispatcher, ICollectionDispatcherTrait};
-use paved::systems::setup::Wiring;
 use paved::tests::setup::setup::{
     ANYONE, IChallengeDispatcherTrait, OWNER, PLAYER, TestChallenge, TestStore, TestStoreTrait,
-    set_mock_vrf,
+    engine_class, set_mock_vrf,
 };
 use paved::types::orientation::Orientation;
 use paved::types::plan::Plan;
@@ -218,18 +220,14 @@ pub mod SpyEconomy {
     }
 }
 
-/// A `Setup` that records each `report`: how many, who called, for whom, and the Poseidon of the
-/// entries (`entries_hash`). It accepts any caller. It serves the wiring it is given (`wire`), as
-/// `Setup.wiring` does.
+/// A `Missions` (`Setup` until #1182) that records each report: how many, who called, for whom,
+/// and the Poseidon of the entries `Missions` builds from it (`entries_hash`). It accepts any
+/// caller. The wiring is `Challenge`'s own since #1182; the report is the `Herald`'s since #1191
+/// (`report_outcome`, a Challenge game's tally).
 #[starknet::interface]
 pub trait ISpySetup<TContractState> {
-    fn wire(ref self: TContractState, economy: ContractAddress, collection: ContractAddress);
-    fn wiring(self: @TContractState) -> Wiring;
-    fn report(
-        ref self: TContractState,
-        player_id: felt252,
-        quests: Span<QuestProgress>,
-        achievements: Span<AchievementProgress>,
+    fn report_outcome(
+        ref self: TContractState, player_id: felt252, outcome: felt252, rival_id: felt252,
     );
     /// The number of reports, the caller and the player of the last one, and its entries' hash.
     fn reported(self: @TContractState) -> (u32, ContractAddress, felt252, felt252);
@@ -247,16 +245,14 @@ pub fn entries_hash(
 
 #[starknet::contract]
 pub mod SpySetup {
-    use quiver_achievement::types::batch::TaskProgress as AchievementProgress;
-    use quiver_quest::types::batch::TaskProgress as QuestProgress;
+    use paved::ports::herald::{MODE_CHALLENGE, OutcomeTrait};
+    use paved::quests::{achievement_entries, decode, is_free, quest_entries};
     use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
     use starknet::{ContractAddress, get_caller_address};
-    use super::{ISpySetup, Wiring, entries_hash};
+    use super::{ISpySetup, entries_hash};
 
     #[storage]
     struct Storage {
-        economy: ContractAddress,
-        collection: ContractAddress,
         count: u32,
         caller: ContractAddress,
         player_id: felt252,
@@ -265,25 +261,21 @@ pub mod SpySetup {
 
     #[abi(embed_v0)]
     impl SpySetupImpl of ISpySetup<ContractState> {
-        fn wire(ref self: ContractState, economy: ContractAddress, collection: ContractAddress) {
-            self.economy.write(economy);
-            self.collection.write(collection);
-        }
-
-        fn wiring(self: @ContractState) -> Wiring {
-            Wiring { economy: self.economy.read(), collection: self.collection.read() }
-        }
-
-        fn report(
-            ref self: ContractState,
-            player_id: felt252,
-            quests: Span<QuestProgress>,
-            achievements: Span<AchievementProgress>,
+        fn report_outcome(
+            ref self: ContractState, player_id: felt252, outcome: felt252, rival_id: felt252,
         ) {
+            let outcome = OutcomeTrait::unpack(outcome);
+            assert(outcome.mode == MODE_CHALLENGE, 'Spy: not a Challenge game');
+            let tally = decode(outcome.tally, player_id);
+            let quests = if is_free(outcome.tally) {
+                array![]
+            } else {
+                quest_entries(tally)
+            };
             self.count.write(self.count.read() + 1);
             self.caller.write(get_caller_address());
             self.player_id.write(player_id);
-            self.entries.write(entries_hash(quests, achievements));
+            self.entries.write(entries_hash(quests.span(), achievement_entries(tally).span()));
         }
 
         fn reported(self: @ContractState) -> (u32, ContractAddress, felt252, felt252) {
@@ -299,7 +291,7 @@ fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
 }
 
 /// `Daily` with its spies: paid in the spy token into the spy `Economy`, reporting to the spy
-/// `Setup` (which serves the wiring), with PLAYER calling `Daily`.
+/// `Missions`, its wiring set by the owner, with PLAYER calling `Daily`.
 #[derive(Copy, Drop)]
 pub struct Spied {
     pub challenge: TestChallenge,
@@ -330,11 +322,15 @@ pub fn daily_paid_in(
     let token = deploy(token_name, array![]);
     let economy = deploy("SpyEconomy", array![]);
     let setup = deploy("SpySetup", array![]);
-    let challenge = deploy("Challenge", array![owner, token.into(), setup.into()]);
+    let challenge = deploy("Challenge", array![owner, token.into(), setup.into(), engine_class()]);
     set_mock_vrf(challenge);
     ISpyEconomyDispatcher { contract_address: economy }.watch_setup(setup);
     let collection = deploy("Collection", array![owner]);
-    ISpySetupDispatcher { contract_address: setup }.wire(economy, collection);
+    start_cheat_caller_address(challenge, OWNER());
+    let wiring = IChallengeWiringDispatcher { contract_address: challenge };
+    wiring.set_economy(economy);
+    wiring.set_collection(collection);
+    stop_cheat_caller_address(challenge);
     start_cheat_caller_address(collection, OWNER());
     ICollectionDispatcher { contract_address: collection }.set_minters(challenge, Zero::zero());
     stop_cheat_caller_address(collection);
@@ -352,7 +348,10 @@ pub fn daily_paid_in(
 /// `spawn` pays by `transferFrom` from `Daily` to `Economy`, after the game is stored, then
 /// `Economy.purchase` runs on the stored game, with the values `Lobby` passed before D-24.
 #[test]
-#[available_gas(l2_gas: 35518046)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 37920085)]
 fn test_cold_paths_spawn_writes_state_before_the_transfer() {
     start_cheat_block_timestamp_global(100);
     let spied = spied_daily();
@@ -388,7 +387,10 @@ fn test_cold_paths_spawn_writes_state_before_the_transfer() {
 /// Any non-zero address other than the payer is passed on to `Economy.purchase`, registered or
 /// not: here ANYONE, and an address no test ever funded or used.
 #[test]
-#[available_gas(l2_gas: 52376792)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 54627593)]
 fn test_cold_paths_spawn_passes_a_referrer_other_than_the_payer() {
     let spied = spied_daily();
     spied.challenge.spawn(1, ANYONE(), 0);
@@ -400,7 +402,10 @@ fn test_cold_paths_spawn_passes_a_referrer_other_than_the_payer() {
 
 /// The payer as its own referrer is ignored: the purchase goes on with no referrer.
 #[test]
-#[available_gas(l2_gas: 34010645)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 36412684)]
 fn test_cold_paths_spawn_ignores_the_payer_as_referrer() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, PLAYER(), 0);
@@ -412,7 +417,10 @@ fn test_cold_paths_spawn_ignores_the_payer_as_referrer() {
 /// A zero referrer is no referral (`test_cold_paths_spawn_writes_state_before_the_transfer`
 /// passes zero too): the purchase gets zero.
 #[test]
-#[available_gas(l2_gas: 34008461)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 36410500)]
 fn test_cold_paths_spawn_zero_referrer_is_no_referral() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -425,7 +433,10 @@ fn test_cold_paths_spawn_zero_referrer_is_no_referral() {
 /// like the payer (economy audit N2 of #350): paid to `Economy`, the 5 % would be swept back into
 /// the margin and counted twice by `Purchased`; paid to `Daily`, it would be stranded.
 #[test]
-#[available_gas(l2_gas: 51942712)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 54193513)]
 fn test_cold_paths_spawn_ignores_a_protocol_address_as_referrer() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, spied.economy.contract_address, 0);
@@ -483,7 +494,10 @@ fn assert_reported_once(spied: @Spied, game_id: u32) {
 }
 
 #[test]
-#[available_gas(l2_gas: 51828963)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 54173339)]
 fn test_cold_paths_game_over_by_build_reports_once() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -494,7 +508,10 @@ fn test_cold_paths_game_over_by_build_reports_once() {
 }
 
 #[test]
-#[available_gas(l2_gas: 45015809)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 47337465)]
 fn test_cold_paths_game_over_by_discard_reports_once() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -504,7 +521,10 @@ fn test_cold_paths_game_over_by_discard_reports_once() {
 }
 
 #[test]
-#[available_gas(l2_gas: 44403889)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 46969718)]
 fn test_cold_paths_game_over_by_surrender_reports_once() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -515,7 +535,10 @@ fn test_cold_paths_game_over_by_surrender_reports_once() {
 
 /// A build and a discard that do not end the game make no call to `Setup` and record nothing.
 #[test]
-#[available_gas(l2_gas: 49374967)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 51697635)]
 fn test_cold_paths_moves_that_do_not_end_the_game_report_nothing() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -535,7 +558,10 @@ fn test_cold_paths_moves_that_do_not_end_the_game_report_nothing() {
 /// (`'Builder: does not exist'`) before any report or record. The player then ends it.
 #[test]
 #[feature("safe_dispatcher")]
-#[available_gas(l2_gas: 62447867)]
+// #1211: main's budget raised by the difference CI's full test build measured against main.
+// `Challenge`'s new class hash moves its address, so the mock draw gives this test's game another
+// seed and deck; the calls are the same
+#[available_gas(l2_gas: 65331100)]
 fn test_cold_paths_a_move_by_another_player_reverts_before_any_report() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
@@ -566,8 +592,9 @@ fn test_cold_paths_a_move_by_another_player_reverts_before_any_report() {
 }
 
 /// A game over uses only the economy of the wiring (review note 1 and security note 2 of #350): a
-/// game in flight still ends and is recorded when its `Setup`'s collection reads zero (reachable
-/// only through a re-point, `set_setup`); a spawn needs both and reverts.
+/// game in flight still ends and is recorded when the collection reads zero (since #1182 the
+/// wiring is `Challenge`'s, set once, so only a zero slot, as after an in-place upgrade, reads
+/// zero); a spawn needs both and reverts.
 #[test]
 #[available_gas(l2_gas: 50407568)]
 #[feature("safe_dispatcher")]
@@ -575,7 +602,7 @@ fn test_cold_paths_game_over_needs_only_the_economy() {
     let spied = spied_daily();
     let game_id = spied.challenge.spawn(1, Zero::zero(), 0);
     almost_over(@spied, game_id);
-    spied.setup.wire(spied.economy.contract_address, Zero::zero());
+    snforge_std::store(spied.challenge.contract_address, selector!("collection"), array![0].span());
     let error = IChallengeSafeDispatcher { contract_address: spied.challenge.contract_address }
         .spawn(1, Zero::zero(), 0)
         .unwrap_err();
@@ -587,11 +614,11 @@ fn test_cold_paths_game_over_needs_only_the_economy() {
     assert_reported_once(@spied, game_id);
 }
 
-/// A `Daily` with no `Setup` (its `setup` slot zero, as after an in-place upgrade before
-/// `set_setup`): since D-25 E the wiring is `Setup`'s, so nothing can be paid, minted or recorded.
-/// A spawn reverts (`'Challenge: setup is zero'`) and leaves no game; a game over by build, by
-/// discard and by surrender reverts too, and the game stays live, unrecorded and unreported, until
-/// the owner sets the `Setup`; then the same move ends it.
+/// A `Daily` with no `Missions` (its `missions` slot zero, as after an in-place upgrade before
+/// `set_missions`): nothing can be reported. A free spawn reverts (`'Challenge: missions is
+/// zero'`); a game over by build, by discard and by surrender reverts too, and the game stays live,
+/// unrecorded and unreported, until the owner sets the `Missions`; then the same move ends it. (A
+/// paid spawn needs no `Missions` since #1182: its wiring is `Challenge`'s own.)
 #[test]
 #[available_gas(l2_gas: 117117680)]
 #[feature("safe_dispatcher")]
@@ -610,18 +637,18 @@ fn test_cold_paths_without_a_setup_spawn_and_game_over_revert() {
     }
     hold(@spied, *games.at(0), Plan::RFFFRFFFR);
     let setup = spied.setup.contract_address;
-    snforge_std::store(address, selector!("setup"), array![0].span());
-    // [Spawn] reverts, no game left
-    let error = safe.spawn(1, Zero::zero(), 0).unwrap_err();
-    assert(*error.at(0) == 'Challenge: setup is zero', 'No setup: spawn');
+    snforge_std::store(address, selector!("missions"), array![0].span());
+    // [Spawn] a free one reverts, no game left
+    let error = safe.spawn_free().unwrap_err();
+    assert(*error.at(0) == 'Challenge: missions is zero', 'No setup: spawn');
     assert(spied.store.game(4).player_id == 0, 'No setup: a game was left');
     // [Game over] each way reverts, the game stays live
     let error = safe.build(*games.at(0), Orientation::North, CENTER + 1, CENTER).unwrap_err();
-    assert(*error.at(0) == 'Challenge: setup is zero', 'No setup: build');
+    assert(*error.at(0) == 'Challenge: missions is zero', 'No setup: build');
     let error = safe.discard(*games.at(1)).unwrap_err();
-    assert(*error.at(0) == 'Challenge: setup is zero', 'No setup: discard');
+    assert(*error.at(0) == 'Challenge: missions is zero', 'No setup: discard');
     let error = safe.surrender(*games.at(2)).unwrap_err();
-    assert(*error.at(0) == 'Challenge: setup is zero', 'No setup: surrender');
+    assert(*error.at(0) == 'Challenge: missions is zero', 'No setup: surrender');
     for game_id in games.span() {
         assert(!spied.store.game(*game_id).over, 'No setup: over');
     }
@@ -631,9 +658,7 @@ fn test_cold_paths_without_a_setup_spawn_and_game_over_revert() {
     assert(reports == 0, 'No setup: reported');
     // [Set] the owner sets the `Setup` back: the same moves end the games
     start_cheat_caller_address(address, OWNER());
-    paved::systems::challenge::IChallengeSetupDispatcherTrait::set_setup(
-        paved::systems::challenge::IChallengeSetupDispatcher { contract_address: address }, setup,
-    );
+    IChallengeWiringDispatcher { contract_address: address }.set_missions(setup);
     start_cheat_caller_address(address, PLAYER());
     spied.challenge.build(*games.at(0), Orientation::North, CENTER + 1, CENTER);
     spied.challenge.discard(*games.at(1));

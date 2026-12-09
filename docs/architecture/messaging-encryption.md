@@ -36,7 +36,7 @@ What was read to check each choice (2026-11-01):
 - **Encrypted**: the private conversations and the guilds' conversations. A message is sealed on its sender's device and
   opened on its readers' devices; the social service stores and relays envelopes it cannot read.
 - **Not encrypted**: the World, the guild's description and announcements, and the metadata (who writes to whom, when, in
-  which guild). A message's length is hidden by padding.
+  which guild, and which message a reply answers). A message's length is hidden by padding.
 - **A messaging key per player**: X25519, with a version, apart from the account's Stark key. The account's key signs it
   into a **binding** that each client checks against the chain, so the service cannot slip in a key of its own.
 - **A private conversation** is sealed under a key both players derive (X25519, then HKDF-SHA-256), with
@@ -115,7 +115,64 @@ vectors. **The note takes HPKE.**
 - **Alternative** (if #997 prefers one AEAD everywhere): the hand-built box with XChaCha20-Poly1305, with HKDF's info
   holding both public keys as HPKE's context does. It has no published vectors of its own.
 
+> **Built 2026-12-03 (#1220, part 2).** HPKE's base mode is written on the primitives, in the `protocol` crate
+> (`services/crates/protocol/src/hpke.rs`) and in game-core's `e2e.ts` alike; both pass RFC 9180's A.2.1 vector
+> (sequence 0, `services/fixtures/e2e.json`). No HPKE crate is taken: the maintained `hpke` crate pulls `x25519-dalek` 2,
+> whose `curve25519-dalek` 4 cargo-deny refuses (RUSTSEC-2026-0620, section 2.4). The ephemeral key is `DeriveKeyPair` of
+> 32 bytes of the caller's randomness (RFC 9180, 7.1.3). The epochs' wraps and commitment on it follow (#1220, parts 3 and 4).
+>
+> **Built 2026-12-04 (#1220, part 3): the guild epochs in game-core.** `wrapKey` and `unwrapKey` seal an epoch's key with
+> HPKE's base mode (`info` `paved/epoch/v1`), `makeEpoch` commits to it and `openEpoch` refuses a key that does not match the
+> commitment. The encodings this note left open:
+>
+> - a wrap's `aad` is the JSON array `["paved/epoch/v1", conversation, number, member, key version]` (the conversation
+>   `guild:<id>`, the member as its player key), as a message's header is;
+> - the key commitment (6.4) is the HMAC over `'paved/epoch/commit'`, the guild's conversation and the number (8 bytes
+>   big-endian), each field preceded by its length on 4 bytes big-endian, as the franking's are;
+> - the signed `Epoch`'s `members` is SHA-256 of the members' addresses (32 bytes big-endian each) and `wraps` SHA-256 of
+>   each wrap (its member's address, its key version on 8 bytes big-endian, its 32-byte `enc`, its 48-byte ciphertext),
+>   both in the addresses' ascending order (`epochDigests`);
+> - a guild message's key is `HKDF-SHA-256(ikm = epoch key, salt = conversation, info = 'paved/guild/v1|<number>')`, as the
+>   mock had it.
+>
+> `services/fixtures/e2e.json` holds two epochs of one guild made from fixed randomness (their wraps, commitment, digests,
+> signed `Epoch` and a message sealed in each). The mock's epochs stored before (hand-built wraps, no commitment, stored chat
+> version 3) are wrapped again with the same key on load. The same in the `protocol` crate, and the service's check of a
+> record, follow (#1220, part 4).
+>
+> **Built 2026-12-04 (#1220, part 4): the guild epochs in the `protocol` crate.** `services/crates/protocol/src/epoch.rs`
+> has the same encodings as part 3: `new_key`, `wrap` and `unwrap` (HPKE's base mode, `hpke.rs`), `key_commitment`, `open`
+> (a member's unwrap, then the commitment checked in constant time) and `message_key`. The service's check of a record,
+> with no key, is `check_record`: a number from 1, one wrap per member in the addresses' ascending order, each of a version
+> from 1 and 48 bytes of ciphertext, and the `members` and `wraps` hashes the creator signed. The key commitment stays each
+> member's check, since the service holds no key. `tests/epoch.rs` makes every wrap and guild message of
+> `services/fixtures/e2e.json` to game-core's bytes, so a wrap or a message made by either side opens in the other.
+
 ### 2.4 The libraries (checked)
+
+> **Amended 2026-12-03 (#1217, the owner's decision of #1216: what a client must do itself lives in one shared Rust crate).**
+> The scheme of this note (the keys, the algorithms, the HPKE wraps, the envelope, the franking) is unchanged; its
+> implementation moves. The **`protocol` crate** of the Rust workspace `services/` (`services.md`, sections 2 and 6) implements
+> it once, for the social service (native), the web client (WASM, #1221) and the Swift client (UniFFI, #1222), built in #1220.
+> It **replaces game-core's `e2e.ts` in the clients' real source** and in the service. `e2e.ts` and the `@noble` packages below
+> stay for the mock (#997) and as the TypeScript side of the shared vectors: the same RFC and envelope vectors run in the crate
+> and in game-core's tests. The Rust libraries the crate takes are chosen, read and named with their licences and audits in
+> #1220, as this section did for `@noble`; the checks below (the low-order points, the tag at the ciphertext's end, the
+> labels as bytes) are requirements on them too.
+>
+> **The crate's libraries (#1220, part 1, read 2026-12-03)**, each pinned by `services/Cargo.lock`:
+>
+> | Crate | Version | Licence | Public audit |
+> |---|---|---|---|
+> | `x25519-dalek` (on `curve25519-dalek` 5.1.0) | 3.0.0 | BSD-3-Clause | none named in its README. 5.1.0 is past RUSTSEC-2026-0620 (the AVX-512 backend; X25519 was not affected) |
+> | `chacha20poly1305` (`chacha20` 0.9.1, `poly1305` 0.8.0) | 0.10.1 | Apache-2.0 OR MIT | NCC Group (funded by MobileCoin), no significant findings; `poly1305`'s AVX2 backend came after it |
+> | `hkdf`, `hmac`, `sha2` | 0.12.4, 0.12.1, 0.10.9 | MIT OR Apache-2.0 | none named in their READMEs |
+> | `zeroize` | 1.9.2 | Apache-2.0 OR MIT | none named in its README |
+>
+> `x25519-dalek`'s `was_contributory` refuses the all-zero secret, as `@noble/curves` refuses the low-order keys. None of
+> them reads a random source: the crate takes the caller's. The byte encodings left open above are fixed by the crate and
+> `e2e.ts` alike: a version in the private key's `info` and the franking's time are 8 bytes big-endian, and each franking
+> field is preceded by its length on 4 bytes big-endian. The vectors are `services/fixtures/e2e.json`.
 
 - **Taken**: `@noble/curves` 2.4.0, `@noble/hashes` 2.4.0, `@noble/ciphers` 2.4.0. All three are already in the lockfile
   (`@noble/ciphers` 2.4.0 at the top level; `@noble/curves` and `@noble/hashes` 2.4.0 through `ox` 1.8.5), so a client PR
@@ -141,8 +198,9 @@ vectors. **The note takes HPKE.**
   (2024), Kudelski and Trail of Bits earlier; `@noble/ciphers` by Cure53 at 1.0.0 (2024, everything in scope);
   `@noble/hashes` by Cure53 (2022; `sha2`, `hmac` and `hkdf` in scope). The versions taken are past their audits; each
   README links its changes since.
-- **Bundled, never fetched**: they are npm packages in the build. The same code runs
-  in the client and the service (game-core).
+- **Bundled, never fetched**: they are npm packages in the build. ~~The same code runs in the client and the service
+  (game-core).~~ Since 2026-12-03 (#1217) the code shared by the clients and the service is the `protocol` crate (above);
+  the `@noble` code runs in the mock only.
 
 ## 3. The directory: who has which public key
 
@@ -168,7 +226,7 @@ its `string` is the Poseidon hash of the Cairo `ByteArray`'s serialisation.
 
 | Type | Fields |
 |---|---|
-| `MessagingKey` | `account: ContractAddress`, `key: u256`, `version: u128`, `at: timestamp` |
+| `MessagingKey` | `account: ContractAddress`, `public_key: u256`, `key_version: u128`, `time: timestamp` (the names game-core's `keyBindingTypedData` signs, kept by the `protocol` crate, #1219) |
 | `Message` (#956's, 5.4, changed) | `conversation: string`, `sender: ContractAddress`, `epoch: u128` (0 for a private conversation), `sender_version: u128`, `reader_version: u128` (0 for a guild), `at: timestamp`, `counter: u128`, `sealed: u256` (SHA-256 of the nonce and the ciphertext), `commitment: u256` |
 | `Epoch` | `guild: u128`, `number: u128`, `block: u128`, `members: u256` (SHA-256 of the sorted addresses), `wraps: u256` (SHA-256 of the wraps in the members' order), `key_commitment: u256` (section 6.4), `creator: ContractAddress`, `at: timestamp` |
 
@@ -291,6 +349,11 @@ on the key service's TEE, as the account itself does (`accounts.md`, section 8).
   bytes, so 834 bytes fit. The ciphertext is 1,040 bytes with its tag.
 - **The associated data** is the envelope's header: the conversation, the sender, both versions, the time and the sender's
   counter. So a message cannot be moved to another conversation, given another sender or replayed under another counter.
+- **A reply** names the message it answers in its header (`replyTo`, that message's ID, in clear), as the last field of the
+  associated data, present only for a reply: the bytes of a message that answers none are unchanged. So "yes" cannot be moved
+  under another question, nor made a reply or a plain message after the fact; a reply whose target was changed does not open
+  (it reads as unreadable). The answered message's text is never copied into the reply: each reader shows it from their own
+  copy, opened with their own keys, and a target they cannot read, deleted or hidden from them is said as such.
 - **The envelope** holds the header, the nonce, the ciphertext and the commitment (section 8), and the sender's account
   signature over `Message` (section 3.2).
 - **A stranger's request** is sealed in the same way: the recipient's key is in the directory from their first connect. A
@@ -356,7 +419,7 @@ checks that its unwrapped key matches it. A mismatch refuses the epoch, and the 
 ### 6.5 Messages
 
 Sealed with the epoch's key, as the private ones (padding, nonce, franking). The associated data is the guild, the epoch,
-the sender, the time and the counter. They are signed as the private ones are. **The signature is what tells members
+the sender, the time and the counter, then a reply's target as in private (section 5). They are signed as the private ones are. **The signature is what tells members
 apart**: every member holds the epoch key, so the AEAD alone cannot say which member sealed a message. An old signature
 counts only as section 3.4 says.
 
@@ -382,13 +445,16 @@ member (open point 5).
 
 - **It stores** envelopes and epochs, never a private or guild text, never a private key. The World stays as `social.md`
   says.
-- **It checks**: the session; the sender's signature over `Message` or `Epoch`; the membership and the rank, from the
-  chain; the rate limits (game-core); the envelope's size (exactly 24 bytes of nonce and 1,040 of ciphertext); the time
+- **It checks** (amended 2026-12-03, #1217: in Rust, the signature with the `protocol` crate, the chain facts through the
+  indexer's API, the rules its own, `services.md` sections 4 and 5): the session; the sender's signature over `Message` or
+  `Epoch`; the membership and the rank, from the chain (read from the indexer); the rate limits; the envelope's size (exactly 24 bytes of nonce and 1,040 of ciphertext); the time
   within 5 minutes of its clock; the counter above the sender's last in that conversation.
 
-  It cannot check the 200-character limit or the text's rules: the clients do, with game-core's rules, and a reader shows a
-  text over the limit as unreadable.
-- **The word filter** moves to the readers' clients (game-core's `filterWords`), with the list served by the service.
+  It cannot check the 200-character limit or the text's rules: the clients do, with the `protocol` crate's checks and the
+  limit served by `GET /v1/config` (game-core's rules on the mock; amended 2026-12-03, #1217), and a reader shows a text
+  over the limit as unreadable.
+- **The word filter** moves to the readers' clients (the `protocol` crate's filter; game-core's `filterWords` on the mock;
+  amended 2026-12-03, #1217), with the list served by the service.
   Every reader gets the same text, since the list is the same. The World's filter stays in the service.
 - **New endpoints**: the directory (publish and read bindings), and the guilds' epochs (publish, read, and the request to
   start one). The sealed ring is the key service's (#918), not the social service's.
@@ -438,7 +504,7 @@ member (open point 5).
 | A device is stolen | Its ring reads the history. "Sign out everywhere" stops it from reading what comes next, private (new version) and guild (new epoch) |
 | A reader leaks a conversation | Not preventable; a leak with the franking keys is provable, as a report is |
 | A key taken later reads the past | No forward secrecy with fixed keys (open point 5) |
-| Who talks to whom, and when | Visible to the service; lengths hidden by the padding |
+| Who talks to whom, and when, and which message a reply answers | Visible to the service; lengths hidden by the padding |
 
 ## 10. The phases
 

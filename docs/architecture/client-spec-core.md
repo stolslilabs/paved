@@ -1,5 +1,7 @@
 # Client specification v1: the contract items
 
+> Removed contracts (#1200): `Tutorial` no longer exist (`Tutorial` left in D-21 (the tutorial is off chain)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 S1, track CORE. The owner's client specification (v1) and the PM's rulings P-57 give CORE three contract items (P-57,
 item 9); CLIENT's P0 (`docs/client/v2-architecture.md` on #373, sections 6.5 and 9.4) adds the view it needs. The PM
 re-scoped S1 into a code PR and ruled on the expiry (2026-10-14). Brief: `docs/briefs/s1-client-spec-core.md`.

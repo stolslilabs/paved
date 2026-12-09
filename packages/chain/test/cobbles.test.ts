@@ -1,4 +1,4 @@
-/** The Cobbles of `Setup` (cobbles v1, part 1): the views through the codec, the four claims and their multicall, the typed refusals, the fakes. */
+/** The Cobbles of `Account` and `Missions` (cobbles v1, part 1): the views through the codec, the four claims and their multicall, the typed refusals, the fakes. */
 import { shortString } from "starknet";
 import { describe, expect, test, vi } from "vitest";
 import { createCodecs } from "../src/abis";
@@ -9,9 +9,10 @@ import { PavedClient, type PavedRpc } from "../src/paved-client";
 import { FakeGameViews, RpcGameViews, ViewError, type CallProvider } from "../src/views";
 import { ClaimRefusedError, WriteError, type ClaimRefusal } from "../src/writer";
 
-const SETUP = "0x3";
+const MISSIONS = "0x3";
+const ACCOUNT = "0x6";
 const PLAYER = "0x5";
-const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Setup: SETUP } } });
+const deployment = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2", Account: ACCOUNT, Missions: MISSIONS } } });
 const codecs = createCodecs();
 
 function views(answer: (entrypoint: string) => string[]) {
@@ -40,24 +41,25 @@ function writerWith(options: { receipt?: Receipt; execute?: () => Promise<{ tran
 
 const sent = (execute: ReturnType<typeof writerWith>["execute"]) => execute.mock.calls[0][0].map((c) => [BigInt(c.contractAddress), c.entrypoint, c.calldata.map(Number)]);
 
-describe("the Cobbles views follow Setup.json", () => {
+describe("the Cobbles views follow Account.json and Missions.json", () => {
   for (const [struct, fields] of Object.entries(COBBLE_VIEW_FIELDS)) {
     test(`${struct} has the ABI's fields, in order`, () => {
-      expect(codecs.Setup.structFields(struct)).toEqual(fields);
+      expect(codecs[struct.startsWith("paved::systems::account::") ? "Account" : "Missions"].structFields(struct)).toEqual(fields);
     });
   }
 
-  test("Setup has the four claims and the five views", () => {
-    for (const fn of ["claim_quest", "claim_achievement", "claim_daily_credit", "claim_weekly_credit", "account", "day_progress", "week_progress", "quest_cobbles", "achievement_cobbles"]) {
-      expect(codecs.Setup.hasFunction(fn), fn).toBe(true);
+  test("Missions has the four claims and the five views, Account the purse", () => {
+    for (const fn of ["claim_quest", "claim_achievement", "claim_daily_credit", "claim_weekly_credit", "record", "day_progress", "week_progress", "quest_cobbles", "achievement_cobbles"]) {
+      expect(codecs.Missions.hasFunction(fn), fn).toBe(true);
     }
+    expect(codecs.Account.hasFunction("purse")).toBe(true);
   });
 
-  test("account: the balance, the credits and the claimed bits as a bigint (bit 63 included)", async () => {
+  test("account: the balance and the XP of Account.purse (#1185; its Town Hall byte, #1186, and its shop's field, #1188, not read), the credits and the claimed bits (a bigint, bit 63 included) of Missions.record", async () => {
     const top = (1n << 63n) | (1n << 2n);
-    const { views: v, calls } = views(() => ["0xf0", "0x2", "0x7", "0x3", "0x1", "0x0", "0x0", `0x${top.toString(16)}`, "0x8c"]);
+    const { views: v, calls } = views((entrypoint) => (entrypoint === "purse" ? ["0xf0", "0x8c", "0x11", "0x9f5b2"] : ["0x2", "0x7", "0x3", "0x1", "0x0", "0x0", `0x${top.toString(16)}`]));
     expect(await v.account(PLAYER)).toEqual({ cobbles: 240, credits: 2, games: 7, forests: 3, wonders: 1, big: 0, high: 0, achievementsClaimed: top, xp: 140 });
-    expect(calls.map((c) => [BigInt(c.contractAddress), c.entrypoint, c.calldata.map(Number)])).toEqual([[3n, "account", [5]]]);
+    expect(calls.map((c) => [BigInt(c.contractAddress), c.entrypoint, c.calldata.map(Number)])).toEqual([[6n, "purse", [5]], [3n, "record", [5]]]);
   });
 
   test("day_progress and week_progress: the sums, the claimed quests and the credit", async () => {
@@ -76,7 +78,7 @@ describe("the Cobbles views follow Setup.json", () => {
     expect(await views(() => ["0x28", "0x1", "0x32"]).views.achievementCobbles(4)).toEqual({ achievementId: 4, cobbles: 40, task: 1, total: 50 });
   });
 
-  test("without Setup, a read is a not-configured ViewError; a failed call is a ViewError", async () => {
+  test("without Account and Missions, a read is a not-configured ViewError; a failed call is a ViewError", async () => {
     const none = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2" } } });
     const v = new RpcGameViews({ callContract: async () => [] }, none, codecs);
     await expect(v.account(PLAYER)).rejects.toMatchObject({ kind: "not-configured" });
@@ -95,7 +97,7 @@ describe("the calendar", () => {
 });
 
 describe("the claims", () => {
-  test("each claim is one call to Setup with its arguments", async () => {
+  test("each claim is one call to Missions with its arguments", async () => {
     for (const [send, expected] of [
       [(w: ReturnType<typeof writerWith>["writer"]) => w.claimQuest(5, 20733), ["claim_quest", [5, 20733]]],
       [(w: ReturnType<typeof writerWith>["writer"]) => w.claimAchievement(4), ["claim_achievement", [4]]],
@@ -125,12 +127,12 @@ describe("the claims", () => {
     ]);
   });
 
-  test("nothing is sent with no claim, or without Setup", async () => {
+  test("nothing is sent with no claim, or without Missions", async () => {
     const { writer, execute } = writerWith();
     await expect(writer.claim([])).rejects.toThrow(WriteError);
     const none = resolveDeployment({ network: "devnet", env: { rpcUrl: "http://x", addresses: { Challenge: "0x2" } } });
     const other = writerWith({ dep: none });
-    await expect(other.writer.claimAchievement(1)).rejects.toThrow(/No Setup/);
+    await expect(other.writer.claimAchievement(1)).rejects.toThrow(/No Missions/);
     expect(execute).not.toHaveBeenCalled();
     expect(other.execute).not.toHaveBeenCalled();
   });
@@ -183,7 +185,7 @@ describe("the fakes apply the contract's rules", () => {
     const { views, claimer, player } = ledger();
     player.days.set(DAY, { games: 1, structures: 0, forests: 0, points: 0, claimed: 0n, credit: false });
     const { events } = await claimer.claimQuest(1, DAY);
-    expect(events).toEqual([{ name: "CobblesClaimed", fields: { playerId: PLAYER, kind: 1, id: 1, period: DAY, cobbles: 5, balance: 5 }, fromAddress: SETUP }]);
+    expect(events).toEqual([{ name: "CobblesClaimed", fields: { playerId: PLAYER, kind: 1, id: 1, period: DAY, cobbles: 5, balance: 5 }, fromAddress: MISSIONS }]);
     expect((await views.account(PLAYER)).cobbles).toBe(5);
     expect((await views.dayProgress(PLAYER, DAY)).claimed).toBe(2n);
     await expect(claimer.claimQuest(1, DAY)).rejects.toMatchObject({ reason: "claimed" });

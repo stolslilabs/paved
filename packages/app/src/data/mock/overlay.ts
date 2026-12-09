@@ -1,7 +1,12 @@
 import type { AttackPlay, BuyAvatarItemRequest, BuyParcelRequest, EconomyViews, EventReader, GameViews, PoolQuoter, RenameRequest } from "@paved/chain";
 import type { WalletConnector } from "../../wallet/wallet";
 import type { ChatSource, GuildSource, SocialSource } from "../social-source";
+import type { ExpeditionSource } from "../expedition-source";
+import type { JoustSource } from "../joust-source";
+import type { MasterpieceSource } from "../masterpiece-source";
+import type { ColossusSource } from "../colossus-source";
 import type { PuzzleSource } from "../puzzle-source";
+import type { TournamentSource } from "../tournament-source";
 import type { GameSigner, Purchases, Settlements, VaultWrites } from "../sources";
 import type { MockLedger, MockedReads } from "./ledger";
 
@@ -54,7 +59,6 @@ export const MOCKED_GAME_READS = [
   "rewardGrants",
   "rewardOffer",
   "planCopies",
-  "skinTiers",
   "pvpVillage",
   "pvpMatch",
   "pvpLeague",
@@ -84,7 +88,7 @@ export const MOCKED_GAME_READS = [
 export const MOCKED_ECONOMY_READS = ["split", "seller", "vault", "maxRedeem", "previewDeposit", "previewMint", "previewWithdraw", "previewRedeem", "delegateOf", "pavedBalance", "usdcBalance", "quote", "guardRate", "router", "day", "terms"] as const satisfies readonly (keyof MockedReads)[];
 
 /** The signer's writes the mock answers (`mint`: the faucet; `build`, `discard`, `surrender`, `spawnFree`: the games, #927). */
-export const MOCKED_WRITES = ["build", "discard", "surrender", "mint", "claim", "claimQuest", "claimAchievement", "claimDailyCredit", "claimWeeklyCredit", "claimDailyMilestone", "claimWeeklyMilestone", "claimTutorialStep", "buySkin", "setSkins", "buyAvatarItem", "setAvatar", "rename", "foundVillage", "buyParcel", "openReward", "claimReward", "drawOpponent", "startAttack", "playAttack", "surrenderAttack", "foundFreeVillage", "saveLayout", "saveLayoutTo", "activateLayout", "buyLayoutSlot", "openChest", "claimChest", "buyTile", "reportStory", "drawOpponentV2", "startAttackV2", "playAttackV2", "surrenderAttackV2", "spawnFree", "claimTutorial"] as const;
+export const MOCKED_WRITES = ["build", "discard", "surrender", "mint", "claim", "claimQuest", "claimAchievement", "claimDailyCredit", "claimWeeklyCredit", "claimDailyMilestone", "claimWeeklyMilestone", "claimTutorialStep", "buySkin", "setSkins", "buyAvatarItem", "setAvatar", "rename", "foundVillage", "buyParcel", "openReward", "claimReward", "drawOpponent", "startAttack", "playAttack", "surrenderAttack", "foundFreeVillage", "saveLayout", "saveLayoutTo", "activateLayout", "buyLayoutSlot", "upgradeTownHall", "openChest", "claimChest", "buyTile", "reportStory", "drawOpponentV2", "startAttackV2", "playAttackV2", "surrenderAttackV2", "spawnFree", "claimTutorial"] as const;
 
 /** The hash prefix of the mock's receipts ("mock"): `receipt` answers them, never the node. */
 const MOCK_HASH = "0x6d6f636b";
@@ -139,6 +143,80 @@ export function mockPuzzle(ledger: MockLedger): PuzzleSource {
 }
 
 /**
+ * The Joust's source of the ledger (the weekly allegiance event, `joust.ts`): the week, the match, the ratings, the accounts' games
+ * by game-core's rules and their Cobbles. No chain part lies beneath: the Joust runs on the client alone.
+ */
+export function mockJoust(ledger: MockLedger): JoustSource {
+  return {
+    state: (viewer) => ledger.joustState(viewer),
+    ranking: (viewer) => ledger.joustRanking(viewer),
+    game: (gameId) => ledger.joustGame(gameId),
+    result: (gameId) => ledger.joustResult(gameId),
+    register: (player) => ledger.joustRegister(player),
+    start: (player) => ledger.joustStart(player),
+    play: (player, gameId, move) => ledger.joustPlay(player, gameId, move),
+    claim: (player, week) => ledger.joustClaim(player, week),
+  };
+}
+
+/** The Colossus's source of the ledger (the weekly collective event, `colossus.ts`): no chain part lies beneath, it runs on the client alone. */
+export function mockColossus(ledger: MockLedger): ColossusSource {
+  return {
+    state: (viewer) => ledger.colossusState(viewer),
+    builders: (viewer) => ledger.colossusBuilders(viewer),
+    board: (viewer, board) => ledger.colossusBoard(viewer, board),
+    options: (viewer, board, card) => ledger.colossusOptions(viewer, board, card),
+    place: (player, tile) => ledger.colossusPlace(player, tile),
+    claim: (player, week) => ledger.colossusClaim(player, week),
+  };
+}
+
+/**
+ * The Expedition's source of the ledger (the weekly individual event, `expedition.ts`): the week, the accounts' boards by game-core's
+ * rules and their Cobbles. No chain part lies beneath: the Expedition runs on the client alone.
+ */
+export function mockExpedition(ledger: MockLedger): ExpeditionSource {
+  return {
+    state: (viewer) => ledger.expeditionState(viewer),
+    board: (player) => ledger.expeditionBoard(player),
+    open: (player) => ledger.expeditionOpen(player),
+    play: (player, week, move) => ledger.expeditionPlay(player, week, move),
+    claim: (player, week) => ledger.expeditionClaim(player, week),
+  };
+}
+
+/**
+ * The Masterpiece's source of the ledger (the weekly individual event, `masterpiece.ts`): the week, the accounts' boards by game-core's
+ * rules, the drawn builders' ranking and the Cobbles. No chain part lies beneath: the Masterpiece runs on the client alone.
+ */
+export function mockMasterpiece(ledger: MockLedger): MasterpieceSource {
+  return {
+    state: (viewer) => ledger.masterpieceState(viewer),
+    ranking: (viewer) => ledger.masterpieceRanking(viewer),
+    board: (player) => ledger.masterpieceBoard(player),
+    open: (player) => ledger.masterpieceOpen(player),
+    play: (player, week, move) => ledger.masterpiecePlay(player, week, move),
+    claim: (player, week) => ledger.masterpieceClaim(player, week),
+  };
+}
+
+/**
+ * The Tournament's source of the ledger (the weekly individual event, `tournament.ts`): the week, the player's run through their
+ * bracket, their one game a round by game-core's rules and their Cobbles. No chain part lies beneath: it runs on the client alone.
+ */
+export function mockTournament(ledger: MockLedger): TournamentSource {
+  return {
+    state: (viewer) => ledger.tournamentState(viewer),
+    game: (gameId) => ledger.tournamentGame(gameId),
+    result: (gameId) => ledger.tournamentResult(gameId),
+    register: (player) => ledger.tournamentRegister(player),
+    start: (player) => ledger.tournamentStart(player),
+    play: (player, gameId, move) => ledger.tournamentPlay(player, gameId, move),
+    claim: (player, week) => ledger.tournamentClaim(player, week),
+  };
+}
+
+/**
  * The social source of the ledger (#952): the community's public profiles, the player search, the players' ranking (LEADERBOARD-PAGE),
  * the guilds (#953), the follows (#954) and the messages (#955). No chain part lies beneath.
  */
@@ -165,7 +243,7 @@ export function mockSocial(ledger: MockLedger): SocialSource {
 export const MOCKED_GUILD_CALLS = ["playerGuild", "guild", "guildOf", "searchGuilds", "suggestedGuilds", "guildRanking", "guildPlace", "createGuild", "editGuild", "joinGuild", "requestToJoin", "cancelRequest", "answerRequest", "invite", "answerInvitation", "kick", "promote", "demote", "makeLeader", "leaveGuild", "postAnnouncement", "editAnnouncement", "deleteAnnouncement", "readAnnouncements", "visitGuildTab"] as const satisfies readonly (keyof GuildSource)[];
 
 /** Every read and write of `ChatSource` (#955), each the ledger's. */
-export const MOCKED_CHAT_CALLS = ["overview", "conversation", "subscribe", "send", "deleteMessage", "report", "mute", "unmute", "mutes", "answerRequest", "markRead", "seeNotice", "visitChat"] as const satisfies readonly (keyof ChatSource)[];
+export const MOCKED_CHAT_CALLS = ["overview", "badge", "subscribeBadge", "conversation", "subscribe", "send", "deleteMessage", "report", "mute", "unmute", "mutes", "answerRequest", "markRead", "seeNotice", "visitChat"] as const satisfies readonly (keyof ChatSource)[];
 
 /** The guilds of the ledger (#953): every read and write of `GuildSource`, on game-core's rules (`mock/guilds.ts`). */
 export function mockGuilds(ledger: MockLedger): GuildSource {
@@ -229,6 +307,7 @@ export function mockSigner<T extends GameSigner>(writer: T, ledger: MockLedger):
     saveLayoutTo: writes.saveLayoutTo,
     activateLayout: writes.activateLayout,
     buyLayoutSlot: writes.buyLayoutSlot,
+    upgradeTownHall: writes.upgradeTownHall,
     openChest: writes.openChest,
     claimChest: writes.claimChest,
     buyTile: writes.buyTile,

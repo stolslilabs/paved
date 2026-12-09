@@ -13,6 +13,7 @@ import {
   areaAt,
   areaRow,
   categoryOf,
+  markOf,
   movesOf,
   recordAreas,
   toward,
@@ -35,6 +36,8 @@ interface StructureRecord {
   parent: number;
   size: number;
   open: number;
+  /** The areas of the structure that carry a mark (#1184, `record.cairo`'s `marks`). */
+  marks: number;
   tiles: Set<number>;
 }
 
@@ -56,9 +59,15 @@ export class Board {
   readonly byPosition = new Map<number, BoardTile>();
   readonly byId = new Map<number, BoardTile>();
   private readonly records = new Map<number, StructureRecord>();
+  /**
+   * The cells that are a wall (the Colossus's districts): a half-edge facing one is closed from the start, and a forest's walk
+   * stops there. Absent (every game): no cell is, and a half-edge with no tile is open.
+   */
+  wall?: (x: number, y: number) => boolean;
 
   clone(): Board {
     const board = new Board();
+    board.wall = this.wall;
     for (const [key, tile] of this.byPosition) board.byPosition.set(key, tile);
     for (const [id, tile] of this.byId) board.byId.set(id, tile);
     for (const [sid, record] of this.records) {
@@ -116,14 +125,15 @@ export class Board {
       for (const [direction, spot] of movesOf(tile.plan, tile.orientation, area)) {
         const [x, y] = toward(tile.x, tile.y, direction);
         const neighbor = this.at(x, y);
+        const walled = !neighbor && this.wall?.(x, y) === true;
         if (spot === 0) {
           // A wonder's half-edge: it asks only for the tile
-          if (!neighbor) open += 1;
+          if (!neighbor && !walled) open += 1;
           continue;
         }
         const landing = neighbor ? areaAt(neighbor.plan, neighbor.orientation, spot) : 0;
         if (!neighbor || landing === 0) {
-          open += 1;
+          if (!walled) open += 1;
           continue;
         }
         // [Effect] The half-edge of the neighbour that answers this move closes
@@ -131,7 +141,9 @@ export class Board {
         this.closeOne(record);
         if (!roots.includes(root)) roots.push(root);
       }
-      refs[area] = roots.length === 0 ? this.found(tile, area, open) : this.merge(tile, roots, open);
+      // A marked area counts in the structure it founds or joins
+      const marks = markOf(tile.plan, area) === 0 ? 0 : 1;
+      refs[area] = roots.length === 0 ? this.found(tile, area, open, marks) : this.merge(tile, roots, open, marks);
     }
 
     // [Effect] Every ref of the tile points at its final root
@@ -144,15 +156,15 @@ export class Board {
     return placed;
   }
 
-  private found(tile: Omit<BoardTile, "refs">, area: number, open: number): number {
+  private found(tile: Omit<BoardTile, "refs">, area: number, open: number, marks: number): number {
     const row = areaRow(tile.plan, area);
     const sid = tile.id * 16 + (row ? row.recordIndex : 0);
-    this.records.set(sid, { parent: 0, size: 1, open, tiles: new Set([tile.id]) });
+    this.records.set(sid, { parent: 0, size: 1, open, marks, tiles: new Set([tile.id]) });
     return sid;
   }
 
   /** Joins the roots into the largest (lowest id on a tie), with the new node: `state::merge`. */
-  private merge(tile: Omit<BoardTile, "refs">, roots: number[], open: number): number {
+  private merge(tile: Omit<BoardTile, "refs">, roots: number[], open: number, marks: number): number {
     let root = roots[0];
     let best = (this.records.get(root) as StructureRecord).size;
     for (const candidate of roots.slice(1)) {
@@ -165,16 +177,19 @@ export class Board {
     const kept = this.records.get(root) as StructureRecord;
     let size = 1;
     let opens = open;
+    let marked = marks;
     const tiles = new Set([tile.id]);
     for (const other of roots) {
       const record = this.records.get(other) as StructureRecord;
       size += record.size;
       opens += record.open;
+      marked += record.marks;
       for (const id of record.tiles) tiles.add(id);
       if (other !== root) record.parent = root;
     }
     kept.size = size;
     kept.open = opens;
+    kept.marks = marked;
     kept.tiles = tiles;
     return root;
   }
@@ -240,6 +255,7 @@ export class Board {
         if (spot === 0) continue;
         const [x, y] = toward(node.x, node.y, direction);
         const next = this.at(x, y);
+        if (!next && this.wall?.(x, y)) continue;
         if (!next) throw new Error("Forest scan: open forest");
         const landing = areaAt(next.plan, next.orientation, spot);
         const key = `${next.id}:${landing}`;

@@ -5,20 +5,21 @@ import { OverScene, type OverSceneProps, type OverView } from "../../components/
 import { useBoardSkins } from "../../data/board-skins";
 import { RENDERER_ASSETS } from "../../data/renderer-manifest";
 import { useBoardSettings } from "../../data/board-settings";
-import { useTrainingPreviousBest } from "../../data/training-best";
 import { TopBar } from "../../components/containers/top-bar";
 import { InlineError, type ErrorDetail } from "../../components/elements/inline-error";
 import { Notice } from "../../components/elements/notice";
 import { Button } from "../../components/ui/button";
 import { curveOf, rewardOf, settleProps, useOverRead, useOverStanding, useSettle, type OverReward } from "../../data/over";
-import { trainingStore, useDataSources } from "../../data/sources";
-import { remainingOf, useFinishedTraining } from "../../data/training";
+import { useDataSources } from "../../data/sources";
 import { gameStats, pageStateOf } from "@paved/game-core";
 import { formatDay } from "../../components/elements/day-picker";
 import { addressKey } from "../../data/keys";
 import { usePuzzleGameRecord, usePuzzleResult, usePuzzleStanding } from "../../data/puzzle";
 import { replayPuzzle } from "../../data/puzzle-game";
 import { usePlayPuzzle, usePuzzleViewer } from "../puzzle-play";
+import { useJoustGameRecord, useJoustResult, useJoustState } from "../../data/joust";
+import { usePlayJoust } from "../joust-play";
+import { useTournamentGameRecord, useTournamentResult } from "../../data/tournament";
 import { useAccount } from "../../wallet/wallet";
 import { useConnectError } from "../connect-error";
 import { errorDetail } from "../error-detail";
@@ -31,13 +32,153 @@ import type { GameMission } from "../../components/containers/game-missions";
 import { Placeholder } from "../Placeholder";
 import { useAppNavigate, useUpTo } from "../ref";
 
-/** `/training/over` (P3), `/game/:gameId/over` (P7a) and `/puzzle/:gameId/over` (Play's Limited mode). */
+/** `/game/:gameId/over` (P7a) and `/puzzle/:gameId/over` (Play's Limited mode), the Joust's and the Tournament's. */
 export default function Page() {
   const page = useRoutePage();
-  if (page?.path === "training/over") return <TrainingOver />;
   if (page?.path === "game/:gameId/over") return <ChallengeRoute />;
   if (page?.path === "puzzle/:gameId/over") return <PuzzleRoute />;
+  if (page?.path === "joust/:gameId/over") return <JoustRoute />;
+  if (page?.path === "tournament/:gameId/over") return <TournamentRoute />;
   return <Placeholder />;
+}
+
+/** `/joust/:gameId/over`: a game id is digits; anything else is not a game. */
+function JoustRoute() {
+  const { gameId } = useParams();
+  return gameId && /^\d+$/.test(gameId) ? <JoustOver key={gameId} gameId={Number(gameId)} /> : <NotFound />;
+}
+
+/**
+ * The end of a Joust game (the weekly allegiance event), as a Puzzle game's: the game read from the source and played again on the
+ * engine with its boost, its effect on its player's best and on their allegiance's total (`result`). A game still in play goes back
+ * to its board, an unknown one is "Game not found". The joust's view, and the player's next game while they have one left.
+ */
+function JoustOver({ gameId }: { gameId: number }) {
+  const go = useAppNavigate();
+  const record = useJoustGameRecord(gameId);
+  const data = record.data ?? null;
+  const result = useJoustResult(data?.over ? gameId : null);
+  const [view, setView] = useOverView();
+  const skins = useBoardSkins(data?.player ?? null);
+  const boardSettings = useBoardSettings();
+  const replay = useMemo(() => (data ? replayPuzzle(data) : null), [data]);
+  const stats = useMemo(() => (replay ? gameStats(replay.engine.rules) : undefined), [replay]);
+  const tiles = useMemo(() => (replay ? pageStateOf(replay.engine.rules).tiles : []), [replay]);
+  const board = useMemo(() => ({ tiles, skins, basePath: RENDERER_ASSETS, settings: boardSettings.renderer }), [tiles, skins, boardSettings.renderer]);
+  const viewer = usePuzzleViewer();
+  const state = useJoustState(data?.player ?? null, data !== null);
+  const { play } = usePlayJoust(viewer, { replace: true });
+
+  useEffect(() => {
+    if (data && !data.over) go(`/joust/${gameId}`, { replace: true });
+  }, [data, gameId, go]);
+  if (record.error) return <NotFound />;
+  if (!data || !data.over || !replay) return null;
+
+  const engine = replay.engine.rules;
+  // The Joust's game in the over page's shape: its counters, and zeros where a Challenge game has a value.
+  const gameView: GameView = {
+    id: data.id,
+    playerId: data.player,
+    mode: 0,
+    seed: data.seed,
+    score: data.score,
+    over: true,
+    tileCount: engine.tileCount,
+    placedCount: engine.built + 1,
+    discardedCount: engine.discarded,
+    tileId: 0,
+    plan: 0,
+    remainingCount: engine.tileLimit - engine.tileCount,
+    deckSize: engine.tileLimit,
+    startTime: data.start,
+    endTime: data.end,
+    dayId: data.day,
+    expiresAt: 0,
+  };
+  const guild = state.data?.guild;
+  return (
+    <OverScene
+      mode="joust"
+      game={gameView}
+      closings={replay.closings}
+      stats={stats}
+      board={board}
+      view={view}
+      onViewChange={setView}
+      reward={{ state: "free" }}
+      joust={{ result: result.data ?? null, guild: guild ? { id: guild.id, name: guild.name, emblem: guild.emblem } : null, onJoust: () => go("/play/joust", { replace: true }) }}
+      onPlayAgain={play}
+      onHome={() => go("/")}
+    />
+  );
+}
+
+/** `/tournament/:gameId/over`: a game id is digits; anything else is not a game. */
+function TournamentRoute() {
+  const { gameId } = useParams();
+  return gameId && /^\d+$/.test(gameId) ? <TournamentOver key={gameId} gameId={Number(gameId)} /> : <NotFound />;
+}
+
+/**
+ * The end of a Tournament game (the weekly individual event), as a Joust game's: the game read from the source and played again on
+ * the engine, its standing in its duel (`result`: against the opponent's game, then the day's verdict). A game still in play goes back
+ * to its board, an unknown one is "Game not found". One game a round: the tournament's view, no next game.
+ */
+function TournamentOver({ gameId }: { gameId: number }) {
+  const go = useAppNavigate();
+  const record = useTournamentGameRecord(gameId);
+  const data = record.data ?? null;
+  const result = useTournamentResult(data?.over ? gameId : null);
+  const [view, setView] = useOverView();
+  const skins = useBoardSkins(data?.player ?? null);
+  const boardSettings = useBoardSettings();
+  const replay = useMemo(() => (data ? replayPuzzle(data) : null), [data]);
+  const stats = useMemo(() => (replay ? gameStats(replay.engine.rules) : undefined), [replay]);
+  const tiles = useMemo(() => (replay ? pageStateOf(replay.engine.rules).tiles : []), [replay]);
+  const board = useMemo(() => ({ tiles, skins, basePath: RENDERER_ASSETS, settings: boardSettings.renderer }), [tiles, skins, boardSettings.renderer]);
+
+  useEffect(() => {
+    if (data && !data.over) go(`/tournament/${gameId}`, { replace: true });
+  }, [data, gameId, go]);
+  if (record.error) return <NotFound />;
+  if (!data || !data.over || !replay) return null;
+
+  const engine = replay.engine.rules;
+  // The Tournament's game in the over page's shape: its counters, and zeros where a Challenge game has a value.
+  const gameView: GameView = {
+    id: data.id,
+    playerId: data.player,
+    mode: 0,
+    seed: data.seed,
+    score: data.score,
+    over: true,
+    tileCount: engine.tileCount,
+    placedCount: engine.built + 1,
+    discardedCount: engine.discarded,
+    tileId: 0,
+    plan: 0,
+    remainingCount: engine.tileLimit - engine.tileCount,
+    deckSize: engine.tileLimit,
+    startTime: data.start,
+    endTime: data.end,
+    dayId: data.day,
+    expiresAt: 0,
+  };
+  return (
+    <OverScene
+      mode="tournament"
+      game={gameView}
+      closings={replay.closings}
+      stats={stats}
+      board={board}
+      view={view}
+      onViewChange={setView}
+      reward={{ state: "free" }}
+      tournament={{ result: result.data ?? null, onTournament: () => go("/play/tournament", { replace: true }) }}
+      onHome={() => go("/")}
+    />
+  );
 }
 
 /** `/puzzle/:gameId/over`: a game id is digits; anything else is not a game. */
@@ -287,66 +428,5 @@ function NotFound() {
         <Button onClick={() => go("/")}>Back home</Button>
       </main>
     </div>
-  );
-}
-
-/**
- * The end of a Training game: its final counters and every closing, from the game the board played (the same
- * `TrainingGame`, held in memory for the tab). A game still in play, or none (a reload: nothing is saved, #718), goes to
- * the board, which starts a new game. "Play again" goes there too: a new seed.
- */
-function TrainingOver() {
-  const { game: training, snapshot } = useFinishedTraining();
-  const sources = useDataSources();
-  const go = useAppNavigate();
-  const game = snapshot.state.game;
-  const over = game?.over ?? false;
-  const [view, setView] = useOverView();
-  const skins = useBoardSkins(sources.signer?.address ?? null);
-  const boardSettings = useBoardSettings();
-  const stats = useMemo(() => training.stats(), [training, snapshot]);
-  const tiles = snapshot.state.tiles;
-  const board = useMemo(() => ({ tiles, skins, basePath: RENDERER_ASSETS, settings: boardSettings.renderer }), [tiles, skins, boardSettings.renderer]);
-  const previousBest = useTrainingPreviousBest(trainingStore(sources), `0x${training.seed.toString(16)}`, over ? (game?.score ?? 0) : null);
-
-  useEffect(() => {
-    if (!over) go("/training", { replace: true });
-  }, [over, go]);
-  if (!game || !over) return null;
-
-  // Training has no chain game: the view carries the session's counters, and zeros where the chain would have a value.
-  const gameView: GameView = {
-    id: 0,
-    playerId: game.playerId,
-    mode: 0,
-    seed: "0x0",
-    score: game.score,
-    over: true,
-    tileCount: game.placedCount + game.discardedCount,
-    placedCount: game.placedCount,
-    discardedCount: game.discardedCount,
-    tileId: snapshot.state.hand?.tileId ?? 0,
-    plan: snapshot.state.hand?.plan ?? 0,
-    remainingCount: remainingOf(game),
-    deckSize: game.deckSize,
-    startTime: 0,
-    endTime: 0,
-    dayId: 0,
-    expiresAt: 0,
-  };
-  return (
-    <OverScene
-      mode="training"
-      game={gameView}
-      closings={snapshot.closings}
-      stats={stats}
-      board={board}
-      view={view}
-      onViewChange={setView}
-      previousBest={previousBest}
-      reward={{ state: "free" }}
-      onPlayAgain={() => go("/training", { replace: true })}
-      onHome={() => go("/")}
-    />
   );
 }

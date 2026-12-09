@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { constants, ec, hash } from "starknet";
 import { describe, expect, test, vi } from "vitest";
 import {
@@ -256,5 +257,23 @@ describe("deployedBy (the devnet's deployer)", () => {
     const reverted = { waitForTransaction: async () => ({ execution_status: "REVERTED", revert_reason: "UDC: already deployed" }) };
     await expect(deployedBy({ deployer, provider: reverted, funding: 0n })(localKey("0x1234"))).rejects.toThrow("UDC: already deployed");
     expect(sent[0]!.map((c) => c.entrypoint)).toEqual([constants.UDC.ENTRYPOINT]);
+  });
+});
+
+// The services' `protocol` crate computes the same counterfactual address from the same keys (#1219).
+describe("the typed-data vectors' keys", () => {
+  const fixture = JSON.parse(readFileSync(new URL("../../../services/fixtures/typed-data.json", import.meta.url), "utf8")) as {
+    accountClassHash: string;
+    keys: { privateKey: string; publicKey: string; address: string }[];
+  };
+
+  test("have the account address localKey computes", () => {
+    expect(BigInt(fixture.accountClassHash)).toBe(BigInt(LOCAL_ACCOUNT_CLASS_HASH));
+    expect(fixture.keys.length).toBe(2);
+    for (const key of fixture.keys) {
+      const local = localKey(key.privateKey);
+      expect(BigInt(local.publicKey)).toBe(BigInt(key.publicKey));
+      expect(BigInt(local.address)).toBe(BigInt(key.address));
+    }
   });
 });

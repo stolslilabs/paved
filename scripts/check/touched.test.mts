@@ -9,6 +9,7 @@ const PKGS: Pkg[] = [
   { name: "@paved/renderer", dir: "packages/renderer", deps: ["@paved/game-core"] },
   { name: "@paved/app", dir: "packages/app", deps: ["@paved/chain", "@paved/game-core", "@paved/renderer"] },
   { name: "@paved/indexer", dir: "packages/indexer", deps: [] },
+  { name: "@paved/protocol", dir: "packages/protocol", deps: ["@paved/game-core"] },
 ];
 const INPUTS = { client: vercelInputs("client"), storybook: vercelInputs("storybook") };
 const at = (files: string[]) => plan(files, PKGS, INPUTS);
@@ -19,12 +20,63 @@ test("a docs-only change touches no package and builds no Vercel project", () =>
   assert.deepEqual(p.reach, []);
   assert.deepEqual(p.vercel, []);
   assert.equal(p.contracts, false);
+  assert.equal(p.services, false);
+});
+
+test("a services change runs the Rust checks only: no package, no contracts, no Vercel project", () => {
+  for (const file of ["services/bin/paved-services/src/main.rs", "services/Cargo.lock", "scripts/services/notices.sh"]) {
+    const p = at([file]);
+    assert.equal(p.services, true, file);
+    assert.deepEqual(p.touched, []);
+    assert.equal(p.contracts, false);
+    assert.deepEqual(p.vercel, []);
+  }
+  assert.equal(at(["packages/indexer/src/main.ts", "contracts/src/lib.cairo"]).services, false);
+  // What the chain crate's tests read (#1224) runs them too.
+  for (const file of ["contracts/abis/Vault.json", "contracts/deployments/sepolia.json", "packages/indexer/src/events.ts"]) {
+    assert.equal(at([file]).services, true, file);
+  }
+  // The indexer crate's schema test reads the TypeScript store's (#1225).
+  assert.equal(at(["packages/indexer/src/store.ts"]).services, true);
+});
+
+test("the differential scenarios of the two indexers touch the TypeScript indexer and run the Rust checks (#1225)", () => {
+  const p = at(["services/crates/indexer/tests/differential/reorg.dump.json"]);
+  assert.deepEqual(p.touched, ["@paved/indexer"]);
+  assert.equal(p.services, true);
+});
+
+test("the read API's golden answers touch the TypeScript indexer and run the Rust checks (#1226)", () => {
+  const p = at(["services/crates/indexer/tests/differential/api/frame.json"]);
+  assert.deepEqual(p.touched, ["@paved/indexer"]);
+  assert.equal(p.services, true);
+});
+
+test("the services' typed-data vectors run the Rust checks and touch chain, game-core and protocol", () => {
+  const p = at(["services/fixtures/typed-data.json"]);
+  assert.equal(p.services, true);
+  assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core", "@paved/protocol"]);
+});
+
+test("the committed WASM and its build script run the Rust checks and touch protocol (#1221)", () => {
+  for (const file of ["packages/protocol/wasm/protocol_bg.wasm", "packages/protocol/scripts/build-wasm.sh"]) {
+    const p = at([file]);
+    assert.equal(p.services, true, file);
+    assert.deepEqual(p.touched, ["@paved/protocol"], file);
+  }
+  assert.equal(at(["packages/protocol/src/index.ts"]).services, false);
+});
+
+test("the generated wire types run the Rust checks and touch chain and the TypeScript indexer (#1219)", () => {
+  const p = at(["packages/chain/src/wire.ts"]);
+  assert.equal(p.services, true);
+  assert.deepEqual(p.touched, ["@paved/chain", "@paved/indexer"]);
 });
 
 test("a CORE change of the ABIs touches the indexer, chain and game-core, and reaches the app", () => {
-  const p = at(["contracts/abis/Setup.json", "contracts/src/systems/setup.cairo"]);
+  const p = at(["contracts/abis/Account.json", "contracts/src/systems/account.cairo"]);
   assert.deepEqual(p.touched, ["@paved/chain", "@paved/game-core", "@paved/indexer"]);
-  assert.deepEqual(p.reach, ["@paved/app", "@paved/chain", "@paved/game-core", "@paved/indexer", "@paved/renderer"]);
+  assert.deepEqual(p.reach, ["@paved/app", "@paved/chain", "@paved/game-core", "@paved/indexer", "@paved/protocol", "@paved/renderer"]);
   assert.equal(p.contracts, true);
   assert.deepEqual(p.vercel, ["client", "storybook"]);
 });
@@ -91,6 +143,7 @@ test("isInput reads the excludes as git does", () => {
 test("a change of the guards runs their own tests", () => {
   assert.equal(at(["scripts/check/check.mts"]).guards, true);
   assert.equal(at([".githooks/pre-push"]).guards, true);
+  assert.equal(at(["scripts/ci/nightly-flaky.mts"]).guards, true);
   assert.equal(at(["scripts/deploy.sh"]).guards, false);
 });
 

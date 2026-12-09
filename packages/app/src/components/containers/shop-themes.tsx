@@ -15,7 +15,7 @@ import { SKIN_THEMES, THEMES, THEME_CODES, type SkinThemeId, type ThemeOption } 
 
 /** What the chain says of one theme's skins (`useThemeSkins`): the balance, the prices, the owned word, the active set. */
 export interface ThemeSkinsData {
-  /** `Setup.account(player_id).cobbles`. */
+  /** `Account.purse(player_id).cobbles`. */
   balance: number;
   /** `skin_price(theme, p)` at index p - 1; all 0: the theme sells nothing yet. */
   prices: readonly number[];

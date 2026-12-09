@@ -1,4 +1,4 @@
-import type { EconomyClient, IndexerClient, PavedClient } from "@paved/chain";
+import type { EconomyClient, GameViews, IndexerClient, PavedClient, StoryViews } from "@paved/chain";
 import { MOCKED } from "../data/data-source";
 import type { DataSources, Purchases, Settlements, VaultWrites } from "../data/sources";
 
@@ -89,7 +89,8 @@ type MockApp = Awaited<ReturnType<typeof mockApp>>;
 /**
  * A part of the mock's sources whose reads load it on the first call, as `lazyChain` loads the chain's. `nested` names the
  * parts it holds as objects (the social source's `follows`, #954, and `chat`, #955), each lazy the same way. A `subscribe`
- * (the chat's, #955) answers its stop at once, as a socket's would: it subscribes once the mock is loaded, unless stopped before.
+ * or `subscribeBadge` (the chat's, #955, #1221) answers its stop at once, as a socket's would: it subscribes once the mock is
+ * loaded, unless stopped before.
  */
 function lazyMock<T extends object>(part: (app: MockApp) => object, nested: Record<string, (app: MockApp) => object> = {}): T {
   const inner = Object.fromEntries(Object.entries(nested).map(([key, pick]) => [key, lazyMock(pick)]));
@@ -100,7 +101,7 @@ function lazyMock<T extends object>(part: (app: MockApp) => object, nested: Reco
         ? undefined
         : typeof key === "string" && key in inner
           ? inner[key]
-          : key === "subscribe"
+          : key === "subscribe" || key === "subscribeBadge"
             ? (...args: unknown[]) => {
                 let stop: (() => void) | null = null;
                 let stopped = false;
@@ -128,6 +129,11 @@ const MOCK_SOURCES: DataSources = {
   indexer: lazyMock((app) => app.indexer),
   social: lazyMock((app) => app.social, { follows: (app) => app.social.follows!, chat: (app) => app.social.chat! }),
   puzzle: lazyMock((app) => app.puzzle),
+  joust: lazyMock((app) => app.joust),
+  expedition: lazyMock((app) => app.expedition),
+  masterpiece: lazyMock((app) => app.masterpiece),
+  colossus: lazyMock((app) => app.colossus),
+  tournament: lazyMock((app) => app.tournament),
   signer: null,
   purchases: (signer) => ({
     purchase: async (request) => (await mockApp()).purchases(signer).purchase(request),
@@ -146,8 +152,8 @@ const MOCK_SOURCES: DataSources = {
 };
 
 /**
- * The sources of the data source `chain`. Training needs only its save, `localStorage` (`store` left out:
- * `trainingStore` falls back to it). The chain's views and events are `PavedClient`'s on the resolved deployment (P5),
+ * The sources of the data source `chain`. Story's progress is saved in `localStorage` (`store` left out: `deviceStore` falls
+ * back to it). The chain's views and events are `PavedClient`'s on the resolved deployment (P5),
  * loaded with the first read. The signer is `WalletProvider`'s (P6): null here, filled while a wallet is connected. The
  * indexer is the client on `VITE_INDEXER_URL` (P6). The economy's views, its pool quote and the purchases are
  * `EconomyClient`'s on the same deployment (P7b), loaded with the first read; the settlement (P7a) and the Vault's writes
@@ -156,6 +162,9 @@ const MOCK_SOURCES: DataSources = {
 const CHAIN_SOURCES: DataSources = {
   views: lazyChain((c) => c.views),
   events: lazyChain((c) => c.events),
+  // Story on chain (#1192): `RpcGameViews`'s Story reads; a deployment without `Story` refuses them `not-configured`, and the
+  // Story hooks keep the device's progress then.
+  story: lazyChain((c) => c.views as GameViews & StoryViews),
   economy: lazyEconomy((c) => c.views),
   pool: lazyEconomy((c) => c.poolQuoter),
   indexer: lazyIndexer(),

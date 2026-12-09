@@ -14,9 +14,11 @@ pub mod setup {
     use paved::models::game::{Game, GameImpl};
     use paved::models::tile::Tile;
     use paved::store::{StoreImpl, StoreTrait};
+    use paved::systems::account::{IAccountDispatcher, IAccountDispatcherTrait};
     use paved::systems::challenge::{
         IChallengeDispatcher, IChallengeDispatcherTrait as ChallengeDispatcherTrait,
-        IChallengeDrawDispatcher, IChallengeDrawDispatcherTrait,
+        IChallengeDrawDispatcher, IChallengeDrawDispatcherTrait, IChallengeWiringDispatcher,
+        IChallengeWiringDispatcherTrait,
     };
     use paved::systems::collection::{ICollectionDispatcher, ICollectionDispatcherTrait};
 
@@ -24,7 +26,7 @@ pub mod setup {
 
     use paved::systems::economy::{IEconomyDispatcher, IEconomyDispatcherTrait, decided};
     use paved::systems::faucet::{IFaucetDispatcher, IFaucetDispatcherTrait};
-    use paved::systems::setup::{ISetupDispatcher, ISetupDispatcherTrait};
+    use paved::systems::missions::{IMissionsDispatcher, IMissionsDispatcherTrait};
     use paved::systems::token::{IPavedTokenDispatcher, IPavedTokenDispatcherTrait};
     use paved::systems::vault::DEFAULT_EXIT_FEE_BPS;
     pub use paved::types::mode::Mode;
@@ -140,8 +142,8 @@ pub mod setup {
 
     /// Deploys `Challenge` at a fixed address: `CHALLENGE_ADDRESS` + 1 for the first deployment of
     /// a test, + 2 for the next. The mock's random is keyed by its consumer's address (#645), and a
-    /// deployed address follows the class hashes of `Challenge` and `Setup`: a fixed one keeps the
-    /// draws of the goldens and of the gas scenarios through any change of a class.
+    /// deployed address follows the class hashes of `Challenge` and `Missions`: a fixed one keeps
+    /// the draws of the goldens and of the gas scenarios through any change of a class.
     pub fn deploy_challenge(calldata: Array<felt252>) -> ContractAddress {
         let n = *load(test_address(), CHALLENGES_KEY, 1)[0] + 1;
         store(test_address(), CHALLENGES_KEY, array![n].span());
@@ -153,6 +155,12 @@ pub mod setup {
 
     /// The base of the fixed addresses of `Challenge` in the tests.
     pub const CHALLENGE_ADDRESS: felt252 = 0x4348414c4c454e474500;
+
+    /// The class hash of `Engine`, declared once (#1211): the last constructor argument of
+    /// `Challenge` and `Story`, which reach it by library call.
+    pub fn engine_class() -> felt252 {
+        (*declare("Engine").unwrap().contract_class().class_hash).into()
+    }
 
     /// Deploys the devnet's VRF mock and sets it as `challenge`'s provider, as `deploy.sh devnet`
     /// does (#645). Returns the mock.
@@ -169,7 +177,8 @@ pub mod setup {
     #[derive(Drop)]
     pub struct Systems {
         pub challenge: TestChallenge,
-        pub setup: ISetupDispatcher,
+        pub account: IAccountDispatcher,
+        pub missions: IMissionsDispatcher,
         pub economy: IEconomyDispatcher,
         pub collection: ICollectionDispatcher,
     }
@@ -238,7 +247,7 @@ pub mod setup {
         seed
     }
 
-    fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
+    pub fn deploy(name: ByteArray, calldata: Array<felt252>) -> ContractAddress {
         let class = declare(name).unwrap().contract_class();
         let (address, _) = class.deploy(@calldata).unwrap();
         address
@@ -305,9 +314,10 @@ pub mod setup {
         stop_cheat_caller_address(usdc);
     }
 
-    /// Deploys the economy (`deploy_economy`), `Collection`, `Setup` and `Daily` (USDC as its
-    /// token, reporting to `Setup`), wires `Economy` to `Daily`, `Setup` to `Economy` and
-    /// `Collection` (the wiring), `Daily` as the reporter of `Setup` and the only minter of
+    /// Deploys the economy (`deploy_economy`), `Collection`, `Account`, `Missions` and `Daily`
+    /// (USDC as its token, reporting to `Missions`), wires `Economy` to `Daily`, `Daily` to
+    /// `Economy` and `Collection` (its wiring), `Missions` to `Account` (its purse, a reporter
+    /// there), `Account` to `Economy`, `Daily` as the reporter of `Missions` and the only minter of
     /// `Collection`, funds four players with USDC approved for `Daily`, and spawns a game of `mode`
     /// for `PLAYER` (none for `Mode::None`; a Daily game at stake 1). Returns a `TestStore` of
     /// `Daily`.
@@ -317,14 +327,16 @@ pub mod setup {
         let owner: felt252 = OWNER().into();
         let (economy_address, token_address) = deploy_economy();
         let collection_address = deploy("Collection", array![owner]);
-        let setup_address = deploy("Setup", array![owner]);
+        let account_address = deploy("Account", array![owner]);
+        let missions_address = deploy("Missions", array![owner]);
         let daily_address = deploy_challenge(
-            array![owner, token_address.into(), setup_address.into()],
+            array![owner, token_address.into(), missions_address.into(), engine_class()],
         );
         set_mock_vrf(daily_address);
         let systems = Systems {
             challenge: TestChallenge { contract_address: daily_address },
-            setup: ISetupDispatcher { contract_address: setup_address },
+            account: IAccountDispatcher { contract_address: account_address },
+            missions: IMissionsDispatcher { contract_address: missions_address },
             economy: IEconomyDispatcher { contract_address: economy_address },
             collection: ICollectionDispatcher { contract_address: collection_address },
         };
@@ -334,11 +346,19 @@ pub mod setup {
         start_cheat_caller_address(collection_address, OWNER());
         systems.collection.set_minters(daily_address, Zero::zero());
         stop_cheat_caller_address(collection_address);
-        start_cheat_caller_address(setup_address, OWNER());
-        systems.setup.set_reporter(daily_address, true);
-        systems.setup.set_economy(economy_address);
-        systems.setup.set_collection(collection_address);
-        stop_cheat_caller_address(setup_address);
+        start_cheat_caller_address(missions_address, OWNER());
+        systems.missions.set_reporter(daily_address, true);
+        systems.missions.set_purse(account_address);
+        stop_cheat_caller_address(missions_address);
+        start_cheat_caller_address(account_address, OWNER());
+        systems.account.set_reporter(missions_address, true);
+        systems.account.set_economy(economy_address);
+        stop_cheat_caller_address(account_address);
+        start_cheat_caller_address(daily_address, OWNER());
+        let wiring = IChallengeWiringDispatcher { contract_address: daily_address };
+        wiring.set_economy(economy_address);
+        wiring.set_collection(collection_address);
+        stop_cheat_caller_address(daily_address);
 
         // [Setup] Context
         let token = IERC20Dispatcher { contract_address: token_address };

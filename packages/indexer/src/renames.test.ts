@@ -59,8 +59,8 @@ describe("Avatar's Renamed (PLAYER-RENAME)", () => {
       ["cobbles", "u16"],
       ["count", "u32"],
     ]);
-    // Only it is fetched of Avatar's events.
-    expect(keysOf("avatar")).toEqual([[SELECTORS.Renamed]]);
+    // Only it is fetched of Avatar's events, with the skins (#1182).
+    expect(keysOf("avatar")).toEqual([[SELECTORS.Renamed, SELECTORS.SkinPriced, SELECTORS.SkinBought, SELECTORS.SkinsActivated]]);
   });
 
   test("decodes strictly: a ByteArray of UTF-8 that is a player name, the widths, a count of 0 refused", () => {

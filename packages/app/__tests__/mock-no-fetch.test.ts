@@ -62,9 +62,15 @@ function cutNetwork() {
     touched.push(`${kind} ${String(target)}`);
     throw new Error(`${kind}: no request on the mock`);
   };
+  // The one fetch a mock build makes: the chat's encryption, its WebAssembly from the app's own origin (#1221).
+  const ownFetch = globalThis.fetch;
+  const ownWasm = (input: unknown) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    return url.origin === location.origin && url.pathname.endsWith("/protocol_bg.wasm");
+  };
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: unknown) => refuse("fetch")(input)),
+    vi.fn(async (input: unknown) => (ownWasm(input) ? ownFetch(input as RequestInfo) : refuse("fetch")(input))),
   );
   vi.stubGlobal(
     "XMLHttpRequest",
@@ -115,7 +121,7 @@ function memoryStorage(): KeyStorage {
 /** The app's mock as `routes/sources.ts` and `wallet/mock-connector.ts` build it, on a ledger of its own clock. */
 function mockApp(clock: { now: number }, starting = { usdc: 100n * USDC, paved: 5n * PAVED }) {
   const store = memoryStore();
-  const ledger = new MockLedger({ store: () => store, seller: deploymentOf("sepolia").addresses.Setup || "0x0", latencyMs: 0, now: () => clock.now, starting });
+  const ledger = new MockLedger({ store: () => store, seller: deploymentOf("sepolia").addresses.Account || "0x0", latencyMs: 0, now: () => clock.now, starting });
   const storage = memoryStorage();
   const connector = mockConnector(mockKeyConnector({ storage, ledger, signer: offlineSigner }), ledger, { random: seededRandom(927) });
   return { ledger, storage, connector, sources: mockAppSources(ledger, deploymentOf("sepolia")) };
@@ -308,6 +314,10 @@ describe("the app's sources on the mock (#927)", () => {
     const dm = privateConversation(account.address, "0x7e3a0001");
     const stop = APP_SOURCES.social!.chat!.subscribe(account.address, dm, () => undefined);
     expect(typeof stop).toBe("function");
+    // The home's keyless badge (#1221): its subscription answered at once too.
+    const stopBadge = APP_SOURCES.social!.chat!.subscribeBadge(account.address, () => undefined);
+    expect(typeof stopBadge).toBe("function");
+    stopBadge();
     await APP_SOURCES.social!.chat!.send(account.address, dm, "hello");
     expect((await APP_SOURCES.social!.chat!.conversation(account.address, dm))!.messages.map((m) => m.text)).toEqual(["hello"]);
     stop();

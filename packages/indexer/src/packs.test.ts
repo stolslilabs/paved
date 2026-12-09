@@ -24,7 +24,7 @@ const PACKS = [
   ev.packSet(4, 1000, 70_000_000n),
 ];
 
-/** `buy_pack`: Economy's Sold, then Setup's PackBought, one transaction. */
+/** `buy_pack`: Economy's Sold, then Account's PackBought, one transaction. */
 const buy = (player: bigint, pack: number, cobbles: number, price: bigint, referrer: bigint, referral: bigint, balance: number) => [
   ev.sold(player, { price, referrer, referral }),
   ev.packBought(player, pack, cobbles, price, referrer, balance),

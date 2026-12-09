@@ -10,7 +10,7 @@ import { createDeviceStore, useDeviceStore } from "./device-store";
 import { addressKey } from "./keys";
 import { useDataSources, type DataSources } from "./sources";
 
-// The tile skins of `Setup` (P11b; cobbles v1, part 3, CORE #463): a theme's 19 prices, the player's owned skins in it and
+// The tile skins of `Avatar` (P11b; cobbles v1, part 3, CORE #463): a theme's 19 prices, the player's owned skins in it and
 // the active set, read from the chain's views (`SkinViews`), the balance from the ledger's `account`. A purchase
 // (`buy_skin`) and a saved batch of switches (`set_skins`) go through the signer; their receipts' `SkinBought` and
 // `SkinsActivated` go into the cache (`setQueryData`), then one `invalidateQueries` reconciles the reads they touched.

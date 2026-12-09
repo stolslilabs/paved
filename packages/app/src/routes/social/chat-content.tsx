@@ -97,7 +97,7 @@ function ConversationView({ me, id, now, noticeSeen, onBack }: ConversationViewP
       onBack={onBack}
       onOpenTitle={c?.kind === "private" && c.other ? () => openPlayer(c.other!.address) : c?.kind === "guild" && c.guild ? () => openGuild(c.guild!.id) : undefined}
       onOpenPlayer={openPlayer}
-      onSend={(text) => writes.run((s, p) => s.send(p, id, text))}
+      onSend={(text, replyTo) => writes.run((s, p) => s.send(p, id, text, replyTo))}
       onAction={(a) => actionWrite(id, a)(writes)}
       onAnswer={async (accept) => {
         await writes.run((s, p) => s.answerRequest(p, id, accept));

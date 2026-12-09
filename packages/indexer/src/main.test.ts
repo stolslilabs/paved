@@ -26,10 +26,9 @@ writeFileSync(
     rpc_url: "http://127.0.0.1:5050",
     deployed_block: 5,
     contracts: {
-      // A file written before D-25 (E) still names Account: not read.
       Account: { address: "0x3" },
       Challenge: { address: "0x1" },
-      Setup: { address: "0x2" },
+      Missions: { address: "0x2" },
       Economy: { address: "0x4" },
       Collection: { address: "0x5" },
     },
@@ -73,7 +72,7 @@ describe("the command line", () => {
 
   test("without any RPC URL, a non-local deployment is refused, a local one defaults to its file's", () => {
     const remote = join(dir, "sepolia.json");
-    writeFileSync(remote, JSON.stringify({ ...JSON.parse(JSON.stringify({ network: "sepolia", chain_id: "0x1", rpc_url: "https://rpc.example.com", deployed_block: 1, contracts: { Account: { address: "0x3" }, Challenge: { address: "0x1" }, Setup: { address: "0x2" }, Economy: { address: "0x4" }, Collection: { address: "0x5" } } })) }));
+    writeFileSync(remote, JSON.stringify({ ...JSON.parse(JSON.stringify({ network: "sepolia", chain_id: "0x1", rpc_url: "https://rpc.example.com", deployed_block: 1, contracts: { Account: { address: "0x3" }, Challenge: { address: "0x1" }, Missions: { address: "0x2" }, Economy: { address: "0x4" }, Collection: { address: "0x5" } } })) }));
     const result = run("run", "--deployment", remote, "--db", join(dir, "b.db"));
     expect(result.status).toBe(2);
     expect(result.stderr).toMatch(/no RPC URL/);
@@ -84,7 +83,9 @@ describe("the command line", () => {
     const file = JSON.parse(readFileSync(committed, "utf8"));
     const parsed = readDeployment(committed);
     expect(parsed).toMatchObject({ network: "sepolia", chainId: file.chain_id, deployedBlock: file.deployed_block });
-    for (const [key, name] of [["challenge", "Challenge"], ["setup", "Setup"], ["economy", "Economy"], ["collection", "Collection"]] as const) {
+    // A file from before #1182 names its one Setup as both Account and Missions.
+    const split = file.contracts.Account !== undefined;
+    for (const [key, name] of [["challenge", "Challenge"], ["account", split ? "Account" : "Setup"], ["missions", split ? "Missions" : "Setup"], ["economy", "Economy"], ["collection", "Collection"]] as const) {
       expect(BigInt(parsed[key]!), name).toBe(BigInt(file.contracts[name].address));
     }
     const result = run("run", "--deployment", committed, "--db", join(dir, "c.db"));

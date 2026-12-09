@@ -83,9 +83,15 @@ describe("the route map (#762)", () => {
       "pvp/league",
       "story",
       "play/puzzle",
+      "play/joust",
+      "play/expedition",
+      "play/masterpiece",
+      "play/colossus",
+      "play/tournament",
       "missions",
       "tiles",
       "vault",
+      "town-hall",
       "chat",
       "chat/private/:player",
       "chat/mail/:mail",
@@ -114,9 +120,15 @@ describe("the route map (#762)", () => {
       "pvp/league",
       "story",
       "play/puzzle",
+      "play/joust",
+      "play/expedition",
+      "play/masterpiece",
+      "play/colossus",
+      "play/tournament",
       "missions",
       "tiles",
       "vault",
+      "town-hall",
       "chat",
       "chat/private/:player",
       "chat/mail/:mail",
@@ -128,7 +140,7 @@ describe("the route map (#762)", () => {
       "settings/credits",
       "settings",
     ]);
-    expect(PAGES.filter((p) => p.drawer && !["play/challenge", "story", "play/puzzle"].includes(p.path)).every((p) => p.panel && !p.parent && !p.sheet)).toBe(true);
+    expect(PAGES.filter((p) => p.drawer && !["play/challenge", "story", "play/puzzle", "play/joust", "play/expedition", "play/masterpiece", "play/colossus", "play/tournament"].includes(p.path)).every((p) => p.panel && !p.parent && !p.sheet)).toBe(true);
   });
 });
 

@@ -145,7 +145,7 @@ export interface FakeAvatarState {
 // owner's asks of 2026-11-07: the letters and digits of any script, single spaces and hyphens between them. Unique whatever its
 // case (one player per key, the case of Latin, Greek and Cyrillic folded). The player renames itself (`PavedWriter.rename`): its
 // first change is free, every later one costs the owner's rename price in Cobbles (`rename_price`, 50 at deployment), debited on
-// `Setup`'s ledger in the same call. A player with no name there is shown by its Cartridge username (the indexer's, N1).
+// `Account`'s ledger in the same call. A player with no name there is shown by its Cartridge username (the indexer's, N1).
 //
 // `nameKey` is the contract's `name_key`, code point for code point (a test keeps them on the same vectors): what the chain takes.
 // `isPlayerName` adds what the client checks on top: Unicode's letters, marks and numbers only, in composed form (NFC).

@@ -74,7 +74,6 @@ export const PAGES: readonly PageDef[] = [
   { path: "pvp/match/:id", title: "Match", nav: null, parent: "/pvp/league" },
   // The HUD's drawer at every width, docked at the left from `tablet`, under the HUD's crowns (LEAGUE-PAGE).
   { path: "pvp/league", title: "League", nav: "league", panel: true, panelSide: "left", drawer: true },
-  { path: "training", title: "Training", nav: null },
   // Story's campaigns (STORY-PAGE): a view of Play's drawer, as the stake (one loader), its Back up to the modes; a level is a full-screen flow.
   { path: "story", title: "Story", nav: null, parent: "/play", panel: true, drawer: true },
   { path: "story/:campaign/:level", title: "Story", nav: null },
@@ -83,8 +82,28 @@ export const PAGES: readonly PageDef[] = [
   { path: "play/puzzle", title: "Puzzle", nav: null, parent: "/play", panel: true, drawer: true },
   { path: "puzzle/:gameId", title: "Puzzle", nav: null },
   { path: "puzzle/:gameId/over", title: "Game over", nav: null },
+  // The Joust (Play's Limited mode, the weekly allegiance event): a view of Play's drawer, as the Puzzle's (one loader), its Back up to
+  // the modes; its top 10 and its ranking are views of it (`?view=`). A game is a full-screen flow, its end too.
+  { path: "play/joust", title: "Joust", nav: null, parent: "/play", panel: true, drawer: true },
+  { path: "joust/:gameId", title: "Joust", nav: null },
+  { path: "joust/:gameId/over", title: "Game over", nav: null },
+  // The Expedition (Play's Limited mode, the weekly individual event): a view of Play's drawer, as the Joust's; its board (the
+  // account's own, one a week) is a full-screen flow, its Back up to the view (the page's own, `useUpTo`: no parent here, BACK-RULE).
+  { path: "play/expedition", title: "Expedition", nav: null, parent: "/play", panel: true, drawer: true },
+  { path: "expedition", title: "Expedition", nav: null },
+  // The Masterpiece (Play's Limited mode, the weekly individual event): a view of Play's drawer, as the Joust's (`?view=ranking`); its
+  // board (the account's own, one a week) is a full-screen flow, its Back up to the view (the page's own, `useUpTo`: no parent, BACK-RULE).
+  { path: "play/masterpiece", title: "Masterpiece", nav: null, parent: "/play", panel: true, drawer: true },
+  { path: "masterpiece", title: "Masterpiece", nav: null },
+  // The Colossus (Play's Limited mode, the weekly collective event): a view of Play's drawer, as the Joust's (one loader); its builders
+  // and its boards are views of it (`?view=builders`, `?lot=`).
+  { path: "play/colossus", title: "Colossus", nav: null, parent: "/play", panel: true, drawer: true },
+  // The Tournament (Play's Limited mode, the weekly individual event), as the Joust: a view of Play's drawer, its bracket a view of it
+  // (`?view=bracket`); a game is a full-screen flow, its end too.
+  { path: "play/tournament", title: "Tournament", nav: null, parent: "/play", panel: true, drawer: true },
+  { path: "tournament/:gameId", title: "Tournament", nav: null },
+  { path: "tournament/:gameId/over", title: "Game over", nav: null },
   { path: "game/:gameId/over", title: "Game over", nav: null },
-  { path: "training/over", title: "Game over", nav: null },
   // Missions (#832): one page, today's limited missions and the lifetime ones; the old `/missions/lifetime` and `/missions/:day`
   // land on it (`router.tsx`). The HUD's drawer at every width, docked at the right from `tablet` (MISSIONS-PAGE).
   { path: "missions", title: "Missions", nav: "quests", panel: true, drawer: true },
@@ -94,6 +113,9 @@ export const PAGES: readonly PageDef[] = [
   // The Vault (VAULT-PAGE): the HUD's drawer at every width, docked at the right from `tablet`, beside the home's right column's Vault; its
   // Deposit and Withdraw are the footer's tabs (`?tab=`).
   { path: "vault", title: "Vault", nav: "vault", panel: true, drawer: true },
+  // The Town Hall (TOWN-HALL-PAGE): the HUD's drawer at every width, docked at the right from `tablet`, opened by a tap on the Town Hall
+  // of one's own village; its level, the next one and the upgrade.
+  { path: "town-hall", title: "Town Hall", nav: null, panel: true, drawer: true },
   // The social features (#952), a page each since #973 in place of the Social page's tabs (its old links land on them, `router.tsx`):
   // the chat, the guild, the friends. The home's buttons open them, in the right panel from `desktop` (open point 2's default).
   // The chat's tabs (#973): `/chat` opens on the last one used, `/chat/<tab>` names one, `/chat/private/<player>` a private

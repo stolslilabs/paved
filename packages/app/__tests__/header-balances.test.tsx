@@ -2,7 +2,7 @@ import { routeOf } from "./route-helpers";
 import { slow } from "../test-slow";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { LazyMotion, domMax } from "motion/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App";
 import { BalancesProvider } from "../src/components/containers/balances-context";
 import { TopBar } from "../src/components/containers/top-bar";
@@ -17,6 +17,10 @@ import { PAGES } from "../src/routes/pages";
 import { createTestRouter } from "../src/routes/router";
 import { markWelcomed, resetWelcomedForTests } from "../src/routes/welcomed";
 import { fakeSources } from "./data-fakes";
+import { settleHomeChunks } from "./lazy-chunks";
+
+// The scene's lazy chunks loaded before the environment goes (`lazy-chunks.ts`).
+afterAll(settleHomeChunks, slow(30_000));
 
 // BALANCES-BY-PAGE (#855, the owner's decisions of 2026-10-28, revising #781): a page shows only the balances it uses, the same
 // set on a phone and from `desktop`, in the header's row; nothing under the header; none in the game scenes and the pages that use none.
@@ -26,6 +30,11 @@ const TABLE: Record<string, readonly string[]> = {
   "play/challenge": ["usdc"],
   // The Puzzle's view: the Cobbles its first place wins.
   "play/puzzle": ["cobbles"],
+  "play/joust": ["cobbles"],
+  "play/expedition": ["cobbles"],
+  "play/masterpiece": ["cobbles"],
+  "play/colossus": ["cobbles"],
+  "play/tournament": ["cobbles"],
   // SHOP-PAGE: the packs are the Shop's Cobbles tab, paid in USDC; the scene shows the tab's own set.
   "village/shop": ["cobbles", "usdc"],
   missions: ["cobbles"],
@@ -35,6 +44,7 @@ const TABLE: Record<string, readonly string[]> = {
   "village/:player": ["cobbles"],
   "pvp/league": [],
   vault: ["paved", "vpaved"],
+  "town-hall": ["cobbles"],
   chat: [],
   "chat/private/:player": [],
   "chat/mail/:mail": [],
@@ -49,16 +59,20 @@ const TABLE: Record<string, readonly string[]> = {
   "settings/credits": [],
   // The game scenes: the boards, the ends of a game, the PvP attack's flow, its result and a replay (#647).
   "game/:gameId": [],
-  training: [],
   "story/:campaign/:level": [],
   "game/:gameId/over": [],
-  "training/over": [],
   pvp: [],
   "pvp/result/:id": [],
   "pvp/replay/:attacker/:id": [],
   "pvp/match/:id": [],
   "puzzle/:gameId": [],
   "puzzle/:gameId/over": [],
+  "joust/:gameId": [],
+  "joust/:gameId/over": [],
+  expedition: [],
+  masterpiece: [],
+  "tournament/:gameId": [],
+  "tournament/:gameId/over": [],
 };
 
 const concrete = (path: string) => "/" + path.replace(/\/?:\w+\?/, "").replace(/:theme/g, "forest").replace(/:player/g, "0x1").replace(/:(\w+)/g, "1");

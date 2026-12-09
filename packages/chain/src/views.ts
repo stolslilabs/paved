@@ -23,6 +23,7 @@ import { SKIN_PLANS, type FakeSkinPlayer, type SkinViews } from "./skins";
 import { rewardGrants, rewardOffer, type RewardGrants, type RewardOffer } from "./rewards";
 import { attack as attackOf, attackDeck, attackMove, type Attack, type AttackDeck, type AttackMove } from "./arena";
 import { NO_MATCH, leagueStatus, matchmakerVillage, npcLevel, pvpMatch, pvpShield, type FakePvpState, type LeagueStatus, type MatchmakerVillage, type NpcLevel, type PvpMatch, type PvpShield, type PvpViews } from "./matchmaker";
+import { storyStarsOf, type StoryCampaignProgress, type StoryViews } from "./story";
 import { NO_VILLAGE, villageCell, villageInfo, villageTile, type FakeVillagePlayer, type VillageCell, type VillageInfo, type VillageTile, type VillageViews } from "./village";
 
 /**
@@ -197,15 +198,15 @@ export interface GameViews {
   spawnPaused(): Promise<boolean>;
   /** `Challenge.guardian()` (G4): the address that may pause spawn, "0x0" for none. */
   guardian(): Promise<string>;
-  /** `Setup.tutorial_claimed(player_id)`: the player's tutorial claim is made (D-21). A `not-configured` ViewError without Setup. */
+  /** `Missions.tutorial_claimed(player_id)`: the player's tutorial claim is made (D-21). A `not-configured` ViewError without Missions. */
   tutorialClaimed(playerId: string): Promise<boolean>;
 }
 
-/** The highest pack id `Setup.set_pack` takes (`MAX_PACK_ID`, cobbles v1, part 2): packs are ids 1 to 8. */
+/** The highest pack id `Account.set_pack` takes (`MAX_PACK_ID`, cobbles v1, part 2): packs are ids 1 to 8. */
 export const MAX_PACK_ID = 8;
 
 /**
- * `Setup.pack(pack_id)` (cobbles v1, part 2, CORE #453): its Cobbles, its price in USDC base units (6 decimals) and whether
+ * `Account.pack(pack_id)` (cobbles v1, part 2, CORE #453): its Cobbles, its price in USDC base units (6 decimals) and whether
  * it is on sale. `cobbles` 0 is an id never set.
  */
 export interface PackView {
@@ -215,7 +216,7 @@ export interface PackView {
   active: boolean;
 }
 
-/** The struct fields of `pack`, in ABI order (camelCased); a test checks them against `contracts/abis/Setup.json`. */
+/** The struct fields of `pack`, in ABI order (camelCased); a test checks them against `contracts/abis/Account.json`. */
 export const PACK_VIEW_FIELDS = ["cobbles", "price", "active"];
 
 export const packView = (packId: number, s: Struct): PackView => ({
@@ -226,7 +227,7 @@ export const packView = (packId: number, s: Struct): PackView => ({
 });
 
 /**
- * The packs' view on `Setup`. `RpcGameViews` reads it (a `not-configured` `ViewError` without a Setup address) and
+ * The packs' view on `Account`. `RpcGameViews` reads it (a `not-configured` `ViewError` without an Account address) and
  * `FakeGameViews` answers it in memory; `GameViews` does not require it, as the Cobbles views.
  */
 export interface PackViews {
@@ -240,8 +241,8 @@ export interface CallProvider {
 
 export const MAX_PAGE = 64;
 
-/** The game views, and `Setup`'s Cobbles views (`cobbles.ts`), packs and skins views (`skins.ts`), `Avatar`'s (`avatar.ts`: the look and the name), and the village's (`village.ts`). */
-export class RpcGameViews implements GameViews, DrawViews, CobbleViews, PackViews, SkinViews, LevelViews, AvatarViews, NameViews, VillageViews, PvpViews {
+/** The game views, and the Cobbles views of `Account` and `Missions` (`cobbles.ts`), the packs, `Avatar`'s (`avatar.ts`: the look, the name and the skins, `skins.ts`), and the village's (`village.ts`). */
+export class RpcGameViews implements GameViews, DrawViews, CobbleViews, PackViews, SkinViews, LevelViews, AvatarViews, NameViews, VillageViews, PvpViews, StoryViews {
   constructor(
     private readonly provider: CallProvider,
     private readonly deployment: Deployment,
@@ -305,39 +306,50 @@ export class RpcGameViews implements GameViews, DrawViews, CobbleViews, PackView
   }
 
   async tutorialClaimed(playerId: string): Promise<boolean> {
-    return (await this.call("Setup", "tutorial_claimed", [playerId])) as boolean;
+    return (await this.call("Missions", "tutorial_claimed", [playerId])) as boolean;
   }
 
   async account(playerId: string): Promise<CobbleAccount> {
-    return cobbleAccount((await this.call("Setup", "account", [playerId])) as Struct);
+    // The account is read from both contracts (#1182): the Cobbles on `Account`, the rest (the XP included) on `Missions`.
+    const [purse, record] = await Promise.all([this.call("Account", "purse", [playerId]), this.call("Missions", "record", [playerId])]);
+    return cobbleAccount({ ...(record as Struct), ...(purse as Struct) });
   }
 
   async dayProgress(playerId: string, day: number): Promise<PeriodProgress> {
-    return periodProgress((await this.call("Setup", "day_progress", [playerId, day])) as Struct);
+    return periodProgress((await this.call("Missions", "day_progress", [playerId, day])) as Struct);
   }
 
   async weekProgress(playerId: string, week: number): Promise<PeriodProgress> {
-    return periodProgress((await this.call("Setup", "week_progress", [playerId, week])) as Struct);
+    return periodProgress((await this.call("Missions", "week_progress", [playerId, week])) as Struct);
   }
 
   async questCobbles(questId: number): Promise<QuestCobbles> {
-    return questCobbles(questId, (await this.call("Setup", "quest_cobbles", [questId])) as Struct);
+    return questCobbles(questId, (await this.call("Missions", "quest_cobbles", [questId])) as Struct);
   }
 
   async achievementCobbles(achievementId: number): Promise<AchievementCobbles> {
-    return achievementCobbles(achievementId, (await this.call("Setup", "achievement_cobbles", [achievementId])) as Struct);
+    return achievementCobbles(achievementId, (await this.call("Missions", "achievement_cobbles", [achievementId])) as Struct);
   }
 
   async playerLevel(playerId: string): Promise<PlayerLevel> {
-    return playerLevel((await this.call("Setup", "player_level", [playerId])) as Struct);
+    return playerLevel((await this.call("Account", "player_level", [playerId])) as Struct);
   }
 
   async pack(packId: number): Promise<PackView> {
-    return packView(packId, (await this.call("Setup", "pack", [packId])) as Struct);
+    return packView(packId, (await this.call("Account", "pack", [packId])) as Struct);
+  }
+
+  async storyProgress(playerId: string, campaignId: number, levels: number): Promise<StoryCampaignProgress> {
+    const view = (await this.call("Story", "progress", [playerId, campaignId])) as Struct;
+    return { stars: storyStarsOf(BigInt((view.stars as bigint | number | string | undefined) ?? 0), levels), total: Number(view.total ?? 0) };
+  }
+
+  async storyBestScore(playerId: string, campaignId: number, levelId: number): Promise<number> {
+    return Number(await this.call("Story", "best_score", [playerId, campaignId, levelId]));
   }
 
   async skinPrice(theme: number, plan: number): Promise<number> {
-    return Number(await this.call("Setup", "skin_price", [theme, plan]));
+    return Number(await this.call("Avatar", "skin_price", [theme, plan]));
   }
 
   async skinPrices(theme: number): Promise<number[]> {
@@ -345,11 +357,11 @@ export class RpcGameViews implements GameViews, DrawViews, CobbleViews, PackView
   }
 
   async ownedSkins(playerId: string, theme: number): Promise<number> {
-    return Number(await this.call("Setup", "skins", [playerId, theme]));
+    return Number(await this.call("Avatar", "skins", [playerId, theme]));
   }
 
   async activeSkins(playerId: string): Promise<number[]> {
-    const themes = (await this.call("Setup", "active_skins", [playerId])) as number[];
+    const themes = (await this.call("Avatar", "active_skins", [playerId])) as number[];
     if (themes.length !== SKIN_PLANS) throw new ViewError("abi-mismatch", `active_skins: ${themes.length} themes, not ${SKIN_PLANS}`);
     return themes.map(Number);
   }
@@ -429,10 +441,6 @@ export class RpcGameViews implements GameViews, DrawViews, CobbleViews, PackView
     const copies = (await this.call("Rewards", "copies", [playerId])) as Array<number | bigint>;
     if (copies.length !== SKIN_PLANS) throw new ViewError("abi-mismatch", `copies: ${copies.length} plans, not ${SKIN_PLANS}`);
     return copies.map(Number);
-  }
-
-  async skinTiers(theme: number): Promise<number[]> {
-    return Promise.all(Array.from({ length: SKIN_PLANS }, async (_, i) => Number(await this.call("Setup", "skin_tier", [theme, i + 1]))));
   }
 
   async pvpMatch(attacker: string): Promise<PvpMatch> {
@@ -553,9 +561,7 @@ export class FakeGameViews implements GameViews, DrawViews, CobbleViews, PackVie
   readonly villages = new Map<string, FakeVillagePlayer>();
   /** `max_cells()`: the owner's cap (38, the value proposed for the deployment). */
   villageCap = 38;
-  /** `skin_tier` by `theme:plan`; a skin not listed needs no tier. */
-  readonly skinTierTable = new Map<string, number>();
-  /** Set to an Error to make every village read fail (the rewards' and the tiers' too). */
+  /** Set to an Error to make every village read fail (the rewards' too). */
   villageFail: Error | null = null;
   /** The PvP views' answers by address key (`BigInt` of the address as a string) or `attacker:id`; a missing one is the chain's "none". */
   readonly pvp: FakePvpState = {
@@ -855,11 +861,6 @@ export class FakeGameViews implements GameViews, DrawViews, CobbleViews, PackVie
   async planCopies(playerId: string): Promise<number[]> {
     this.villageCall(`copies ${BigInt(playerId)}`);
     return [...(this.villages.get(BigInt(playerId).toString())?.copies ?? new Array<number>(SKIN_PLANS).fill(0))];
-  }
-
-  async skinTiers(theme: number): Promise<number[]> {
-    this.villageCall(`skin_tiers ${theme}`);
-    return Array.from({ length: SKIN_PLANS }, (_, i) => this.skinTierTable.get(`${theme}:${i + 1}`) ?? 0);
   }
 
   async pvpMatch(attacker: string): Promise<PvpMatch> {

@@ -24,9 +24,21 @@ import { ReferralScene } from "../components/scenes/referral-scene";
 import { SettingsScene } from "../components/scenes/settings-scene";
 import { StoryScene } from "../components/scenes/story-scene";
 import { PuzzleScene } from "../components/scenes/puzzle-scene";
+import { ExpeditionScene } from "../components/scenes/expedition-scene";
+import { EXPEDITION } from "../mocks/expedition";
+import { JoustScene } from "../components/scenes/joust-scene";
+import { MasterpieceScene } from "../components/scenes/masterpiece-scene";
+import { MASTERPIECE } from "../mocks/masterpiece";
+import { JOUST } from "../mocks/joust";
+import { ColossusScene } from "../components/scenes/colossus-scene";
+import { COLOSSUS } from "../mocks/colossus";
+import { TournamentScene } from "../components/scenes/tournament-scene";
+import { TOURNAMENT } from "../mocks/tournament";
 import { PUZZLE } from "../mocks/puzzle";
 import { ThemeScene } from "../components/scenes/theme-scene";
+import { TownHallScene } from "../components/scenes/town-hall-scene";
 import { VaultScene } from "../components/scenes/vault-scene";
+import { TOWN_HALL_PAGE } from "../mocks/town-hall";
 import { ChatScene } from "../components/scenes/chat-scene";
 import { FriendsScene } from "../components/scenes/friends-scene";
 import { GuildScene } from "../components/scenes/guild-scene";
@@ -73,6 +85,7 @@ export const Play: Story = { render: () => <PlayScene {...PLAY.connected} onBack
 export const Missions: Story = { render: () => <MissionsScene {...MISSIONS.daily} /> };
 export const Tiles: Story = { render: () => <TilesScene {...TILES.owned} onBack={fn()} /> };
 export const Vault: Story = { render: () => <VaultScene {...VAULT.position} /> };
+export const TownHall: Story = { render: () => <TownHallScene {...TOWN_HALL_PAGE.ready} /> };
 /** The social pages as they open, their body loading (the app's own wait while the account is read): the header is what is compared. */
 const loading = <Skeleton aria-busy className="h-40 rounded-xl" />;
 export const Chat: Story = { render: () => <ChatScene>{loading}</ChatScene> };
@@ -87,6 +100,11 @@ export const StoryCampaigns: Story = {
 };
 // The Puzzle (Play's Limited mode): a view of Play's drawer, as Story's campaigns, the Cobbles at its band's end.
 export const Puzzle: Story = { render: () => <PlayScene {...PLAY.connected} puzzle={<PuzzleScene {...PUZZLE.today} />} onBack={fn()} onPuzzleBack={fn()} /> };
+export const Joust: Story = { render: () => <PlayScene {...PLAY.connected} joust={<JoustScene {...JOUST.live} />} onBack={fn()} onJoustBack={fn()} /> };
+export const Expedition: Story = { render: () => <PlayScene {...PLAY.connected} expedition={<ExpeditionScene {...EXPEDITION.board} />} onBack={fn()} onExpeditionBack={fn()} /> };
+export const Masterpiece: Story = { render: () => <PlayScene {...PLAY.connected} masterpiece={<MasterpieceScene {...MASTERPIECE.board} />} onBack={fn()} onMasterpieceBack={fn()} /> };
+export const Colossus: Story = { render: () => <PlayScene {...PLAY.connected} colossus={<ColossusScene {...COLOSSUS.site} />} onBack={fn()} onColossusBack={fn()} /> };
+export const Tournament: Story = { render: () => <PlayScene {...PLAY.connected} tournament={<TournamentScene {...TOURNAMENT.duel} />} onBack={fn()} onTournamentBack={fn()} /> };
 // Settings' views (SETTINGS-PAGE): Themes and Credits in its drawer, its band's Back and red cross.
 export const Themes: Story = { render: () => <SettingsScene {...SETTINGS.connected} view="themes" themes={<ThemeScene {...THEME.mixed} />} /> };
 export const Referral: Story = { render: () => <ReferralScene {...REFERRAL.earned} onBack={fn()} /> };

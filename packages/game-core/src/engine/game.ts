@@ -7,11 +7,13 @@
 // Pure: no I/O, no clock, no random source. Everything follows from the seed, the deck and the
 // moves. Coordinates are relative to the starter tile (the contracts' `CENTER`).
 
+import { TOWN_HALL_TILES } from "./town-hall";
 import { CategoryType } from "../types/category";
 import { OrientationType } from "../types/orientation";
 import { PlanType } from "../types/plan";
 import { DECKS, type DeckRules, type EngineDeck } from "./decks";
 import { bit, drawFromBitmap, mostSignificantBit, poseidon, withdrawExtra } from "./draw";
+import { markPoints } from "./extensions";
 import {
   CATEGORY_CITY,
   CATEGORY_FOREST,
@@ -77,6 +79,11 @@ export interface EngineConfig {
    */
   readonly placed?: readonly ({ plan: PlanType } & Placement)[];
   /**
+   * Deck `village` only: the game starts round a Town Hall (`TOWN_HALL_TILES`: four tiles, ids 1 to 4, at (0, 0) to (1, 1)) in
+   * place of the starter. The free village and its attacks (PvP v2) do; every other mode keeps the starter.
+   */
+  readonly townHall?: boolean;
+  /**
    * The territory mask (#640): when given, a tile goes on these cells only (`Village: cell not owned`), as `Village.place`
    * and #643's attack replay rule it. Relative coordinates. A side facing a cell outside it is an empty position, so a
    * structure that reaches it stays open (no border rule).
@@ -108,7 +115,16 @@ export interface EngineConfig {
    * with the contracts before the Puzzle).
    */
   readonly deckSeed?: bigint;
+  /**
+   * The structure a Joust doubles (`joust.ts`, the weekly allegiance event): `roads`, a closed road scores as a city of its size (the
+   * city's base points); `cities`, a closed city scores double. Wonders and forests score as in every game. Left out: none, the
+   * contracts' scores.
+   */
+  readonly boost?: ScoreBoost;
 }
+
+/** The structure a game doubles (`EngineConfig.boost`). */
+export type ScoreBoost = "roads" | "cities";
 
 /** A tile of the hand or of the queue; `plan` is `null` while it is not drawn yet. */
 export interface QueuedTile {
@@ -222,7 +238,13 @@ function basePoints(category: number): number {
   }
 }
 
-function planCode(plan: PlanType): number {
+/** A plan's code: a `PlanType`'s, or a code past the shipped plans that a test defined (`extensions.ts`). */
+function planCode(plan: PlanType | number): number {
+  if (typeof plan === "number") {
+    if (plan <= 0) throw new EngineError(`Engine: invalid plan ${plan}`);
+    planRow(plan);
+    return plan;
+  }
   const code = PLANS.indexOf(plan);
   if (code <= 0) throw new EngineError(`Engine: invalid plan ${plan}`);
   return code;
@@ -274,9 +296,12 @@ export class EngineGame {
   /** The owned cells (`territory`) by key, in order; `null`: no mask. */
   private _territory: Map<string, Cell> | null = null;
   private maxCells = VILLAGE_MAX_CELLS_LIMIT;
+  /** The structure the game doubles (`EngineConfig.boost`); null: none. */
+  readonly boost: ScoreBoost | null;
 
   private constructor(config: EngineConfig) {
     this.deck = config.deck;
+    this.boost = config.boost ?? null;
     this.rules = DECKS[config.deck];
     if (!this.rules) throw new EngineError("Game: invalid mode");
     this.player = config.player ?? 1n;
@@ -329,15 +354,21 @@ export class EngineGame {
    */
   static start(config: EngineConfig): EngineGame {
     const game = new EngineGame(config);
-    game._tileCount = 1;
-    game.board.place({
-      id: 1,
-      plan: planCode(PlanType.RFFFRFCFR),
-      orientation: orientationCode(OrientationType.South),
-      x: 0,
-      y: 0,
-      owner: game.player,
-    });
+    if (config.townHall) {
+      if (config.deck !== "village") throw new EngineError("Game: only a village stands round a Town Hall");
+      game._tileCount = TOWN_HALL_TILES.length;
+      TOWN_HALL_TILES.forEach((tile, index) => game.board.place({ id: index + 1, plan: tile.plan, orientation: tile.orientation, x: tile.x, y: tile.y, owner: game.player }));
+    } else {
+      game._tileCount = 1;
+      game.board.place({
+        id: 1,
+        plan: planCode(PlanType.RFFFRFCFR),
+        orientation: orientationCode(OrientationType.South),
+        x: 0,
+        y: 0,
+        owner: game.player,
+      });
+    }
     game._tiles = game.deck === "story" || game.deck === "village" ? 0n : bit(game.rules.starter);
     if (game.deck === "simple") {
       game._tiles = withdrawExtra(game._tiles, config.deckSeed ?? game._seed, game.rules.total, game.rules.count);
@@ -474,6 +505,14 @@ export class EngineGame {
       }));
   }
 
+  /** Each wonder still open: its tiles so far (the wonder's and those laid around it, in tile id order) and its open half-edges. Read only. */
+  openWonders(): { readonly tiles: readonly number[]; readonly open: number }[] {
+    return this.board
+      .structures()
+      .filter((s) => s.category === CATEGORY_WONDER && !this.scoredRoots.has(s.root) && s.open > 0)
+      .map((s) => ({ tiles: this.wonderAreas(s.tile).map((a) => a.tileId), open: s.open }));
+  }
+
   get over(): boolean {
     return this._over;
   }
@@ -585,7 +624,7 @@ export class EngineGame {
    * Replaces the plan of the tile in hand, as the golden harness and the gas scenarios overwrite
    * it (`Store::set_tile`). The draw is not touched. For tests and scripted boards.
    */
-  force(plan: PlanType): void {
+  force(plan: PlanType | number): void {
     if (!this.held) throw new EngineError("Builder: does not exist");
     // [Info] A VRF game's queue is not touched: it was drawn apart
     this.held.plan = planCode(plan);
@@ -596,7 +635,7 @@ export class EngineGame {
    * (`placement::place_alone`): the tile joins the structure state, nothing is checked, assessed or
    * drawn, and the counters do not move. For tests and scripted boards; `id` must be unused.
    */
-  write(tile: { id: number; plan: PlanType } & Placement, owner?: bigint): void {
+  write(tile: { id: number; plan: PlanType | number } & Placement, owner?: bigint): void {
     if (this.board.byId.has(tile.id) || this.held?.id === tile.id || this.board.at(tile.x, tile.y)) {
       throw new EngineError("Tile: already exists");
     }
@@ -1002,7 +1041,11 @@ export class EngineGame {
         scored.push(this.award(CATEGORY_FOREST, record.size, points, record.tiles, root, tile.id));
         this.counters.forests += 1;
       } else {
-        const points = formula(record.size, basePoints(category), record.size);
+        // A Joust's boost: a road on the city's base, a city doubled (the city's base is twice the road's, so each is a doubling).
+        const base = this.boost === "roads" && category === CATEGORY_ROAD ? CITY_BASE_POINTS : basePoints(category);
+        const points =
+          formula(record.size, base, record.size) * (this.boost === "cities" && category === CATEGORY_CITY ? 2 : 1) +
+          markPoints(category, record.size, record.marks);
         scored.push(this.award(category, record.size, points, record.tiles, root, tile.id));
         this.counters.structures += 1;
         if (record.size >= BIG_SIZE) this.counters.big += 1;

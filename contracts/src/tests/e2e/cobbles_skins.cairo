@@ -8,11 +8,13 @@
 //! 19 slots round-trip; a withdrawn price cannot be bought; theme 0 is always allowed.
 
 use core::num::traits::Zero;
-use paved::systems::setup::{
-    ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupSkinsDispatcher,
-    ISetupSkinsDispatcherTrait, ISetupSkinsSafeDispatcher, ISetupSkinsSafeDispatcherTrait, PLANS,
-    Setup, active_themes, active_word,
+use paved::components::skin::SkinComponent;
+use paved::skins::packing::{PLANS, active_themes, active_word};
+use paved::systems::avatar::{
+    IAvatarSkinsDispatcher, IAvatarSkinsDispatcherTrait, IAvatarSkinsSafeDispatcher,
+    IAvatarSkinsSafeDispatcherTrait,
 };
+use paved::tests::ledger::account_of;
 use paved::tests::setup::setup::{ANYONE, OWNER, PLAYER};
 use snforge_std::{
     EventSpyAssertionsTrait, EventSpyTrait, EventsFilterTrait, spy_events,
@@ -31,16 +33,17 @@ fn price_of(plan: u8) -> u8 {
     *rarity().at((plan - 1).into())
 }
 
+/// `Avatar`, where the skins are sold since #1182.
 fn at(s: @Shop) -> ContractAddress {
-    *s.packs.contract_address
+    *s.avatar
 }
 
-fn skins(s: @Shop) -> ISetupSkinsDispatcher {
-    ISetupSkinsDispatcher { contract_address: at(s) }
+fn skins(s: @Shop) -> IAvatarSkinsDispatcher {
+    IAvatarSkinsDispatcher { contract_address: at(s) }
 }
 
-fn safe(s: @Shop) -> ISetupSkinsSafeDispatcher {
-    ISetupSkinsSafeDispatcher { contract_address: at(s) }
+fn safe(s: @Shop) -> IAvatarSkinsSafeDispatcher {
+    IAvatarSkinsSafeDispatcher { contract_address: at(s) }
 }
 
 /// The owner prices the 19 plans of `theme` by the table.
@@ -164,17 +167,21 @@ fn test_a6_set_skin_price_by_the_owner_within_its_bounds_and_its_event() {
             @array![
                 (
                     setup_address,
-                    Setup::Event::SkinPriced(
-                        Setup::SkinPriced { theme: 255, plan: 19, cobbles: 100 },
+                    SkinComponent::Event::SkinPriced(
+                        SkinComponent::SkinPriced { theme: 255, plan: 19, cobbles: 100 },
                     ),
                 ),
                 (
                     setup_address,
-                    Setup::Event::SkinPriced(Setup::SkinPriced { theme: 1, plan: 1, cobbles: 50 }),
+                    SkinComponent::Event::SkinPriced(
+                        SkinComponent::SkinPriced { theme: 1, plan: 1, cobbles: 50 },
+                    ),
                 ),
                 (
                     setup_address,
-                    Setup::Event::SkinPriced(Setup::SkinPriced { theme: 1, plan: 1, cobbles: 0 }),
+                    SkinComponent::Event::SkinPriced(
+                        SkinComponent::SkinPriced { theme: 1, plan: 1, cobbles: 0 },
+                    ),
                 ),
             ],
         );
@@ -217,8 +224,8 @@ fn test_buy_skin_spends_its_price_sets_its_bit_and_does_not_activate() {
             @array![
                 (
                     at(@s),
-                    Setup::Event::SkinBought(
-                        Setup::SkinBought {
+                    SkinComponent::Event::SkinBought(
+                        SkinComponent::SkinBought {
                             player_id, theme: 1, plan: 13, cobbles: 50, balance: 950,
                         },
                     ),
@@ -411,7 +418,9 @@ fn test_set_skins_activates_owned_skins_in_one_write_with_the_packed_word() {
             @array![
                 (
                     at(@s),
-                    Setup::Event::SkinsActivated(Setup::SkinsActivated { player_id, active: word }),
+                    SkinComponent::Event::SkinsActivated(
+                        SkinComponent::SkinsActivated { player_id, active: word },
+                    ),
                 ),
             ],
         );
@@ -560,7 +569,7 @@ fn test_a4_cobbles_fall_only_in_buy_skin_by_the_skins_price() {
     set_skins(@s, PLAYER(), array![(2, 0)].span());
     assert_eq!(cobbles_of(@s, PLAYER()), start - 70);
     // The rest of the account is unchanged by a skin (credits, counts, claimed bits)
-    let account = ISetupCobblesDispatcher { contract_address: at(@s) }.account(PLAYER().into());
+    let account = account_of(s.systems.missions.contract_address, PLAYER().into());
     assert_eq!(account.credits, 0);
     assert_eq!(account.achievements_claimed, 0);
 }

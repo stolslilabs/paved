@@ -1,12 +1,11 @@
-import { CHAT_MESSAGE_MAX, CHAT_WORLD_INTERVAL_S, WORLD_CONVERSATION, guildConversation, guildTag, privateConversation } from "@paved/game-core";
-import { labelledKeyPair, safetyCode } from "@paved/game-core/e2e";
+import { CHAT_MESSAGE_MAX, CHAT_WORLD_INTERVAL_S, WORLD_CONVERSATION, guildConversation, guildTag, playerKey, poseidon, privateConversation } from "@paved/game-core";
 import type { ChatConversationProps } from "../components/containers/chat-conversation";
 import type { ChatListProps } from "../components/containers/chat-list";
 import type { ChatMenuProps } from "../components/containers/chat-menu";
 import type { ChatNewMessageProps } from "../components/containers/chat-new-message";
 import type { ChatBadges } from "../components/containers/chat-tabs";
 import { community, communityProfile } from "../data/mock/community";
-import type { ChatAuthor, ChatMessage, ChatOverview, ChatPageHead, ConversationSummary, GuildLogEntry, PublicProfile } from "../data/social-source";
+import type { ChatAuthor, ChatMessage, ChatOverview, ChatPageHead, ChatReplyTarget, ConversationSummary, GuildLogEntry, PublicProfile } from "../data/social-source";
 import { DAY, HOUR, MOCK_NOW, MOCK_TIME_ZONE } from "./clock";
 import { TWO_FIGURE_LEVELS } from "./follows";
 import { GUILD_BADGE } from "./guilds";
@@ -29,11 +28,11 @@ let serial = 0;
 /** A message of `author` in `conversation`, `ago` seconds before `MOCK_NOW`. */
 function msg(conversation: string, author: ChatAuthor, ago: number, text: string, over: Partial<ChatMessage> = {}): ChatMessage {
   const mine = author.address === CHAT_ME;
-  return { id: `m${++serial}`, conversation, kind: "message", author, text, at: MOCK_NOW - ago, deleted: false, unreadable: false, event: null, mine, mayDelete: mine, mayReport: !mine, ...over };
+  return { id: `m${++serial}`, conversation, kind: "message", author, text, at: MOCK_NOW - ago, deleted: false, unreadable: false, event: null, replyTo: null, mine, mayDelete: mine, mayReport: !mine, ...over };
 }
 /** An event of the guild's log, as a line of its conversation. */
 function event(conversation: string, entry: Omit<GuildLogEntry, "at" | "reason"> & { reason?: string | null }, ago: number): ChatMessage {
-  return { id: `e${++serial}`, conversation, kind: "event", author: null, text: "", at: MOCK_NOW - ago, deleted: false, unreadable: false, event: { reason: null, ...entry, at: MOCK_NOW - ago }, mine: false, mayDelete: false, mayReport: false };
+  return { id: `e${++serial}`, conversation, kind: "event", author: null, text: "", at: MOCK_NOW - ago, deleted: false, unreadable: false, event: { reason: null, ...entry, at: MOCK_NOW - ago }, replyTo: null, mine: false, mayDelete: false, mayReport: false };
 }
 
 const P = [member(3), member(11), member(7), member(26), member(15), member(18), member(22), member(9), member(1), member(29)];
@@ -84,6 +83,24 @@ const PRIVATE_MESSAGES: ChatMessage[] = [
   msg(DM_FRIEND, ME_AUTHOR, 11 * 60, "Sure, send me an invitation."),
 ];
 const REQUEST_MESSAGES: ChatMessage[] = [msg(DM_STRANGER, STRANGER_AUTHOR, 5 * 60, "Hi! Saw you in the World. Want to trade tips on the Challenge?")];
+
+/** What a reply shows of `m`, the message it answers. */
+const replyTo = (m: ChatMessage, over: Partial<ChatReplyTarget> = {}): ChatReplyTarget => ({ id: m.id, state: "shown", author: m.author, text: m.text, mine: m.mine, ...over });
+const gone = (m: ChatMessage, state: "deleted" | "unavailable"): ChatReplyTarget => replyTo(m, { state, author: null, text: "", mine: false });
+
+/**
+ * Replies in the World: one to another's line, one to the player's own, the player's to another's, then one each to a message
+ * deleted since, to one not available (not kept any more, or its author hidden) and to one this device cannot read.
+ */
+const REPLY_MESSAGES: ChatMessage[] = [
+  ...WORLD_MESSAGES.slice(0, 7),
+  msg(WORLD_CONVERSATION, authorOf(P[6]!, tag(6)), 7 * 60, "It is harder. Three rivers in the first ten tiles for me.", { replyTo: replyTo(WORLD_MESSAGES[6]!) }),
+  msg(WORLD_CONVERSATION, authorOf(P[3]!, tag(3)), 6 * 60, "Good call.", { replyTo: replyTo(WORLD_MESSAGES[4]!) }),
+  msg(WORLD_CONVERSATION, ME_AUTHOR, 5 * 60, "Same here, I gave up on the lake.", { replyTo: replyTo(WORLD_MESSAGES[1]!) }),
+  msg(WORLD_CONVERSATION, authorOf(P[7]!, tag(7)), 4 * 60, "Who said that?", { replyTo: gone(WORLD_MESSAGES[2]!, "deleted") }),
+  msg(WORLD_CONVERSATION, authorOf(P[8]!, tag(8)), 3 * 60, "Agreed, every time.", { replyTo: gone(WORLD_MESSAGES[0]!, "unavailable") }),
+  msg(WORLD_CONVERSATION, authorOf(P[0]!, tag(0)), 60, "See you there.", { replyTo: replyTo(WORLD_MESSAGES[5]!, { state: "unreadable", text: "" }) }),
+];
 
 const summary = (s: Partial<ConversationSummary> & Pick<ConversationSummary, "id" | "kind">): ConversationSummary => ({ guild: null, other: null, last: null, unread: 0, ...s });
 const WORLD = summary({ id: WORLD_CONVERSATION, kind: "world", last: WORLD_MESSAGES.at(-1)!, unread: 14 });
@@ -171,8 +188,15 @@ export const CHAT_BADGES = {
   stress: { guild: 999, private: 1_234 },
 } satisfies Record<string, ChatBadges>;
 
-/** The safety code of the connected player's key and `other`'s at `theirVersion`: game-core's, from the mock's labelled keys. */
-const codeWith = (other: string, theirVersion = 1): string => safetyCode(labelledKeyPair(CHAT_ME).publicKey, labelledKeyPair(other, theirVersion).publicKey);
+/**
+ * A safety code of the connected player and `other` at `theirVersion`, in the real code's form (20 digits in 4 groups of 5), its
+ * own for each pair and version. Drawn, not computed: a story loads no encryption (`data/encryption.ts`); the ledger's tests
+ * check the real one.
+ */
+const codeWith = (other: string, theirVersion = 1): string => {
+  const digits = (poseidon(BigInt(playerKey(CHAT_ME)), BigInt(playerKey(other)), BigInt(theirVersion)) % 10n ** 20n).toString().padStart(20, "0");
+  return digits.match(/\d{5}/g)!.join(" ");
+};
 
 const head = (conversation: ConversationSummary, over: Partial<ChatPageHead> = {}): ChatPageHead => ({
   conversation,
@@ -198,6 +222,10 @@ const conversation = (c: Partial<ConversationData> & Pick<ConversationData, "hea
 export const CHAT_CONVERSATION = {
   /** The World: a link and an address kept as plain text. No deleted message: the page offers no Delete (CHAT-PAGE). */
   world: conversation({ head: head(WORLD), messages: WORLD_MESSAGES, hasOlder: true }),
+  /** Replies: each shows the message it answers above its bubble, or that it is deleted, not available or unreadable. */
+  replies: conversation({ head: head(WORLD), messages: REPLY_MESSAGES }),
+  /** Replying: the field says whom the draft answers, with the cross that drops the reply. */
+  replying: conversation({ head: head(WORLD), messages: REPLY_MESSAGES, initialReply: WORLD_MESSAGES[6]!.id, initialDraft: "Just you. I cleared it twice." }),
   /** Below level 2: the World is read, not written. */
   worldLevelLow: conversation({ head: head(WORLD, { writeRefusal: "level-low" }), messages: WORLD_MESSAGES }),
   /** The rate limit: the player just wrote in the World; Send counts down the 5 seconds. */
@@ -264,7 +292,7 @@ export const CHAT_CONVERSATION = {
       msg(GUILD_ID, STRESS_AUTHOR, 400 * DAY, STRESS_TEXT),
       msg(GUILD_ID, { ...STRESS_AUTHOR, address: STRESS_NONAME.address, name: null }, 3 * DAY, `${LONG_ADDRESS} ${STRESS_TEXT}`.slice(0, CHAT_MESSAGE_MAX)),
       event(GUILD_ID, { kind: "kicked", actor: LONG_ADDRESS, actorName: LONG_NAME, target: STRESS_NONAME.address, targetName: LONG_NAME, reason: LONG_WORD }, DAY),
-      msg(GUILD_ID, ME_AUTHOR, 60, STRESS_TEXT),
+      msg(GUILD_ID, ME_AUTHOR, 60, STRESS_TEXT, { replyTo: { id: "stress", state: "shown", author: STRESS_AUTHOR, text: STRESS_TEXT, mine: false } }),
     ],
     initialDraft: STRESS_TEXT + "!",
   }),

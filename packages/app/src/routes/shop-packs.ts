@@ -15,8 +15,8 @@ import { useNow } from "./now";
 import { heldRefusal, newRefusal, quoteProblem, withDetail } from "./purchase-refusal";
 
 /**
- * The Cobble packs' wiring (#621), the Shop's Cobbles tab's and the packs' sheet's (SHOP-PAGE): it reads the packs from `Setup.pack`,
- * the Cobble balance, the USDC balance and the split, and buys one with the approve and `Setup.buy_pack` (`PackBuyer`) in one prompt;
+ * The Cobble packs' wiring (#621), the Shop's Cobbles tab's and the packs' sheet's (SHOP-PAGE): it reads the packs from `Account.pack`,
+ * the Cobble balance, the USDC balance and the split, and buys one with the approve and `Account.buy_pack` (`PackBuyer`) in one prompt;
  * the receipt's `PackBought` sets the balance, then the account is read again. The referrer is the link's `?ref=`, dropped (and said)
  * when the pack's split would not pay it. Until the account is in, Pay waits (NO-GUEST). An unknown outcome is held as a game's is (`usePurchaseHold`):
  * recorded per player, checked, and released only by the player's confirm that their balance and Cobbles show no purchase; then only a

@@ -66,10 +66,12 @@ export interface HeadAnswer extends Envelope {
     /** The game contract, `daily` before schema 11 (D-23b). */
     challenge: string;
     /**
-     * Setup (D-24): the quests, the achievements and the tutorial claim; the wiring since D-25 (E). Replaces `tutorial` in
-     * schema 8. `account` left in schema 9 (D-25 (E)).
+     * Account (#1182): the Cobbles spent and the packs. Back in schema 22 with `missions`, which replace `setup`
+     * (D-24, schema 8): a deployment from before #1182 names its one Setup as both.
      */
-    setup: string;
+    account: string;
+    /** Missions (#1182): the quests, the achievements, their Cobbles and credits, the XP, and the tutorial claim. */
+    missions: string;
     economy: string;
     /** null for a deployment without a Collection (before E5b). Appended in E5b. */
     collection: string | null;
@@ -79,6 +81,18 @@ export interface HeadAnswer extends Envelope {
     vault?: string;
     /** Absent for a deployment without an Avatar (PLAYER-RENAME): no name set on chain is read. Appended in schema 21, only with one. */
     avatar?: string;
+    /** The Guild (#1230): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
+    guild?: string;
+    /** The Matchmaker (#1230): read by the Rust indexer only (the crowns), so never set here; in the type for the wire's conformance. */
+    matchmaker?: string;
+    /** The Village (#1228): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
+    village?: string;
+    /** Trial (#1229): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
+    trial?: string;
+    /** The Tournament (#1229): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
+    tournament?: string;
+    /** Voyage, the Expedition (#1229): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
+    voyage?: string;
   };
   checks: {
     /** Quest and achievement definitions left out of every answer: a task total of 0 or a task id repeated (P-30). */

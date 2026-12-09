@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { toast } from "sonner";
-import { DISCARD_POINTS, MAX_UNCONFIRMED, puzzleDayEnd, type PredictedState } from "@paved/game-core";
+import { DISCARD_POINTS, JOUST_GAMES, MAX_UNCONFIRMED, puzzleDayEnd, type PredictedState } from "@paved/game-core";
 import type { HandState } from "../../components/containers/tile-stack";
 import { InlineError } from "../../components/elements/inline-error";
 import { BoardNotice, NOTICE_ACTION } from "../../components/containers/board-notice";
@@ -10,30 +10,134 @@ import { TopBar } from "../../components/containers/top-bar";
 import { useBoardSkins } from "../../data/board-skins";
 import { challengeQueue, useChallengeSession } from "../../data/challenge";
 import { useChallengeCurve } from "../../data/reward-curve";
-import { boardOf, remainingOf, useTrainingSession } from "../../data/training";
+import { boardOf, remainingOf } from "../../data/session-board";
 import { PuzzleGame, usePuzzleSession, type PuzzleSnapshot } from "../../data/puzzle-game";
 import { usePuzzleStanding } from "../../data/puzzle";
+import { useJoustSession, useJoustState, type JoustGameRecord } from "../../data/joust";
+import { useTournamentSession, type TournamentGameRecord } from "../../data/tournament";
 import { addressKey } from "../../data/keys";
 import { usePuzzleViewer } from "../puzzle-play";
-import { trainingStore, useDataSources } from "../../data/sources";
-import { useTrainingBest } from "../../data/training-best";
-import { challengeMeter, puzzleMeter, trainingMeter } from "../../lib/score-meter";
+import { challengeMeter, puzzleMeter } from "../../lib/score-meter";
+import { tournamentMeter, type ScoreMeterValue } from "../../lib/score-meter";
+import { tournamentRoundName } from "@paved/game-core";
 import { useErrorDetail } from "../error-detail";
 import { useNow } from "../now";
 import { useRoutePage } from "../handle";
 import { Placeholder } from "../Placeholder";
-import { useAppNavigate, useBack } from "../ref";
+import { useAppNavigate, useBack, useUpTo } from "../ref";
 import { useAfterGameOver } from "../game-over";
 import type { Slot } from "../../data/placement";
 import { useGameBoard } from "../game-board";
 
-/** `/training` (P3), `/game/:gameId` (P5) and `/puzzle/:gameId` (Play's Limited mode); Story levels have their own page (`story-board.tsx`). */
+/** `/game/:gameId` (P5) and `/puzzle/:gameId` (Play's Limited mode), the Joust's and the Tournament's; Story levels have their own page (`story-board.tsx`). */
 export default function Page() {
   const page = useRoutePage();
-  if (page?.path === "training") return <TrainingBoard />;
   if (page?.path === "game/:gameId") return <ChallengeRoute />;
   if (page?.path === "puzzle/:gameId") return <PuzzleRoute />;
+  if (page?.path === "joust/:gameId") return <JoustRoute />;
+  if (page?.path === "tournament/:gameId") return <TournamentRoute />;
   return <Placeholder />;
+}
+
+/** `/joust/:gameId`: a game id is digits; anything else is not a game. */
+function JoustRoute() {
+  const { gameId } = useParams();
+  return gameId && /^\d+$/.test(gameId) ? <JoustBoard key={gameId} gameId={Number(gameId)} /> : <Placeholder />;
+}
+
+/**
+ * A Joust game (the weekly allegiance event) on its session (`useJoustSession`): a Puzzle game's board (`PuzzlePlay`), its engine
+ * doubling the week's structure. The header names the game's number and the boost, the HUD shows the joust's time left (a game counts
+ * only when it ends before), the score meter the player's best of the week (the allegiance adds only that one). A finished game goes
+ * to `/joust/:gameId/over` once its last move is taken.
+ */
+function JoustBoard({ gameId }: { gameId: number }) {
+  const viewer = usePuzzleViewer();
+  const { game, snapshot, record, settled, reload } = useJoustSession(gameId, viewer);
+  const onBack = useUpTo("/play/joust");
+  const readErrorDetail = useErrorDetail(record.error, gameId);
+  // The player's best before this game: the meter's goal.
+  const best = useJoustState(viewer, viewer !== null).data?.me?.best ?? null;
+  if (!game || !snapshot || !record.data) {
+    return (
+      <div className="flex min-h-dvh flex-col bg-board text-foreground">
+        <TopBar title="Joust" onBack={onBack} />
+        <main aria-busy={!record.error} className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4">
+          {record.error ? (
+            <InlineError title="This game cannot be read" message={record.error.message} detail={readErrorDetail} />
+          ) : record.unavailable ? (
+            <p className="text-center text-sm text-muted-foreground">The Joust is not on this network yet.</p>
+          ) : (
+            <p className="text-center text-sm text-muted-foreground">Reading the game…</p>
+          )}
+        </main>
+      </div>
+    );
+  }
+  const data = game.record as JoustGameRecord;
+  const joust: JoustFlavor = {
+    title: `Joust ${data.game}/${JOUST_GAMES} · ${data.boost} ×2`,
+    endsAt: data.endsAt,
+    best,
+    overPath: `/joust/${data.id}/over`,
+  };
+  return <PuzzlePlay game={game} snapshot={snapshot} settled={settled} otherAccount={viewer !== null && !game.writable} onReload={reload} onBack={onBack} joust={joust} />;
+}
+
+/** What makes `PuzzlePlay` a Joust game's board: its header, its end (the joust's), the player's best (the meter's goal), its end's page. */
+interface JoustFlavor {
+  title: string;
+  endsAt: number;
+  best: number | null;
+  overPath: string;
+  /** Another event's own meter and words past its end, in the Joust's place (the Tournament's). */
+  meter?: (score: number) => ScoreMeterValue | null;
+  ended?: readonly [title: string, text: string];
+}
+
+/** `/tournament/:gameId`: a game id is digits; anything else is not a game. */
+function TournamentRoute() {
+  const { gameId } = useParams();
+  return gameId && /^\d+$/.test(gameId) ? <TournamentBoard key={gameId} gameId={Number(gameId)} /> : <Placeholder />;
+}
+
+/**
+ * A Tournament game (the weekly individual event) on its session (`useTournamentSession`): a Puzzle game's board (`PuzzlePlay`), as
+ * a Joust game's, with no boost. The header names the round, the HUD shows the round's time left (a move past it is refused; the game
+ * then counts with its score at its last move), the score meter the opponent's score when they played first. A finished game goes to
+ * `/tournament/:gameId/over` once its last move is taken.
+ */
+function TournamentBoard({ gameId }: { gameId: number }) {
+  const viewer = usePuzzleViewer();
+  const { game, snapshot, record, settled, reload } = useTournamentSession(gameId, viewer);
+  const onBack = useUpTo("/play/tournament");
+  const readErrorDetail = useErrorDetail(record.error, gameId);
+  if (!game || !snapshot || !record.data) {
+    return (
+      <div className="flex min-h-dvh flex-col bg-board text-foreground">
+        <TopBar title="Tournament" onBack={onBack} />
+        <main aria-busy={!record.error} className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4">
+          {record.error ? (
+            <InlineError title="This game cannot be read" message={record.error.message} detail={readErrorDetail} />
+          ) : record.unavailable ? (
+            <p className="text-center text-sm text-muted-foreground">The Tournament is not on this network yet.</p>
+          ) : (
+            <p className="text-center text-sm text-muted-foreground">Reading the game…</p>
+          )}
+        </main>
+      </div>
+    );
+  }
+  const data = game.record as TournamentGameRecord;
+  const flavor: JoustFlavor = {
+    title: `Tournament · ${tournamentRoundName(data.round)}`,
+    endsAt: data.endsAt,
+    best: null,
+    overPath: `/tournament/${data.id}/over`,
+    meter: (score) => tournamentMeter(data.target, score),
+    ended: ["The round is over", "This game counts with its score at its last move: surrender to end it."],
+  };
+  return <PuzzlePlay game={game} snapshot={snapshot} settled={settled} otherAccount={viewer !== null && !game.writable} onReload={reload} onBack={onBack} joust={flavor} />;
 }
 
 /** `/puzzle/:gameId`: a game id is digits; anything else is not a game. */
@@ -44,7 +148,7 @@ function PuzzleRoute() {
 
 /**
  * A Puzzle game (Play's Limited mode) on its session (`usePuzzleSession`): read from the source, then played on the device, each move
- * sent in order. As Training's board: the player picks a lit slot, turns the tile and places it. The HUD shows the day's time left (its
+ * sent in order. The player picks a lit slot, turns the tile and places it. The HUD shows the day's time left (its
  * end: a game ranks only when it ends before), the score meter the day's first place; Surrender ends it, no Restart (the game is on
  * chain). Past the day's end the hand takes only a surrender, its dialog open by itself. A refused move stops the board until it is read
  * again. Another account's game (or a game opened without an account) is shown read-only: only its own player plays it. A finished
@@ -84,17 +188,19 @@ interface PuzzlePlayProps {
   otherAccount: boolean;
   onReload: () => void;
   onBack: () => void;
+  /** A Joust game: its header, its end and its meter in the Puzzle day's place. */
+  joust?: JoustFlavor;
 }
 
-function PuzzlePlay({ game, snapshot, settled, otherAccount, onReload, onBack }: PuzzlePlayProps) {
+function PuzzlePlay({ game, snapshot, settled, otherAccount, onReload, onBack, joust }: PuzzlePlayProps) {
   const { record } = game;
   const skins = useBoardSkins(record.player);
   const go = useAppNavigate();
   const now = useNow();
-  const standing = usePuzzleStanding(record.day, record.player);
+  const standing = usePuzzleStanding(joust ? null : record.day, record.player);
   const board = boardOf(snapshot.state);
   const hand = board.hand;
-  const endsAt = puzzleDayEnd(record.day);
+  const endsAt = joust ? joust.endsAt : puzzleDayEnd(record.day);
   const dayOver = !board.over && now >= endsAt;
   const refused = snapshot.refused;
   const watching = !game.writable;
@@ -108,7 +214,7 @@ function PuzzlePlay({ game, snapshot, settled, otherAccount, onReload, onBack }:
 
   // The scores once the last move has played out on the board and the source has taken every move.
   const [surrendered, setSurrendered] = useState(false);
-  useAfterGameOver(board.over, () => go(`/puzzle/${record.id}/over`, { replace: true }), { settled, hold: !surrendered });
+  useAfterGameOver(board.over, () => go(joust ? joust.overPath : `/puzzle/${record.id}/over`, { replace: true }), { settled, hold: !surrendered });
 
   const confirm = useCallback(() => {
     if (!placement.canConfirm || !move || preview === null) return;
@@ -167,15 +273,16 @@ function PuzzlePlay({ game, snapshot, settled, otherAccount, onReload, onBack }:
       {refused}. The board reads the game again.
     </BoardNotice>
   ) : dayOver ? (
-    <BoardNotice tone="warning" title="The day is over" className="pointer-events-auto w-full max-w-2xl">
-      This game no longer ranks: surrender to end it, then play today's Puzzle.
+    <BoardNotice tone="warning" title={joust ? (joust.ended?.[0] ?? "The joust is over") : "The day is over"} className="pointer-events-auto w-full max-w-2xl">
+      {joust ? (joust.ended?.[1] ?? "This game no longer counts: surrender to end it.") : "This game no longer ranks: surrender to end it, then play today's Puzzle."}
     </BoardNotice>
   ) : null;
   return (
     <BoardScene
-      mode="puzzle"
+      mode={joust ? "joust" : "puzzle"}
+      title={joust?.title}
       score={board.score}
-      meter={puzzleMeter(leader?.score ?? null, board.score, mine)}
+      meter={joust?.meter ? joust.meter(board.score) : joust ? puzzleMeter(joust.best, board.score, true) : puzzleMeter(leader?.score ?? null, board.score, mine)}
       delta={snapshot.delta}
       remaining={board.remaining}
       discardedPlans={board.discardedPlans}
@@ -205,105 +312,6 @@ function PuzzlePlay({ game, snapshot, settled, otherAccount, onReload, onBack }:
   );
 }
 
-/**
- * The Training board on its `LocalSession` (P3). The player picks a lit slot (a tap or a click; on a mouse, the hover
- * shows the ghost too), turns the tile, then places it: the move sent is built from the slot the ghost shows, through
- * `toChainSlot` (D1, #379). A finished game goes to `/training/over`, once its last move has played out on the board.
- */
-function TrainingBoard() {
-  const { game, snapshot, board, restart } = useTrainingSession();
-  // The connected player's skins; a guest's board draws the base models.
-  const sources = useDataSources();
-  const skins = useBoardSkins(sources.signer?.address ?? null);
-  const go = useAppNavigate();
-  const onBack = useBack();
-  const best = useTrainingBest(trainingStore(sources), `0x${game.seed.toString(16)}`);
-
-  const hand = board.hand;
-  const slotsAt = useCallback((o: number) => game.slots(o), [game]);
-  const orientationsAt = useCallback((cell: Slot) => game.orientationsAt(cell), [game]);
-  // The slots of every rotation, the slot chosen, the ghost (SLOTS). Another game (another tab's save followed, a new
-  // game): the slot and orientation chosen for the old hand go. `snapshot` changes with every move.
-  const { placement, scene } = useGameBoard({ skins, placement: { plan: hand?.plan ?? null, slotsAt, orientationsAt, version: snapshot, resetKey: game } });
-  const { orientation, move, slots } = placement;
-  const preview = useMemo(() => (move ? game.preview(move) : null), [game, snapshot, move]);
-  const handErrorDetail = useErrorDetail(snapshot.state.writeError);
-
-  // The last move plays out on the board first (`GAME_OVER_HOLD_MS`), then the scores.
-  useAfterGameOver(board.over, () => go("/training/over", { replace: true }));
-
-  // Confirm only a placed tile whose rotation fits (red: disabled). The green flash once the session took the move;
-  // refused, the tile stays placed (its error in the hand).
-  const [placing, setPlacing] = useState(false);
-  const confirm = useCallback(async () => {
-    if (!placement.canConfirm || !move || preview === null) return;
-    const ghost = placement.ghost;
-    setPlacing(true);
-    try {
-      if (await game.place(move)) {
-        placement.accepted(ghost);
-        placement.setOrientation(1);
-      }
-    } finally {
-      setPlacing(false);
-    }
-  }, [game, placement, move, preview]);
-
-  const discard = useCallback(() => {
-    placement.clear();
-    void game.discard();
-  }, [game, placement]);
-
-  const state = snapshot.state;
-  const handState = !hand || board.over ? "empty" : state.writeError ? "refused" : "placing";
-  const bubble = placement.chosen
-    ? {
-        cell: placement.chosen,
-        rotations: placement.rotations.length,
-        onRotate: placement.rotate,
-        onClose: placement.clear,
-        onDiscard: discard,
-        discardCost: Math.min(board.score, DISCARD_POINTS),
-        orientation,
-        onConfirm: () => void confirm(),
-        canConfirm: placement.canConfirm && preview !== null,
-        busy: placing,
-      }
-    : null;
-  return (
-    <BoardScene
-      mode="training"
-      score={board.score}
-      // The score meter (GAME-OVERLAY): to the device's best; none on its first game.
-      meter={trainingMeter(best, board.score)}
-      delta={snapshot.delta}
-      remaining={board.remaining}
-      discardedPlans={board.discardedPlans}
-      expiresAt={null}
-      now={Math.floor(Date.now() / 1000)}
-      hand={{
-        tile: hand && { plan: hand.plan, orientation },
-        state: handState,
-        coming: board.coming,
-        slotChosen: placement.canConfirm && preview !== null,
-        cellChosen: placement.chosen !== null,
-        fitsNowhere: hand !== null && slots?.length === 0,
-        preview,
-        error: state.writeError,
-        errorDetail: handErrorDetail,
-      }}
-      lastScored={board.lastScored}
-      {...scene({ tiles: board.tiles, closed: board.closed, bubble })}
-      onBack={onBack}
-      onDiscard={discard}
-      onRestart={() => {
-        placement.clear();
-        restart();
-      }}
-    />
-  );
-}
-
 /** `/game/:gameId`: a game id is digits; anything else is not a game. */
 function ChallengeRoute() {
   const { gameId } = useParams();
@@ -321,7 +329,7 @@ function challengeHand(state: PredictedState, expired: boolean): HandState {
 }
 
 /**
- * A Challenge game on its `PredictedSession` (P5). As Training's board: the player picks a lit slot, turns the tile and
+ * A Challenge game on its `PredictedSession` (P5). As the Puzzle's board: the player picks a lit slot, turns the tile and
  * places it; the engine shows the tile, its points and the next tile at once, and the move stays pending until the
  * chain confirms it. Without a signer the board is read only ("Connect to play"); a refused move rolls back and shows
  * its error; a result the chain does not share resyncs the board ("Board resynced"); past `expiresAt` the hand only

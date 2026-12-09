@@ -1,5 +1,7 @@
 # Quests and achievements v2: benchmark and options
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 > History note: `packages/app-web`, which this document names, was removed in P-70; see git history.
 
 Documents only: no contract change. Brief: `docs/briefs/quests-v2-benchmark.md` (track CORE, the PM's go of

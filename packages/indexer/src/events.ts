@@ -1,7 +1,7 @@
 // Copied from Grim World, indexer/src/events.ts (https://github.com/bal7hazar/grimworld, commit e405340684e4202440a97a4073fcd2bc43ca49d7),
 // Apache-2.0. Adapted for Paved: `canonical`, `felt`, the selector table builder and `DecodeError` are kept; the nine
 // Grim World decoders and the market key decoder are replaced by the Paved decoders (the games, the quests and
-// achievements, Setup's wiring, Economy and Collection) and the list of the events of the contracts that are known and not
+// achievements, Account's and Missions' Cobbles, the wiring, Economy and Collection) and the list of the events of the contracts that are known and not
 // indexed. This copy is maintained by
 // the Paved repository.
 //
@@ -16,13 +16,16 @@ import { MAX_TOURNAMENT_ID } from "./api.ts";
 import { nameKey } from "./player-name.ts";
 
 /**
- * The four contracts whose events are read: `challenge` plays, `setup` holds the quests and the achievements (D-24: the
- * definitions, Challenge's reports at game over, and the player's tutorial claim, D-21) and the wiring (D-25 (E):
- * `EconomySet`, `CollectionSet`), `economy` holds the terms, the scores and the settlements of the paid Challenge games
- * (docs/architecture/economy.md, "Events"), and `collection` mints the game NFTs (economy.md, section 9). The on-chain
- * Tutorial left with D-21 and Account with D-25 (E): their addresses are no longer read. A player is a wallet address.
+ * The contracts whose events are read: `challenge` plays and holds the wiring (#1182: `EconomySet`, `CollectionSet`),
+ * `account` holds what a player owns (the Cobbles spent, the packs), `missions` holds the quests and the
+ * achievements (D-24: the definitions, the reports at game over, and the player's tutorial claim, D-21), their Cobbles and
+ * free-game credits, and the XP, `economy` holds the terms, the scores and the settlements of the paid Challenge games
+ * (docs/architecture/economy.md, "Events"), and `collection` mints the game NFTs (economy.md, section 9). `setup` is the one
+ * contract that held both `account` and `missions` before #1182 (and the skins, now on `Avatar`): a deployment that names
+ * the same address for both is read once, as `setup` (`Chain`). The on-chain Tutorial left with D-21. A player is a wallet
+ * address.
  */
-export type Source = "challenge" | "setup" | "economy" | "collection" | "arena" | "vault" | "avatar";
+export type Source = "challenge" | "account" | "missions" | "setup" | "economy" | "collection" | "arena" | "vault" | "avatar";
 
 /**
  * `arena` (#643, `docs/architecture/pvp-attacks.md`) holds the PvP attacks: who attacked whom, the stars and the crowns (the
@@ -32,7 +35,7 @@ export type Source = "challenge" | "setup" | "economy" | "collection" | "arena" 
  * `docs/architecture/avatar-chain.md`, "The name") holds the names the players set: a name set there wins over the Cartridge
  * username wherever a name is served. Optional too: a deployment without `Avatar` reads none.
  */
-export const SOURCES: readonly Source[] = ["challenge", "setup", "economy", "collection", "arena", "vault", "avatar"];
+export const SOURCES: readonly Source[] = ["challenge", "account", "missions", "setup", "economy", "collection", "arena", "vault", "avatar"];
 
 /**
  * A past Tutorial game's token id was `TUTORIAL_OFFSET + game id`; a Challenge game's is its game id (`Collection`). The
@@ -130,12 +133,12 @@ export type Decoded =
       gameId: number;
     }
   | {
-      /** Setup's registry of the Economy address (`Setup.set_economy`, D-25 (E); Account's before). */
+      /** The registry of the Economy address (`Challenge.set_economy` and `Account.set_economy`, #1182; Setup's before). */
       name: "EconomySet";
       economy: bigint;
     }
   | {
-      /** Setup's registry of the Collection address (`Setup.set_collection`, D-25 (E); Account's before). */
+      /** The registry of the Collection address (`Challenge.set_collection`, #1182; Setup's before). */
       name: "CollectionSet";
       collection: bigint;
     }
@@ -153,7 +156,7 @@ export type Decoded =
        * of a Story level paid by `Story` (`id` `(campaign_id << 8) | level_id`, `period` the star, 1 to 3;
        * `docs/architecture/story-mode.md`), 4 a league's bonus and 5 a season's reward paid by `Matchmaker` (`id` the
        * league, `period` the season; `docs/architecture/leagues.md`), 6 a village reward taken as Cobbles paid by `Rewards`
-       * (`id` 0, `period` the reward's index; `docs/architecture/village-rewards.md`). `balance`: the player's cobbles after it.
+       * (`id` 0, `period` the reward's index; v1, retired with `Rewards` by #1187). `balance`: the player's cobbles after it.
        */
       name: "CobblesClaimed";
       playerId: bigint;
@@ -179,7 +182,7 @@ export type Decoded =
       credits: number;
     }
   | {
-      /** The owner's pack (`Setup.set_pack`, cobbles-v1.md 2.2); `active` false stops its sales. */
+      /** The owner's pack (`Account.set_pack`, cobbles-v1.md 2.2); `active` false stops its sales. */
       name: "PackSet";
       packId: number;
       cobbles: number;
@@ -200,7 +203,7 @@ export type Decoded =
       balance: bigint;
     }
   | {
-      /** The owner's price of the skin of `plan` in `theme` (`Setup.set_skin_price`, cobbles-v1.md 5.2); 0 withdraws it from sale. */
+      /** The owner's price of the skin of `plan` in `theme` (`Avatar.set_skin_price`, cobbles-v1.md 5.2); 0 withdraws it from sale. */
       name: "SkinPriced";
       theme: number;
       plan: number;
@@ -217,7 +220,8 @@ export type Decoded =
     }
   | {
       /**
-       * Cobbles spent for the player by a system `Setup` allows (#639: the matchmaker's "Next", reason `'MATCH_NEXT'`).
+       * Cobbles spent for the player by a system `Account` allows (#639: the matchmaker's "Next", reason `'MATCH_NEXT'`; a skin,
+       * `'SKIN'`, #1182).
        * `balance`: the player's cobbles after it.
        */
       name: "CobblesSpent";
@@ -347,24 +351,24 @@ export type TaskTarget = { taskId: number; total: number };
 /** quiver 0.2.0 (`MAX_TASKS`, `MAX_CONDITIONS`): a definition holds 1 to 3 tasks and at most 7 prerequisites. */
 export const MAX_TASKS = 3;
 export const MAX_CONDITIONS = 7;
-/** The highest pack id `Setup.set_pack` takes (cobbles-v1.md 2.2: 1 to 8). */
+/** The highest pack id `Account.set_pack` takes (cobbles-v1.md 2.2: 1 to 8). */
 export const MAX_PACK_ID = 8;
-/** The tile plans that have a skin: the `Plan` codes 1 to 19 (`Setup`'s `PLANS`, cobbles-v1.md 5.1). */
+/** The tile plans that have a skin: the `Plan` codes 1 to 19 (`Avatar`'s `PLANS`, cobbles-v1.md 5.1). */
 export const SKIN_PLANS = 19;
-/** The price of a skin when set, in cobbles (`SKIN_PRICE_MIN` and `SKIN_PRICE_MAX` of `Setup`); 0 withdraws it. */
+/** The price of a skin when set, in cobbles (`SKIN_PRICE_MIN` and `SKIN_PRICE_MAX` of `Avatar`); 0 withdraws it. */
 export const SKIN_PRICE_MIN = 50;
 export const SKIN_PRICE_MAX = 100;
-/** The sources of an `XpGained` (`Setup`'s `XP_CHALLENGE` to `XP_DEFENCE`, xp-level.md 5). */
+/** The sources of an `XpGained` (`XP_CHALLENGE` to `XP_DEFENCE` of `level/curve.cairo`, xp-level.md 5). */
 export const XP_SOURCES = 4;
-/** The XP saturates at 2^27 - 1 (`Setup`'s `MAX_XP`). */
+/** The XP saturates at 2^27 - 1 (`MAX_XP` of `level/curve.cairo`). */
 export const MAX_XP = 0x7ffffff;
-/** The level curve (`Setup`'s `LEVEL_STEP`): level `L` starts at `LEVEL_STEP x L (L - 1) / 2` XP. */
+/** The level curve (`LEVEL_STEP` of `level/curve.cairo`): level `L` starts at `LEVEL_STEP x L (L - 1) / 2` XP. */
 export const LEVEL_STEP = 100;
 
-/** The XP at which `level` (1 or more) starts, as `Setup`'s `level_floor`. */
+/** The XP at which `level` (1 or more) starts, as `level_floor` of `level/curve.cairo`. */
 export const levelFloor = (level: number): number => (LEVEL_STEP * level * (level - 1)) / 2;
 
-/** The level of `xp` XP, as `Setup`'s `level_of`: the highest `L` with `levelFloor(L) <= xp`; 1 at 0 XP. */
+/** The level of `xp` XP, as `level_of` of `level/curve.cairo`: the highest `L` with `levelFloor(L) <= xp`; 1 at 0 XP. */
 export function levelOf(xp: number): number {
   const q = Math.floor((2 * xp) / LEVEL_STEP);
   let level = Math.floor((1 + Math.sqrt(4 * q + 1)) / 2);
@@ -375,7 +379,7 @@ export function levelOf(xp: number): number {
 }
 
 /**
- * The themes of a `SkinsActivated` word (`Setup`'s `active_word`): the theme of plan `p` in byte `p - 1`, 19 bytes, plan 1
+ * The themes of a `SkinsActivated` word (`Avatar`'s `active_word`): the theme of plan `p` in byte `p - 1`, 19 bytes, plan 1
  * first. A word wider than 152 bits is not one the contract writes.
  */
 export function unpackSkins(word: bigint): number[] {
@@ -400,35 +404,35 @@ export type EventName = Decoded["name"];
 export const EMITTERS: Record<EventName, readonly Source[]> = {
   GameSpawned: ["challenge"],
   GameOver: ["challenge"],
-  // Setup's wiring (D-25 (E)): the store compares it with the deployment file (store.ts). Account emitted it before; its
-  // address is no longer read, so its past wiring events are never seen.
-  EconomySet: ["setup"],
-  CollectionSet: ["setup"],
-  // Quests and achievements come from Setup only (D-24): its definitions, Challenge's reports and the tutorial claim.
+  // The wiring (#1182: Challenge's, and Account's Economy; Setup's before): the store compares it with the deployment file
+  // (store.ts). Every event below that `setup` lists, the one contract before #1182 emitted.
+  EconomySet: ["challenge", "account", "setup"],
+  CollectionSet: ["challenge", "setup"],
+  // Quests and achievements come from Missions only (D-24): its definitions, the reports and the tutorial claim.
   // From Challenge they are past events, skipped (`PAST_FROM`).
-  QuestDefined: ["setup"],
-  QuestProgressed: ["setup"],
-  QuestRetired: ["setup"],
-  AchievementDefined: ["setup"],
-  AchievementProgressed: ["setup"],
-  AchievementRetired: ["setup"],
-  // Cobbles v1 (cobbles-v1.md, 6.2): Setup's cobble amounts, claims and free-game credits.
-  QuestCobblesSet: ["setup"],
-  AchievementCobblesSet: ["setup"],
-  CobblesClaimed: ["setup"],
-  CreditClaimed: ["setup"],
-  CreditSpent: ["setup"],
-  // Cobbles v1 part 2 (cobbles-v1.md, 2): the packs and their sales. SellerSet is owner configuration, skipped by name.
-  PackSet: ["setup"],
-  PackBought: ["setup"],
-  // Cobbles v1 part 3 (cobbles-v1.md, 5): the skins, priced, bought and activated.
-  SkinPriced: ["setup"],
-  SkinBought: ["setup"],
-  SkinsActivated: ["setup"],
-  // #639: the cobbles a system Setup allows spends for a player (the matchmaker's "Next").
-  CobblesSpent: ["setup"],
-  // XP-LEVEL (#641): the XP of every credit (a Challenge game over, Story stars, PvP).
-  XpGained: ["setup"],
+  QuestDefined: ["missions", "setup"],
+  QuestProgressed: ["missions", "setup"],
+  QuestRetired: ["missions", "setup"],
+  AchievementDefined: ["missions", "setup"],
+  AchievementProgressed: ["missions", "setup"],
+  AchievementRetired: ["missions", "setup"],
+  // Cobbles v1 (cobbles-v1.md, 6.2): Missions' cobble amounts, claims and free-game credits.
+  QuestCobblesSet: ["missions", "setup"],
+  AchievementCobblesSet: ["missions", "setup"],
+  CobblesClaimed: ["missions", "setup"],
+  CreditClaimed: ["missions", "setup"],
+  CreditSpent: ["missions", "setup"],
+  // Cobbles v1 part 2 (cobbles-v1.md, 2): Account's packs and their sales. SellerSet is owner configuration, skipped by name.
+  PackSet: ["account", "setup"],
+  PackBought: ["account", "setup"],
+  // Cobbles v1 part 3 (cobbles-v1.md, 5): Avatar's skins, priced, bought and activated.
+  SkinPriced: ["avatar", "setup"],
+  SkinBought: ["avatar", "setup"],
+  SkinsActivated: ["avatar", "setup"],
+  // #639: the cobbles a system Account allows spends for a player (the matchmaker's "Next", a skin).
+  CobblesSpent: ["account", "setup"],
+  // XP-LEVEL (#641): the XP of every credit (Story stars, a game over's grant); on Missions under #1182, on Account since #1185.
+  XpGained: ["account", "missions", "setup"],
   Sold: ["economy"],
   Purchased: ["economy"],
   Recorded: ["economy"],
@@ -456,8 +460,8 @@ export const EMITTERS: Record<EventName, readonly Source[]> = {
  */
 export const FILTERED: Partial<Record<Source, readonly EventName[]>> = {
   vault: ["Claimed", "Collected"],
-  // PLAYER-RENAME: only the names; the looks and the catalogue are read from Avatar's views by the client.
-  avatar: ["Renamed"],
+  // PLAYER-RENAME: only the names, and the skins (#1182); the looks and the catalogue are read from Avatar's views by the client.
+  avatar: ["Renamed", "SkinPriced", "SkinBought", "SkinsActivated"],
 };
 
 /** Events of the contracts' ABIs that are not indexed in v1 (indexer.md, "Not indexed"). */
@@ -471,17 +475,19 @@ export const IGNORED = [
   // Quests and achievements of quiver 0.2.0 that Paved never emits: quests are in event mode (no completion, no claim).
   "QuestCompleted",
   "QuestClaimed",
-  // Setup's owner allowlists a reporter (`set_reporter`, D-24: Challenge): it sets both components.
+  // Missions' owner allowlists a reporter (`set_reporter`, D-24: Challenge): it sets both components.
   "QuestReporterSet",
   "AchievementReporterSet",
   // Economy's owner events (its constructor emits EconomyConfigured and PoolSet).
   "EconomyConfigured",
   "PoolSet",
   "GameSet",
-  // The owner's choice of the one account that may call `Economy.sell` (`set_seller`, cobbles-v1.md 2.3): Setup. No screen shows it.
+  // The owner's choice of the one account that may call `Economy.sell` (`set_seller`, cobbles-v1.md 2.3): Account. No screen shows it.
   "SellerSet",
-  // The owner's allowlist of the systems that may spend a player's cobbles (#639, `Setup.set_spender`). No screen shows it.
+  // The owner's allowlist of the systems that may spend a player's cobbles (#639, `Account.set_spender`), and of those that may
+  // credit them (`Account.set_reporter`, #1182). No screen shows them.
   "SpenderSet",
+  "ReporterSet",
   // The owner's repoint of the router (E-9, set_router).
   "RouterSet",
   // The owner's one-time wiring of Collection's minters (`Collection.set_minters`, G7a): data `[challenge, tutorial]`, no keys. No screen shows the minters.
@@ -495,9 +501,12 @@ export const IGNORED = [
   // The owner's change of the Lobby class of Challenge or Tutorial (P-42, set_lobby_class). Past events only: D-24 removed
   // the Lobby class and its setter.
   "LobbyClassSet",
-  // The owner's wiring of Challenge to Setup (D-24, `Challenge.set_setup`): where Challenge reports; the indexer reads Setup's address
-  // from the deployment file.
+  // The owner's wiring of Challenge to Setup (D-24, `Challenge.set_setup`), since #1182 to Missions (`set_missions`, also
+  // Story's), of Missions and Avatar to Account (`set_purse`), and of Account to Missions (`Account.set_missions`, its XP):
+  // where each reports, spends or reads; the indexer reads the addresses from the deployment file.
   "SetupSet",
+  "MissionsSet",
+  "PurseSet",
   // Account's player registry (D-25 (E) removed Account: a player is the wallet address, names are off-chain). Past events
   // only. Account's address is no longer read; the game contract's ABI declared it too until D-23b (the shared game events), so a history that
   // holds one from a source still read skips it by name and never halts.
@@ -513,9 +522,12 @@ export const IGNORED = [
   // receipt. Known by name so that the strict decoder never halts on a Challenge that emits them.
   "Queued",
   "VrfProviderSet",
-  // The village rewards (#642, docs/architecture/village-rewards.md): the owner's wiring of Setup to `Rewards` (`set_rewards`),
-  // and the minimum tier of a skin (`set_skin_tier`). No table reads them yet: the shop reads `skin_tier` with the village
-  // screen's wiring (#646). Known by name so that the strict decoder never halts on a Setup that emits them.
+  // The owner's choice of the Engine class that Challenge and Story run by library call (#1211, A7, `set_engine_class` and
+  // the constructor). No table reads it. Known by name so that the strict decoder never halts on a contract that emits it.
+  "EngineClassSet",
+  // The village rewards (#642, docs/architecture/village-rewards.md): the owner's wiring of Missions to `Rewards` (`set_rewards`),
+  // and the minimum tier of a skin (`set_skin_tier`, a past event of Setup: #1182 removed the tiers). No table reads them.
+  // Known by name so that the strict decoder never halts on a contract that emits them.
   "RewardsSet",
   "SkinTierSet",
   // The PvP attacks (#643): each tile drawn and each move of an attack, and the owner's wiring. No table reads them: the
@@ -524,6 +536,32 @@ export const IGNORED = [
   "AttackPlayed",
   "WiringSet",
   "NpcLevelSet",
+  // The village v2's estate in Account (#1186): a founding, a Town Hall's upgrade, a layout slot bought. No table reads them
+  // yet (the client reads `IEstate::estate`); their Cobbles are in the `CobblesSpent` indexed with them. Known by name so
+  // that the strict decoder never halts on an Account that emits them.
+  "Founded",
+  "TownHallUpgraded",
+  "LayoutSlotBought",
+  // The chests in Account (#1187, docs/architecture/village-rewards.md): a chest granted with a game over's spoils, one dropped
+  // (the day's cap or a full queue), opened (its plans, its Cobbles credited) and claimed into the inventory. No table reads
+  // them yet (the client reads `IAccountChests::chests`). Known by name so that the strict decoder never halts on them.
+  "ChestGranted",
+  "ChestDropped",
+  "ChestOpened",
+  "ChestClaimed",
+  // The daily tile shop in Account (#1188): an offer bought into the inventory. No table reads it yet; its Cobbles are in the
+  // `CobblesSpent` (reason `SHOP_TILE`) indexed with it. Known by name so that the strict decoder never halts on it.
+  "TileBought",
+  // Missions without the Challenge (#1191, docs/architecture/quests.md): a quest listed with no Cobbles of its own, a
+  // milestone of a day or a week claimed, a tutorial step claimed, a week's bonus Cobbles (no Challenge), the owner's flag of
+  // a deployment with no Challenge and the Village the tutorial reads. No table reads them yet (the client reads
+  // `day_progress`, `week_progress` and `tutorial`). Known by name so that the strict decoder never halts on them.
+  "QuestListed",
+  "MilestoneClaimed",
+  "TutorialStepClaimed",
+  "BonusClaimed",
+  "ChallengeOffSet",
+  "VillageSet",
 ] as const;
 
 /**

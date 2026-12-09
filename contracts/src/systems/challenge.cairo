@@ -14,7 +14,7 @@ pub trait IChallenge<TContractState> {
         ref self: TContractState, stake: u8, referrer: starknet::ContractAddress, min_out: u256,
     ) -> u32;
     /// A free game (cobbles v1, 4.1), on one of the caller's credits: no payment, no stake, no
-    /// `Economy` call. `'Setup: no credit'` without a credit; paused with `spawn`. Its
+    /// `Economy` call. `'Setup: no credit'` without a credit (`Missions`); paused with `spawn`. Its
     /// `GameSpawned.price` is 0, and its game over reports achievement progress only.
     fn spawn_free(ref self: TContractState) -> u32;
     fn discard(ref self: TContractState, game_id: u32);
@@ -37,25 +37,49 @@ pub trait IChallengeDraw<TContractState> {
     fn spawn_salt(self: @TContractState, player: starknet::ContractAddress) -> felt252;
 }
 
-/// The `Setup` that `Challenge` reports its game overs to (D-24) and reads its wiring from (D-25
-/// E):
-/// the owner sets it (needed on a contract upgraded in place, whose constructor does not run
-/// again).
-#[starknet::interface]
-pub trait IChallengeSetup<TContractState> {
-    /// Sets the `Setup` reported to from now on: the owner only, never zero. Emits `SetupSet`.
-    /// Since D-25 E it re-points the whole wiring too: every later spawn pays into and mints from,
-    /// and every later game over records into, the new `Setup`'s economy and collection. Re-point
-    /// only with no game in flight: a game bought under one economy would be recorded on another
-    /// (whose `record` refuses a game it never sold, so the game could not end).
-    fn set_setup(ref self: TContractState, setup: starknet::ContractAddress);
-    fn setup(self: @TContractState) -> starknet::ContractAddress;
+/// The addresses `Challenge` pays into, mints to and reports to (#1182: its own wiring, read in
+/// its own storage, where `Setup.wiring()` was one call per spawn and game over).
+#[derive(Copy, Drop, Debug, PartialEq, Serde)]
+pub struct Wiring {
+    pub economy: starknet::ContractAddress,
+    pub collection: starknet::ContractAddress,
 }
 
-/// Emitted by `Challenge` when its owner sets the `Setup`.
+/// The wiring of `Challenge`, set by the owner: the `Missions` it reports its game overs to (D-24)
+/// and spends a free game's credit on, the `Economy` of the paid games and the `Collection` of the
+/// game NFTs (D-25 E; `Setup`'s until #1182).
+#[starknet::interface]
+pub trait IChallengeWiring<TContractState> {
+    /// Sets the `Missions` reported to from now on: the owner only, never zero. Emits
+    /// `MissionsSet`.
+    fn set_missions(ref self: TContractState, missions: starknet::ContractAddress);
+    fn missions(self: @TContractState) -> starknet::ContractAddress;
+    /// Sets the `Economy` the paid games pay into and record in, once: the owner only, never zero.
+    /// Emits `EconomySet`.
+    fn set_economy(ref self: TContractState, economy: starknet::ContractAddress);
+    /// Sets the `Collection` the games are minted to, once: the owner only, never zero. Emits
+    /// `CollectionSet`.
+    fn set_collection(ref self: TContractState, collection: starknet::ContractAddress);
+    /// The economy and the collection (each zero until set).
+    fn wiring(self: @TContractState) -> Wiring;
+}
+
+/// Emitted by `Challenge` when its owner sets the `Missions`.
 #[derive(Drop, Debug, PartialEq, starknet::Event)]
-pub struct SetupSet {
-    pub setup: starknet::ContractAddress,
+pub struct MissionsSet {
+    pub missions: starknet::ContractAddress,
+}
+
+/// Emitted by `Challenge` when its owner sets the `Economy`.
+#[derive(Drop, Debug, PartialEq, starknet::Event)]
+pub struct EconomySet {
+    pub economy: starknet::ContractAddress,
+}
+
+/// Emitted by `Challenge` when its owner sets the `Collection`.
+#[derive(Drop, Debug, PartialEq, starknet::Event)]
+pub struct CollectionSet {
+    pub collection: starknet::ContractAddress,
 }
 
 /// The emergency stop of `Challenge` (G4, `docs/architecture/upgrade-owner.md`, section 3): a
@@ -96,10 +120,17 @@ pub struct SpawnUnpaused {}
 pub mod Challenge {
     // Component imports
 
-    use core::num::traits::Zero;
     use openzeppelin_interfaces::upgrades::IUpgradeable;
     use openzeppelin_upgrades::UpgradeableComponent;
+    use paved::components::challenge::ChallengeComponent;
+
+    // The component's errors, draw kinds and internal trait, at the paths they had before #1211
+    pub use paved::components::challenge::ChallengeComponent::InternalTrait;
+    #[cfg(test)]
+    pub use paved::components::challenge::DeadFieldsTrait;
+    pub use paved::components::challenge::{MOVE_KIND, SPAWN_KIND, errors};
     use paved::components::drawable::DrawableComponent;
+    use paved::components::engine_host::EngineHostComponent;
     use paved::components::hostable::HostableComponent;
     use paved::components::ownable::OwnableComponent;
     use paved::components::payable::{IERC20Dispatcher, IERC20DispatcherTrait, PayableComponent};
@@ -107,65 +138,41 @@ pub mod Challenge {
 
     // Internal imports
 
+    use paved::engine::{IEngineDispatcherTrait, IEngineHost, MoveRandom, Seeding};
     use paved::events::Event as PavedEvent;
     use paved::models::game::GameImpl;
-    use paved::quests::{achievement_entries, decode, is_free, quest_entries};
-    use paved::seed::VrfSeed;
+    use paved::ports::access::AccessPort;
+    use paved::ports::draw::DrawPort;
+    use paved::ports::engine::EnginePort;
+    use paved::ports::herald::{
+        IHeraldDispatcher, IHeraldDispatcherTrait, MODE_CHALLENGE, Outcome, OutcomeTrait,
+    };
+    use paved::ports::mint::MintPort;
+    use paved::ports::missions::MissionsPort;
+    use paved::ports::purchase::PurchasePort;
     use paved::store::StoreImpl;
     use paved::systems::collection::{ICollectionDispatcher, ICollectionDispatcherTrait};
-    use paved::systems::economy::{DAY, IEconomyDispatcher, IEconomyDispatcherTrait};
-    use paved::systems::setup::{
-        ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupDispatcher,
-        ISetupDispatcherTrait, Wiring,
-    };
+    use paved::systems::economy::{IEconomyDispatcher, IEconomyDispatcherTrait};
+    use paved::systems::missions::{IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait};
     use paved::types::mode::Mode;
     use paved::types::orientation::Orientation;
     use paved::views::{
         BuilderView, DrawView, GameView, IChallengeView, IGameView, PriceView, TileView, ViewsImpl,
     };
-    use paved::vrf::draw_salt;
     use quiver_achievement::component::AchievementComponent;
     use quiver_quest::component::QuestComponent;
-    use starknet::storage::{
-        Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
-        StoragePointerWriteAccess,
-    };
-    #[cfg(test)]
-    use starknet::storage::{StorageAsPath, StorageAsPointer, StoragePathEntry};
-    use starknet::{
-        ClassHash, ContractAddress, get_block_timestamp, get_caller_address, get_contract_address,
-    };
+    use starknet::storage::StoragePointerReadAccess;
+    use starknet::{ClassHash, ContractAddress, get_block_timestamp, get_contract_address};
 
     // Local imports
 
-    use super::{
-        GuardianSet, IChallenge, IChallengeDraw, IChallengeGuardian, IChallengeSetup, SetupSet,
-        SpawnPaused, SpawnUnpaused,
-    };
-
-    /// The kinds of `Challenge`'s draws (`paved::vrf::draw_salt`): a spawn, salted with the
-    /// player's address and spawn count, and a move, salted with the game id and the id of the
-    /// tile it queues.
-    pub const SPAWN_KIND: felt252 = 'CHALLENGE_SPAWN';
-    pub const MOVE_KIND: felt252 = 'CHALLENGE';
-
-    // Errors
-
-    pub mod errors {
-        pub const ZERO_TOKEN_ADDRESS: felt252 = 'Challenge: token is zero';
-        pub const ZERO_SETUP_ADDRESS: felt252 = 'Challenge: setup is zero';
-        pub const NO_ECONOMY: felt252 = 'Challenge: economy not set';
-        pub const NO_COLLECTION: felt252 = 'Challenge: collection not set';
-        pub const PAY_FAILED: felt252 = 'ERC20: pay failed';
-        pub const SPAWN_PAUSED: felt252 = 'Challenge: spawn paused';
-        pub const NOT_GUARDIAN: felt252 = 'Challenge: not guardian';
-        pub const INVALID_POSITION: felt252 = 'Challenge: invalid position';
-    }
+    use super::{IChallenge, IChallengeDraw, IChallengeGuardian, IChallengeWiring, Wiring};
 
     // Components
 
+    // `hostable` and `playable`: their storage and events only, the engine's code runs them
+    // (`Engine`, by library call, #1211)
     component!(path: HostableComponent, storage: hostable, event: HostableEvent);
-    impl HostableInternalImpl = HostableComponent::InternalImpl<ContractState>;
     component!(path: OwnableComponent, storage: ownable, event: OwnableEvent);
     #[abi(embed_v0)]
     impl OwnableImpl = OwnableComponent::OwnableImpl<ContractState>;
@@ -175,13 +182,18 @@ pub mod Challenge {
     component!(path: PayableComponent, storage: payable, event: PayableEvent);
     impl PayableInternalImpl = PayableComponent::InternalImpl<ContractState>;
     component!(path: PlayableComponent, storage: playable, event: PlayableEvent);
-    impl PlayableInternalImpl = PlayableComponent::InternalImpl<ContractState>;
     component!(path: DrawableComponent, storage: drawable, event: DrawableEvent);
     #[abi(embed_v0)]
     impl DrawableImpl = DrawableComponent::DrawableImpl<ContractState>;
     impl DrawableInternalImpl = DrawableComponent::InternalImpl<ContractState>;
+    component!(path: EngineHostComponent, storage: engine_host, event: EngineHostEvent);
+    impl EngineHostInternalImpl = EngineHostComponent::InternalImpl<ContractState>;
+    component!(path: ChallengeComponent, storage: challenge, event: ChallengeEvent);
+    impl ChallengeInternalImpl = ChallengeComponent::InternalImpl<ContractState>;
 
-    // Storage
+    // Storage. Every member is flat: `challenge` (`ChallengeComponent`, #1211) holds `missions`,
+    // `guardian`, `spawn_paused`, `vrf_spawn_counts`, `economy` and `collection` at the names they
+    // had as members of this contract, so no address moved.
 
     #[storage]
     struct Storage {
@@ -195,36 +207,35 @@ pub mod Challenge {
         playable: PlayableComponent::Storage,
         /// Dead since D-24 (P-42): the quests' `Quest_*` members, flat. The quests are `Setup`'s;
         /// kept declared so that their addresses are never given to another field, never written
-        /// or read again.
+        /// or read again (`pub` for the test-only pin, `components/challenge.cairo`).
         #[substorage(v0)]
-        quest: QuestComponent::Storage,
+        pub quest: QuestComponent::Storage,
         /// Dead since D-24 (P-42): the achievements' `Achievement_*` members, flat, as `quest`.
         #[substorage(v0)]
-        achievement: AchievementComponent::Storage,
+        pub achievement: AchievementComponent::Storage,
         /// Dead since D-24 (P-42): the `Lobby` class once run by library call. Kept declared so
         /// that its address is never given to another field; never written or read again.
-        lobby_class: ClassHash,
+        pub lobby_class: ClassHash,
         #[substorage(v0)]
         upgradeable: UpgradeableComponent::Storage,
-        /// The `Setup` a game over reports to; written by the constructor and `set_setup`.
-        setup: ContractAddress,
-        /// The address that may pause `spawn` (G4, P-42: appended); zero, no guardian. Written by
-        /// `set_guardian` only: zero on a fresh deployment and after an in-place upgrade.
-        guardian: ContractAddress,
-        /// Whether `spawn` is paused (G4, P-42: appended); written by `pause_spawn` and
-        /// `unpause_spawn` only: false on a fresh deployment and after an in-place upgrade.
-        spawn_paused: bool,
         /// The VRF provider and the transaction of the last draw (#645, P-42: appended, flat, so
         /// at their own names `vrf_provider` and `vrf_last_draw_tx`). Zero after an in-place
         /// upgrade until the owner's `set_vrf_provider`: no spawn or drawing move until then.
         #[substorage(v0)]
         drawable: DrawableComponent::Storage,
-        /// The spawns each player drew (#645, P-42: appended): the index of the player's next
-        /// spawn draw, in its salt.
-        vrf_spawn_counts: Map<ContractAddress, u32>,
+        /// The class of `Engine` (#1211, flat: `engine_class`, a new name), written by the
+        /// constructor and `set_engine_class`. Zero after an in-place upgrade until the owner sets
+        /// it: every spawn and move reverts until then (`'Engine: class not set'`).
+        #[substorage(v0)]
+        engine_host: EngineHostComponent::Storage,
+        /// The paid and free games' wiring, guardian and spawn counts (`ChallengeComponent`,
+        /// flat).
+        #[substorage(v0)]
+        challenge: ChallengeComponent::Storage,
     }
 
-    // Events
+    // Events. `ChallengeEvent` is flat: `MissionsSet`, `EconomySet`, `CollectionSet`,
+    // `GuardianSet`, `SpawnPaused` and `SpawnUnpaused` keep their names and keys.
 
     #[event]
     #[derive(Drop, starknet::Event)]
@@ -243,10 +254,10 @@ pub mod Challenge {
         UpgradeableEvent: UpgradeableComponent::Event,
         #[flat]
         DrawableEvent: DrawableComponent::Event,
-        SetupSet: SetupSet,
-        GuardianSet: GuardianSet,
-        SpawnPaused: SpawnPaused,
-        SpawnUnpaused: SpawnUnpaused,
+        #[flat]
+        EngineHostEvent: EngineHostComponent::Event,
+        #[flat]
+        ChallengeEvent: ChallengeComponent::Event,
     }
 
     // Constructor
@@ -256,15 +267,13 @@ pub mod Challenge {
         ref self: ContractState,
         owner: ContractAddress,
         token_address: ContractAddress,
-        setup_address: ContractAddress,
+        missions_address: ContractAddress,
+        engine_class: ClassHash,
     ) {
-        // [Check] Addresses are set
-        assert(token_address.is_non_zero(), errors::ZERO_TOKEN_ADDRESS);
-        assert(setup_address.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
-        // [Effect] Initialize components
+        self.challenge.initialize(token_address, missions_address);
         self.ownable.initialize(owner);
         self.payable.initialize(token_address);
-        self.setup.write(setup_address);
+        self.engine_host.set_class(engine_class);
     }
 
     // Implementations
@@ -274,79 +283,54 @@ pub mod Challenge {
         fn spawn(
             ref self: ContractState, stake: u8, referrer: ContractAddress, min_out: u256,
         ) -> u32 {
-            self.spawn_paid(stake, referrer, min_out)
+            self.challenge.spawn(stake, referrer, min_out)
         }
 
         fn spawn_free(ref self: ContractState) -> u32 {
-            // [Check] Spawn is not paused (G4): the pause stops free games too
-            assert(!self.spawn_paused.read(), errors::SPAWN_PAUSED);
-            // [Interaction] The wiring: the collection only, no economy
-            let setup = self.setup_dispatcher();
-            let collection = setup.wiring().collection;
-            assert(collection.is_non_zero(), errors::NO_COLLECTION);
-            // [Effect] Spawn a free game, marked free, `GameSpawned.price` 0, its seed drawn
-            let random = self.spawn_random();
-            let (game_id, _) = self.hostable.spawn_with(Mode::Challenge, @VrfSeed { random }, true);
-            // [Interaction] One credit of the caller spent for it (reverts without one)
-            ISetupCobblesDispatcher { contract_address: setup.contract_address }
-                .spend_credit(get_caller_address().into(), game_id);
-            // [Interaction] The game is minted to its player
-            self.mint(collection, game_id);
-            game_id
+            self.challenge.spawn_free()
         }
 
         fn discard(ref self: ContractState, game_id: u32) {
-            // [Effect] Discard tile, the queue's draw first if it draws
-            let random = self.move_random(game_id);
-            let over = self.playable.discard(game_id, random);
-            self.finish(game_id, over);
+            self.challenge.discard(game_id);
         }
 
         fn surrender(ref self: ContractState, game_id: u32) {
-            // [Effect] Surrender game
-            let over = self.playable.surrender(game_id);
-            self.finish(game_id, over);
+            self.challenge.surrender(game_id);
         }
 
         fn build(ref self: ContractState, game_id: u32, orientation: Orientation, x: u32, y: u32) {
-            // [Check] The position has its 8 neighbours in `u32` (0 and `u32::MAX` never have),
-            // before any read or write
-            assert(
-                x != 0
-                    && y != 0
-                    && x != core::num::traits::Bounded::<u32>::MAX
-                    && y != core::num::traits::Bounded::<u32>::MAX,
-                errors::INVALID_POSITION,
-            );
-            // [Effect] Build a tile, the queue's draw first if it draws
-            let random = self.move_random(game_id);
-            let over = self.playable.build(game_id, orientation, x, y, random);
-            self.finish(game_id, over);
+            self.challenge.build(game_id, orientation, x, y);
         }
     }
 
     #[abi(embed_v0)]
-    impl ChallengeSetupImpl of IChallengeSetup<ContractState> {
-        fn set_setup(ref self: ContractState, setup: ContractAddress) {
-            // [Check] The owner, a real address
-            self.ownable.assert_only_owner();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
-            // [Effect] Report to it from the next game over on
-            self.setup.write(setup);
-            self.emit(SetupSet { setup });
+    impl ChallengeWiringImpl of IChallengeWiring<ContractState> {
+        fn set_missions(ref self: ContractState, missions: ContractAddress) {
+            self.challenge.set_missions(missions);
         }
 
-        fn setup(self: @ContractState) -> ContractAddress {
-            self.setup.read()
+        fn missions(self: @ContractState) -> ContractAddress {
+            self.challenge.missions.read()
+        }
+
+        fn set_economy(ref self: ContractState, economy: ContractAddress) {
+            self.challenge.set_economy(economy);
+        }
+
+        fn set_collection(ref self: ContractState, collection: ContractAddress) {
+            self.challenge.set_collection(collection);
+        }
+
+        fn wiring(self: @ContractState) -> Wiring {
+            self.challenge.wiring()
         }
     }
 
     #[abi(embed_v0)]
     impl ChallengeDrawImpl of IChallengeDraw<ContractState> {
         fn set_vrf_provider(ref self: ContractState, provider: ContractAddress) {
-            // [Check] The owner
+            // The owner; the component refuses zero
             self.ownable.assert_only_owner();
-            // [Effect] Draw from it from now on (the component refuses zero)
             self.drawable.set_provider(provider);
         }
 
@@ -357,54 +341,44 @@ pub mod Challenge {
         }
 
         fn spawn_salt(self: @ContractState, player: ContractAddress) -> felt252 {
-            draw_salt(SPAWN_KIND, player.into(), self.vrf_spawn_counts.read(player))
+            self.challenge.spawn_salt(player)
         }
     }
 
     #[abi(embed_v0)]
     impl ChallengeGuardianImpl of IChallengeGuardian<ContractState> {
         fn set_guardian(ref self: ContractState, guardian: ContractAddress) {
-            // [Check] The owner
-            self.ownable.assert_only_owner();
-            // [Effect] The new guardian, or none
-            self.guardian.write(guardian);
-            self.emit(GuardianSet { guardian });
+            self.challenge.set_guardian(guardian);
         }
 
         fn pause_spawn(ref self: ContractState) {
-            // [Check] The guardian (never zero) or the owner. The owner arm needs no zero check:
-            // the owner is never zero (`OwnableComponent::set_owner`, and there is no renounce);
-            // if a renounce is ever added, keep a non-zero check on this side too.
-            let caller = get_caller_address();
-            let guardian = self.guardian.read();
-            assert(
-                (guardian.is_non_zero() && caller == guardian)
-                    || caller == self.ownable.owner.read(),
-                errors::NOT_GUARDIAN,
-            );
-            // [Effect] Pause, once
-            if !self.spawn_paused.read() {
-                self.spawn_paused.write(true);
-                self.emit(SpawnPaused { by: caller });
-            }
+            self.challenge.pause_spawn();
         }
 
         fn unpause_spawn(ref self: ContractState) {
-            // [Check] The owner
-            self.ownable.assert_only_owner();
-            // [Effect] Unpause, once
-            if self.spawn_paused.read() {
-                self.spawn_paused.write(false);
-                self.emit(SpawnUnpaused {});
-            }
+            self.challenge.unpause_spawn();
         }
 
         fn guardian(self: @ContractState) -> ContractAddress {
-            self.guardian.read()
+            self.challenge.guardian.read()
         }
 
         fn spawn_paused(self: @ContractState) -> bool {
-            self.spawn_paused.read()
+            self.challenge.spawn_paused.read()
+        }
+    }
+
+    #[abi(embed_v0)]
+    impl EngineHostImpl of IEngineHost<ContractState> {
+        /// The class of `Engine` every spawn and move runs: the owner only, never zero, only a
+        /// class that answers `ENGINE_VERSION` (`EngineHostComponent`). Emits `EngineClassSet`.
+        fn set_engine_class(ref self: ContractState, class_hash: ClassHash) {
+            self.ownable.assert_only_owner();
+            self.engine_host.set_class(class_hash);
+        }
+
+        fn engine_class(self: @ContractState) -> ClassHash {
+            self.engine_host.engine_class.read()
         }
     }
 
@@ -447,183 +421,125 @@ pub mod Challenge {
         }
     }
 
-    /// Test only: the addresses of the fields dead since D-24, resolved through their names in
-    /// this contract's storage, for the pin of the dead fields
-    /// (`tests::e2e::cold_paths_audit::test_daily_pins_the_dead_fields_by_name`, a name kept from
-    /// before D-23 on purpose: the docs cite it): `lobby_class`,
-    /// then every member of the quests and of the achievements, at the keys given.
-    #[cfg(test)]
-    #[generate_trait]
-    pub impl DeadFieldsImpl of DeadFieldsTrait {
-        fn dead_addresses(
-            self: @ContractState, id: u32, player_id: felt252, reporter: ContractAddress,
-        ) -> Array<felt252> {
-            array![
-                address_of(self.lobby_class.as_path()),
-                address_of(self.quest.Quest_definitions.entry(id)),
-                address_of(self.quest.Quest_tasks.entry(id)),
-                address_of(self.quest.Quest_conditions.entry(id)),
-                address_of(self.quest.Quest_progress.entry((player_id, id, 0))),
-                address_of(self.quest.Quest_records.entry((player_id, id))),
-                address_of(self.quest.Quest_held.entry((player_id, 0))),
-                address_of(self.quest.Quest_reporters.entry(reporter)),
-                address_of(self.achievement.Achievement_definitions.entry(id)),
-                address_of(self.achievement.Achievement_extra_tasks.entry(id)),
-                address_of(self.achievement.Achievement_reporters.entry(reporter)),
-            ]
+    // Ports
+
+    /// The owner (`OwnableComponent`); `Challenge` has no reporters.
+    impl AccessLocal of AccessPort<ContractState> {
+        #[inline(always)]
+        fn owner(self: @ContractState) -> ContractAddress {
+            self.ownable.owner.read()
+        }
+
+        #[inline(always)]
+        fn assert_owner(self: @ContractState) {
+            self.ownable.assert_only_owner();
+        }
+
+        #[inline(always)]
+        fn assert_reporter(self: @ContractState, caller: ContractAddress) {
+            core::panic_with_felt252(errors::NO_REPORTER)
         }
     }
 
-    #[cfg(test)]
-    fn address_of<T, +Drop<T>, +starknet::storage::StorageAsPointer<T>>(path: T) -> felt252 {
-        starknet::storage_access::storage_address_from_base(
-            path.as_ptr().__storage_pointer_address__,
-        )
-            .into()
+    /// The `Engine` class of `EngineHostComponent`: one library call per operation, the moves'
+    /// randoms from `Challenge`'s draw kind.
+    impl EngineLocal of EnginePort<ContractState> {
+        #[inline(always)]
+        fn start(
+            ref self: ContractState, mode: Mode, random: felt252, free: bool, seeding: Seeding,
+        ) -> (u32, u256) {
+            self.engine_host.engine().start(mode, random, free, seeding)
+        }
+
+        #[inline(always)]
+        fn build(
+            ref self: ContractState,
+            game_id: u32,
+            orientation: Orientation,
+            x: u32,
+            y: u32,
+            random: MoveRandom,
+        ) -> u128 {
+            self.engine_host.engine().build(game_id, orientation, x, y, random)
+        }
+
+        #[inline(always)]
+        fn discard(ref self: ContractState, game_id: u32, random: MoveRandom) -> u128 {
+            self.engine_host.engine().discard(game_id, random)
+        }
+
+        #[inline(always)]
+        fn finish(ref self: ContractState, game_id: u32) -> u128 {
+            self.engine_host.engine().finish(game_id)
+        }
     }
 
-    /// The wiring of `setup`, in one call, checked for what each path uses: a spawn needs both
-    /// addresses, a game over only the economy (`'Challenge: economy not set'`, `'Challenge:
-    /// collection not set'` while `Setup`'s owner has not set them).
-    fn wiring(setup: ISetupDispatcher, collection: bool) -> Wiring {
-        let wiring = setup.wiring();
-        assert(wiring.economy.is_non_zero(), errors::NO_ECONOMY);
-        if collection {
-            assert(wiring.collection.is_non_zero(), errors::NO_COLLECTION);
+    /// The VRF provider of `DrawableComponent`.
+    impl DrawLocal of DrawPort<ContractState> {
+        #[inline(always)]
+        fn draw_random(
+            ref self: ContractState, kind: felt252, key: felt252, index: u32,
+        ) -> felt252 {
+            self.drawable.draw_random(kind, key, index)
         }
-        wiring
     }
 
-    #[generate_trait]
-    pub impl InternalImpl of InternalTrait {
-        /// A paid game, its seed and first three tiles from the spawn's VRF draw (#645).
-        fn spawn_paid(
-            ref self: ContractState, stake: u8, referrer: ContractAddress, min_out: u256,
-        ) -> u32 {
-            // [Check] Spawn is not paused (G4), before any call or transfer
-            assert(!self.spawn_paused.read(), errors::SPAWN_PAUSED);
-            // [Interaction] The wiring, in one call to `Setup`
-            let wiring = wiring(self.setup_dispatcher(), true);
-            // [Interaction] The spawn's draw
-            let random = self.spawn_random();
-            // [Effect] Spawn a game
-            let (game_id, unit) = self
-                .hostable
-                .spawn_with(Mode::Challenge, @VrfSeed { random }, false);
-            // [Interaction] The game is purchased
-            self.purchase(wiring.economy, game_id, unit, stake, referrer, min_out);
-            // [Interaction] The game is minted to its player, under its own id and no other
-            self.mint(wiring.collection, game_id);
-            // [Return] Game ID
-            game_id
+    /// The `Missions` of the wiring (`set_missions`): its report and its credits.
+    impl MissionsRemote of MissionsPort<ContractState> {
+        #[inline(always)]
+        fn report(
+            ref self: ContractState, missions: ContractAddress, player_id: felt252, over: u128,
+        ) {
+            let outcome = Outcome { mode: MODE_CHALLENGE, tally: over, ..Default::default() };
+            IHeraldDispatcher { contract_address: missions }
+                .report_outcome(player_id, outcome.pack(), 0);
         }
 
-        /// The random of the caller's spawn (#645): salted with the caller's address and spawn
-        /// count, which the draw increments. The salt is known before the transaction and no other
-        /// player's spawn moves it; a reverted spawn counts nothing, so its retry draws the same.
-        fn spawn_random(ref self: ContractState) -> felt252 {
-            let player = get_caller_address();
-            let index = self.vrf_spawn_counts.read(player);
-            self.vrf_spawn_counts.write(player, index + 1);
-            self.drawable.draw_random(SPAWN_KIND, player.into(), index)
+        #[inline(always)]
+        fn spend_credit(
+            ref self: ContractState, missions: ContractAddress, player_id: felt252, game_id: u32,
+        ) {
+            IMissionsCobblesDispatcher { contract_address: missions }
+                .spend_credit(player_id, game_id);
         }
+    }
 
-        /// The random of a build or discard of `game_id` by the caller, if the move draws
-        /// (`GameImpl::move_draw`): salted with the game id and the id of the tile it queues.
-        fn move_random(ref self: ContractState, game_id: u32) -> Option<felt252> {
-            let game = StoreImpl::new().live_game(game_id);
-            match game.move_draw(get_caller_address().into(), get_block_timestamp()) {
-                Option::Some(index) => Option::Some(
-                    self.drawable.draw_random(MOVE_KIND, game_id.into(), index),
-                ),
-                Option::None => Option::None,
-            }
-        }
-
-        /// The `Setup` of the wiring and the reports; the wiring is read from it in one call
-        /// (`wiring`, P-53 ruling 2). With no `Setup` (a zero slot: an in-place upgrade before
-        /// `set_setup`) nothing can be paid, minted or recorded, so the call reverts (`'Challenge:
-        /// setup is zero'`): a spawn spawns nothing, and a move that ends a game reverts and
-        /// leaves the game live until the owner sets the `Setup`.
-        fn setup_dispatcher(self: @ContractState) -> ISetupDispatcher {
-            let setup = self.setup.read();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
-            ISetupDispatcher { contract_address: setup }
-        }
-
-        /// A game is a token (economy.md section 9): its id, minted to the caller, who is the
-        /// player. `Collection` accepts it from `Challenge` only, a plain mint with no receiver
-        /// callback. The id is never an input: it is the id the spawn just drew, so no entry
-        /// point lets a caller mint another one.
-        fn mint(ref self: ContractState, collection: ContractAddress, game_id: u32) {
-            ICollectionDispatcher { contract_address: collection }
-                .mint(get_caller_address(), game_id.into());
-        }
-
-        /// The purchase of a Challenge game (economy.md section 1, P-31): `stake x unit` USDC go
-        /// from the player straight to `Economy`, then `Economy.purchase` splits them, in the same
-        /// call, for this game's own id. `Economy` checks the stake (1 to 10) and the price. A
-        /// referrer counts only if it is a non-zero address other than the payer (D-25: no
-        /// registration) and other than the two protocol addresses `Challenge` knows, `Economy` and
-        /// `Challenge` itself; any of those is ignored (no referral). Paid to `Economy`, the
-        /// referral would be swept back into the margin and `Purchased` would count it twice; paid
-        /// to `Challenge`, it would be stranded (nothing here transfers USDC out).
+    /// The `Economy` of the wiring (`set_economy`), paid in the entry token (`PayableComponent`).
+    impl PurchaseRemote of PurchasePort<ContractState> {
+        #[inline(always)]
         fn purchase(
             ref self: ContractState,
             economy: ContractAddress,
             game_id: u32,
-            unit: u256,
+            player: ContractAddress,
+            day: u64,
             stake: u8,
+            price: u256,
             referrer: ContractAddress,
             min_out: u256,
         ) {
-            let player = get_caller_address();
-            let economy = IEconomyDispatcher { contract_address: economy };
-            let referred = referrer.is_non_zero()
-                && referrer != player
-                && referrer != economy.contract_address
-                && referrer != get_contract_address();
-            let referrer = if referred {
-                referrer
-            } else {
-                Zero::zero()
-            };
-            let price = stake.into() * unit;
             let token = IERC20Dispatcher { contract_address: self.payable.token_address.read() };
-            assert(token.transferFrom(player, economy.contract_address, price), errors::PAY_FAILED);
-            economy
-                .purchase(
-                    game_id, player, get_block_timestamp() / DAY, stake, price, referrer, min_out,
-                );
+            assert(token.transferFrom(player, economy, price), errors::PAY_FAILED);
+            IEconomyDispatcher { contract_address: economy }
+                .purchase(game_id, player, day, stake, price, referrer, min_out);
         }
 
-        /// A game over (`over`, the tally of `paved::quests::encode`; 0 for a move that does not
-        /// end the game, which reports nothing) makes one call to `Setup`, after the `GameOver`
-        /// is emitted: the progress of the caller of the move, who is the game's player (the
-        /// move reverted otherwise, `PlayableComponent`). Entries come from constants
-        /// (`paved::quests`), so the report cannot revert for its content. Its score is then
-        /// recorded by `Economy` (P-34), whose address is read from `Setup`'s wiring (D-25 E). With
-        /// no `Setup` (a zero slot) the move reverts (`setup`): the economy is out of reach.
-        ///
-        /// A free game's game over (cobbles v1, 4.2) reports its achievement entries only, so no
-        /// quest progress and no day or week of the ledger, and is not recorded by `Economy`,
-        /// which never sold it.
-        fn finish(ref self: ContractState, game_id: u32, over: u128) {
-            if over != 0 {
-                let player_id: felt252 = get_caller_address().into();
-                let tally = decode(over, player_id);
-                let setup = self.setup_dispatcher();
-                if is_free(over) {
-                    setup.report(player_id, array![].span(), achievement_entries(tally).span());
-                    return;
-                }
-                let economy = wiring(setup, false).economy;
-                setup
-                    .report(
-                        player_id, quest_entries(tally).span(), achievement_entries(tally).span(),
-                    );
-                IEconomyDispatcher { contract_address: economy }.record(game_id, tally.score);
-            }
+        #[inline(always)]
+        fn record(ref self: ContractState, economy: ContractAddress, game_id: u32, score: u32) {
+            IEconomyDispatcher { contract_address: economy }.record(game_id, score);
+        }
+    }
+
+    /// The `Collection` of the wiring (`set_collection`).
+    impl MintRemote of MintPort<ContractState> {
+        #[inline(always)]
+        fn mint(
+            ref self: ContractState,
+            collection: ContractAddress,
+            to: ContractAddress,
+            token_id: u256,
+        ) {
+            ICollectionDispatcher { contract_address: collection }.mint(to, token_id);
         }
     }
 }

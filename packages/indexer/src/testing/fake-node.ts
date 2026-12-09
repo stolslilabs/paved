@@ -1,5 +1,5 @@
 // Copied from Grim World, indexer/src/testing/fake-node.ts (https://github.com/bal7hazar/grimworld, commit e405340684e4202440a97a4073fcd2bc43ca49d7),
-// Apache-2.0. Adapted for Paved: four contracts (challenge, setup, economy, collection) and Paved's event builders, and
+// Apache-2.0. Adapted for Paved: Paved's contracts (challenge, account, missions, economy, collection...) and event builders, and
 // `starknet_chainId`. This copy is maintained by the Paved repository.
 //
 // A fake Starknet node for the unit tests: no network. It answers the read methods the indexer
@@ -11,9 +11,13 @@
 import { hash } from "starknet";
 import { RpcError, type Rpc } from "../chain.ts";
 import { canonical, SELECTORS, type Source } from "../events.ts";
+import { History, RECORDING, constructed, nameSelector, recordSteps } from "./record.ts";
 
 export const CHALLENGE = "0x1111";
-export const SETUP = "0x2222";
+export const ACCOUNT = "0x2222";
+export const MISSIONS = "0x3333";
+/** The one Setup of a deployment before #1182, named as both Account and Missions (`Chain` reads it as `setup`). */
+export const SETUP = "0x9999";
 export const ECONOMY = "0x4444";
 export const COLLECTION = "0x5555";
 export const ARENA = "0x6666";
@@ -22,6 +26,8 @@ export const AVATAR = "0x8888";
 export const CHAIN_ID = "0x534e5f5345504f4c4941";
 const ADDRESS: Record<Source, string> = {
   challenge: CHALLENGE,
+  account: ACCOUNT,
+  missions: MISSIONS,
   setup: SETUP,
   economy: ECONOMY,
   collection: COLLECTION,
@@ -72,11 +78,13 @@ const u256 = (value: bigint) => [value & (2n ** 128n - 1n), value >> 128n];
 
 /** An event of a name the decoder does not know (the Vault's events no table reads): its selector from the name. */
 export function unknownEvent(source: Source, name: string, keys: (bigint | number)[], data: (bigint | number)[]): FakeEvent {
-  return { source, keys: [canonical(hash.getSelectorFromName(name)), ...keys.map(hex)], data: data.map(hex) };
+  const selector = canonical(hash.getSelectorFromName(name));
+  if (RECORDING) nameSelector(name, selector);
+  return { source, keys: [selector, ...keys.map(hex)], data: data.map(hex) };
 }
 
-/** Where the quest and achievement builders emit: Setup (D-24), or Challenge for a past history (skipped). */
-type QuestSource = "setup" | "challenge";
+/** Where the quest and achievement builders emit: Missions (D-24, #1182), Setup before #1182, or Challenge for a past history (skipped). */
+type QuestSource = "missions" | "setup" | "challenge";
 
 export const ev = {
   spawned: (
@@ -134,26 +142,26 @@ export const ev = {
   guardianSet: (guardian: bigint | number) => raw("challenge", "GuardianSet", [], [guardian]),
   spawnPaused: (by: bigint | number) => raw("challenge", "SpawnPaused", [], [by]),
   spawnUnpaused: () => raw("challenge", "SpawnUnpaused", [], []),
-  /** Setup's `EconomySet` and `CollectionSet` (D-25 (E)): the address is the only member, in the data. */
-  economySet: (economy: bigint | number = BigInt(ECONOMY)) => raw("setup", "EconomySet", [], [economy]),
+  /** Challenge's `EconomySet` and `CollectionSet` (#1182; Account emits an `EconomySet` too): the address is the only member, in the data. */
+  economySet: (economy: bigint | number = BigInt(ECONOMY), source: Source = "challenge") => raw(source, "EconomySet", [], [economy]),
   collectionSet: (collection: bigint | number = BigInt(COLLECTION)) =>
-    raw("setup", "CollectionSet", [], [collection]),
-  /** Cobbles v1 (Setup): `QuestCobblesSet { quest_id; cobbles, kind }`, `AchievementCobblesSet { achievement_id; cobbles }`. */
+    raw("challenge", "CollectionSet", [], [collection]),
+  /** Cobbles v1 (Missions): `QuestCobblesSet { quest_id; cobbles, kind }`, `AchievementCobblesSet { achievement_id; cobbles }`. */
   questCobblesSet: (questId: number, cobbles: number, kind = cobbles === 0 ? 0 : 1) =>
-    raw("setup", "QuestCobblesSet", [questId], [cobbles, kind]),
+    raw("missions", "QuestCobblesSet", [questId], [cobbles, kind]),
   achievementCobblesSet: (achievementId: number, cobbles: number) =>
-    raw("setup", "AchievementCobblesSet", [achievementId], [cobbles]),
+    raw("missions", "AchievementCobblesSet", [achievementId], [cobbles]),
   /** `CobblesClaimed { player_id; kind (1 quest, 2 achievement), id, period, cobbles, balance }`. */
   cobblesClaimed: (player: bigint | number, kind: 1 | 2 | 3 | 4 | 5 | 6, id: number, period: number, cobbles: number, balance: number) =>
-    raw("setup", "CobblesClaimed", [player], [kind, id, period, cobbles, balance]),
+    raw("missions", "CobblesClaimed", [player], [kind, id, period, cobbles, balance]),
   /** `CreditClaimed { player_id; kind (1 day, 2 week), period, credits }`, `CreditSpent { player_id; game_id, credits }`. */
   creditClaimed: (player: bigint | number, kind: 1 | 2, period: number, credits: number) =>
-    raw("setup", "CreditClaimed", [player], [kind, period, credits]),
+    raw("missions", "CreditClaimed", [player], [kind, period, credits]),
   creditSpent: (player: bigint | number, gameId: number, credits: number) =>
-    raw("setup", "CreditSpent", [player], [gameId, credits]),
+    raw("missions", "CreditSpent", [player], [gameId, credits]),
   /** Cobbles v1 part 2. `PackSet { pack_id; cobbles, price, active }`, `PackBought { player_id; pack_id, cobbles, price, referrer, balance }`. */
   packSet: (packId: number, cobbles: number, price: bigint | number, active = true) =>
-    raw("setup", "PackSet", [packId], [cobbles, price, active ? 1 : 0]),
+    raw("account", "PackSet", [packId], [cobbles, price, active ? 1 : 0]),
   packBought: (
     player: bigint | number,
     packId: number,
@@ -161,17 +169,25 @@ export const ev = {
     price: bigint | number,
     referrer: bigint | number,
     balance: number,
-  ) => raw("setup", "PackBought", [player], [packId, cobbles, price, referrer, balance]),
+  ) => raw("account", "PackBought", [player], [packId, cobbles, price, referrer, balance]),
   /**
    * Cobbles v1 part 3. `SkinPriced { theme, plan; cobbles }`, `SkinBought { player_id; theme, plan, cobbles, balance }`,
    * `SkinsActivated { player_id; active }` (`active`: the packed word, the theme of plan p in byte p - 1; `skinWord` builds it).
    */
-  skinPriced: (theme: number, plan: number, cobbles: number) => raw("setup", "SkinPriced", [theme, plan], [cobbles]),
+  skinPriced: (theme: number, plan: number, cobbles: number) => raw("avatar", "SkinPriced", [theme, plan], [cobbles]),
   skinBought: (player: bigint | number, theme: number, plan: number, cobbles: number, balance: number) =>
-    raw("setup", "SkinBought", [player], [theme, plan, cobbles, balance]),
+    raw("avatar", "SkinBought", [player], [theme, plan, cobbles, balance]),
   /** #639. `CobblesSpent { player_id; spender, reason, cobbles, balance }`. */
   cobblesSpent: (player: bigint | number, spender: bigint | number, reason: bigint | number, cobbles: number, balance: number) =>
-    raw("setup", "CobblesSpent", [player], [spender, reason, cobbles, balance]),
+    raw("account", "CobblesSpent", [player], [spender, reason, cobbles, balance]),
+  /**
+   * `Avatar.buy_skin` (#1182): Account's `CobblesSpent` (spender Avatar, reason `'SKIN'`), then Avatar's `SkinBought`, in
+   * the order of one transaction.
+   */
+  skinPurchase: (player: bigint | number, theme: number, plan: number, cobbles: number, balance: number): FakeEvent[] => [
+    raw("account", "CobblesSpent", [player], [BigInt(AVATAR), 0x534b494en, cobbles, balance]),
+    raw("avatar", "SkinBought", [player], [theme, plan, cobbles, balance]),
+  ],
   /** `Arena`'s `AttackOpened { attacker, defender; id, npc, offer, target, tiles }` (#643). */
   attackOpened: (attacker: bigint | number, defender: bigint | number, id: number, options: { npc?: boolean; offer?: number; target?: number; tiles?: number } = {}) =>
     raw("arena", "AttackOpened", [attacker, defender], [id, options.npc ? 1 : 0, options.offer ?? 30, options.target ?? 1000, options.tiles ?? 20]),
@@ -184,10 +200,10 @@ export const ev = {
   ) =>
     raw("arena", "AttackFinished", [attacker, defender], [id, 7, options.score ?? 0, options.stars ?? 0, options.surrendered ? 1 : 0, options.gained ?? 0, options.lost ?? 0]),
   attackSkipped: (attacker: bigint | number, defender: bigint | number, id: number) => raw("arena", "AttackSkipped", [attacker, defender], [id]),
-  skinsActivated: (player: bigint | number, active: bigint | number) => raw("setup", "SkinsActivated", [player], [active]),
-  /** `XpGained { player_id; source, xp, total, level }` (#641). */
+  skinsActivated: (player: bigint | number, active: bigint | number) => raw("avatar", "SkinsActivated", [player], [active]),
+  /** Missions' `XpGained { player_id; source, xp, total, level }` (#641, #1182). */
   xpGained: (player: bigint | number, source: number, xp: number, total: number, level: number) =>
-    raw("setup", "XpGained", [player], [source, xp, total, level]),
+    raw("missions", "XpGained", [player], [source, xp, total, level]),
   /** Economy's `Sold { player_id; price, referrer, referral, burned_quote, burned, margin, supply, vault_paved }` (u256 but the referrer). */
   sold: (
     player: bigint | number,
@@ -235,7 +251,7 @@ export const ev = {
     const tasks = options.tasks ?? [[1, 1]];
     const conditions = options.conditions ?? [];
     return raw(
-      options.source ?? "setup",
+      options.source ?? "missions",
       "QuestDefined",
       [questId],
       [
@@ -250,9 +266,9 @@ export const ev = {
       ],
     );
   },
-  questProgressed: (player: bigint | number, task: number, count: number, source: QuestSource = "setup") =>
+  questProgressed: (player: bigint | number, task: number, count: number, source: QuestSource = "missions") =>
     raw(source, "QuestProgressed", [player, task], [count]),
-  questRetired: (questId: number, source: QuestSource = "setup") => raw(source, "QuestRetired", [questId], []),
+  questRetired: (questId: number, source: QuestSource = "missions") => raw(source, "QuestRetired", [questId], []),
   /** `AchievementDefined`: key achievement_id; data window (start, end), tasks span, points. */
   achievementDefined: (
     achievementId: number,
@@ -260,7 +276,7 @@ export const ev = {
   ) => {
     const tasks = options.tasks ?? [[1, 1]];
     return raw(
-      options.source ?? "setup",
+      options.source ?? "missions",
       "AchievementDefined",
       [achievementId],
       [options.start ?? 0, options.end ?? 0, tasks.length, ...tasks.flat(), options.points ?? 10],
@@ -270,11 +286,11 @@ export const ev = {
     player: bigint | number,
     task: number,
     count: number,
-    source: QuestSource = "setup",
+    source: QuestSource = "missions",
   ) => raw(source, "AchievementProgressed", [player, task], [count]),
-  /** `Setup.claim_tutorial()` the first time: `AchievementProgressed { task 10, count 1 }` (D-21). */
-  tutorialClaimed: (player: bigint | number) => raw("setup", "AchievementProgressed", [player, 10], [1]),
-  achievementRetired: (achievementId: number, source: QuestSource = "setup") =>
+  /** `Missions.claim_tutorial()` the first time: `AchievementProgressed { task 10, count 1 }` (D-21). */
+  tutorialClaimed: (player: bigint | number) => raw("missions", "AchievementProgressed", [player, 10], [1]),
+  achievementRetired: (achievementId: number, source: QuestSource = "missions") =>
     raw(source, "AchievementRetired", [achievementId], []),
   /**
    * Economy's `Purchased`: keys game_id, player_id; data day, stake, price (u256: low, high), referrer, referral,
@@ -377,6 +393,10 @@ export const ev = {
   avatarSet: (player: bigint | number, look: bigint) => unknownEvent("avatar", "AvatarSet", [player], [look]),
 };
 
+/** The node of each RPC, for the recorder: an indexer's chain names its node by its RPC. */
+export const nodes = new WeakMap<Rpc, FakeNode>();
+if (RECORDING) recordSteps(nodes);
+
 export class FakeNode {
   blocks: Block[] = [];
   l1Accepted: number | null = null;
@@ -394,9 +414,16 @@ export class FakeNode {
   /** The widest block range `starknet_getEvents` serves, null for any (a "too many" refusal above it). */
   maxSpan: number | null = null;
   private salt = 0;
+  /** What a test did to this node, for the scenario recorder (`PAVED_RECORD_SCENARIOS=1`, testing/record.ts). */
+  readonly history: History | null = null;
 
   constructor(emptyBlocks = 1) {
     for (let i = 0; i < emptyBlocks; i++) this.mine();
+    if (RECORDING) {
+      this.history = new History(emptyBlocks);
+      nodes.set(this.rpc, this);
+      constructed(this);
+    }
   }
 
   get tip(): number {
@@ -405,6 +432,7 @@ export class FakeNode {
 
   /** Mines one block holding these transactions; its number. */
   mine(...transactions: FakeTransaction[]): number {
+    this.history?.clock(this);
     const number = this.blocks.length;
     const parent = number === 0 ? "0x0" : this.blocks[number - 1]!.hash;
     const salt = ++this.salt;
@@ -420,6 +448,7 @@ export class FakeNode {
       })),
     });
     this.time += this.interval;
+    this.history?.mined(this, transactions);
     return number;
   }
 
@@ -433,6 +462,11 @@ export class FakeNode {
     sameHash = false,
   ) {
     const aborted = this.blocks.splice(this.blocks.length - depth, depth);
+    if (this.history) {
+      this.history.clock(this);
+      this.history.steps.push({ reorg: { depth, blocks: replacements, same_hash: sameHash } });
+      this.history.quiet = true;
+    }
     for (const [index, transactions] of replacements.entries()) {
       this.mine(...transactions);
       const block = this.blocks[this.blocks.length - 1]!;
@@ -442,6 +476,7 @@ export class FakeNode {
         block.parent = this.blocks[block.number - 1]?.hash ?? "0x0";
       }
     }
+    if (this.history) this.history.quiet = false;
   }
 
   private header(block: Block) {
@@ -471,7 +506,8 @@ export class FakeNode {
 
   private async answer(method: string, params: unknown): Promise<unknown> {
     this.calls.push(method);
-    this.beforeCall?.(method, params);
+    if (this.history) this.history.call(method, this.beforeCall ? () => this.beforeCall?.(method, params) : null);
+    else this.beforeCall?.(method, params);
     const p = params as Record<string, unknown>;
     switch (method) {
       case "starknet_chainId":

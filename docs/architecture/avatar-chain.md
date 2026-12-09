@@ -1,5 +1,7 @@
 # The avatar on chain and its cosmetics (#627)
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 The owner's decisions of 2026-10-20 bind: **the avatar a player chooses is stored on chain** (the same on every device,
 visible to others later), and **avatar parts are bought with Cobbles**. Their answers to the design's open points (#627,
 2026-10-20): **items 0 to 3 of every part are free** (replaced on 2026-10-31 by free items set per trait, below), the rest paid;

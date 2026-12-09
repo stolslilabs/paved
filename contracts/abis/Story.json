@@ -101,7 +101,7 @@
         "type": "core::integer::u8"
       },
       {
-        "name": "unlock_average",
+        "name": "unlock_stars",
         "type": "core::integer::u8"
       }
     ]
@@ -159,7 +159,7 @@
             "type": "core::integer::u8"
           },
           {
-            "name": "unlock_average",
+            "name": "unlock_stars",
             "type": "core::integer::u8"
           }
         ],
@@ -330,19 +330,19 @@
   },
   {
     "type": "impl",
-    "name": "StorySetupImpl",
-    "interface_name": "paved::systems::story::IStorySetup"
+    "name": "StoryAccountImpl",
+    "interface_name": "paved::systems::story::IStoryAccount"
   },
   {
     "type": "interface",
-    "name": "paved::systems::story::IStorySetup",
+    "name": "paved::systems::story::IStoryAccount",
     "items": [
       {
         "type": "function",
-        "name": "set_setup",
+        "name": "set_account",
         "inputs": [
           {
-            "name": "setup",
+            "name": "account",
             "type": "core::starknet::contract_address::ContractAddress"
           }
         ],
@@ -351,7 +351,7 @@
       },
       {
         "type": "function",
-        "name": "setup",
+        "name": "account",
         "inputs": [],
         "outputs": [
           {
@@ -382,6 +382,40 @@
         ],
         "outputs": [],
         "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "EngineHostImpl",
+    "interface_name": "paved::engine::IEngineHost"
+  },
+  {
+    "type": "interface",
+    "name": "paved::engine::IEngineHost",
+    "items": [
+      {
+        "type": "function",
+        "name": "set_engine_class",
+        "inputs": [
+          {
+            "name": "class_hash",
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "engine_class",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "state_mutability": "view"
       }
     ]
   },
@@ -446,8 +480,12 @@
         "type": "core::starknet::contract_address::ContractAddress"
       },
       {
-        "name": "setup_address",
+        "name": "account_address",
         "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "engine_class",
+        "type": "core::starknet::class_hash::ClassHash"
       }
     ]
   },
@@ -772,11 +810,11 @@
   },
   {
     "type": "event",
-    "name": "paved::systems::story::Story::SetupSet",
+    "name": "paved::systems::story::Story::AccountSet",
     "kind": "struct",
     "members": [
       {
-        "name": "setup",
+        "name": "account",
         "type": "core::starknet::contract_address::ContractAddress",
         "kind": "data"
       }
@@ -798,7 +836,7 @@
         "kind": "data"
       },
       {
-        "name": "unlock_average",
+        "name": "unlock_stars",
         "type": "core::integer::u8",
         "kind": "data"
       }
@@ -882,9 +920,65 @@
         "kind": "data"
       },
       {
-        "name": "cobbles",
+        "name": "xp",
         "type": "core::integer::u32",
         "kind": "data"
+      },
+      {
+        "name": "chest",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::campaigns::CampaignsComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "AccountSet",
+        "type": "paved::systems::story::Story::AccountSet",
+        "kind": "nested"
+      },
+      {
+        "name": "CampaignSet",
+        "type": "paved::systems::story::Story::CampaignSet",
+        "kind": "nested"
+      },
+      {
+        "name": "LevelSet",
+        "type": "paved::systems::story::Story::LevelSet",
+        "kind": "nested"
+      },
+      {
+        "name": "RunSubmitted",
+        "type": "paved::systems::story::Story::RunSubmitted",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "class_hash",
+        "type": "core::starknet::class_hash::ClassHash",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::engine_host::EngineHostComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "EngineClassSet",
+        "type": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
+        "kind": "nested"
       }
     ]
   },
@@ -909,24 +1003,14 @@
         "kind": "flat"
       },
       {
-        "name": "SetupSet",
-        "type": "paved::systems::story::Story::SetupSet",
-        "kind": "nested"
+        "name": "CampaignsEvent",
+        "type": "paved::components::campaigns::CampaignsComponent::Event",
+        "kind": "flat"
       },
       {
-        "name": "CampaignSet",
-        "type": "paved::systems::story::Story::CampaignSet",
-        "kind": "nested"
-      },
-      {
-        "name": "LevelSet",
-        "type": "paved::systems::story::Story::LevelSet",
-        "kind": "nested"
-      },
-      {
-        "name": "RunSubmitted",
-        "type": "paved::systems::story::Story::RunSubmitted",
-        "kind": "nested"
+        "name": "EngineHostEvent",
+        "type": "paved::components::engine_host::EngineHostComponent::Event",
+        "kind": "flat"
       }
     ]
   }

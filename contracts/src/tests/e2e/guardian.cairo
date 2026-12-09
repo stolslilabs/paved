@@ -3,7 +3,10 @@
 //! takes money; only the owner unpauses. A paused `Challenge` still lets every game already bought
 //! end, be reported to `Setup`, recorded and settled by `Economy`.
 
+// `Challenge`'s wiring and pause events are `ChallengeComponent`'s since #1211, emitted flat: same
+// names, keys and data
 use core::num::traits::Zero;
+use paved::components::challenge::ChallengeComponent::Event as ChallengeEvent;
 use paved::components::ownable::{IOwnableDispatcher, IOwnableDispatcherTrait};
 use paved::models::game::GameTrait;
 use paved::models::tile::CENTER;
@@ -76,7 +79,7 @@ fn count_from(ref spy: snforge_std::EventSpy, address: ContractAddress) -> u32 {
 /// A fresh `Challenge` has no guardian and is not paused; the owner sets the guardian (an event),
 /// and zero clears it (an event too).
 #[test]
-#[available_gas(l2_gas: 63673901)]
+#[available_gas(l2_gas: 67313765)]
 fn test_guardian_owner_sets_and_clears_it() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let guardian = guardian_of(@systems);
@@ -92,8 +95,8 @@ fn test_guardian_owner_sets_and_clears_it() {
     spy
         .assert_emitted(
             @array![
-                (challenge, Challenge::Event::GuardianSet(GuardianSet { guardian: GUARDIAN() })),
-                (challenge, Challenge::Event::GuardianSet(GuardianSet { guardian: Zero::zero() })),
+                (challenge, ChallengeEvent::GuardianSet(GuardianSet { guardian: GUARDIAN() })),
+                (challenge, ChallengeEvent::GuardianSet(GuardianSet { guardian: Zero::zero() })),
             ],
         );
     assert(!guardian.spawn_paused(), 'Guardian: paused');
@@ -120,7 +123,7 @@ fn test_guardian_set_guardian_reverts_for_the_guardian() {
 /// The guardian pauses (an event, `by` the guardian); a second pause does nothing: no revert, no
 /// event, still paused.
 #[test]
-#[available_gas(l2_gas: 66332669)]
+#[available_gas(l2_gas: 69872116)]
 fn test_guardian_pauses_once() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let guardian = with_guardian(@systems);
@@ -130,7 +133,7 @@ fn test_guardian_pauses_once() {
     assert(guardian.spawn_paused(), 'Guardian: not paused');
     spy
         .assert_emitted(
-            @array![(challenge, Challenge::Event::SpawnPaused(SpawnPaused { by: GUARDIAN() }))],
+            @array![(challenge, ChallengeEvent::SpawnPaused(SpawnPaused { by: GUARDIAN() }))],
         );
     let mut spy = spy_events();
     pause(guardian, GUARDIAN());
@@ -141,7 +144,7 @@ fn test_guardian_pauses_once() {
 
 /// The owner can do what the guardian can: it pauses, with or without a guardian.
 #[test]
-#[available_gas(l2_gas: 63314318)]
+#[available_gas(l2_gas: 66965962)]
 fn test_guardian_owner_pauses_without_a_guardian() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let guardian = guardian_of(@systems);
@@ -151,7 +154,7 @@ fn test_guardian_owner_pauses_without_a_guardian() {
     assert(guardian.spawn_paused(), 'Guardian: not paused');
     spy
         .assert_emitted(
-            @array![(challenge, Challenge::Event::SpawnPaused(SpawnPaused { by: OWNER() }))],
+            @array![(challenge, ChallengeEvent::SpawnPaused(SpawnPaused { by: OWNER() }))],
         );
 }
 
@@ -186,7 +189,7 @@ fn test_guardian_pause_reverts_for_a_cleared_guardian() {
 
 /// The owner unpauses (an event); a second unpause does nothing: no revert, no event.
 #[test]
-#[available_gas(l2_gas: 65957105)]
+#[available_gas(l2_gas: 69510526)]
 fn test_guardian_owner_unpauses_once() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     let guardian = with_guardian(@systems);
@@ -195,7 +198,7 @@ fn test_guardian_owner_unpauses_once() {
     let mut spy = spy_events();
     unpause(guardian, OWNER());
     assert(!guardian.spawn_paused(), 'Guardian: still paused');
-    spy.assert_emitted(@array![(challenge, Challenge::Event::SpawnUnpaused(SpawnUnpaused {}))]);
+    spy.assert_emitted(@array![(challenge, ChallengeEvent::SpawnUnpaused(SpawnUnpaused {}))]);
     let mut spy = spy_events();
     unpause(guardian, OWNER());
     assert(!guardian.spawn_paused(), 'Guardian: paused');
@@ -224,7 +227,7 @@ fn test_guardian_unpause_reverts_for_a_player() {
 
 /// After a transfer the new owner unpauses and pauses; the old owner can do neither.
 #[test]
-#[available_gas(l2_gas: 70477680)]
+#[available_gas(l2_gas: 73867241)]
 #[feature("safe_dispatcher")]
 fn test_guardian_new_owner_holds_the_pause() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
@@ -272,7 +275,7 @@ fn test_guardian_new_owner_holds_the_pause() {
 /// A paused spawn reverts before any token moves: no game, no terms in `Economy`, no USDC out of
 /// the player, no event from the token; after the owner's unpause, the same spawn works.
 #[test]
-#[available_gas(l2_gas: 106100900)]
+#[available_gas(l2_gas: 110045051)]
 #[feature("safe_dispatcher")]
 fn test_guardian_paused_spawn_reverts_before_any_transfer() {
     let (store, systems, context) = setup::spawn_game(Mode::None);

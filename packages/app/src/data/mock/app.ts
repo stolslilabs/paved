@@ -6,8 +6,15 @@ import type { SocialSource } from "../social-source";
 import type { GameSigner, Purchases, Settlements, VaultWrites } from "../sources";
 import { mockIndexer } from "./indexer";
 import { MockLedger } from "./ledger";
-import { mockEconomyViews, mockEvents, mockGameViews, mockPool, mockPurchases, mockPuzzle, mockSettlements, mockSocial, mockVaultWrites } from "./overlay";
+import { mockEconomyViews, mockEvents, mockExpedition, mockGameViews, mockJoust, mockMasterpiece, mockPool, mockPurchases, mockPuzzle, mockSettlements, mockSocial, mockVaultWrites } from "./overlay";
+import type { ExpeditionSource } from "../expedition-source";
+import type { JoustSource } from "../joust-source";
+import type { MasterpieceSource } from "../masterpiece-source";
+import type { ColossusSource } from "../colossus-source";
+import { mockColossus } from "./overlay";
 import type { PuzzleSource } from "../puzzle-source";
+import type { TournamentSource } from "../tournament-source";
+import { mockTournament } from "./overlay";
 
 // The app's mock (#549, #927): every source of `DataSources` from the device's ledger, and nothing under it. No chain client,
 // no economy client and no indexer client is built, no node and no indexer is read: the overlays of `overlay.ts` go over
@@ -52,6 +59,16 @@ export interface MockAppSources {
   social: SocialSource;
   /** The Puzzle (Play's Limited mode), the ledger's alone. */
   puzzle: PuzzleSource;
+  /** The Joust (the weekly allegiance event), the ledger's alone. */
+  joust: JoustSource;
+  /** The Expedition (the weekly individual event), the ledger's alone. */
+  expedition: ExpeditionSource;
+  /** The Masterpiece (the weekly individual event), the ledger's alone. */
+  masterpiece: MasterpieceSource;
+  /** The Colossus (the weekly collective event), the ledger's alone. */
+  colossus: ColossusSource;
+  /** The Tournament (the weekly individual event), the ledger's alone. */
+  tournament: TournamentSource;
   purchases(signer: GameSigner): Purchases;
   settlements(signer: GameSigner): Settlements;
   vault(signer: GameSigner): VaultWrites;
@@ -93,6 +110,11 @@ export function mockAppSources(ledger: MockLedger, deployment: Deployment | null
     indexer: mockIndexer(ledger),
     social: mockSocial(ledger),
     puzzle: mockPuzzle(ledger),
+    joust: mockJoust(ledger),
+    expedition: mockExpedition(ledger),
+    masterpiece: mockMasterpiece(ledger),
+    colossus: mockColossus(ledger),
+    tournament: mockTournament(ledger),
     purchases,
     settlements: (signer) => mockSettlements(ledger, signer.address),
     vault: (signer) => mockVaultWrites(ledger, signer.address),
@@ -110,10 +132,10 @@ let sources: MockAppSources | null = null;
 
 /**
  * The mock ledger of this device (#549), on `localStorage`: one for the app, shared by every source and the wallet. Its seller
- * is the deployment's `Setup`, as the fresh deployment sets it.
+ * is the deployment's `Account`, as the fresh deployment sets it.
  */
 export function appLedger(): MockLedger {
-  ledger ??= new MockLedger({ store: browserStore, seller: buildDeployment()?.addresses.Setup || "0x0" });
+  ledger ??= new MockLedger({ store: browserStore, seller: buildDeployment()?.addresses.Account || "0x0" });
   return ledger;
 }
 

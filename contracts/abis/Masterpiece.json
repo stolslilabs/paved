@@ -1,0 +1,1424 @@
+[
+  {
+    "type": "impl",
+    "name": "MasterpieceImpl",
+    "interface_name": "paved::systems::masterpiece::IMasterpiece"
+  },
+  {
+    "type": "enum",
+    "name": "core::bool",
+    "variants": [
+      {
+        "name": "False",
+        "type": "()"
+      },
+      {
+        "name": "True",
+        "type": "()"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::masterpiece::packing::Board",
+    "members": [
+      {
+        "name": "game_id",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "last",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "gone",
+        "type": "core::integer::u128"
+      },
+      {
+        "name": "hand",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "seed",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "moves",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "discards",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "points",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "size",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "bucket",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "claimed",
+        "type": "core::bool"
+      },
+      {
+        "name": "engine",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "forests",
+        "type": "core::integer::u8"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "paved::systems::masterpiece::IMasterpiece",
+    "items": [
+      {
+        "type": "function",
+        "name": "open",
+        "inputs": [
+          {
+            "name": "period",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u8"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "play",
+        "inputs": [
+          {
+            "name": "orientation",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "x",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "y",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "claim",
+        "inputs": [
+          {
+            "name": "period",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "board",
+        "inputs": [
+          {
+            "name": "player",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "period",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::masterpiece::packing::Board"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "cards",
+        "inputs": [
+          {
+            "name": "period",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "day",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "histogram",
+        "inputs": [
+          {
+            "name": "period",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::array::Array::<core::integer::u32>"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "draw_salt",
+        "inputs": [
+          {
+            "name": "player",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "period",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "day",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "MasterpieceAdminImpl",
+    "interface_name": "paved::systems::masterpiece::IMasterpieceAdmin"
+  },
+  {
+    "type": "interface",
+    "name": "paved::systems::masterpiece::IMasterpieceAdmin",
+    "items": [
+      {
+        "type": "function",
+        "name": "set_vrf_provider",
+        "inputs": [
+          {
+            "name": "provider",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "set_account",
+        "inputs": [
+          {
+            "name": "account",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "account",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "EngineHostImpl",
+    "interface_name": "paved::engine::IEngineHost"
+  },
+  {
+    "type": "interface",
+    "name": "paved::engine::IEngineHost",
+    "items": [
+      {
+        "type": "function",
+        "name": "set_engine_class",
+        "inputs": [
+          {
+            "name": "class_hash",
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "engine_class",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "UpgradeableImpl",
+    "interface_name": "openzeppelin_interfaces::upgrades::IUpgradeable"
+  },
+  {
+    "type": "interface",
+    "name": "openzeppelin_interfaces::upgrades::IUpgradeable",
+    "items": [
+      {
+        "type": "function",
+        "name": "upgrade",
+        "inputs": [
+          {
+            "name": "new_class_hash",
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "GameViewImpl",
+    "interface_name": "paved::views::IGameView"
+  },
+  {
+    "type": "struct",
+    "name": "paved::views::GameView",
+    "members": [
+      {
+        "name": "id",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "player_id",
+        "type": "core::felt252"
+      },
+      {
+        "name": "mode",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "seed",
+        "type": "core::felt252"
+      },
+      {
+        "name": "score",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "over",
+        "type": "core::bool"
+      },
+      {
+        "name": "tile_count",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "placed_count",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "discarded_count",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "tile_id",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "plan",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "remaining_count",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "deck_size",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "start_time",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "end_time",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "day_id",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "expires_at",
+        "type": "core::integer::u64"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::views::TileView",
+    "members": [
+      {
+        "name": "id",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "status",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "plan",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "orientation",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "x",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "y",
+        "type": "core::integer::u32"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "paved::views::BuilderView",
+    "members": [
+      {
+        "name": "game_id",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "player_id",
+        "type": "core::felt252"
+      },
+      {
+        "name": "tile_id",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "plan",
+        "type": "core::integer::u8"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "paved::views::IGameView",
+    "items": [
+      {
+        "type": "function",
+        "name": "game",
+        "inputs": [
+          {
+            "name": "game_id",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::views::GameView"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "tiles",
+        "inputs": [
+          {
+            "name": "game_id",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "from",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "count",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::array::Array::<paved::views::TileView>"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "builder",
+        "inputs": [
+          {
+            "name": "game_id",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "player_id",
+            "type": "core::felt252"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "paved::views::BuilderView"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "initial_seed",
+        "inputs": [
+          {
+            "name": "game_id",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "OwnableImpl",
+    "interface_name": "paved::components::ownable::IOwnable"
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::ownable::IOwnable",
+    "items": [
+      {
+        "type": "function",
+        "name": "owner",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "pending_owner",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "transfer_ownership",
+        "inputs": [
+          {
+            "name": "new_owner",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "accept_ownership",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "DrawableImpl",
+    "interface_name": "paved::components::drawable::IDrawable"
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::drawable::IDrawable",
+    "items": [
+      {
+        "type": "function",
+        "name": "vrf_provider",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "SchedulableImpl",
+    "interface_name": "paved::components::schedulable::ISchedulable"
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::schedulable::ISchedulable",
+    "items": [
+      {
+        "type": "function",
+        "name": "schedule",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::felt252"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "clock_at",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "now",
+            "type": "core::integer::u64"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "(core::integer::u32, core::integer::u8, core::integer::u32, core::bool)"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "SchedulableAdminImpl",
+    "interface_name": "paved::components::schedulable::ISchedulableAdmin"
+  },
+  {
+    "type": "struct",
+    "name": "paved::schedule::clock::Schedule",
+    "members": [
+      {
+        "name": "origin",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "since",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "window_days",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_1",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_2",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_3",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_day_4",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "every",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "phase_of_cycle",
+        "type": "core::integer::u8"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "paved::components::schedulable::ISchedulableAdmin",
+    "items": [
+      {
+        "type": "function",
+        "name": "set_schedule",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "schedule",
+            "type": "paved::schedule::clock::Schedule"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "constructor",
+    "name": "constructor",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "engine_class",
+        "type": "core::starknet::class_hash::ClassHash"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::events::GameSpawned",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "mode",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "day_id",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "start_time",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "price",
+        "type": "core::felt252",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::events::Built",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "data"
+      },
+      {
+        "name": "tile_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "plan",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "orientation",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "x",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "y",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::events::Discarded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "data"
+      },
+      {
+        "name": "tile_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "plan",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "points",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::events::Scored",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "data"
+      },
+      {
+        "name": "category",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "size",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "points",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::events::GameOver",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "day_id",
+        "type": "core::integer::u64",
+        "kind": "key"
+      },
+      {
+        "name": "mode",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "score",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "start_time",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "end_time",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::events::Queued",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "tile_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "plan",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::events::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "GameSpawned",
+        "type": "paved::events::GameSpawned",
+        "kind": "nested"
+      },
+      {
+        "name": "Built",
+        "type": "paved::events::Built",
+        "kind": "nested"
+      },
+      {
+        "name": "Discarded",
+        "type": "paved::events::Discarded",
+        "kind": "nested"
+      },
+      {
+        "name": "Scored",
+        "type": "paved::events::Scored",
+        "kind": "nested"
+      },
+      {
+        "name": "GameOver",
+        "type": "paved::events::GameOver",
+        "kind": "nested"
+      },
+      {
+        "name": "Queued",
+        "type": "paved::events::Queued",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::ownable::OwnableComponent::OwnershipTransferStarted",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "previous_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      },
+      {
+        "name": "new_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::ownable::OwnableComponent::OwnershipTransferred",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "previous_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      },
+      {
+        "name": "new_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::ownable::OwnableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "OwnershipTransferStarted",
+        "type": "paved::components::ownable::OwnableComponent::OwnershipTransferStarted",
+        "kind": "nested"
+      },
+      {
+        "name": "OwnershipTransferred",
+        "type": "paved::components::ownable::OwnableComponent::OwnershipTransferred",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_upgrades::upgradeable::UpgradeableComponent::Upgraded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "class_hash",
+        "type": "core::starknet::class_hash::ClassHash",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_upgrades::upgradeable::UpgradeableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "Upgraded",
+        "type": "openzeppelin_upgrades::upgradeable::UpgradeableComponent::Upgraded",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::drawable::DrawableComponent::VrfProviderSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "provider",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::drawable::DrawableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "VrfProviderSet",
+        "type": "paved::components::drawable::DrawableComponent::VrfProviderSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "class_hash",
+        "type": "core::starknet::class_hash::ClassHash",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::engine_host::EngineHostComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "EngineClassSet",
+        "type": "paved::components::engine_host::EngineHostComponent::EngineClassSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::schedulable::SchedulableComponent::ScheduleSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "slot",
+        "type": "core::felt252",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::schedulable::SchedulableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "ScheduleSet",
+        "type": "paved::components::schedulable::SchedulableComponent::ScheduleSet",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::ration::RationComponent::BagDrawn",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "bag",
+        "type": "core::felt252",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::ration::RationComponent::DayBagDrawn",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "bag",
+        "type": "core::felt252",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::ration::RationComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "BagDrawn",
+        "type": "paved::components::ration::RationComponent::BagDrawn",
+        "kind": "nested"
+      },
+      {
+        "name": "DayBagDrawn",
+        "type": "paved::components::ration::RationComponent::DayBagDrawn",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::masterpiece::MasterpieceComponent::MasterpieceOpened",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "game_id",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "hand",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::masterpiece::MasterpieceComponent::MasterpiecePlayed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "plan",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "orientation",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "x",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "y",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "points",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "size",
+        "type": "core::integer::u16",
+        "kind": "data"
+      },
+      {
+        "name": "score",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "bucket",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "hand",
+        "type": "core::integer::u8",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::masterpiece::MasterpieceComponent::MasterpieceClaimed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "player_id",
+        "type": "core::felt252",
+        "kind": "key"
+      },
+      {
+        "name": "period",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "place",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "counted",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "tier",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "cobbles",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::components::masterpiece::MasterpieceComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "MasterpieceOpened",
+        "type": "paved::components::masterpiece::MasterpieceComponent::MasterpieceOpened",
+        "kind": "nested"
+      },
+      {
+        "name": "MasterpiecePlayed",
+        "type": "paved::components::masterpiece::MasterpieceComponent::MasterpiecePlayed",
+        "kind": "nested"
+      },
+      {
+        "name": "MasterpieceClaimed",
+        "type": "paved::components::masterpiece::MasterpieceComponent::MasterpieceClaimed",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::systems::masterpiece::AccountSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "account",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "paved::systems::masterpiece::Masterpiece::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "PavedEvent",
+        "type": "paved::events::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "OwnableEvent",
+        "type": "paved::components::ownable::OwnableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "UpgradeableEvent",
+        "type": "openzeppelin_upgrades::upgradeable::UpgradeableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "DrawableEvent",
+        "type": "paved::components::drawable::DrawableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "EngineHostEvent",
+        "type": "paved::components::engine_host::EngineHostComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "SchedulableEvent",
+        "type": "paved::components::schedulable::SchedulableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "RationEvent",
+        "type": "paved::components::ration::RationComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "MasterpieceEvent",
+        "type": "paved::components::masterpiece::MasterpieceComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "AccountSet",
+        "type": "paved::systems::masterpiece::AccountSet",
+        "kind": "nested"
+      }
+    ]
+  }
+]

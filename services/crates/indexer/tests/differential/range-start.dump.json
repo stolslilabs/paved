@@ -1,0 +1,87 @@
+{
+ "status": "ok",
+ "reason": "",
+ "served": 10,
+ "tables": {
+  "players": [
+   {
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "created_block": 7,
+    "created_time": 1120001
+   }
+  ],
+  "games": [
+   {
+    "contract": "challenge",
+    "game_id": 1,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "mode": 1,
+    "spawn_day": 11,
+    "start_time": 1000000,
+    "price": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "spawned_block": 7,
+    "over": 0,
+    "score": null,
+    "day_id": null,
+    "end_time": null,
+    "over_block": null,
+    "over_tx": null,
+    "over_idx": null,
+    "token_id": null
+   }
+  ],
+  "quests": [],
+  "achievements": [],
+  "progress": [],
+  "podium": [],
+  "day_closes": [
+   {
+    "block": 3,
+    "prev_time": 1020001,
+    "time": 1040001
+   },
+   {
+    "block": 8,
+    "prev_time": 1120001,
+    "time": 1140001
+   }
+  ],
+  "purchases": [],
+  "economy_days": [],
+  "cobble_amounts": [],
+  "cobble_claims": [],
+  "credit_claims": [],
+  "credit_spends": [],
+  "packs": [],
+  "sales": [],
+  "pack_purchases": [],
+  "skin_prices": [],
+  "skin_purchases": [],
+  "skin_actives": [],
+  "cobble_spends": [],
+  "xp_gains": [],
+  "pvp_attacks": [],
+  "vault_claims": [],
+  "renames": [],
+  "events": [
+   {
+    "block": 7,
+    "tx": 0,
+    "idx": 0,
+    "source": "challenge",
+    "name": "GameSpawned",
+    "keys": "[\"0x23aecab57d4c962ace7a4c241f4bc6bff759bf3033dd9e9cafbd6d52d037cbf\",\"0x1\",\"0xa1\"]",
+    "data": "[\"0x1\",\"0xb\",\"0xf4240\",\"0x0\"]"
+   }
+  ],
+  "blocks": [
+   {
+    "number": 10,
+    "hash": "0xb00a00b",
+    "parent": "0xb00900a",
+    "commitments": "0xc00000b,0xc00000b,0xc00000b,0xc00000b",
+    "timestamp": 1180001
+   }
+  ]
+ }
+}

@@ -1,5 +1,7 @@
 # Upgrades (D-17, P-42)
 
+> Removed contracts (#1200): `Setup`, `Daily`, `Tutorial` and `Lobby` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182), `Daily` is `Challenge` since D-23, `Tutorial` left in D-21 (the tutorial is off chain), `Lobby`, a class declared and never deployed, left in D-24). Where this document names them, it describes those contracts as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Since Dojo left (P2), nothing redeployed the game but a full redeploy, which loses every game, player and stake. D-17
 (owner, 2026-10-10) asks for contracts that are upgraded in place; P-42 (PM, 2026-10-10) fixes the design below. Brief:
 `docs/briefs/u1-upgradable.md`. It lands before the Sepolia deployment, so the Sepolia contracts are upgradable from
@@ -234,6 +236,40 @@ game in flight. The frozen classes of the tests are given a game without a queue
 `vrf_spawn_counts` at the raw address of their names, before and after a spawn in a known transaction.
 `tests::e2e::store::test_store_round_trips_at_maximum_values` sets every bit of the queue with the counters and the free
 mark at their maximum, and reads them all back.
+
+## New live slots since the Engine class (#1211, A7, P-42)
+
+`Challenge` and `Story` reach `Engine` by library call (`class-headroom.md`, "The engine as one class (A2)"). Each gains
+one variable, the flat `engine_host` substorage of `EngineHostComponent`; nothing is renamed, retyped or reused:
+
+| Slot | Type | Written by | After an in-place upgrade |
+|---|---|---|---|
+| `engine_class` (`selector!("engine_class")`) | `ClassHash` | the constructor and the owner's `set_engine_class` only (never zero, only a class whose `version` is `ENGINE_VERSION`) | 0: every spawn and move of `Challenge`, and every `submit_run` of `Story`, reverts (`'Engine: class not set'`) until the owner sets it |
+
+- **`Story`'s campaigns** moved into `CampaignsComponent`, a flat substorage at the names `Story` declared
+  (`missions`, `campaigns`, `levels`, `level_plans`, `level_placed`, `progress`, `best_scores`): no address moves. Its events
+  (`MissionsSet`, `CampaignSet`, `LevelSet`, `RunSubmitted`) are the component's, flat: the same names, keys and data.
+- **`Challenge`'s games** stay where they were: `HostableComponent` and `PlayableComponent` stay declared in `Challenge`
+  (flat) for their storage and events, and `Engine` declares the same components, so its code, run on `Challenge`'s
+  storage, reads and writes the same names; `PavedStorage` (`selector!("paved")`) is shared by both.
+- **`Challenge`'s own rules** moved into `ChallengeComponent`, a flat substorage at the names `Challenge` declared
+  (`missions`, `guardian`, `spawn_paused`, `vrf_spawn_counts`, `economy`, `collection`): no address moves. Its events
+  (`MissionsSet`, `EconomySet`, `CollectionSet`, `GuardianSet`, `SpawnPaused`, `SpawnUnpaused`) are the component's,
+  flat, so their names and keys do not change. `cold_paths_audit` pins the slots by name, and the G1, G4, D18 and D19
+  upgrade tests read them back across the upgrade.
+- **The upgrade's step.** The open point 4 of #1178 defaults to a fresh deployment, so no in-place upgrade of the
+  deployed `Challenge` is planned. If one runs, it is one multicall: declare `Engine` first, then `upgrade` and
+  `set_engine_class` in the same transaction, so no transaction runs the new class with the slot at 0. Run alone, the
+  upgrade fails closed: a game in flight is untouched and plays on once the class is set.
+  `scripts/deploy.sh --upgrade-challenge` (G1, G4) is not that path: it is retired since #1182 and exits before it
+  reads or sends anything (`uc_state`, tested by `scripts/test-deploy-url.sh`).
+
+**Pins.** `tests::e2e::access::test_access_challenge_engine_class_not_set_fails_closed` writes 0 at the raw address of
+`engine_class` with a game in flight (the state an in-place upgrade leaves): `spawn`, `spawn_free`, `build`, `discard` and
+`surrender` each revert with `'Engine: class not set'` and leave the game live; after the owner's `set_engine_class` the
+game ends. `tests::story::test_story_engine_class_not_set_replays_nothing` does the same for `submit_run`. The G1 and G4
+upgrade tests (`upgrade_g1`, `upgrade_g4`) take `Challenge` to a frozen class and back with a game in flight: the slot
+survives the round trip and the game plays to its end through `Engine`.
 
 ## The Vault's layout and Economy's split since P-56 (P-42)
 

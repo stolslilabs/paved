@@ -5,7 +5,7 @@
   "limits": {
     "entry": {
       "raw": 279552,
-      "gzip": 86124
+      "gzip": 86382
     },
     "largestRoute": {
       "raw": 610944,
@@ -22,6 +22,10 @@
     "fontAwesome": {
       "raw": 105728,
       "gzip": 37440
+    },
+    "encryption": {
+      "raw": 122880,
+      "gzip": 50176
     }
   }
 }

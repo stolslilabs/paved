@@ -1,0 +1,222 @@
+{
+ "status": "halted",
+ "reason": "undecodable event of challenge in block 8 (transaction 0, event 0): mode 0x100 is wider than u8",
+ "served": 6,
+ "tables": {
+  "players": [
+   {
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "created_block": 2,
+    "created_time": 1000002
+   },
+   {
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000b2",
+    "created_block": 3,
+    "created_time": 1000003
+   }
+  ],
+  "games": [
+   {
+    "contract": "challenge",
+    "game_id": 1,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "mode": 1,
+    "spawn_day": 11,
+    "start_time": 1000000,
+    "price": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "spawned_block": 2,
+    "over": 1,
+    "score": 50,
+    "day_id": 12,
+    "end_time": 1000100,
+    "over_block": 4,
+    "over_tx": 0,
+    "over_idx": 0,
+    "token_id": null
+   },
+   {
+    "contract": "challenge",
+    "game_id": 2,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000b2",
+    "mode": 1,
+    "spawn_day": 11,
+    "start_time": 1000000,
+    "price": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "spawned_block": 3,
+    "over": 0,
+    "score": null,
+    "day_id": null,
+    "end_time": null,
+    "over_block": null,
+    "over_tx": null,
+    "over_idx": null,
+    "token_id": null
+   },
+   {
+    "contract": "challenge",
+    "game_id": 3,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "mode": 1,
+    "spawn_day": 11,
+    "start_time": 1000000,
+    "price": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "spawned_block": 3,
+    "over": 1,
+    "score": 9,
+    "day_id": 12,
+    "end_time": 1000100,
+    "over_block": 5,
+    "over_tx": 0,
+    "over_idx": 0,
+    "token_id": null
+   },
+   {
+    "contract": "challenge",
+    "game_id": 9,
+    "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "mode": 1,
+    "spawn_day": 11,
+    "start_time": 1000000,
+    "price": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "spawned_block": 7,
+    "over": 0,
+    "score": null,
+    "day_id": null,
+    "end_time": null,
+    "over_block": null,
+    "over_tx": null,
+    "over_idx": null,
+    "token_id": null
+   }
+  ],
+  "quests": [],
+  "achievements": [],
+  "progress": [],
+  "podium": [],
+  "day_closes": [],
+  "purchases": [],
+  "economy_days": [],
+  "cobble_amounts": [],
+  "cobble_claims": [],
+  "credit_claims": [],
+  "credit_spends": [],
+  "packs": [],
+  "sales": [],
+  "pack_purchases": [],
+  "skin_prices": [],
+  "skin_purchases": [],
+  "skin_actives": [],
+  "cobble_spends": [],
+  "xp_gains": [],
+  "pvp_attacks": [],
+  "vault_claims": [],
+  "renames": [],
+  "events": [
+   {
+    "block": 2,
+    "tx": 0,
+    "idx": 0,
+    "source": "challenge",
+    "name": "GameSpawned",
+    "keys": "[\"0x23aecab57d4c962ace7a4c241f4bc6bff759bf3033dd9e9cafbd6d52d037cbf\",\"0x1\",\"0xa1\"]",
+    "data": "[\"0x1\",\"0xb\",\"0xf4240\",\"0x0\"]"
+   },
+   {
+    "block": 3,
+    "tx": 0,
+    "idx": 0,
+    "source": "challenge",
+    "name": "GameSpawned",
+    "keys": "[\"0x23aecab57d4c962ace7a4c241f4bc6bff759bf3033dd9e9cafbd6d52d037cbf\",\"0x2\",\"0xb2\"]",
+    "data": "[\"0x1\",\"0xb\",\"0xf4240\",\"0x0\"]"
+   },
+   {
+    "block": 3,
+    "tx": 1,
+    "idx": 0,
+    "source": "challenge",
+    "name": "GameSpawned",
+    "keys": "[\"0x23aecab57d4c962ace7a4c241f4bc6bff759bf3033dd9e9cafbd6d52d037cbf\",\"0x3\",\"0xa1\"]",
+    "data": "[\"0x1\",\"0xb\",\"0xf4240\",\"0x0\"]"
+   },
+   {
+    "block": 4,
+    "tx": 0,
+    "idx": 0,
+    "source": "challenge",
+    "name": "GameOver",
+    "keys": "[\"0x165460ded86991fa560a0d331810f83651da90c5df6d4b61357c3b3807ff41c\",\"0x1\",\"0xa1\",\"0xc\"]",
+    "data": "[\"0x1\",\"0x32\",\"0xf4240\",\"0xf42a4\"]"
+   },
+   {
+    "block": 5,
+    "tx": 0,
+    "idx": 0,
+    "source": "challenge",
+    "name": "GameOver",
+    "keys": "[\"0x165460ded86991fa560a0d331810f83651da90c5df6d4b61357c3b3807ff41c\",\"0x3\",\"0xa1\",\"0xc\"]",
+    "data": "[\"0x1\",\"0x9\",\"0xf4240\",\"0xf42a4\"]"
+   },
+   {
+    "block": 7,
+    "tx": 0,
+    "idx": 0,
+    "source": "challenge",
+    "name": "GameSpawned",
+    "keys": "[\"0x23aecab57d4c962ace7a4c241f4bc6bff759bf3033dd9e9cafbd6d52d037cbf\",\"0x9\",\"0xa1\"]",
+    "data": "[\"0x1\",\"0xb\",\"0xf4240\",\"0x0\"]"
+   }
+  ],
+  "blocks": [
+   {
+    "number": 1,
+    "hash": "0xb001002",
+    "parent": "0xb000001",
+    "commitments": "0xc000002,0xc000002,0xc000002,0xc000002",
+    "timestamp": 1000001
+   },
+   {
+    "number": 2,
+    "hash": "0xb002003",
+    "parent": "0xb001002",
+    "commitments": "0xc000003,0xc000003,0xc000003,0xc000003",
+    "timestamp": 1000002
+   },
+   {
+    "number": 3,
+    "hash": "0xb003004",
+    "parent": "0xb002003",
+    "commitments": "0xc000004,0xc000004,0xc000004,0xc000004",
+    "timestamp": 1000003
+   },
+   {
+    "number": 4,
+    "hash": "0xb004005",
+    "parent": "0xb003004",
+    "commitments": "0xc000005,0xc000005,0xc000005,0xc000005",
+    "timestamp": 1000004
+   },
+   {
+    "number": 5,
+    "hash": "0xb005006",
+    "parent": "0xb004005",
+    "commitments": "0xc000006,0xc000006,0xc000006,0xc000006",
+    "timestamp": 1000005
+   },
+   {
+    "number": 6,
+    "hash": "0xb006007",
+    "parent": "0xb005006",
+    "commitments": "0xc000007,0xc000007,0xc000007,0xc000007",
+    "timestamp": 1000006
+   },
+   {
+    "number": 7,
+    "hash": "0xb007008",
+    "parent": "0xb006007",
+    "commitments": "0xc000008,0xc000008,0xc000008,0xc000008",
+    "timestamp": 1000007
+   }
+  ]
+ }
+}

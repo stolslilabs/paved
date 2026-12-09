@@ -7,7 +7,7 @@
 //! `CatalogueComponent`'s (`avatar::catalogue`): the owner lists the items, a price in cobbles (0
 //! for the free base set) within the owner's bounds, with optional limits in quantity and time.
 //! The player buys a paid item for itself (`buy_avatar_item`), once; the cobbles are debited on
-//! `Setup`'s one ledger (`ISetupSpend::spend_cobbles`, this system an allowlisted spender). The
+//! `Account`'s ledger (`IPurse::spend_cobbles`, this system an allowlisted spender). The
 //! player sets its avatar (`set_avatar`) when every part is free or owned; anyone reads it.
 //!
 //! Nothing is hard-coded but the format: the parts in use, the price bounds, the free items and the
@@ -17,8 +17,8 @@
 //! letters and digits of any script with single spaces and hyphens between them, unique whatever
 //! its case (one player per key, the case of Latin, Greek and Cyrillic folded). The player renames
 //! itself (`rename`): its first change is free, every later one costs the owner's rename price in
-//! cobbles, debited on `Setup`'s ledger in the same call. Without a name set here a player is shown
-//! by its Cartridge username (the indexer's, N1); a name set here wins over it.
+//! cobbles, debited on `Account`'s ledger in the same call. Without a name set here a player is
+//! shown by its Cartridge username (the indexer's, N1); a name set here wins over it.
 
 use paved::avatar::item::AvatarItem;
 
@@ -29,9 +29,9 @@ pub struct PriceBounds {
     pub max: u16,
 }
 
-/// The reason of `Avatar`'s `CobblesSpent` on `Setup`.
+/// The reason of `Avatar`'s `CobblesSpent` on `Account`.
 pub const AVATAR_REASON: felt252 = 'AVATAR_ITEM';
-/// The reason of a paid rename's `CobblesSpent` on `Setup`.
+/// The reason of a paid rename's `CobblesSpent` on `Account`.
 pub const RENAME_REASON: felt252 = 'RENAME';
 
 #[starknet::interface]
@@ -50,9 +50,9 @@ pub trait IAvatar<TContractState> {
     /// is owned stays owned. Emits `AvatarItemListed`.
     fn withdraw_item(ref self: TContractState, part: u8, id: u8);
     /// The caller buys a listed paid item for itself, once, for its price in cobbles (debited by
-    /// `Setup`), refused when that price is above `max_cobbles`, the price the player confirmed (an
-    /// owner's change between the player's read and the purchase never charges more). Buying does
-    /// not set the avatar. Emits `AvatarItemBought`.
+    /// `Account`), refused when that price is above `max_cobbles`, the price the player confirmed
+    /// (an owner's change between the player's read and the purchase never charges more). Buying
+    /// does not set the avatar. Emits `AvatarItemBought`.
     fn buy_avatar_item(ref self: TContractState, part: u8, id: u8, max_cobbles: u16);
     /// The caller sets its avatar: `look` 0 clears it; any other must be of the format's version,
     /// hold no byte past the parts in use, and each of its items be listed and free, or owned.
@@ -70,9 +70,9 @@ pub trait IAvatar<TContractState> {
     fn parts(self: @TContractState) -> u8;
     /// The bounds of a paid item's price (0, 0: not set, only free items can be listed).
     fn price_bounds(self: @TContractState) -> PriceBounds;
-    /// The `Setup` whose ledger pays; set by the owner.
-    fn set_setup(ref self: TContractState, setup: starknet::ContractAddress);
-    fn setup(self: @TContractState) -> starknet::ContractAddress;
+    /// The purse that pays (`Account`, #1182); set by the owner, never zero. Emits `PurseSet`.
+    fn set_purse(ref self: TContractState, purse: starknet::ContractAddress);
+    fn purse(self: @TContractState) -> starknet::ContractAddress;
 }
 
 /// The player's name (PLAYER-RENAME): set by the player for itself, its first change free, every
@@ -84,7 +84,7 @@ pub trait IAvatarName<TContractState> {
     fn set_rename_price(ref self: TContractState, cobbles: u16);
     /// The caller renames itself: `name` UTF-8 text of 3 to 15 characters
     /// (`avatar::name::name_key`), not its current name, and held by no other player in any case.
-    /// Its first change is free; a later one costs the rename price, debited by `Setup` (a short
+    /// Its first change is free; a later one costs the rename price, debited by `Account` (a short
     /// balance reverts), refused when no price is set or the price is above `max_cobbles`, the
     /// price the player confirmed. The name it leaves is free for others at once. Emits `Renamed`.
     fn rename(ref self: TContractState, name: ByteArray, max_cobbles: u16);
@@ -99,6 +99,30 @@ pub trait IAvatarName<TContractState> {
     fn name_owner(self: @TContractState, name: ByteArray) -> felt252;
 }
 
+/// Cobbles v1, part 3 (P-61, `docs/architecture/cobbles-v1.md`, 5; moved from `Setup` by #1182):
+/// the skins of the tile plans, priced by the owner, bought with cobbles by the player for itself,
+/// and the set the player shows.
+#[starknet::interface]
+pub trait IAvatarSkins<TContractState> {
+    /// Prices the skin of `plan` (1 to 19) in `theme` (1 to 255), owner only: 50 to 100 cobbles, or
+    /// 0 to withdraw it from sale (what is owned stays owned). Emits `SkinPriced`.
+    fn set_skin_price(ref self: TContractState, theme: u8, plan: u8, cobbles: u8);
+    /// The caller buys the skin of `plan` in `theme` for itself, once, for its price in cobbles
+    /// (spent on `Account`, `'Setup: not enough cobbles'` on a short balance). Buying does not
+    /// activate it. Emits `SkinBought`.
+    fn buy_skin(ref self: TContractState, theme: u8, plan: u8);
+    /// The caller sets the active theme of each `(plan, theme)` it names: theme 0 (the default)
+    /// always, any other only if it owns that skin. One write for the whole batch, the last
+    /// change of a plan winning. Emits `SkinsActivated`.
+    fn set_skins(ref self: TContractState, changes: Span<(u8, u8)>);
+    /// The price in cobbles of a skin; 0: not for sale.
+    fn skin_price(self: @TContractState, theme: u8, plan: u8) -> u8;
+    /// The skins a player owns in a theme: bit `p` is the skin of plan `p`.
+    fn skins(self: @TContractState, player_id: felt252, theme: u8) -> u32;
+    /// The theme active for each plan of a player: 19 ids, plan 1 first; 0 the default theme.
+    fn active_skins(self: @TContractState, player_id: felt252) -> Array<u8>;
+}
+
 #[starknet::contract]
 pub mod Avatar {
     use core::num::traits::Zero;
@@ -109,16 +133,18 @@ pub mod Avatar {
     use paved::avatar::look::{MAX_PARTS, look_ids};
     use paved::avatar::name::name_key;
     use paved::components::ownable::OwnableComponent;
-    use paved::systems::setup::{ISetupSpendDispatcher, ISetupSpendDispatcherTrait};
+    use paved::components::skin::SkinComponent;
+    use paved::ports::access::AccessPort;
+    use paved::ports::purse::{IPurseDispatcher, IPurseDispatcherTrait, PursePort};
     use starknet::storage::{
         Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
         StoragePointerWriteAccess,
     };
     use starknet::{ClassHash, ContractAddress, get_caller_address};
-    use super::{AVATAR_REASON, IAvatar, IAvatarName, PriceBounds, RENAME_REASON};
+    use super::{AVATAR_REASON, IAvatar, IAvatarName, IAvatarSkins, PriceBounds, RENAME_REASON};
 
     pub mod errors {
-        pub const ZERO_SETUP_ADDRESS: felt252 = 'Avatar: setup is zero';
+        pub const ZERO_PURSE_ADDRESS: felt252 = 'Avatar: purse is zero';
         pub const INVALID_PARTS: felt252 = 'Avatar: invalid parts';
         pub const INVALID_PART: felt252 = 'Avatar: invalid part';
         pub const INVALID_LOOK: felt252 = 'Avatar: invalid look';
@@ -129,6 +155,7 @@ pub mod Avatar {
         pub const NAME_TAKEN: felt252 = 'Avatar: name taken';
         pub const RENAME_NOT_PRICED: felt252 = 'Avatar: rename not priced';
         pub const INVALID_RENAME_PRICE: felt252 = 'Avatar: invalid rename price';
+        pub const NO_REPORTER: felt252 = 'Avatar: no reporter';
     }
 
     component!(path: OwnableComponent, storage: ownable, event: OwnableEvent);
@@ -138,6 +165,8 @@ pub mod Avatar {
     component!(path: UpgradeableComponent, storage: upgradeable, event: UpgradeableEvent);
     impl UpgradeableInternalImpl = UpgradeableComponent::InternalImpl<ContractState>;
     component!(path: CatalogueComponent, storage: catalogue, event: CatalogueEvent);
+    component!(path: SkinComponent, storage: skin, event: SkinEvent);
+    impl SkinInternalImpl = SkinComponent::InternalImpl<ContractState>;
     impl CatalogueInternalImpl = CatalogueComponent::InternalImpl<ContractState>;
 
     #[storage]
@@ -148,8 +177,11 @@ pub mod Avatar {
         upgradeable: UpgradeableComponent::Storage,
         #[substorage(v0)]
         catalogue: CatalogueComponent::Storage,
-        /// The `Setup` whose ledger pays; written by the constructor and `set_setup`.
-        setup: ContractAddress,
+        /// The skins (#1182, from `Setup`): `skin_prices`, `skins`, `active_skins`.
+        #[substorage(v0)]
+        skin: SkinComponent::Storage,
+        /// The purse that pays (`Account`); written by the constructor and `set_purse`.
+        purse: ContractAddress,
         /// The number of parts in use; written by `set_parts`.
         parts: u8,
         /// A player's look, key `player_id`; written by `set_avatar`.
@@ -179,7 +211,9 @@ pub mod Avatar {
         UpgradeableEvent: UpgradeableComponent::Event,
         #[flat]
         CatalogueEvent: CatalogueComponent::Event,
-        SetupSet: SetupSet,
+        #[flat]
+        SkinEvent: SkinComponent::Event,
+        PurseSet: PurseSet,
         PartsSet: PartsSet,
         AvatarItemBought: AvatarItemBought,
         AvatarSet: AvatarSet,
@@ -188,8 +222,8 @@ pub mod Avatar {
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
-    pub struct SetupSet {
-        pub setup: ContractAddress,
+    pub struct PurseSet {
+        pub purse: ContractAddress,
     }
 
     #[derive(Drop, Debug, PartialEq, starknet::Event)]
@@ -237,11 +271,11 @@ pub mod Avatar {
 
     #[constructor]
     fn constructor(
-        ref self: ContractState, owner: ContractAddress, setup_address: ContractAddress,
+        ref self: ContractState, owner: ContractAddress, purse_address: ContractAddress,
     ) {
-        assert(setup_address.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
+        assert(purse_address.is_non_zero(), errors::ZERO_PURSE_ADDRESS);
         self.ownable.initialize(owner);
-        self.setup.write(setup_address);
+        self.purse.write(purse_address);
     }
 
     #[abi(embed_v0)]
@@ -281,9 +315,10 @@ pub mod Avatar {
             let item = self.catalogue.buy(player_id, part, id);
             // [Check] Not above the price the player confirmed (the whole call reverts otherwise)
             assert(item.cobbles <= max_cobbles, errors::PRICE_ABOVE_MAX);
-            // [Interaction] The cobbles debited on `Setup`'s ledger (reverts on a short balance)
-            let setup = ISetupSpendDispatcher { contract_address: self.setup_address() };
-            let balance = setup.spend_cobbles(player_id, item.cobbles.into(), AVATAR_REASON);
+            // [Interaction] The cobbles debited on `Account`'s ledger (reverts on a short balance)
+            let balance = PurseRemote::spend(
+                ref self, player_id, item.cobbles.into(), AVATAR_REASON,
+            );
             self
                 .emit(
                     AvatarItemBought {
@@ -337,15 +372,42 @@ pub mod Avatar {
             PriceBounds { min, max }
         }
 
-        fn set_setup(ref self: ContractState, setup: ContractAddress) {
+        fn set_purse(ref self: ContractState, purse: ContractAddress) {
             self.ownable.assert_only_owner();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
-            self.setup.write(setup);
-            self.emit(SetupSet { setup });
+            assert(purse.is_non_zero(), errors::ZERO_PURSE_ADDRESS);
+            self.purse.write(purse);
+            self.emit(PurseSet { purse });
         }
 
-        fn setup(self: @ContractState) -> ContractAddress {
-            self.setup.read()
+        fn purse(self: @ContractState) -> ContractAddress {
+            self.purse.read()
+        }
+    }
+
+    #[abi(embed_v0)]
+    impl AvatarSkinsImpl of IAvatarSkins<ContractState> {
+        fn set_skin_price(ref self: ContractState, theme: u8, plan: u8, cobbles: u8) {
+            self.skin.set_skin_price(theme, plan, cobbles);
+        }
+
+        fn buy_skin(ref self: ContractState, theme: u8, plan: u8) {
+            self.skin.buy_skin(theme, plan);
+        }
+
+        fn set_skins(ref self: ContractState, changes: Span<(u8, u8)>) {
+            self.skin.set_skins(changes);
+        }
+
+        fn skin_price(self: @ContractState, theme: u8, plan: u8) -> u8 {
+            self.skin.skin_price(theme, plan)
+        }
+
+        fn skins(self: @ContractState, player_id: felt252, theme: u8) -> u32 {
+            self.skin.skins(player_id, theme)
+        }
+
+        fn active_skins(self: @ContractState, player_id: felt252) -> Array<u8> {
+            self.skin.active_skins(player_id)
         }
     }
 
@@ -394,11 +456,10 @@ pub mod Avatar {
             self.names.write(player_id, name.clone());
             let count = count + 1;
             self.renames.write(player_id, count);
-            // [Interaction] A paid change's cobbles debited on `Setup`'s ledger (reverts on a short
-            // balance, and the whole rename with it)
+            // [Interaction] A paid change's cobbles debited on `Account`'s ledger (reverts on a
+            // short balance, and the whole rename with it)
             if cobbles != 0 {
-                let setup = ISetupSpendDispatcher { contract_address: self.setup_address() };
-                setup.spend_cobbles(player_id, cobbles.into(), RENAME_REASON);
+                PurseRemote::spend(ref self, player_id, cobbles.into(), RENAME_REASON);
             }
             self.emit(Renamed { player_id, name, cobbles, count });
         }
@@ -432,12 +493,39 @@ pub mod Avatar {
         }
     }
 
-    #[generate_trait]
-    impl InternalImpl of InternalTrait {
-        fn setup_address(self: @ContractState) -> ContractAddress {
-            let setup = self.setup.read();
-            assert(setup.is_non_zero(), errors::ZERO_SETUP_ADDRESS);
-            setup
+    // Ports
+
+    /// The owner (the skins' prices); no reporter calls `Avatar`.
+    impl AccessLocal of AccessPort<ContractState> {
+        #[inline(always)]
+        fn owner(self: @ContractState) -> ContractAddress {
+            self.ownable.owner.read()
+        }
+
+        #[inline(always)]
+        fn assert_owner(self: @ContractState) {
+            self.ownable.assert_only_owner();
+        }
+
+        fn assert_reporter(self: @ContractState, caller: ContractAddress) {
+            let _ = caller;
+            core::panic_with_felt252(errors::NO_REPORTER);
+        }
+    }
+
+    /// The purse the owner wired (`set_purse`, `Account`): one call per purchase, `Avatar` an
+    /// allowlisted spender there. Nothing in `Avatar` credits.
+    impl PurseRemote of PursePort<ContractState> {
+        fn credit(ref self: ContractState, player_id: felt252, cobbles: u32) -> u64 {
+            IPurseDispatcher { contract_address: self.purse.read() }.credit(player_id, cobbles)
+        }
+
+        fn spend(
+            ref self: ContractState, player_id: felt252, cobbles: u32, reason: felt252,
+        ) -> u64 {
+            let purse = self.purse.read();
+            assert(purse.is_non_zero(), errors::ZERO_PURSE_ADDRESS);
+            IPurseDispatcher { contract_address: purse }.spend_cobbles(player_id, cobbles, reason)
         }
     }
 }

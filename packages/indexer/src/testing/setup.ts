@@ -1,16 +1,18 @@
 // Copied from Grim World, indexer/src/testing/setup.ts (https://github.com/bal7hazar/grimworld, commit e405340684e4202440a97a4073fcd2bc43ca49d7),
-// Apache-2.0. Adapted for Paved: the four contracts and Paved's configuration. This copy is maintained by the Paved
+// Apache-2.0. Adapted for Paved: Paved's contracts and Paved's configuration. This copy is maintained by the Paved
 // repository.
 //
 // The indexer over the fake node, as the unit tests of the store, the queries and the server use it.
 import { Chain } from "../chain.ts";
 import { Indexer } from "../indexer.ts";
 import { Halt, Store } from "../store.ts";
-import { ARENA, AVATAR, CHAIN_ID, COLLECTION, CHALLENGE, ECONOMY, FakeNode, SETUP, VAULT } from "./fake-node.ts";
+import { ARENA, AVATAR, CHAIN_ID, COLLECTION, CHALLENGE, ECONOMY, FakeNode, MISSIONS, ACCOUNT, SETUP, VAULT, nodes } from "./fake-node.ts";
+import { RECORDING, recorded } from "./record.ts";
 
 export const CONFIG = {
   challenge: CHALLENGE,
-  setup: SETUP,
+  account: ACCOUNT,
+  missions: MISSIONS,
   economy: ECONOMY,
   collection: COLLECTION,
   from: 1,
@@ -30,7 +32,8 @@ export function indexerOf(
     log,
     chain: new Chain(node.rpc, {
       challenge: CHALLENGE,
-      setup: SETUP,
+      account: ACCOUNT,
+  missions: MISSIONS,
       economy: ECONOMY,
       collection: COLLECTION,
     }),
@@ -44,7 +47,7 @@ export function indexerOf(
 export function indexerWithArena(node: FakeNode): Indexer {
   const config = { ...CONFIG, arena: ARENA };
   return new Indexer({
-    chain: new Chain(node.rpc, { challenge: CHALLENGE, setup: SETUP, economy: ECONOMY, collection: COLLECTION, arena: ARENA }),
+    chain: new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, collection: COLLECTION, arena: ARENA }),
     store: new Store(":memory:"),
     config,
     depth: 1000,
@@ -55,7 +58,7 @@ export function indexerWithArena(node: FakeNode): Indexer {
 export function indexerWithVault(node: FakeNode, range = 0): Indexer {
   const config = { ...CONFIG, vault: VAULT };
   return new Indexer({
-    chain: new Chain(node.rpc, { challenge: CHALLENGE, setup: SETUP, economy: ECONOMY, collection: COLLECTION, vault: VAULT }),
+    chain: new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, collection: COLLECTION, vault: VAULT }),
     store: new Store(":memory:"),
     config,
     depth: range > 0 ? "l1" : 1000,
@@ -67,7 +70,21 @@ export function indexerWithVault(node: FakeNode, range = 0): Indexer {
 export function indexerWithAvatar(node: FakeNode): Indexer {
   const config = { ...CONFIG, avatar: AVATAR };
   return new Indexer({
-    chain: new Chain(node.rpc, { challenge: CHALLENGE, setup: SETUP, economy: ECONOMY, collection: COLLECTION, avatar: AVATAR }),
+    chain: new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, collection: COLLECTION, avatar: AVATAR }),
+    store: new Store(":memory:"),
+    config,
+    depth: 1000,
+  });
+}
+
+/**
+ * The same indexer for a deployment from before #1182: its one Setup named as both Account and Missions, read once as
+ * `setup`; its Avatar too (the skins were Setup's then).
+ */
+export function indexerBeforeSplit(node: FakeNode): Indexer {
+  const config = { ...CONFIG, account: SETUP, missions: SETUP, avatar: AVATAR };
+  return new Indexer({
+    chain: new Chain(node.rpc, { challenge: CHALLENGE, account: SETUP, missions: SETUP, economy: ECONOMY, collection: COLLECTION, avatar: AVATAR }),
     store: new Store(":memory:"),
     config,
     depth: 1000,
@@ -78,7 +95,7 @@ export function indexerWithAvatar(node: FakeNode): Indexer {
 export function indexerWithoutCollection(node: FakeNode): Indexer {
   const config = { ...CONFIG, collection: undefined };
   return new Indexer({
-    chain: new Chain(node.rpc, { challenge: CHALLENGE, setup: SETUP, economy: ECONOMY }),
+    chain: new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY }),
     store: new Store(":memory:"),
     config,
     depth: 1000,
@@ -87,6 +104,12 @@ export function indexerWithoutCollection(node: FakeNode): Indexer {
 
 /** Steps until idle or halted, as the process's loop does. */
 export async function settle(subject: Indexer) {
+  // The scenario recorder (`PAVED_RECORD_SCENARIOS=1`) records the settle on the indexer's node.
+  if (RECORDING) return recorded("settle", subject, nodes, () => run(subject));
+  return run(subject);
+}
+
+async function run(subject: Indexer) {
   for (let i = 0; i < 1000; i++) {
     try {
       if (!(await subject.step())) return;

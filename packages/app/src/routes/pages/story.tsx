@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { CAMPAIGNS } from "@paved/game-core";
+import { StoryProgressState } from "../../components/containers/story-panels";
 import { StoryScene } from "../../components/scenes/story-scene";
 import { RENDERER_ASSETS } from "../../data/renderer-manifest";
 import { levelPath, useCampaignUnlocks, useStoryProgress } from "../../data/story";
 import { useTileRenders } from "../../data/tile-renders";
 import { useAppNavigate } from "../ref";
+import { progressState } from "../story-progress-state";
 
 /**
  * `/story` (#546, #592; STORY-PAGE): the campaigns as cards and the levels of the chosen one, with the stars and locks of this
@@ -17,7 +19,7 @@ import { useAppNavigate } from "../ref";
 export default function StoryCampaigns() {
   const go = useAppNavigate();
   const [params, setParams] = useSearchParams();
-  const { progress, saved } = useStoryProgress();
+  const { progress, source, saved } = useStoryProgress();
   const justUnlocked = useCampaignUnlocks(CAMPAIGNS, progress);
   const renders = useTileRenders(RENDERER_ASSETS);
   const asked = Number(params.get("campaign"));
@@ -38,6 +40,8 @@ export default function StoryCampaigns() {
       justUnlocked={justUnlocked}
       renders={renders}
       storageOff={!saved}
+      // On chain (#1192): the levels open on the chain's progress only; while it is read, or after a failed read, they say why.
+      progressNotice={source.kind === "loading" || source.kind === "error" ? <StoryProgressState state={progressState(source)} /> : undefined}
       onCampaign={(id) => {
         if (params.get("campaign") !== String(id)) setParams({ campaign: String(id) }, { replace: true });
       }}

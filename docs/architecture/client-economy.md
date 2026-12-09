@@ -1,5 +1,7 @@
 # Client economy (P8)
 
+> Removed contracts (#1200): `Daily` no longer exist (`Daily` is `Challenge` since D-23). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 > History note: `packages/app-web`, which this document names, was removed in P-70; see git history.
 
 How the web client buys a paid Challenge game in USDC, settles it after the day, and deposits PAVED in the Vault for

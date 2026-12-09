@@ -5,6 +5,7 @@
 //! on every way it ends (the indexer ranks it from that event, as it has no `Recorded`).
 
 use openzeppelin_interfaces::erc20::IERC20DispatcherTrait as OzERC20Trait;
+use paved::components::missions::MissionsComponent;
 use paved::constants::{self, CENTER};
 use paved::events::game_over;
 use paved::models::game::{FREE_GAME, GameImpl, GameTrait};
@@ -14,11 +15,12 @@ use paved::systems::challenge::{
 };
 use paved::systems::collection::{IERC721SoulboundDispatcher, IERC721SoulboundDispatcherTrait};
 use paved::systems::economy::{IEconomySafeDispatcher, IEconomySafeDispatcherTrait};
-use paved::systems::setup::{
-    DAY, ISetupCobblesDispatcher, ISetupCobblesDispatcherTrait, ISetupCobblesSafeDispatcherTrait,
-    Progress, Setup,
+use paved::systems::missions::{
+    DAY, IMissionsCobblesDispatcher, IMissionsCobblesDispatcherTrait,
+    IMissionsCobblesSafeDispatcherTrait, Missions, Progress,
 };
 use paved::tests::e2e::cobbles_ledger::{define_fresh, set_fresh_cobbles};
+use paved::tests::ledger::account_of;
 use paved::tests::setup::setup;
 use paved::tests::setup::setup::{
     IChallengeDispatcherTrait, IERC20DispatcherTrait, OWNER, PLAYER, TestStore, TestStoreTrait,
@@ -42,8 +44,8 @@ const DAY_15: u64 = 15 * 86400 + 50;
 fn cobbles_game() -> (TestStore, setup::Systems, setup::Context) {
     start_cheat_block_timestamp_global(DAY_14);
     let (store, systems, context) = setup::spawn_game(Mode::Challenge);
-    define_fresh(systems.setup.contract_address);
-    set_fresh_cobbles(systems.setup.contract_address);
+    define_fresh(systems.missions.contract_address);
+    set_fresh_cobbles(systems.missions.contract_address);
     (store, systems, context)
 }
 
@@ -70,13 +72,13 @@ fn complete_the_day(store: TestStore, systems: @setup::Systems, game_id: u32) {
     end_with(store, systems, game_id, 8050, GameImpl::counts_of(12, 4, 0, 0));
 }
 
-fn cobbles(systems: @setup::Systems) -> ISetupCobblesDispatcher {
-    ISetupCobblesDispatcher { contract_address: *systems.setup.contract_address }
+fn cobbles(systems: @setup::Systems) -> IMissionsCobblesDispatcher {
+    IMissionsCobblesDispatcher { contract_address: *systems.missions.contract_address }
 }
 
 /// `PLAYER` claims the credit of `day` from `Setup`.
 fn claim_credit(systems: @setup::Systems, day: u64) {
-    let setup_address = *systems.setup.contract_address;
+    let setup_address = *systems.missions.contract_address;
     start_cheat_caller_address(setup_address, PLAYER());
     cobbles(systems).claim_daily_credit(day);
     stop_cheat_caller_address(setup_address);
@@ -94,7 +96,9 @@ fn free_game() -> (TestStore, setup::Systems, setup::Context, u32) {
 
 /// A paid game over writes the day, the week and the account from its tally (7.2).
 #[test]
-#[available_gas(l2_gas: 177898958)]
+// #1191 (B7): its reports count the quests they complete (the period's live quests read,
+// computed by the first): measured 185,526,044 + 5 %.
+#[available_gas(l2_gas: 194802347)]
 fn test_cobbles_e2e_paid_game_over_writes_the_ledger() {
     let (store, systems, context) = cobbles_game();
     end_with(store, @systems, context.game_id, 4500, GameImpl::counts_of(2, 1, 1, 1));
@@ -108,7 +112,7 @@ fn test_cobbles_e2e_paid_game_over_writes_the_ledger() {
     );
     // [Info] Day 14 is in week 1 (Monday 1970-01-12 is day 11)
     assert_eq!(cobbles(@systems).week_progress(p, 1), day);
-    let account = cobbles(@systems).account(p);
+    let account = account_of(systems.missions.contract_address, p);
     assert_eq!(account.games, 1);
     assert_eq!(account.forests, 1);
     assert_eq!(account.wonders, 1);
@@ -129,7 +133,9 @@ fn test_cobbles_e2e_a_move_that_does_not_end_writes_nothing() {
     systems.challenge.build(context.game_id, Orientation::North, CENTER + 1, CENTER);
     assert!(!store.game(context.game_id).is_over());
     assert_eq!(cobbles(@systems).day_progress(context.player_id, 14), Default::default());
-    assert_eq!(cobbles(@systems).account(context.player_id), Default::default());
+    assert_eq!(
+        account_of(systems.missions.contract_address, context.player_id), Default::default(),
+    );
 }
 
 /// The day's credit end to end (7.2): a paid game meets the four dailies of day 14; the player
@@ -139,7 +145,7 @@ fn test_cobbles_e2e_a_move_that_does_not_end_writes_nothing() {
 #[available_gas(l2_gas: 217653156)]
 fn test_cobbles_e2e_day_credit_end_to_end() {
     let (store, systems, context) = cobbles_game();
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.missions.contract_address;
     let challenge = systems.challenge.contract_address;
     let p = context.player_id;
     complete_the_day(store, @systems, context.game_id);
@@ -149,7 +155,7 @@ fn test_cobbles_e2e_day_credit_end_to_end() {
     }
     cobbles(@systems).claim_daily_credit(14);
     stop_cheat_caller_address(setup_address);
-    let account = cobbles(@systems).account(p);
+    let account = account_of(systems.missions.contract_address, p);
     assert_eq!(account.cobbles, 5 + 15 + 15 + 15);
     assert_eq!(account.credits, 1);
     let day = cobbles(@systems).day_progress(p, 14);
@@ -185,13 +191,13 @@ fn test_cobbles_e2e_day_credit_end_to_end() {
             @array![
                 (
                     setup_address,
-                    Setup::Event::CreditSpent(
-                        Setup::CreditSpent { player_id: p, game_id, credits: 0 },
+                    MissionsComponent::Event::CreditSpent(
+                        MissionsComponent::CreditSpent { player_id: p, game_id, credits: 0 },
                     ),
                 ),
             ],
         );
-    assert_eq!(cobbles(@systems).account(p).credits, 0);
+    assert_eq!(account_of(systems.missions.contract_address, p).credits, 0);
 
     // [Free] The game over: achievements only
     let mut spy = spy_events();
@@ -209,7 +215,7 @@ fn test_cobbles_e2e_day_credit_end_to_end() {
             @array![
                 (
                     setup_address,
-                    Setup::Event::QuestEvent(
+                    Missions::Event::QuestEvent(
                         QuestComponent::Event::QuestProgressed(
                             QuestProgressed { player_id: p, task_id: 1, count: 1 },
                         ),
@@ -219,7 +225,7 @@ fn test_cobbles_e2e_day_credit_end_to_end() {
         );
     assert_eq!(cobbles(@systems).day_progress(p, 14), day);
     assert_eq!(cobbles(@systems).week_progress(p, 1), week);
-    let account = cobbles(@systems).account(p);
+    let account = account_of(systems.missions.contract_address, p);
     assert_eq!(account.games, 2);
     assert_eq!(account.forests, 8);
     assert_eq!(account.wonders, 1);
@@ -290,9 +296,9 @@ fn test_cobbles_A8_free_game_cannot_earn_a_credit() {
     end_with(store, @systems, game_id, 9000, GameImpl::counts_of(30, 10, 2, 2));
     let p = context.player_id;
     assert_eq!(cobbles(@systems).day_progress(p, 15), Default::default());
-    let setup_address = systems.setup.contract_address;
+    let setup_address = systems.missions.contract_address;
     start_cheat_caller_address(setup_address, PLAYER());
-    let safe = paved::systems::setup::ISetupCobblesSafeDispatcher {
+    let safe = paved::systems::missions::IMissionsCobblesSafeDispatcher {
         contract_address: setup_address,
     };
     match safe.claim_daily_credit(15) {
@@ -321,7 +327,7 @@ fn test_cobbles_spawn_free_obeys_the_pause() {
         Result::Ok(_) => panic!("a paused spawn_free spawned"),
         Result::Err(e) => assert_eq!(*e.at(0), 'Challenge: spawn paused'),
     }
-    assert_eq!(cobbles(@systems).account(PLAYER().into()).credits, 1);
+    assert_eq!(account_of(systems.missions.contract_address, PLAYER().into()).credits, 1);
     end_with(store, @systems, game_id, 10, 0);
 }
 
@@ -433,5 +439,5 @@ fn test_cobbles_free_game_over_after_expiry_emits_game_over() {
     assert_eq!(game.end_time, 0);
     assert_game_over(store, @systems, spy, game_id);
     // [Info] Its achievements count, at the time it ends
-    assert_eq!(cobbles(@systems).account(PLAYER().into()).games, 2);
+    assert_eq!(account_of(systems.missions.contract_address, PLAYER().into()).games, 2);
 }

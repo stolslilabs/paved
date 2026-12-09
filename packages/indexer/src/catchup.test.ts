@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { BLOCK_NOT_FOUND, Chain, RpcError } from "./chain.ts";
 import { Indexer } from "./indexer.ts";
 import { Store } from "./store.ts";
-import { CHALLENGE, COLLECTION, ECONOMY, FakeNode, SETUP, ev } from "./testing/fake-node.ts";
+import { CHALLENGE, COLLECTION, ECONOMY, FakeNode, ACCOUNT, MISSIONS, ev } from "./testing/fake-node.ts";
 import { CONFIG, settle } from "./testing/setup.ts";
 
 const DAY = 86400;
@@ -12,7 +12,7 @@ const BO = 0xb2n;
 const CY = 0xc3n;
 
 const chainOf = (node: FakeNode) =>
-  new Chain(node.rpc, { challenge: CHALLENGE, setup: SETUP, economy: ECONOMY, collection: COLLECTION });
+  new Chain(node.rpc, { challenge: CHALLENGE, account: ACCOUNT, missions: MISSIONS, economy: ECONOMY, collection: COLLECTION });
 
 /**
  * An indexer at depth l1: `range` 0 reads block by block, else by ranges of up to `range` blocks; `concurrency` blocks
@@ -54,22 +54,21 @@ function history(node = new FakeNode(0), start = 100 * DAY - 400, firstGame = 1)
 }
 
 describe("the catch-up by range", () => {
-  test("leaves every table as block by block does, whatever the span and the L1 block", async () => {
-    for (const span of [1, 2, 7, 50, 10_000]) {
-      for (const lag of [0, 3, 40]) {
-        const node = history();
-        node.l1Accepted = node.tip - lag;
-        const blockwise = indexerOf(node, 0);
-        const ranged = indexerOf(node, span);
-        await settle(blockwise);
-        await settle(ranged);
-        expect(ranged.status, `span ${span}, lag ${lag}`).toBe("ok");
-        expect(ranged.served?.number).toBe(node.tip);
-        expect(ranged.store.dump(), `span ${span}, lag ${lag}`).toEqual(blockwise.store.dump());
-        expect(blockwise.store.dump().podium.length).toBeGreaterThan(3);
-        if (span >= 50 && lag === 0) expect(callsOf(ranged) * 4).toBeLessThan(callsOf(blockwise));
-      }
-    }
+  // One test per span and L1 lag (FLAKY-QUARANTINE, #1128): the fifteen in one test (thirty indexers) took 0.7 to 1.4 s on a loaded
+  // machine and timed out at vitest's 5 s in the board's check under a heavier one, on a change that did not touch the catch-up.
+  const cases = [1, 2, 7, 50, 10_000].flatMap((span) => [0, 3, 40].map((lag) => [span, lag] as const));
+  test.each(cases)("leaves every table as block by block does: span %i, the L1 block %i below the tip", async (span, lag) => {
+    const node = history();
+    node.l1Accepted = node.tip - lag;
+    const blockwise = indexerOf(node, 0);
+    const ranged = indexerOf(node, span);
+    await settle(blockwise);
+    await settle(ranged);
+    expect(ranged.status).toBe("ok");
+    expect(ranged.served?.number).toBe(node.tip);
+    expect(ranged.store.dump()).toEqual(blockwise.store.dump());
+    expect(blockwise.store.dump().podium.length).toBeGreaterThan(3);
+    if (span >= 50 && lag === 0) expect(callsOf(ranged) * 4).toBeLessThan(callsOf(blockwise));
   });
 
   test("the handover: more blocks, the L1 block moving up, and a replaced tip above it", async () => {
@@ -224,13 +223,13 @@ describe("the catch-up by range", () => {
     const position = (e: { source: string; transactionIndex: number; eventIndex: number }) => [e.source, e.transactionIndex, e.eventIndex];
     expect(ranged.map(position)).toEqual(blockwise.map(position));
     expect(ranged.map(position)).toEqual([
-      ["setup", 0, 0],
+      ["missions", 0, 0],
       ["challenge", 0, 1],
       ["economy", 0, 2],
       ["collection", 0, 3],
       ["economy", 1, 0],
       ["challenge", 1, 1],
-      ["setup", 1, 2],
+      ["missions", 1, 2],
       ["collection", 1, 3],
     ]);
   });
@@ -267,7 +266,7 @@ describe("the catch-up by range", () => {
     await settle(ranged);
     expect(ranged.served?.number).toBe(node.tip);
     expect(ranged.store.dump().blocks.map((b) => b.number)).toEqual([node.tip]);
-    expect(ranged.chain.calls.starknet_getEvents).toBe(4);
+    expect(ranged.chain.calls.starknet_getEvents).toBe(5);
     expect(callsOf(ranged)).toBeLessThan(20);
   });
 
@@ -281,8 +280,8 @@ describe("the catch-up by range", () => {
     await settle(blockwise);
     await settle(ranged);
     expect(ranged.store.dump()).toEqual(blockwise.store.dump());
-    // Challenge's and Economy's 9 events in 5 pages each, one page each for Setup and Collection.
-    expect(ranged.chain.calls.starknet_getEvents).toBe(5 + 1 + 5 + 1);
+    // Challenge's and Economy's 9 events in 5 pages each, one page each for Account, Missions and Collection.
+    expect(ranged.chain.calls.starknet_getEvents).toBe(5 + 1 + 1 + 5 + 1);
   });
 
   test("a range the node refuses as too many blocks is halved, not failed; a page too big is halved too", async () => {
@@ -313,7 +312,7 @@ describe("the catch-up by range", () => {
       const node = history();
       const indexer = new Indexer({ chain: chainOf(node), store: new Store(":memory:"), config: CONFIG, depth, range: 10_000 });
       await settle(indexer);
-      expect(indexer.chain.calls.starknet_getEvents).toBe(4 * (node.tip - CONFIG.from + 1));
+      expect(indexer.chain.calls.starknet_getEvents).toBe(5 * (node.tip - CONFIG.from + 1));
     }
   });
 });

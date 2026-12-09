@@ -1,210 +1,279 @@
-# Village rewards and tiers: 3 tiles, place, merge or Cobbles; tier-gated skins (#642, design)
+# Village rewards v2: the chests, in `Account` (#1187, Contracts v2 B3)
 
-Track CORE's design for #642, part of the PvP plan #637, after the VRF draws (#638, `vrf-draws.md`) and the village
-territory (#640, `village-territory.md`). The owner's decisions of 2026-10-20 bind:
+Issue #1187 of the Contracts v2 plan (#1178), after #1186 (B2, the inventory) and #1185 (B1, the `Spoils` grant). It
+supersedes #736, whose owner decisions (2026-10-24) hold: an attack's stars give a chest by rank, a chest shows distinct plans
+of the base deck of which the player takes one, a small chance of Cobbles replaces v1's "take Cobbles", at most 3 PvP
+chests a day. The rules are game-core's `packages/game-core/src/rules/chests.ts`, which the contract matches through a parity
+fixture (section 6).
 
-- **After a game, a reward comes at once** (no timer), with a daily cap.
-- **A reward offers 3 tiles; choosing one is placing it**, in one transaction. A "take Cobbles" option is always there.
-- **Tiers**: two of a tier make one of the next (1, 2, 4, 8, 16 copies; more tiers may come).
-- **Skins reserved to a tier.**
-- **No random merge.**
-
-Section 7 holds the points put to the owner. **The owner validated rules A to E as proposed on 2026-10-23**. Each rule is a
-named constant of `contracts/src/systems/rewards.cairo` (section 7), so a later change is a one-line change. Everything else is a proposal the team may improve. Section 8 is as built.
+v1's `Rewards` (#642: three tiles to place or swap, copies and tiers, 10 a day) is **removed** with its tests, its ABI and
+its wiring (section 8). Its design is in git (`git show 2b315198d:docs/architecture/village-rewards.md`).
 
 ## 1. Summary
 
-- **A new system, `Rewards`** (`contracts/src/systems/rewards.cairo`). `Village` (70.4 % of the cap) and `Challenge`
-  (4.7 % under the P-44 cap) are not made bigger. `Rewards` embeds `DrawableComponent` (#638) and is one of `Village`'s
-  placers (#640's `set_placer`): it places the chosen tile with `Village.place`, which keeps every territory and fit rule.
-- **The grant goes through `Setup`**, which already hears the end of every game that may grant (section 3). `Challenge`,
-  `Story` and `Matchmaker` are unchanged, and **#643 needs nothing**: its settlement already calls
-  `Matchmaker.settle`, which calls `Setup.report_pvp`.
-- **Three steps, two transactions after the game**:
-  1. *grant* (inside the game's own transaction): `Setup` calls `Rewards.grant(player_id, source)`; under the daily cap,
-     the player's pending rewards grow by one. No random, so it never conflicts with the game's own VRF draw.
-  2. *open* (`open_reward()`, the player): the VRF draws the offer's 3 tiles from the base deck's distribution and stores
-     them. One draw, so one transaction (the provider fulfils one seed per transaction, `vrf-draws.md`, section 3).
-  3. *claim* (`claim_reward(choice, slot, orientation, x, y)`, the player, one entry point): place tile `slot` at
-     `(x, y)` turned to `orientation`, or add it as a copy of its plan, or take the Cobbles. One gesture, one
-     transaction; the offer is then gone.
-- **Copies and tiers per plan, for the account** (open point C): 19 counters in `Rewards`; the tier is
-  `floor(log2(copies))`, computed, never stored, so a new tier needs no migration.
-- **Tier-gated skins**: a skin gains a minimum tier (`set_skin_tier(theme, plan, min_tier)` in `Setup`, beside
-  `set_skin_price`: section 8); `buy_skin` reads the player's tier of that plan from `Rewards` only when the skin has one.
+- **`ChestComponent`** (`contracts/src/components/chest.cairo`) in `Account`, the rules in `contracts/src/chests/`
+  (`rules.cairo`, `packing.cairo`, `errors.cairo`), as the pattern of #1179 (A1) asks: no rule in the system file.
+- **One felt per player** (`chests`, key `player_id`): the pending queue, the chain day and the PvP chests granted that day,
+  and the open chest. A grant, an opening and a claim each read and write it once.
+- **Granted with the XP**, in the one `Spoils` call of a game over (`ISpoils::grant`, #1185): the chest's rank and the
+  caller's league ride in the same felt. `Account` makes no call for the league.
+- **Opened with one VRF draw** (`open_chest()`, the oldest pending chest), extended by Poseidon into the distinct plans and the Cobbles' roll;
+  the Cobbles are credited at once (the purse, local). **Claimed** (`claim_chest(choice)`) into the inventory (`Stock`,
+  local). Opening calls the VRF's provider and nothing else; claiming calls nothing.
+- **Who grants is not here**: `Arena` (B6, #1190) and `Story` (#1192, B8) put the chest in their spoils. Until then no
+  game over sends a chest (`Missions`' Story spoils send rank 0).
 
-## 2. Storage (`Rewards`)
+## 2. Storage
 
-All names are new; `Rewards` is upgradable (OpenZeppelin's `upgrade`, the repository's `OwnableComponent`), and a pin
-test reads each variable at the raw address of its name (`upgrades.md`).
-
-| Variable | Key | Value |
-|---|---|---|
-| `setup`, `village` | | the `Setup` that grants and pays, the `Village` placed into (owner) |
-| `granters` | address | allowed to grant (owner, `set_granter`): `Setup` |
-| `daily_cap` | | the rewards one account may be granted per chain day (owner, `set_daily_cap`, 1 to `MAX_DAILY_CAP`) |
-| `grants` | `player_id` | `day` [0, 32) · `today` [32, 48) (granted that day) · `pending` [48, 80) · `opened` [80, 112) (the draw index) |
-| `offers` | `player_id` | the open offer: `plan_1` [0, 8) · `plan_2` [8, 16) · `plan_3` [16, 24) (0: no offer) · `index` [24, 56) (the reward's number) |
-| `copies` | `(player_id, plan)` | the copies of a plan (`u32`), 0 never received |
-| vrf (component) | | `vrf_provider`, `vrf_last_draw_tx` |
-
-The day is the quests' clock, `block_time / 86400` (`Setup`'s `DAY`); a `grants` word of an earlier day reads as 0
-granted today, so the reset costs no write.
-
-## 3. The grant (open point A)
-
-Proposed: **every game that ends with an effort the player cannot replay for free grants one reward**, capped per day:
-
-| Mode | Where `Setup` hears it | Source |
-|---|---|---|
-| Challenge, paid or free | `report` (every game over, `Challenge.finish`) | `REWARD_CHALLENGE` |
-| Story | `credit_story` (a run that gains a star: a run can be resubmitted for nothing, so a run with no new star grants nothing) | `REWARD_STORY` |
-| PvP attack | `report_pvp` (`Matchmaker.settle`, an NPC attack included, as the missions) | `REWARD_PVP` |
-
-- **The daily cap**: proposed **10 rewards per account and chain day**, an owner-set parameter (`set_daily_cap`). A
-  grant over the cap returns `false` and does nothing: a game over is never reverted by a reward.
-- **Pending rewards accumulate** (a counter): a player who plays three games and opens the village later finds three.
-  It is not an inventory of tiles: a reward has no tiles until it is opened, and an open offer must be claimed before the
-  next one opens.
-- **The wiring**: `Setup` gains `rewards` (owner, `set_rewards`; zero: no grant, as before). The owner allows `Setup`
-  as a granter on `Rewards` first; with a `rewards` set and `Setup` not allowed, a game over would revert, so the
-  deployment script sets both in that order and its smoke checks it.
-- **For #643**: nothing to add. If the attack system ever reports elsewhere than `Setup.report_pvp`, it becomes a
-  granter of its own with `set_granter` and calls `grant(player_id, REWARD_PVP)`.
-
-## 4. The offer and the claim
-
-- **The draw**: `draw_random('REWARD', player_id, opened)`, then three independent draws from the base deck's
-  distribution (`BaseDeck::plan(lane % 72)`, three 64-bit lanes of the random): a curve (9 of 72) is in about 1 reward
-  in 3, the full city (1 of 72) in about 4 %. Two slots may hold the same plan. The salt does not depend on anything
-  the player chooses, so a reverted `open_reward` draws the same offer again.
-- **`claim_reward(choice, slot, orientation, x, y)`**, the caller's open offer (`'Rewards: no offer'`):
-  - `PLACE` (1): `Village.place(caller, plan, orientation, x, y)`, with all of #640's checks (founded, cell owned,
-    free, fits); the plan gains one copy (open point D).
-  - `MERGE` (2): the plan gains one copy; the village is not touched, so this works with a full territory or no village.
-  - `COBBLES` (3): `REWARD_COBBLES` credited on `Setup`'s ledger (open point B); `slot` is ignored.
-  - The offer is cleared in every case. Emits `RewardClaimed { player_id, index, choice, plan, copies, tier, cobbles }`.
-- **A tile that fits nowhere** (#640, decision 4): the place reverts; the merge and the Cobbles stay open.
-- **The Cobbles** are credited by `Setup.credit_reward(player_id, index, cobbles)`, a reporter's call like
-  `credit_league`, with a new claim kind `CLAIM_REWARD` (6) in `CobblesClaimed` (`id` 0, `period` the reward's index), so
-  the indexer's ledger stays once per player, kind, id and period. `Rewards` is an allowlisted reporter.
-
-## 5. Tiers and tier-gated skins
-
-- **The tier** of a plan: 0 under 2 copies (the base, "dirt"), then `floor(log2(copies))`: 2 copies tier 1, 4 tier 2,
-  8 tier 3, 16 tier 4. Their names (dirt, silver, gold, diamond...) are the client's. A tier above 4 needs no change.
-- **Views**: `copies(player_id) -> Array<u32>` (19 counters), `tier(player_id, plan) -> u8`, `grants(player_id)`
-  (today's count, the cap, pending), `offer(player_id)`.
-- **Events**: `RewardGranted { player_id, source, day, today, pending }`, `RewardOpened { player_id, index, plans }`,
-  `RewardClaimed` (section 4).
-- **`Setup`**: `skin_tiers: Map<(u8, u8), u8>` appended (P-42), written by `set_skin_tier(theme, plan, min_tier)` (built
-  as a setter of its own, not a fourth argument of `set_skin_price`: section 8); `buy_skin` refuses `'Setup: tier too low'`
-  when `min_tier > 0` and `Rewards.tier(player, plan)` is lower. A skin with no minimum tier reads one slot more.
-  `cobbles-v1.md` part 3 is updated with it.
-
-## 6. Size, gas, client
-
-- **CASM**: `Rewards` new (estimate 12,000 to 18,000 felts with the component); `Setup` grows by the grant calls, the
-  tier check and `credit_reward` (estimate +1,500 from 47,384, 57.8 % today). Measured in the PR with
-  `scripts/class-sizes.sh`, recorded in `class-headroom.md`.
-- **Gas**: `grant` (within a Challenge game over and alone), `open_reward`, each choice of `claim_reward`, a gated
-  `buy_skin` (in `src/tests/rewards.cairo`, and the shift of the existing calls in `contracts/tests/gas.cairo`: section 8).
-- **Client**: `@paved/chain` gains the `Rewards` reads and the writes (`openReward`, with its VRF request first, and
-  `claimReward`), and the skin refusal of a tier too low. The indexer decodes `CobblesClaimed` kind 6 in the Cobble ledger
-  (or `Setup`'s indexing halts, as kinds 4 and 5 would have, #644), and knows `RewardsSet` and `SkinTierSet` by name. The
-  shop's reading of `skin_tier` comes with the village screen's wiring (#646). The tables of
-  `Rewards`' own events wait for its deployment, as `Village`'s do (a follow-up the PR names).
-
-## 7. Points for the owner (validated as proposed, 2026-10-23)
-
-| # | Point | Proposal | Alternatives |
+| Variable | Component | Key | Value |
 |---|---|---|---|
-| A | Which games grant a reward, and the daily cap (#637 point 3) | Every Challenge game over, every Story run that gains a star, every PvP attack settled; **10 per day**, owner-set | PvP only; every mode with another cap |
-| B | The Cobbles of "take Cobbles" (#637 point 8) | **5 Cobbles** (a daily quest's minimum): at the cap, 50 a day, half of a top skin | 3; 10 |
-| C | Where a tier lives (#637 point 5) | **Per plan, for the account** (19 counters): skins are owned and active per plan, and a tier shows in every mode | Per placed tile (a copy merges into one tile; demolition loses it) |
-| D | Does a placed tile count as a copy? | **Yes**: every tile taken, placed or merged, adds a copy; the first curve placed is the curve's first copy (tier 0), the second taken makes tier 1 | No: only merges count, so placing and merging are a true choice between the village and the tier |
-| E | Must a merge be dropped on a placed tile of its plan, on chain? | **No**: the account's tier does not depend on a tile, so the chain does not check it; the client's gesture drops it on a tile of its plan, or on the tier bar when none is placed | Yes: a merge needs a placed tile of that plan (one more read; a plan never placed can only be placed or sold) |
+| `chests` | `ChestComponent` | `player_id` | `paved::chests::packing::Chests`, below |
+| `vrf_provider`, `vrf_last_draw_tx` | `DrawableComponent` (#638) | | the provider (the owner's `set_vrf_provider`), the transaction of the last draw |
 
-Each rule is a constant of `paved::systems::rewards` (an amendment changes its line and the tests that pin its value):
+The slot, two `u128` halves (`helpers::packing::halves`, `word`; no `u256` arithmetic):
 
-| Rule | Constants | Value as built |
+| Half | Bits | Field |
 |---|---|---|
-| A, the modes | `GRANTS_CHALLENGE`, `GRANTS_STORY`, `GRANTS_PVP` (read by `Setup` before it grants) | `true`, `true`, `true` |
-| A, the cap | `DAILY_CAP` (the constructor's value; the owner's `set_daily_cap` changes it on chain, 1 to `MAX_DAILY_CAP` = 1,000) | 10 |
-| B | `REWARD_COBBLES` | 5 |
-| C | none: the copies are keyed by `(player_id, plan)` (`copies`); a tier per placed tile would be another storage and another design | per plan, for the account |
-| D | `PLACE_COUNTS_COPY` | `true` |
-| E | `MERGE_NEEDS_TILE` (when `true`, a merge reads `Village.tiles` and refuses `'Rewards: no tile of plan'`) | `false` |
+| low | [0, 64) | `pending`: up to 8 entries of a byte, the oldest in the low byte |
+| low | [64, 72) | `count`: the entries in `pending` |
+| low | [72, 104) | `day`: the chain day of the last PvP grant (`block_time / 86400`, the quests' clock) |
+| low | [104, 112) | `today`: the PvP chests granted on `day`; a slot of an earlier day reads 0 (no reset write, rule 3) |
+| high | [0, 8) | `rank`: the open chest's, 0 none |
+| high | [8, 32) | `plans`: its plans, a byte each, the first shown in the low byte |
+| high | [32, 40) | `cobbles`: the Cobbles it held (0 or 10), already credited |
+| high | [40, 72) | `opened`: the chests opened so far, the next draw's index |
 
-## 8. As built
+A pending entry's byte: `rank` [0, 2) (1 basic, 2 rare, 3 epic) · `league` [2, 7) (0 to 22) · `origin` [7] (0 PvP, 1 Story).
+The pin test (`tests::e2e::upgrades::test_upgrade_layout_pins_setup_components_by_name`) reads `chests` and `vrf_provider` at
+the raw address of their names.
 
-Code:
+## 3. The grant
 
-- `contracts/src/systems/rewards.cairo`: `Rewards` (`IRewards`, `IRewardsAdmin`), `tier_of`, `offer_plans`.
-- `contracts/src/systems/setup.cairo`: `ISetupRewards` (`set_rewards`, `rewards`, `credit_reward`), `CLAIM_REWARD` (6), the
-  grant in `report`, `credit_story` and `report_pvp`, `set_skin_tier` and `skin_tier` in `ISetupSkins`, the check in
-  `buy_skin`; `rewards` and `skin_tiers` appended to the storage. Events `RewardsSet`, `SkinTierSet`.
-- Tests: `contracts/src/tests/rewards.cairo` (coverage group `tests-rewards`).
-- Client: `packages/chain/src/rewards.ts` (the views' decoders, `tierOf`, `openRewardCalls` with its VRF request,
-  `claimRewardCall`), the skin refusal `tier-too-low` in `packages/chain/src/writer.ts`; the indexer decodes `CobblesClaimed`
-  kind 6 in the Cobble ledger and knows `RewardsSet` and `SkinTierSet` by name.
+`ISpoils::grant(player_id, spoils)` (`paved::ports::spoils`): the level checks the caller (an allowlisted reporter of
+`Account`) and grants the XP and the cobbles, then `ChestComponent::grant` reads the chest field:
 
-Departures from sections 1 to 6:
+- **Rank 0**: nothing, and the slot is not read (a game over with no chest pays nothing more).
+- **Rank above 3**: refused, `'Chest: invalid rank'` (the whole grant reverts: a caller's bug, not a player's state).
+- **Origin** from the spoils' source: `XP_STORY` (2) a Story chest, outside the daily cap; `XP_ATTACK` (3) a PvP chest.
+- **League** from the spoils (the caller's knowledge: `Matchmaker`'s at a settle), stopped at 22 (`TOP_LEAGUE`), as
+  game-core's `leagueBoostBps` clamps it. Kept in the entry: the Cobble chance is the league's when the chest was granted.
+- **The daily cap**: a PvP chest after the day's 3 (`PVP_CHESTS_PER_DAY`) is dropped, `ChestDropped { reason: 1 }`; the
+  game over is not reverted.
+- **The queue's bound** (open point 1, the default): 8 pending chests (`MAX_PENDING`); a chest beyond is dropped,
+  `ChestDropped { reason: 2 }`, as the cap does, and is not counted in the day's cap. A day gives at most 3 PvP chests and a
+  Story level one chest once, so a player who opens what they win never meets it; one who lets chests pile up loses the
+  newest, never one already held. A Story chest dropped so is lost for good (its level grants it once): 3 PvP chests a day
+  fill the queue in under 3 days without an opening. The client should push to open before the queue is full.
+- Queued at the end: `ChestGranted { player_id, rank, league, origin, index }`, `index` its place at the grant (an opening
+  moves the later chests down one place, so an indexer never keys a chest by it).
 
-- **`set_skin_tier` is a setter of its own**, not a fourth argument of `set_skin_price`. Extending `set_skin_price` and
-  `SkinPriced` would change a live entry point (the deployment script, `@paved/chain`, the app's shop) and the shape of an
-  event the indexer already holds on Sepolia; a separate setter changes neither.
-- **The `grants` word** keeps the day in 32 bits (enough for 11 million years of days), so the four fields fit one `u128`.
-- **The gas of `Rewards`' calls is measured in `src/tests/rewards.cairo`** (`test_rewards_gas_*`, as `Village`'s are in
-  `src/tests/village.cairo`): the measures use the module's world and offers. `tests/gas.cairo` holds the shift of the existing
-  calls.
-- **`grant` returns `false` at the cap**, and also when the pending count would pass `u32` (never reached). It reverts only for
-  a caller that is not a granter: `Setup` must be allowed before `set_rewards` points at `Rewards`, or a game over reverts.
-- **The deployment** waits for `Village`'s (neither is in `scripts/deploy.sh` yet). Its order: `Rewards(owner, setup, village,
-  provider, DAILY_CAP)`, `Rewards.set_granter(Setup)`, `Setup.set_reporter(Rewards)` (for `credit_reward`),
-  `Village.set_placer(Rewards)`, then `Setup.set_rewards(Rewards)` last.
+The ranks themselves are the callers': `pvp_rank(stars)` (1 star basic, 2 rare, 3 epic, none at 0) and
+`story_rank(level, levels, best, stars)` (3 stars the first time: the first half of a campaign basic, then rare, the last
+level epic) are in `paved::chests::rules` for `Arena` and `Story` to use, checked against game-core.
 
-**Gas** (L2, test profile, snforge 0.64.0, VPS; the ceilings are these + 5 %):
+## 4. The opening
 
-| Call | Scenario | L2 gas |
-|---|---|---:|
-| `grant` | by `Setup`, a second grant of the day | 464,062 |
-| `Setup.report` | a free game's game over with its grant | 830,032 |
-| `open_reward` | the second offer of a player (one VRF draw over the mock) | 1,363,613 |
-| `claim_reward` | Cobbles (`Setup.credit_reward`) | 898,620 |
-| `claim_reward` | merge | 536,852 |
-| `claim_reward` | place, a tile that closes nothing (`Village.place`) | 4,727,618 |
-| `set_skin_tier` | | 293,750 |
-| `buy_skin` | a skin reserved to tier 1, the tier read on `Rewards` | 998,114 |
+`open_chest()` opens the caller's **oldest** pending chest (`'Chest: chest open'` while one waits for its claim,
+`'Chest: no chest'` with none pending):
 
-The existing calls, against main measured the same way: every game over reads `Setup.rewards` (+48,580 on g, i and k, +48,980
-on x, none set), and `buy_skin` reads the skin's minimum tier (z11, +66,430). Their ceilings in `tests/gas.cairo` are reset to
-measured + 5 %.
+1. **One VRF draw**: `draw_random('CHEST', player_id, opened)` (`DrawableComponent`: the salt is
+   `draw_salt('CHEST', player_id, opened)`, the first consume of its transaction, one draw per transaction). The client puts
+   `request_random(Account, Source::Salt(that salt))` first in the multicall. Nothing the player chooses enters the salt, so
+   a reverted opening sent again draws the same word for the same chest.
+2. **The plans** (`paved::chests::rules::draw`, game-core's `drawChest`): for choice `i` (as many as the rank), the cards of
+   the plans already shown leave the base deck's 72, and the choice is the plan of the card at
+   `Poseidon(random, i) % left` among the cards left, in the deck's order. The base deck's cards are in the order of the plans'
+   codes, so the walk is over the 19 plans and their copies (a table of constants), never over the 72 cards: at most 3
+   Poseidons and 3 x 19 steps. The plans are distinct; the first follows the base deck's odds.
+3. **The Cobbles**: 10 (`CHEST_COBBLES`) when `Poseidon(random, 'COBBLE') % 10,000` is under the chance: 200 / 500 / 1,000
+   basis points by rank, times the league's boost `10,000 + 10,000 x league / 22` (x1 to x2), divided by 10,000. Credited
+   to the purse at once (`Purse` port, local).
+4. **The slot**: the entry leaves the queue (the later ones move down), `opened` grows by one, the open chest is written.
+   `ChestOpened { player_id, rank, origin, plans, cobbles }`.
 
-**CASM** (`scripts/class-sizes.sh`, release, VPS): `Rewards` 4,357 Sierra, 10,771 CASM felts (13.1 % of the cap); `Setup`
-49,984 (61.0 %, +2,600). Every other class is unchanged (`class-headroom.md`, "After VILLAGE-REWARDS").
+**Why the oldest, not a chest the player picks.** The salt is keyed by the count of openings, so the next opening's random
+word is fixed before it is revealed. The issue's `open_chest(index)` let the player pick the chest it went to: a multicall
+could open, read `chests(player)`, revert when it did not like the result and retry on another pending chest, sending a good
+word to an epic or high-league chest and a poor one to a basic (at league 6, the words Poseidon(16) then Poseidon(15) give 0
+Cobbles to a basic then an epic chest, 10 to the epic then the basic). With the chest fixed too (the oldest), a revert gets
+the same word for the same chest: peeking changes nothing. Keying the salt by a chest instead would let a player peek at
+each chest and still choose what to open first, and would need an id per pending chest in the slot; the queue's order is
+the commitment already stored.
 
-**Tests.** `paved::tests::rewards`, 43 tests: the tier table; the offer against the base deck's 72 tiles, its three
-independent lanes, and a fuzz that every lane is a plan 1 to 19; the grant from each mode through `Setup` and its events; the
-daily cap, its reset the next day and the owner's cap; a non-granter refused; no `rewards` set grants nothing; the open (the
-VRF's value for the reward's salt, one offer at a time, one draw per transaction, a salt per offer); each claim and its
-events and refusals (no offer, claimed twice, an unknown choice, a fourth slot, the territory's rule, no village); the skins
-reserved to a tier (refused under it, sold at it, refused with no `Rewards`); access (owner-only setters, reporter-only
-`credit_reward`); the storage pins of both contracts; the gas; and a fuzz of the ledger's invariants (granted = pending +
-opened, the day's grants within the cap, every opened offer claimed at most once, copies and Cobbles equal to the claims).
+The draw is the opening's one call, made before the slot is written. The provider is the owner's (Cartridge's on Sepolia
+and mainnet); a provider that re-entered `open_chest` would be refused by the component's one-draw-per-transaction check
+before it could draw again.
 
-**The audit lens (value and access).** Cobbles move in one place: `claim_reward`'s Cobbles choice credits `REWARD_COBBLES`
-through `Setup.credit_reward`, a reporter-only call (`Rewards` the reporter), once per opened offer: the offer is cleared
-before the call, and an offer is opened only from a pending reward, which only an allowed granter (`Setup`) adds, under the
-daily cap. A reverted claim reverts the clearing with it. The tiers gate a purchase and never pay anything; copies only grow.
-The draw cannot be rerolled: its salt is the player and the reward's index, and an `open_reward` that reverts draws the same
-offer again (#638's rules: one draw per transaction, the draw the first consume).
+## 5. The claim
 
-**Run on the VPS.** The whole test build of `contracts/` does not fit the machine's 8 GB scope for a Cairo run (it was killed
-by the OOM killer, as #638 and #640 found). The tests ran on scoped copies of the package that compile only the test modules
-of a run and their helpers (the branch's own sources, built outside the repository), so that every module of `src/tests` and
-`tests/gas.cairo` ran at least once, in nine runs, each under 7.5 GB peak RSS: 2,830 passed (the helpers' modules, `setup` first, in several runs), 0 failed, 9 ignored (as on main).
-Two tests needed a change for this branch: `matchmaker_system`'s second-attacker test set two villages above the pool's cap
-of 5,000 crowns, in one bucket, so its draw followed the matchmaker's address (which follows `Setup`'s class); its crowns now
-keep each village in its own bucket. `cobbles_ledger`'s report test had a gas budget for three reports, now measured + 5 %.
-The whole suite runs in CI.
+`claim_chest(choice)`: the plan `choice` (0 first, under the open chest's rank) of the caller's open chest into its
+inventory (`Stock::add`, one copy, the counter stopped at 4,095); the open chest is cleared. `'Chest: none open'`,
+`'Chest: invalid choice'`. `ChestClaimed { player_id, plan, copies }`. No call. A basic chest is claimed too (`choice` 0):
+one gesture to open, one to take, as the rare and the epic.
+
+## 6. Parity
+
+`contracts/fixtures/chests.json`, generated from game-core and read by both sides (`paved::tests::chests` and
+`packages/game-core/__tests__/chests-parity.test.ts`): the choices and Cobble odds by rank, the base deck's copies, the
+boost and the chance at every league 0 to 25, the PvP ranks by stars, the Story ranks case by case, the daily cap, and 120
+draws (rank, league, the three plans, the Cobbles) from the random words `Poseidon(seed)`, 9 of which drop Cobbles. A rule
+changed on one side fails the other's test.
+
+**Differences found**: none between the contract and game-core. The issue words the draw as "a partial Fisher-Yates over the
+deck's distribution"; game-core's walk of the cards left is what is built (the same distribution, and the parity asks the
+same plans), with no swap table in storage or memory.
+
+## 7. Callers and access
+
+- `ISpoils::grant`: `Account`'s reporters (`set_reporter`), as the XP. As deployed today only `Missions`; `Arena` (B6) and
+  `Story` (B8) join when they grant. A player or any other account is refused (`'Quest: not reporter'`).
+- `open_chest`, `claim_chest`: any account, for its own chests.
+- `set_vrf_provider`: the owner, never zero (`'VRF: provider is zero'`). `Account`'s constructor sets no provider, and
+  `scripts/deploy.sh` does not set one yet (it sets `Challenge`'s only): until the owner calls `Account.set_vrf_provider`
+  (Cartridge's provider on Sepolia and mainnet, the mock on devnet), every opening reverts with `'VRF: no provider'`. Adding
+  that call to the deployment is the deployment's issue (D1); the grants and the claims do not need it.
+- `chests(player_id)` (view): the slot, `today` read at the block's day.
+
+## 8. `Rewards` removed
+
+- `contracts/src/systems/rewards.cairo`, `contracts/src/tests/rewards.cairo`, `contracts/abis/Rewards.json`, and the
+  `Rewards` port (`ports/rewards.cairo`).
+- `Missions`: the grant at a game over, a Story star and a PvP report (`RewardsPort`, `RewardsRemote`), and
+  `IMissionsRewards` (`set_rewards`, `rewards`, `credit_reward`, the `RewardsSet` event). Its `rewards` storage variable stays
+  declared, unused, so its name is never reused (`upgrades.md`); `CLAIM_REWARD` (6) stays retired, as `CLAIM_LEAGUE`.
+- `scripts/abis.sh`, `scripts/measure.sh` (the group `tests-chests` replaces `tests-rewards`), `scripts/check-system-files.sh`
+  (`rewards.cairo` leaves `LEGACY`), `paved::tests::arena` (no `Rewards` in its world).
+- No deployment held `Rewards` (`contracts/deployments/`), and no client package read its ABI.
+
+## 9. Gas and sizes
+
+Gas (`contracts/tests/gas.cairo`; L2 gas, snforge 0.64.0, 2026-12-03; the ceilings are the test profile's measure + 5 %):
+
+| Scenario | Test profile | Release | Ceiling |
+|---|---:|---:|---:|
+| z52, `ISpoils::grant` of an attack's XP and an epic chest (one already pending) | 873,615 | 474,785 | 917,296 |
+| z53, `open_chest`, basic (the VRF mock's draw included) | 1,736,089 | 950,986 | 1,822,894 |
+| z54, `open_chest`, rare | 1,935,110 | 1,021,725 | 2,031,866 |
+| z55, `open_chest`, epic | 2,228,523 | 1,266,373 | 2,339,950 |
+| z56, `claim_chest` (the inventory's page read and written) | 774,516 | 442,206 | 813,242 |
+| z57, `Account.set_vrf_provider` (the owner) | 270,350 | 199,330 | 283,868 |
+| z58, the `chests` view (two pending, one open) | 232,664 | 156,434 | 244,298 |
+| z59, the `vrf_provider` view | 130,370 | 108,910 | 136,889 |
+
+**Against main** (`2b315198d`, every `test_gas_` scenario, test profile): every game over that reported to `Missions` costs
+**45,780 less** (g, i, k, l, s, x, y, z6, z20, z40; z32 44,980 less): `Missions` no longer reads the v1 `rewards` address.
+The other calls into `Account` cost 400 to 1,820 more (its class grew). **A grant with no chest** (z22, z22b) went from
+471,828 to 496,418 (+24,590; 289,138 in release); on this change, with the chest's grant taken out of `ISpoils::grant`, it
+measured 469,638, though a rank 0 returns before the slot is read. The cost follows the chest's code in `Account`, not the
+branch: the queue as a function of its own (`#[inline(never)]`, as built), or behind a gas withdrawal, measured the same to
+1 %. The openings move with the layout of `Account`'s code too: between builds whose opening code did not change, basic
+measured 1.56 to 1.74 M and epic 2.23 to 2.43 M (test profile). The z22 ceilings are reset to the measure + 5 % (521,365).
+
+Sizes (`scripts/class-sizes.sh`, release CASM felts, main `2b315198d` against this change): `Account` 14,665 -> 22,097
+(27.0 % of the 81,920 cap, far under the 73,728 line); `Missions` 37,849 -> 36,766; `Rewards` 10,771 -> gone. Every other
+class is unchanged.
+
+**How it was measured.** The whole package's test build passes the machine's 8 GB memory scope, so, as B2 did
+(`village-v2.md`, section 4), the tests ran on copies of the package: every source module with only the test modules this
+change touches (`paved::tests::{chests, xp_level, ledger, setup}` and `e2e::{cobbles_ledger, upgrades}`: 309 tests, peak RSS
+6.9 GB; `paved::tests::{arena, estate, leagues, ledger, setup}` and `e2e::{cobbles_ledger, setup_system, quests}`: 385 tests,
+7.2 GB), and the gas without the unit tests (`setup` kept, the integration target kept: every `test_gas_` scenario, 94,
+peak 6.1 GB). The CI runs the whole suite.
+
+## 10. Open points, as settled
+
+1. **A full queue**: the default, 8 pending chests; a grant beyond is dropped with `ChestDropped` (reason 2).
+2. **The odds and the boost**: the default, the client's figures (2 / 5 / 10 %, x1 to x2 by league), constants of
+   `paved::chests::rules`.
+
+3. **`open_chest(index)` became `open_chest()`**, the oldest pending chest (section 4): with a chest of the player's choice a
+   revealed word could be sent to the chest it pays most. A difference from the issue's proposal, made for that reason.
+
+Raised by the audit, for the owner:
+
+- **The chest's grant checks no caller of its own**: `ChestComponent::grant` trusts its host, as the purse's `credit` does;
+  `ISpoils::grant` calls the level's grant first, which checks the reporter. A host that called it alone would have to check.
+- **A chest's Cobbles** are in `ChestOpened.cobbles`; the purse's credit emits no event of its own, so an indexer that
+  keeps balances adds them from there.
+
+## 11. The daily tile shop (#1188, Contracts v2 B4)
+
+Issue #1188, after #1186 (B2, the inventory). It supersedes #737, whose owner decisions (2026-10-24) hold: 3 plans a day, the
+same for everyone, from the date; prices by rarity; each offer once a day. The rules are game-core's `rules/shop.ts` and
+`rules/rarity.ts`.
+
+- **`ShopComponent`** (`contracts/src/components/shop.cairo`) in `Account`, the rules in `contracts/src/shop/` (`rules.cairo`,
+  `errors.cairo`). Ports: `Ledger` (the purse's slot, its `debit`) and `Stock` (the inventory), both local: a purchase calls
+  no other contract (the tests deploy `Account` alone).
+- **The offers** (`shop::rules::offers`): game-core's partial Fisher-Yates over the 19 base plans, the `k`-th pick
+  `k + Poseidon('SHOP', day, k) % (19 - k)`, computed at the three positions it reads (no array of the pool, no loop over
+  the plans); the modulo in `u128` halves (gas rule 5). The rarity is the base deck's copies (5 or more common, 3 or more
+  uncommon, else mythic), the prices 10 / 20 / 50 Cobbles, constants (open point 1, the default).
+- **The day's offers are stored by the day's first purchase**, decided by measure (proposal 1, below): `day_offers`, one
+  `u64` for every player, the day times 2^24 plus the 3 plans a byte each. A purchase reads it; if it holds another day's,
+  the purchase draws today's and writes them.
+- **A player's purchases** sit in the purse's slot (`Purse.shop`, bits [96, 128) of the low half, free until now): the day of
+  the last purchase times 8 plus the bitmap of that day's offers bought. A purchase reads and writes the purse once, as its
+  `debit` needs it anyway (proposal 2); a new day reads an empty bitmap. The inventory's page has 11 free bits, too few for a
+  day.
+- **`buy_tile(day, slot, confirmed_price)`**: `'Shop: closed'` (another day than the chain's, `time / 86,400`),
+  `'Shop: not a slot'` (above 2), `'Shop: price changed'`, `'Shop: bought'`, `'Setup: not enough cobbles'`, in that order;
+  then the Cobbles spent and the offer marked in one write of the purse, one copy of the plan added to the inventory.
+  Emits the purse's `CobblesSpent` (reason `'SHOP_TILE'`, spender `Account`) and `TileBought { player_id, day, slot, plan,
+  price }`. No village is needed (the inventory exists before the founding, as in the client's mock).
+- **The inventory's cap**: a plan's count stops at 4,095 (B2's open point 2), so a player who holds 4,095 copies of an offer
+  still pays and the count stays (the client's mock has no cap). Raised by the audit; left as B2's default, for the owner.
+- **`shop_offers(day) -> u32`** (view): the plans of any day's offers, drawn (the shop is predictable by design).
+
+**The refusals' order** is the client's mock (`buyTile` in `packages/app/src/data/mock/ledger.ts`: `shop-closed`,
+`not-a-slot`, `price-changed`, `bought`, `not-enough-cobbles`); the issue lists "a slot bought" before "a price that differs".
+game-core's `rules/shop.ts` has no refusal function. Reported, not settled: the contract follows the client.
+
+**Parity**: `contracts/fixtures/shop.json` (generated from game-core's `shopOffers`) holds the prices, the 19 plans'
+rarities and the offers of 103 days (0 to 9, 20,400 to 20,489, 65,535, 1,000,000 and 2^29 - 1, the largest the purse's field
+holds). Both sides read it: `paved::tests::shop` and game-core's `__tests__/shop-parity.test.ts`. No difference found.
+
+### Proposal 1, decided by measure
+
+z62 (`contracts/tests/gas.cairo`) measures the draw alone against one storage read, each in a loop of 10 (straight-line code
+pays its gas before a measure starts): the draw costs **54,359** L2 gas in release (244,322 in the test profile), a read
+**27,329** (35,980). The draw is dearer, so, as the issue asks, the day's first purchase stores the offers. Both variants of
+`buy_tile` were built and measured on the same scenarios (release, the purse's field at [136, 168) for both, 2026-12-03):
+
+| Scenario | Offers drawn each time | Offers stored by the day's first purchase |
+|---|---:|---:|
+| A purchase, the day's offers already stored (z60) | 521,796 | 503,250 (-18,546) |
+| The day's first purchase (z60b) | 520,596 | 610,126 (+89,530) |
+
+The stored variant comes out ahead from about 5 purchases a day across all players (each player can make 3); it adds one
+storage diff a day (its L1 data gas is not in these figures). The audit's review of this choice: z62's assertion checks
+only that the draw costs more than a read; the table above is what weighs the first purchase's write. z62 fails if the draw ever becomes the cheaper, so the choice is checked at each run.
+
+### Gas and sizes
+
+Gas (L2 gas, snforge 0.64.0, 2026-12-03; the ceilings are the test profile's measure + 5 %):
+
+| Scenario | Test profile | Release | Ceiling |
+|---|---:|---:|---:|
+| z60, `buy_tile`, the day's offers stored (the purse and the inventory's page read and written) | 902,368 | 498,758 | 947,487 |
+| z60b, `buy_tile`, the day's first purchase (the offers drawn and stored) | 1,190,400 | 605,724 | 1,249,920 |
+| z61, the `shop_offers` view | 322,982 | 135,796 | 339,132 |
+| z62, the draw alone (a storage read: 35,980 / 27,329) | 244,322 | 54,359 | 256,539 |
+
+**The purse's field** is packed with every write of the purse. Two layouts were measured: `shop` above the Town Hall's byte
+in the high half ([136, 168)) cost a read and a write +5,920 in release (z22, a grant) and a read +1,950 (z23); in the low
+half ([96, 128), as built), with both halves split by divisions instead of masks, +3,654 and **-916** (release; test profile
++12,514 and -2,116). Every scenario that writes the purse moves by +11,294 to +12,694 in the test profile (z1, z2, z7 to
+z11, z18, z22, z22b, z28, z33, z39, z42, z45 to z48, z52; z32 +22,588, two purses); z39 passed its ceiling and is reset to
+measured + 5 % (678,752), as is the purse's packing test's budget (`e2e::cobbles_ledger`, 2,572,678). The chests' openings
+moved with the layout of `Account`'s code, as section 9 notes (z53 -205,334, z54 -59,296, z55 +86,742; all under their
+ceilings).
+
+Sizes (`scripts/class-sizes.sh`, release CASM felts): `Account` 22,097 -> 25,262 (30.8 % of the 81,920 cap, far under the
+73,728 line); `Missions` 36,766, as on main.
+
+**How it was measured**: as sections 4 of `village-v2.md` and 9 above, on copies of the package (every source module, only the
+test modules this change touches: `paved::tests::{chests, estate, ledger, setup, shop, xp_level}` and
+`e2e::{cobbles_ledger, upgrades}`, 103 tests, peak RSS 7.3 GB; and the gas without the unit tests, 98 scenarios, against
+`main` built the same way). The release run of the whole first copy passed the machine's 8 GB scope and was not used. The CI
+runs the whole suite.

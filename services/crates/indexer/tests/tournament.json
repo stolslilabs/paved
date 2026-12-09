@@ -1,0 +1,1415 @@
+{
+ "about": "The Tournament (#1229, part 2): week 13, two players of group 8 carried into Wood, who meet in the final only (the parity fixture's third week, its word Poseidon(13)); week 14, one player registered, not drawn.",
+ "cases": [
+  {
+   "name": "final",
+   "options": {
+    "depth": 1000,
+    "contracts": [
+     "tournament"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x8",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x8",
+          "0x1"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xe",
+          "0xa3"
+         ],
+         "data": [
+          "0x0",
+          "0x0"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentDrawn",
+         "keys": [
+          "0xd"
+         ],
+         "data": [
+          "0x6d1f0723dfff312ffadaed95d179af346038fc4130cfb3145f7318bdd2da3aa"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentEntered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x6",
+          "0x1",
+          "0x0",
+          "0x0",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentEntered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x6",
+          "0x2",
+          "0x0",
+          "0x0",
+          "0x20"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRecorded",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x6",
+          "0x1",
+          "0x50",
+          "0x64"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRecorded",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x6",
+          "0x2",
+          "0xdc",
+          "0x1cc"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentClaimed",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x6",
+          "0x1",
+          "0x12c"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentClaimed",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x6",
+          "0x0",
+          "0x96"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "checks": [
+    [
+     "/v1/tournament/weeks/13?viewer=0x00000000000000000000000000000000000000000000000000000000000000a1",
+     {
+      "week": 13,
+      "groups": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       2
+      ],
+      "drawn": true,
+      "run": {
+       "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+       "group": 8,
+       "index": 0,
+       "seat": {
+        "into": 0,
+        "bracket": 0,
+        "seat": 0,
+        "size": 2,
+        "brackets": 1,
+        "players": 2
+       },
+       "steps": [
+        {
+         "round": 1,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 2,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 3,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 4,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 5,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 6,
+         "bye": false,
+         "own": {
+          "round": 6,
+          "side": 0,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+          "name": null,
+          "game_id": 1,
+          "score": 80,
+          "time": 100
+         },
+         "theirs": {
+          "round": 6,
+          "side": 1,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+          "name": null,
+          "game_id": 2,
+          "score": 220,
+          "time": 460
+         },
+         "leads": false
+        }
+       ],
+       "claim": {
+        "reached": 6,
+        "champion": false,
+        "cobbles": 150,
+        "block": 5
+       }
+      }
+     }
+    ],
+    [
+     "/v1/tournament/weeks/13?viewer=0x00000000000000000000000000000000000000000000000000000000000000a2",
+     {
+      "week": 13,
+      "groups": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       2
+      ],
+      "drawn": true,
+      "run": {
+       "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+       "group": 8,
+       "index": 1,
+       "seat": {
+        "into": 0,
+        "bracket": 0,
+        "seat": 32,
+        "size": 2,
+        "brackets": 1,
+        "players": 2
+       },
+       "steps": [
+        {
+         "round": 1,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 2,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 3,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 4,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 5,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 6,
+         "bye": false,
+         "own": {
+          "round": 6,
+          "side": 1,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+          "name": null,
+          "game_id": 2,
+          "score": 220,
+          "time": 460
+         },
+         "theirs": {
+          "round": 6,
+          "side": 0,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+          "name": null,
+          "game_id": 1,
+          "score": 80,
+          "time": 100
+         },
+         "leads": true
+        }
+       ],
+       "claim": {
+        "reached": 6,
+        "champion": true,
+        "cobbles": 300,
+        "block": 5
+       }
+      }
+     }
+    ],
+    [
+     "/v1/tournament/weeks/14?viewer=0x00000000000000000000000000000000000000000000000000000000000000a3",
+     {
+      "week": 14,
+      "groups": [
+       1,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "drawn": false,
+      "run": {
+       "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a3",
+       "group": 0,
+       "index": 0,
+       "seat": null,
+       "steps": [],
+       "claim": null
+      }
+     }
+    ],
+    [
+     "/v1/tournament/weeks/13",
+     {
+      "week": 13,
+      "groups": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       2
+      ],
+      "drawn": true,
+      "run": null
+     }
+    ],
+    [
+     "/v1/tournament/weeks/13?viewer=0x00000000000000000000000000000000000000000000000000000000000000a3",
+     {
+      "week": 13,
+      "groups": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       2
+      ],
+      "drawn": true,
+      "run": null
+     }
+    ],
+    [
+     "/v1/tournament/weeks/13/brackets/0/0",
+     {
+      "week": 13,
+      "into": 0,
+      "bracket": 0,
+      "entrants": [
+       {
+        "seat": 0,
+        "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+        "name": null
+       },
+       {
+        "seat": 32,
+        "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+        "name": null
+       }
+      ],
+      "games": [
+       {
+        "round": 6,
+        "side": 0,
+        "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+        "name": null,
+        "game_id": 1,
+        "score": 80,
+        "time": 100
+       },
+       {
+        "round": 6,
+        "side": 1,
+        "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+        "name": null,
+        "game_id": 2,
+        "score": 220,
+        "time": 460
+       }
+      ]
+     }
+    ],
+    [
+     "/v1/tournament/weeks/13/brackets/0/1",
+     null
+    ],
+    [
+     "/v1/tournament/weeks/14/brackets/0/0",
+     null
+    ]
+   ]
+  },
+  {
+   "name": "rewound",
+   "options": {
+    "depth": 1000,
+    "contracts": [
+     "tournament"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x8",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x8",
+          "0x1"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xe",
+          "0xa3"
+         ],
+         "data": [
+          "0x0",
+          "0x0"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentDrawn",
+         "keys": [
+          "0xd"
+         ],
+         "data": [
+          "0x6d1f0723dfff312ffadaed95d179af346038fc4130cfb3145f7318bdd2da3aa"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentEntered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x6",
+          "0x1",
+          "0x0",
+          "0x0",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentEntered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x6",
+          "0x2",
+          "0x0",
+          "0x0",
+          "0x20"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRecorded",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x6",
+          "0x1",
+          "0x50",
+          "0x64"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRecorded",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x6",
+          "0x2",
+          "0xdc",
+          "0x1cc"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "reorg": {
+      "depth": 1,
+      "blocks": [
+       [
+        [
+         {
+          "source": "tournament",
+          "name": "TournamentRecorded",
+          "keys": [
+           "0xd",
+           "0xa1"
+          ],
+          "data": [
+           "0x6",
+           "0x1",
+           "0x50",
+           "0x64"
+          ]
+         }
+        ]
+       ]
+      ]
+     }
+    },
+    {
+     "settle": true
+    }
+   ],
+   "checks": [
+    [
+     "/v1/tournament/weeks/13?viewer=0x00000000000000000000000000000000000000000000000000000000000000a2",
+     {
+      "week": 13,
+      "groups": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       2
+      ],
+      "drawn": true,
+      "run": {
+       "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+       "group": 8,
+       "index": 1,
+       "seat": {
+        "into": 0,
+        "bracket": 0,
+        "seat": 32,
+        "size": 2,
+        "brackets": 1,
+        "players": 2
+       },
+       "steps": [
+        {
+         "round": 1,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 2,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 3,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 4,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 5,
+         "bye": true,
+         "own": null,
+         "theirs": null,
+         "leads": true
+        },
+        {
+         "round": 6,
+         "bye": false,
+         "own": {
+          "round": 6,
+          "side": 1,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a2",
+          "name": null,
+          "game_id": 2,
+          "score": null,
+          "time": null
+         },
+         "theirs": {
+          "round": 6,
+          "side": 0,
+          "player_id": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+          "name": null,
+          "game_id": 1,
+          "score": 80,
+          "time": 100
+         },
+         "leads": false
+        }
+       ],
+       "claim": null
+      }
+     }
+    ]
+   ]
+  }
+ ],
+ "halts": [
+  {
+   "name": "seat",
+   "options": {
+    "depth": 1000,
+    "contracts": [
+     "tournament"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x8",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x8",
+          "0x1"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xe",
+          "0xa3"
+         ],
+         "data": [
+          "0x0",
+          "0x0"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentDrawn",
+         "keys": [
+          "0xd"
+         ],
+         "data": [
+          "0x6d1f0723dfff312ffadaed95d179af346038fc4130cfb3145f7318bdd2da3aa"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentEntered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x6",
+          "0x1",
+          "0x0",
+          "0x0",
+          "0x20"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "not the draw's seat"
+  },
+  {
+   "name": "bye",
+   "options": {
+    "depth": 1000,
+    "contracts": [
+     "tournament"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x8",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x8",
+          "0x1"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xe",
+          "0xa3"
+         ],
+         "data": [
+          "0x0",
+          "0x0"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentDrawn",
+         "keys": [
+          "0xd"
+         ],
+         "data": [
+          "0x6d1f0723dfff312ffadaed95d179af346038fc4130cfb3145f7318bdd2da3aa"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentEntered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x5",
+          "0x1",
+          "0x0",
+          "0x0",
+          "0x0"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "a bye, out"
+  },
+  {
+   "name": "claim",
+   "options": {
+    "depth": 1000,
+    "contracts": [
+     "tournament"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x8",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x8",
+          "0x1"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xe",
+          "0xa3"
+         ],
+         "data": [
+          "0x0",
+          "0x0"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentDrawn",
+         "keys": [
+          "0xd"
+         ],
+         "data": [
+          "0x6d1f0723dfff312ffadaed95d179af346038fc4130cfb3145f7318bdd2da3aa"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentEntered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x6",
+          "0x1",
+          "0x0",
+          "0x0",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentEntered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x6",
+          "0x2",
+          "0x0",
+          "0x0",
+          "0x20"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRecorded",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x6",
+          "0x1",
+          "0x50",
+          "0x64"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRecorded",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x6",
+          "0x2",
+          "0xdc",
+          "0x1cc"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentClaimed",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x6",
+          "0x1",
+          "0x12c"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "the bracket gives (6, false, 150)"
+  },
+  {
+   "name": "twice",
+   "options": {
+    "depth": 1000,
+    "contracts": [
+     "tournament"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x8",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x8",
+          "0x1"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xe",
+          "0xa3"
+         ],
+         "data": [
+          "0x0",
+          "0x0"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x8",
+          "0x2"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "registered already"
+  },
+  {
+   "name": "index",
+   "options": {
+    "depth": 1000,
+    "contracts": [
+     "tournament"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x8",
+          "0x1"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "index 1 of 0"
+  },
+  {
+   "name": "record",
+   "options": {
+    "depth": 1000,
+    "contracts": [
+     "tournament"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x8",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x8",
+          "0x1"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xe",
+          "0xa3"
+         ],
+         "data": [
+          "0x0",
+          "0x0"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRecorded",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x6",
+          "0x1",
+          "0x50",
+          "0x64"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "game 1 not entered"
+  },
+  {
+   "name": "drawn",
+   "options": {
+    "depth": 1000,
+    "contracts": [
+     "tournament"
+    ]
+   },
+   "steps": [
+    {
+     "mine": [
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa1"
+         ],
+         "data": [
+          "0x8",
+          "0x0"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xd",
+          "0xa2"
+         ],
+         "data": [
+          "0x8",
+          "0x1"
+         ]
+        },
+        {
+         "source": "tournament",
+         "name": "TournamentRegistered",
+         "keys": [
+          "0xe",
+          "0xa3"
+         ],
+         "data": [
+          "0x0",
+          "0x0"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentDrawn",
+         "keys": [
+          "0xd"
+         ],
+         "data": [
+          "0x6d1f0723dfff312ffadaed95d179af346038fc4130cfb3145f7318bdd2da3aa"
+         ]
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "source": "tournament",
+         "name": "TournamentDrawn",
+         "keys": [
+          "0xd"
+         ],
+         "data": [
+          "0x6d1f0723dfff312ffadaed95d179af346038fc4130cfb3145f7318bdd2da3aa"
+         ]
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "settle": true
+    }
+   ],
+   "reason": "week 13 drawn already"
+  }
+ ],
+ "refusals": [
+  {
+   "event": "TournamentRegistered",
+   "keys": [
+    "0x0",
+    "0xd",
+    "0xa1"
+   ],
+   "data": [
+    "0x9",
+    "0x0"
+   ],
+   "reason": "group 9"
+  },
+  {
+   "event": "TournamentEntered",
+   "keys": [
+    "0x0",
+    "0xd",
+    "0xa1"
+   ],
+   "data": [
+    "0x0",
+    "0x1",
+    "0x0",
+    "0x0",
+    "0x0"
+   ],
+   "reason": "round 0"
+  },
+  {
+   "event": "TournamentEntered",
+   "keys": [
+    "0x0",
+    "0xd",
+    "0xa1"
+   ],
+   "data": [
+    "0x1",
+    "0x1",
+    "0x0",
+    "0x0",
+    "0x40"
+   ],
+   "reason": "seat 64"
+  },
+  {
+   "event": "TournamentClaimed",
+   "keys": [
+    "0x0",
+    "0xd",
+    "0xa1"
+   ],
+   "data": [
+    "0x7",
+    "0x0",
+    "0x0"
+   ],
+   "reason": "round 7"
+  }
+ ]
+}

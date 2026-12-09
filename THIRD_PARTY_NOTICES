@@ -1,6 +1,9 @@
 Third-party text kept in this repository
 ========================================
 
+The crates the services (services/) depend on are listed, with their versions and licences, in
+services/THIRD_PARTY_NOTICES.
+
 shadcn skill (.claude/skills/shadcn/)
 -------------------------------------
 

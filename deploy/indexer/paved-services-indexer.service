@@ -1,0 +1,40 @@
+# Paved indexer in Rust (Sepolia), `paved-services --role indexer` (#1227): docs/client/indexer-switch.md. Beside the TypeScript
+# unit during the shadow run (own user, database, port 8789), then served by Caddy. The RPC URL is PAVED_RPC_URL, from the env file.
+[Unit]
+Description=Paved indexer, Rust (Sepolia)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=paved-services
+Group=paved-services
+WorkingDirectory=/var/lib/paved-services
+EnvironmentFile=/etc/paved-services/indexer.env
+ExecStart=/opt/paved-services/current/paved-services --role indexer --host 127.0.0.1 --port 8789 \
+  --deployment /opt/paved-services/current/sepolia.json --db /var/lib/paved-services/indexer.db \
+  --allow-origin https://paved.bal7hazar.com --depth l1 --poll 3000 --recheck 5 --recheck-every 60000
+TimeoutStopSec=20
+# Exit 2 is a configuration error: a restart cannot fix it. A halt does not exit (503 `halted`), as the TypeScript indexer's.
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=2
+# The TypeScript unit's figure until the shadow run measures this one (the runbook's step 5).
+MemoryMax=512M
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/paved-services
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

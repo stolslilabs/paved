@@ -59,22 +59,43 @@ export const PAGE_LOADERS: Record<string, PageLoader> = {
   },
   "pvp/league": () => import("./pages/pvp-league"),
   "game/:gameId": board,
-  training: board,
   story: play,
   // The Puzzle's view is Play's (its drawer kept); a game is the board's chunk, its end the game-over pages'.
   "play/puzzle": play,
   "puzzle/:gameId": board,
   "puzzle/:gameId/over": over,
+  // The Joust, as the Puzzle: its view is Play's, a game the board's chunk, its end the game-over pages'.
+  "play/joust": play,
+  "joust/:gameId": board,
+  "joust/:gameId/over": over,
+  // The Expedition: its view is Play's; its board a chunk of its own, the boards' manifest asked for with it.
+  "play/expedition": play,
+  expedition: () => {
+    void manifestBody(RENDERER_ASSETS).catch(() => {});
+    return import("./pages/expedition-board");
+  },
+  // The Masterpiece: its view is Play's; its board a chunk of its own, the boards' manifest asked for with it.
+  "play/masterpiece": play,
+  masterpiece: () => {
+    void manifestBody(RENDERER_ASSETS).catch(() => {});
+    return import("./pages/masterpiece-board");
+  },
+  // The Colossus's views are Play's (its drawer kept).
+  "play/colossus": play,
+  // The Tournament, as the Joust.
+  "play/tournament": play,
+  "tournament/:gameId": board,
+  "tournament/:gameId/over": over,
   // A Story level is its own chunk (#546), with the board's manifest asked for as the board's.
   "story/:campaign/:level": () => {
     void manifestBody(RENDERER_ASSETS).catch(() => {});
     return import("./pages/story-board");
   },
   "game/:gameId/over": over,
-  "training/over": over,
   missions: () => import("./pages/missions"),
   tiles: () => import("./pages/tiles"),
   vault: () => import("./pages/vault"),
+  "town-hall": () => import("./pages/town-hall"),
   // The social pages (#973, the Social page's tabs of #952 before), a chunk each.
   chat,
   "chat/private/:player": chat,

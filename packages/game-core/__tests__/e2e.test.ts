@@ -13,24 +13,33 @@ import {
   bindingOf,
   checkCommitment,
   conversationKey,
+  legacyConversationKey,
   epochDue,
   guildMessageKey,
+  headerBytes,
+  isLegacyEpoch,
   keyBindingTypedData,
   keyPairOf,
   labelledKeyPair,
   makeEpoch,
   newKeyPair,
   open,
+  openLegacy,
   openEpoch,
+  openLegacyEpoch,
   privateVersions,
   publicOf,
   replayedEnvelopes,
+  rewrapEpoch,
   reportReveal,
   safetyCode,
   seal,
+  sealLegacy,
   unwrapKey,
   wrapKey,
+  wrapLegacyKey,
   type Envelope,
+  type LegacyEpochRecord,
   type PrivateHeader,
 } from "../src/social/e2e";
 
@@ -148,6 +157,21 @@ describe("a private conversation", () => {
     ];
     expect(open(key, envelope)).not.toBeNull();
     for (const e of changed) expect(open(key, e)).toBeNull();
+  });
+
+  it("binds a reply to the message it answers: its target cannot be changed, added or dropped", () => {
+    const key = conversationKey(DM, ALICE, alice, publicOf(bob));
+    const reply = seal(key, { ...header(), replyTo: "m7" }, "yes");
+    const plain = seal(key, header(), "yes");
+    expect(open(key, reply)!.text).toBe("yes");
+    expect(reply.header.replyTo).toBe("m7");
+    expect(open(key, { ...reply, header: { ...reply.header, replyTo: "m8" } })).toBeNull();
+    const { replyTo: _, ...bare } = reply.header as PrivateHeader;
+    expect(open(key, { ...reply, header: bare })).toBeNull();
+    expect(open(key, { ...plain, header: { ...plain.header, replyTo: "m7" } })).toBeNull();
+    // A message that answers none has the associated data of before the replies.
+    expect(new TextDecoder().decode(headerBytes(header()))).not.toContain("m7");
+    expect(JSON.parse(new TextDecoder().decode(headerBytes(header())))).toHaveLength(6);
   });
 
   it("draws its nonce and franking key afresh: the same text seals differently", () => {
@@ -272,8 +296,35 @@ describe("a guild's epochs", () => {
     expect(openEpoch(record, member.player, [member.pair])).toBeNull();
   });
 
-  it("is a guild conversation's only", () => {
+  it("is refused when the key a member unwraps is not the one committed to (a creator who split the guild)", () => {
+    const { record } = makeEpoch({ conversation: GUILD, epoch: 5, creator: officer.player, at: 1, members: as(officer, member) });
+    const split = { ...record, wraps: { ...record.wraps, [member.player]: wrapKey(new Uint8Array(32).fill(7), GUILD, 5, member.player, publicOf(member.pair)) } };
+    expect(openEpoch(split, officer.player, [officer.pair])).not.toBeNull();
+    expect(openEpoch(split, member.player, [member.pair])).toBeNull();
+    // The last byte flipped, never left as it was.
+    const flipped = (parseInt(record.keyCommitment.slice(-2), 16) ^ 1).toString(16).padStart(2, "0");
+    expect(openEpoch({ ...record, keyCommitment: `${record.keyCommitment.slice(0, -2)}${flipped}` }, member.player, [member.pair])).toBeNull();
+  });
+
+  it("wraps again an epoch the mock stored before HPKE, for the same members and keys, with the same key", () => {
+    const { record, key } = makeEpoch({ conversation: GUILD, epoch: 6, creator: officer.player, at: 1, members: as(officer, member) });
+    const { keyCommitment: _, ...rest } = record;
+    const legacy: LegacyEpochRecord = { ...rest, wraps: Object.fromEntries([officer, member].map((m) => [m.player, wrapLegacyKey(key, GUILD, 6, m.player, publicOf(m.pair))])) };
+    expect(isLegacyEpoch(legacy)).toBe(true);
+    expect(isLegacyEpoch(record)).toBe(false);
+    expect(openLegacyEpoch(legacy, joiner.player, [joiner.pair])).toBeNull();
+    const opened = openLegacyEpoch(legacy, member.player, [member.pair])!;
+    expect(bytesToHex(opened)).toBe(bytesToHex(key));
+    const rewrapped = rewrapEpoch(legacy, opened);
+    expect(rewrapped.members).toEqual(record.members);
+    expect(rewrapped.keyCommitment).toBe(record.keyCommitment);
+    expect(bytesToHex(openEpoch(rewrapped, officer.player, [officer.pair])!)).toBe(bytesToHex(key));
+  });
+
+  it("is a guild conversation's only, from epoch 1", () => {
     expect(() => makeEpoch({ conversation: DM, epoch: 1, creator: ALICE, at: 1, members: [] })).toThrow();
+    expect(() => makeEpoch({ conversation: "guild:012", epoch: 1, creator: ALICE, at: 1, members: [] })).toThrow();
+    expect(() => makeEpoch({ conversation: GUILD, epoch: 0, creator: ALICE, at: 1, members: [] })).toThrow();
   });
 });
 
@@ -338,5 +389,23 @@ describe("the key's binding", () => {
     expect(bindingOf({ ...data, domain: { ...data.domain, name: "Paved Social" } })).toBeNull();
     expect(bindingOf({ ...data, domain: { ...data.domain, revision: "0" } })).toBeNull();
     expect(bindingOf({ ...data, message: { ...data.message, public_key: { low: `0x1${"0".repeat(32)}`, high: "0x0" } } })).toBeNull();
+  });
+});
+
+describe("the scheme of before #1220, kept for the mock's stored chats", () => {
+  it("opens only what it sealed, and the current scheme only its own", () => {
+    const [a, b] = [labelledKeyPair("legacy-a"), labelledKeyPair("legacy-b")];
+    const id = privateConversation("0x1a", "0x2b");
+    const old = legacyConversationKey(id, "0x1a", a, publicOf(b));
+    const now = conversationKey(id, "0x1a", a, publicOf(b));
+    expect(bytesToHex(old)).toBe(bytesToHex(legacyConversationKey(id, "0x2b", b, publicOf(a))));
+    expect(bytesToHex(old)).not.toBe(bytesToHex(now));
+    const header: PrivateHeader = { conversation: id, sender: "0x1a", versions: [1, 1], at: 100, counter: 1 };
+    const sealedBefore = sealLegacy(old, header, "saved private message");
+    expect(openLegacy(old, sealedBefore)?.text).toBe("saved private message");
+    expect(open(old, sealedBefore)).toBeNull();
+    const sealedNow = seal(now, header, "saved private message");
+    expect(openLegacy(now, sealedNow)).toBeNull();
+    expect(open(now, sealedNow)?.text).toBe("saved private message");
   });
 });

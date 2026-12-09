@@ -1,5 +1,12 @@
 # The village territory: owned cells, placement and score (#640, design)
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
+> **Historical.** The v1 village this note designed (parcels, forced placement by placers, demolition) left the contracts with
+> #1189 (Contracts v2 B5): `Village` is now the village v2, layouts round the Town Hall saved in three slots
+> (`village-v2.md`, sections 6 to 12). The note is kept as the record of v1; the client's v1 village (`packages/game-core`'s
+> territory, `@paved/chain`'s frozen `legacy/village-v1.abi.json`) still follows it until that client goes.
+
 Track CORE's design for #640, part of the PvP plan #637. #642 (rewards and tiers) and #643 (attacks) build on it.
 
 The owner's decisions of 2026-10-20 bind:

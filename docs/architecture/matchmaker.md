@@ -1,5 +1,7 @@
 # The matchmaker: crowns and shields (#639, design)
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Track CORE's design for #639, part of the PvP plan #637; #643 (the attacks) and #644 (leagues and seasons) build on it.
 The owner's decisions of 2026-10-20 bind:
 
@@ -21,7 +23,7 @@ shields and the NPC villages as proposed, and the matchmaker as composable compo
   system, `Matchmaker`, implements that trait on its storage, draws opponents from Cartridge's VRF (#638's
   `DrawableComponent`), and exposes the calls of the player, of the systems that will drive it (#640 creates villages,
   #643 runs attacks) and of the owner.
-- **The pool is asynchronous.** A village joins once, when it is created, and stays. Its bucket moves with its crowns.
+- **The pool is asynchronous.** A village joins once, at its first activated layout (`Village`, #1330), and stays. Its bucket moves with its crowns.
   It leaves the pool only while shielded.
 - **Buckets of 100 crowns, up to 251**, with a one-felt bitmap of the non-empty ones. The search takes the nearest
   non-empty bucket (`Bitmap::nearest_significant_bit`, kept from the POC), so someone is always found.

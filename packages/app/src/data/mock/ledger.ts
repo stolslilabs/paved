@@ -179,11 +179,15 @@ import { communityMember, communityProfile, community, leagueIndex, levelAt, sea
 import { FollowRefusedError, type FollowLists, type FollowStatus, type FollowWriteRefusal, type GuildBadge, type GuildPlace, type GuildQuery, type GuildSummary, type GuildView, type PlayerGuild, type PlayerRanking, type PublicProfile } from "../social-source";
 import { forgetFollows, freshFollows, graphOf, listsOf, seededFollows, settleFollows, type StoredFollows } from "./follows";
 import { playerPlace, rankPlayers, type GuildDraft, type GuildSettings } from "@paved/game-core";
+import { townHallLevelAt, townHallRefusal, townHallSlots } from "@paved/game-core";
+import type { TownHallWrites, UpgradeTownHallRequest } from "../free-village-base";
 import * as guilds from "./guilds";
+import { loadEncryption } from "../encryption";
+import { loadLegacyChat } from "./chat-legacy";
 import * as chat from "./chat";
 import type { ChatEvent, ChatSource } from "../social-source";
 import type { ConversationId, TutorialCounts, TutorialTask } from "@paved/game-core";
-import { freshV2, mockRivalV2, mockRivalsV2, renameChestsV2, slotsOfV2, storeSlotsV2, type StoredAttackV2, type StoredDefenceV2, type StoredV2 } from "./v2";
+import { freshV2, mockRivalV2, mockRivalsV2, renameChestsV2, slotsOfV2, storeSlotsV2, townHallV2, villageSlotsV2, type StoredAttackV2, type StoredDefenceV2, type StoredV2 } from "./v2";
 import type { BuyLayoutSlotRequest, LayoutSlotViews, LayoutSlotWrites, LayoutSlotsView } from "../layout-slots";
 import { V2RefusedError, type BuyTileRequest, type ChestsView, type FreeVillageView, type FreeVillageViews, type FreeVillageWrites, type ShopView, type StoryReport } from "../free-village";
 import type { AttackV2, AttackV2State, AttackV2Views, AttackV2Writes } from "../free-attack";
@@ -197,8 +201,20 @@ import { questPeriod } from "../../lib/quest-window";
 import { addressKey } from "../keys";
 import type { AvatarCatalogue } from "../avatar-catalogue";
 import { PLAYER_NAME_MAX } from "../../lib/name-limit";
-import { PUZZLE_PRIZE_COBBLES, comparePuzzle, puzzleDayEnd, puzzleDayOf, puzzlePlaceAmong } from "@paved/game-core";
+import { PUZZLE_PRIZE_COBBLES, comparePuzzle, expeditionDayOf, expeditionWeekOf, joustEndsAt, puzzleDayEnd, puzzleDayOf, puzzlePlaceAmong } from "@paved/game-core";
 import { PUZZLE_PRIZE_TOP, PUZZLE_STANDING_LIMIT, type PuzzleEntry, type PuzzleGameRecord, type PuzzleGameResult, type PuzzlePrize, type PuzzleStanding } from "../puzzle-source";
+import type { JoustGameRecord, JoustGameResult, JoustRanking, JoustState } from "../joust-source";
+import * as joust from "./joust";
+import type { ExpeditionBoardRecord, ExpeditionPlay, ExpeditionState } from "../expedition-source";
+import * as expedition from "./expedition";
+import type { MasterpieceBoardRecord, MasterpieceRanking, MasterpieceState } from "../masterpiece-source";
+import * as masterpiece from "./masterpiece";
+import type { TournamentGameRecord, TournamentGameResult, TournamentState } from "../tournament-source";
+import * as tournament from "./tournament";
+import { tournamentLeagueGroup, tournamentRoundEnd } from "@paved/game-core";
+import { masterpieceWeekOf, type MasterpieceEntry } from "@paved/game-core";
+import type { ColossusBoardState, ColossusBuilderRow, ColossusOptions, ColossusPlace, ColossusPlaced, ColossusState } from "../colossus-source";
+import * as colossus from "./colossus";
 import { dayRanking, dayResults, freshPuzzle, mockDaySeed, newGame, openGameOf, playMove as playPuzzleMove, recordOf, type StoredPuzzle, type StoredPuzzleGame } from "./puzzle";
 import {
   SPAWN_DRAW,
@@ -270,12 +286,6 @@ export const MOCK_MAX_CELLS = 38;
  */
 export const MOCK_STARTING_REWARDS = 3;
 
-/**
- * The skins reserved to a tier in the mock (#642, `Setup.skin_tier`), by theme and plan: none. No deployment sets any, and the
- * tier-gated skins left the client with v2 (#739); the contract's gate goes with #736.
- */
-export const MOCK_SKIN_TIERS: ReadonlyMap<number, Readonly<Record<number, number>>> = new Map();
-
 /** The starter `Village.found` writes at (0, 0): `RFFFRFCFR` (plan 9) facing South (orientation 3). */
 const STARTER = { id: 1, plan: 9, orientation: 3, x: 0, y: 0 } as const;
 
@@ -312,7 +322,7 @@ export type PackReceipt = WriteResult & { bought: PackBought };
  * Every write the deployed classes lack, for the connected account: the writer's (`PavedWriter`) claims and skin writes, the
  * pack buyer's `buy` and the Vault's writes (`EconomyWriter`), with the same requests, receipts and typed refusals.
  */
-export interface MockedWrites extends Pick<PavedWriter, "claim" | "claimQuest" | "claimAchievement" | "claimDailyCredit" | "claimWeeklyCredit" | "claimTutorial" | "setSkins">, FreeVillageWrites, LayoutSlotWrites, AttackV2Writes, DailyMilestoneWrites, WeeklyMilestoneWrites, TutorialWrites {
+export interface MockedWrites extends Pick<PavedWriter, "claim" | "claimQuest" | "claimAchievement" | "claimDailyCredit" | "claimWeeklyCredit" | "claimTutorial" | "setSkins">, FreeVillageWrites, TownHallWrites, LayoutSlotWrites, AttackV2Writes, DailyMilestoneWrites, WeeklyMilestoneWrites, TutorialWrites {
   buySkin(request: BuySkinRequest): Promise<WriteResult>;
   buyAvatarItem(request: BuyAvatarItemRequest): Promise<WriteResult>;
   setAvatar(look: bigint): Promise<WriteResult>;
@@ -509,6 +519,16 @@ interface StoredState {
   chat?: chat.AnyStoredChat;
   /** The Puzzle (Play's Limited mode, `puzzle.ts`): the accounts' games, their claims and visits; absent: none yet. */
   puzzle?: StoredPuzzle;
+  /** The Joust (the weekly allegiance event, `joust.ts`): the accounts' games, registrations and claims; absent: none yet. */
+  joust?: joust.StoredJoust;
+  /** The Expedition (the weekly individual event, `expedition.ts`): the accounts' boards and claims; absent: none yet. */
+  expedition?: expedition.StoredExpedition;
+  /** The Masterpiece (the weekly individual event, `masterpiece.ts`): the accounts' boards and claims; absent: none yet. */
+  masterpiece?: masterpiece.StoredMasterpiece;
+  /** The Colossus (the weekly collective event, `colossus.ts`): the accounts' tiles by week and their claims; absent: none yet. */
+  colossus?: colossus.StoredColossus;
+  /** The Tournament (the weekly individual event, `tournament.ts`): the accounts' games, registrations and claims; absent: none yet. */
+  tournament?: tournament.StoredTournament;
 }
 
 /** The mock's chat source: `ChatSource`, and `rotateKeys(player)`, a new messaging key, for the tests and the stories (#997). */
@@ -521,6 +541,15 @@ interface ChatSubscriber {
   listener: (event: ChatEvent) => void;
   since: number;
   heard: Set<string>;
+  timer: ReturnType<typeof setTimeout> | null;
+  /** Its first load of the encryption failed: woken by the next one that succeeds (`chatReady`). */
+  dormant?: boolean;
+}
+
+/** A listener of a player's chat badge (`subscribeBadge`), with the timer to the next line due for them. */
+interface BadgeSubscriber {
+  player: string;
+  listener: () => void;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -567,6 +596,7 @@ function parse(raw: string | null): StoredState | null {
     if (!(state && state.version === 1 && typeof state.players === "object" && state.vault)) return null;
     for (const player of Object.values(state.players)) {
       if (player.v2) renameChestsV2(player.v2);
+      if (player.v2) townHallV2(player.v2);
       player.paved = held(player.paved);
       player.usdc = held(player.usdc);
     }
@@ -586,7 +616,7 @@ const activeWord = (active: readonly number[]): bigint => active.reduce((word, t
 export interface MockLedgerOptions {
   /** Where the state is kept: `localStorage` in the app, a memory store in the tests; null keeps it for the visit only. */
   store: () => KeyValueStore | null;
-  /** `Economy.seller()`: the deployment's `Setup`, as the fresh deployment sets it. */
+  /** `Economy.seller()`: the deployment's `Account`, as the fresh deployment sets it. */
   seller: string;
   /** Before each write's receipt; `MOCK_LATENCY_MS` by default, 0 in the tests. */
   latencyMs?: number;
@@ -696,7 +726,7 @@ export class MockLedger {
 
   /**
    * The player's settled PvP v2 attacks (#976), oldest first: when each ended and its stars (a surrender's none), the rows
-   * `Setup.report_pvp` reports to the quests. The mock's indexer counts the PvP weeklies from them.
+   * `Missions.report_pvp` reports to the quests. The mock's indexer counts the PvP weeklies from them.
    */
   settledAttacks(playerId: string): { finishedAt: number; stars: number }[] {
     this.sync();
@@ -738,7 +768,7 @@ export class MockLedger {
   // --- MockedReads -------------------------------------------------------------------------------------------------
 
   /**
-   * `Setup.player_level` (#641) with PvP v2's XP (#741): the XP of the mock's attacks and Story reports, its level capped at 20
+   * `Account.player_level` (#641) with PvP v2's XP (#741): the XP of the mock's attacks and Story reports, its level capped at 20
    * (game-core's `levelStatus`; at the cap `next` is the level's floor). The Challenge's games give no XP.
    */
   async playerLevel(playerId: string): Promise<PlayerLevel> {
@@ -950,11 +980,6 @@ export class MockLedger {
     return [...(this.peek(playerId).rewards ?? freshRewards()).copies];
   }
 
-  async skinTiers(theme: number): Promise<number[]> {
-    const tiers = MOCK_SKIN_TIERS.get(theme) ?? {};
-    return Array.from({ length: SKIN_PLANS }, (_, i) => tiers[i + 1] ?? 0);
-  }
-
   /** `Matchmaker.village(v)`: a founded village is joined (an operator joins it, #639); a rival always is. */
   async pvpVillage(village: string): Promise<MatchmakerVillage> {
     if (mockRival(village)) return { status: 1, draws: 0 };
@@ -1036,19 +1061,20 @@ export class MockLedger {
   /** A village of PvP v2: the saved layout and its score (game-core's `layoutScore`), the level and slots; a rival's too. */
   async freeVillage(playerId: string): Promise<FreeVillageView> {
     const rival = mockRivalV2(playerId);
-    if (rival) return { founded: true, xp: 0, level: rival.level, slots: rival.slots, tiles: rival.tiles.map((t) => ({ ...t })), score: rival.score };
+    if (rival) return { founded: true, xp: 0, level: rival.level, townHall: rival.townHall, slots: rival.slots, tiles: rival.tiles.map((t) => ({ ...t })), score: rival.score };
     const seeded = seededPlayer(playerId);
     if (seeded) {
       // A seeded player's village is the layout of a rival of its level or below (the highest such, then the seeded one's turn).
       const layout = seededVillage(seeded);
-      const { xp, slots } = levelAt(seeded.level);
-      return { founded: true, xp, level: seeded.level, slots, tiles: layout.tiles.map((t) => ({ ...t })), score: layout.score };
+      const { xp } = levelAt(seeded.level);
+      const townHall = townHallLevelAt(seeded.level);
+      return { founded: true, xp, level: seeded.level, townHall, slots: townHallSlots(townHall), tiles: layout.tiles.map((t) => ({ ...t })), score: layout.score };
     }
     this.sync();
     const v2 = this.peek(playerId).v2 ?? freshV2();
-    const { xp, level, slots } = levelStatus(v2.xp);
+    const { xp, level } = levelStatus(v2.xp);
     const tiles = v2.layout ?? [];
-    return { founded: v2.layout !== null, xp, level, slots, tiles: tiles.map((t) => ({ ...t })), score: layoutScore(tiles) };
+    return { founded: v2.layout !== null, xp, level, townHall: v2.townHall ?? 1, slots: villageSlotsV2(v2), tiles: tiles.map((t) => ({ ...t })), score: layoutScore(tiles) };
   }
 
   /** The saved layouts' slots (#804): each one's layout, score and whether it still fits; not founded, the free slot empty. */
@@ -1056,7 +1082,7 @@ export class MockLedger {
     this.sync();
     const v2 = this.peek(playerId).v2 ?? freshV2();
     const slots = v2.layout ? slotsOfV2({ ...v2, layout: v2.layout }) : null;
-    const limits = { slots: levelStatus(v2.xp).slots, inventory: v2.inventory };
+    const limits = { slots: villageSlotsV2(v2), inventory: v2.inventory };
     return {
       active: slots?.active ?? 0,
       slots: [0, 1, 2].map((slot) => {
@@ -1105,7 +1131,7 @@ export class MockLedger {
     this.sync();
     const v2 = this.peek(attacker).v2 ?? freshV2();
     const rival = v2.match ? mockRivalV2(v2.match.opponent) : null;
-    const match = v2.match && rival ? { opponent: rival.address, name: rival.name, level: rival.level, slots: rival.slots, target: rival.score, deck: rival.deck, offer: v2.match.offer, cost: v2.match.cost, crowns: rival.crowns } : null;
+    const match = v2.match && rival ? { opponent: rival.address, name: rival.name, level: rival.level, townHall: rival.townHall, slots: rival.slots, target: rival.score, deck: rival.deck, offer: v2.match.offer, cost: v2.match.cost, crowns: rival.crowns } : null;
     const a = v2.attacks.at(-1);
     return { match, attack: a ? this.attackView(a, v2.attacks) : null };
   }
@@ -1138,6 +1164,7 @@ export class MockLedger {
         side: "attack",
         rival: rivalOf(a.defender),
         village: (a.village ?? mockRivalV2(a.defender)?.tiles ?? []).map((t) => ({ ...t })),
+        townHall: a.townHall ?? 1,
         target: a.target,
         moves: copy(a.moves),
         score: a.score,
@@ -1153,6 +1180,7 @@ export class MockLedger {
       side: "defence",
       rival: rivalOf(d.attacker),
       village: d.village.map((t) => ({ ...t })),
+      townHall: d.townHall ?? 1,
       target: d.target,
       moves: copy(d.moves),
       score: d.score,
@@ -1371,6 +1399,401 @@ export class MockLedger {
     });
   }
 
+  // --- The Joust (the weekly allegiance event, `joust.ts`) --------------------------------------------------------------
+
+  /** A Joust read: the stored Joust (none yet: a fresh one's) and the guilds' world settled at the ledger's clock. */
+  private joustRead<T>(read: (stored: joust.StoredJoust, world: guilds.GuildWorld, people: guilds.GuildPeople, now: number) => T): T {
+    return this.guildRead((world, people, now) => read(this.state.joust ?? joust.freshJoust(), world, people, now));
+  }
+
+  /**
+   * A Joust write: `change` works on the player's copy, the stored Joust (created on the first write, put back on a throw, `commit`)
+   * and the guilds' world settled at the write's second, the weeks drawn by then recorded (`settleJoust`); a rule's refusal is the
+   * writer's `WriteError` with the contract's text.
+   */
+  private async writeJoust<T>(account: string, change: (player: StoredPlayer, stored: joust.StoredJoust, world: guilds.GuildWorld, now: number) => { events: DecodedEvent[]; value: T }): Promise<T> {
+    await sleep(this.latency);
+    let value: T | undefined;
+    await this.write(account, (p) => {
+      const now = this.second();
+      try {
+        const stored = (this.state.joust ??= joust.freshJoust());
+        const world = this.settledGuilds(now);
+        joust.settleJoust(stored, world.guilds, now);
+        const out = change(p, stored, world, now);
+        value = out.value;
+        return out.events;
+      } catch (error) {
+        throw error instanceof WriteError ? error : new WriteError(error instanceof Error ? error.message : String(error));
+      }
+    });
+    return value as T;
+  }
+
+  /** `JoustSource.state`: the week as `viewer` sees it. */
+  async joustState(viewer: string | null): Promise<JoustState> {
+    return this.joustRead((stored, world, people, now) => joust.stateOf(stored, world.guilds, people, now, viewer));
+  }
+
+  /** `JoustSource.ranking`: the allegiances by rating. */
+  async joustRanking(viewer: string | null): Promise<JoustRanking> {
+    return this.joustRead((stored, world, _people, now) => joust.rankingOf(stored, world.guilds, now, viewer));
+  }
+
+  /** `JoustSource.game`: a game by its id; an id with no game is the view's refusal. */
+  async joustGame(gameId: number): Promise<JoustGameRecord> {
+    this.sync();
+    const stored = this.state.joust ?? joust.freshJoust();
+    const game = stored.games[gameId];
+    if (!game) throw new ViewError("game-not-found", "Joust: game does not exist");
+    return joust.recordOf(stored, game);
+  }
+
+  /** `JoustSource.result`: a finished game's effect on its player's best and their allegiance's total. */
+  async joustResult(gameId: number): Promise<JoustGameResult> {
+    return this.joustRead((stored, world, _people, now) => {
+      const game = stored.games[gameId];
+      if (!game) throw new ViewError("game-not-found", "Joust: game does not exist");
+      if (!game.over) throw new ViewError("not-available", "Joust: the game is not over");
+      return joust.gameResultOf(stored, world.guilds, game, now);
+    });
+  }
+
+  /** `JoustSource.register`: the account's allegiance in this week's joust (`JoustRegistered`). */
+  async joustRegister(player: string): Promise<void> {
+    await this.writeJoust(player, (_p, stored, world, now) => {
+      const done = joust.register(stored, world.guilds, player, now);
+      return { events: [this.event("JoustRegistered", { playerId: player, week: done.week, guildId: done.guild })], value: undefined };
+    });
+  }
+
+  /** `JoustSource.start`: a new game of the account, by the Joust's rules (`JoustSpawned`). */
+  async joustStart(player: string): Promise<JoustGameRecord> {
+    return this.writeJoust(player, (_p, stored, world, now) => {
+      const game = joust.newGame(stored, world.guilds, player, now);
+      return { events: [this.event("JoustSpawned", { gameId: game.id, playerId: player, week: game.week })], value: joust.recordOf(stored, game) };
+    });
+  }
+
+  /**
+   * `JoustSource.play`: a move of the account's open game, by the engine's rules; a build or a discard past the joust's end is
+   * refused, a surrender is not. `JoustOver` when the move ends it.
+   */
+  async joustPlay(player: string, gameId: number, move: SeededMove): Promise<void> {
+    await this.writeJoust(player, (_p, stored, _world, now) => {
+      const game = stored.games[gameId];
+      if (!game) throw new WriteError("Joust: game does not exist");
+      if (game.player !== addressKey(player)) throw new WriteError("Joust: not the game player");
+      if (game.over) throw new WriteError("Game: is over");
+      if (move.kind !== "surrender" && now >= joustEndsAt(game.week)) throw new WriteError("Joust: the joust is over");
+      joust.playMove(game, move, now);
+      return { events: game.over ? [this.event("JoustOver", { gameId, playerId: player, week: game.week, score: game.score })] : [], value: undefined };
+    });
+  }
+
+  // --- The Colossus (the weekly collective event, `colossus.ts`) --------------------------------------------------------
+
+  /** A Colossus read: the stored Colossus (none yet: a fresh one's), anyone's profile and the ledger's clock. */
+  private colossusRead<T>(read: (stored: colossus.StoredColossus, people: guilds.GuildPeople, now: number) => T): T {
+    return this.guildRead((_world, people, now) => read(this.state.colossus ?? colossus.freshColossus(), people, now));
+  }
+
+  /** A Colossus write: `change` works on the player's copy and the stored Colossus (put back on a throw, `commit`); a rule's refusal is a `WriteError`. */
+  private async colossusWrite<T>(account: string, change: (player: StoredPlayer, stored: colossus.StoredColossus, now: number) => { events: DecodedEvent[]; value: T }): Promise<T> {
+    await sleep(this.latency);
+    let value: T | undefined;
+    await this.write(account, (p) => {
+      try {
+        const out = change(p, (this.state.colossus ??= colossus.freshColossus()), this.second());
+        value = out.value;
+        return out.events;
+      } catch (error) {
+        throw error instanceof WriteError ? error : new WriteError(error instanceof Error ? error.message : String(error));
+      }
+    });
+    return value as T;
+  }
+
+  /** `ColossusSource.state`: the week's site as `viewer` sees it. */
+  async colossusState(viewer: string | null): Promise<ColossusState> {
+    return this.colossusRead((stored, people, now) => colossus.stateOf(stored, people, now, viewer));
+  }
+
+  /** `ColossusSource.builders`: every builder of the week by stones set. */
+  async colossusBuilders(viewer: string | null): Promise<ColossusBuilderRow[]> {
+    return this.colossusRead((stored, people, now) => colossus.buildersOf(stored, people, now, viewer));
+  }
+
+  /** `ColossusSource.board`: a board of the week's site; a board the site does not have is the view's refusal. */
+  async colossusBoard(viewer: string | null, board: number): Promise<ColossusBoardState> {
+    const found = this.colossusRead((stored, _people, now) => colossus.boardOf(stored, now, viewer, board));
+    if (!found) throw new ViewError("not-available", "Colossus: no such district");
+    return found;
+  }
+
+  /** `ColossusSource.options`: where the viewer's tile may go on a board. */
+  async colossusOptions(viewer: string, board: number, card: number): Promise<ColossusOptions> {
+    return this.colossusRead((stored, _people, now) => colossus.optionsOf(stored, now, viewer, board, card));
+  }
+
+  /** `ColossusSource.place`: a tile of the account's hand laid by game-core's rules (`ColossusPlaced`). */
+  async colossusPlace(player: string, tile: ColossusPlace): Promise<ColossusPlaced> {
+    return this.colossusWrite(player, (_p, stored, now) => {
+      const { week, placed } = colossus.place(stored, player, tile, now);
+      return { events: [this.event("ColossusPlaced", { playerId: player, week, board: tile.board, x: tile.x, y: tile.y, stones: placed.stones })], value: placed };
+    });
+  }
+
+  /** `ColossusSource.claim`: the Cobbles of the tiers and of last week's top 10, added (`ColossusClaimed`). */
+  async colossusClaim(player: string, week: number): Promise<{ cobbles: number }> {
+    return this.colossusWrite(player, (p, stored, now) => {
+      const cobbles = colossus.claim(stored, player, week, now);
+      p.cobbles += cobbles;
+      return { events: [this.event("ColossusClaimed", { playerId: player, week, cobbles, balance: p.cobbles })], value: { cobbles } };
+    });
+  }
+
+  /** `JoustSource.claim`: the Cobbles of a finished joust the account played in, added (`JoustClaimed`). */
+  async joustClaim(player: string, week: number): Promise<{ cobbles: number }> {
+    return this.writeJoust(player, (p, stored, world, now) => {
+      const cobbles = joust.claim(stored, world.guilds, this.personOf(world, now), player, week, now);
+      p.cobbles += cobbles;
+      return { events: [this.event("JoustClaimed", { playerId: player, week, cobbles, balance: p.cobbles })], value: { cobbles } };
+    });
+  }
+
+  // --- The Expedition (the weekly individual event, `expedition.ts`) ---------------------------------------------------
+
+  /**
+   * An Expedition write: `change` works on the player's copy and the stored Expedition (created on the first write, put back on a
+   * throw, `commit`) at the write's second; a rule's refusal is the writer's `WriteError` with the contract's text.
+   */
+  private async writeExpedition<T>(account: string, change: (player: StoredPlayer, stored: expedition.StoredExpedition, now: number) => { events: DecodedEvent[]; value: T }): Promise<T> {
+    await sleep(this.latency);
+    let value: T | undefined;
+    await this.write(account, (p) => {
+      try {
+        const out = change(p, (this.state.expedition ??= expedition.freshExpedition()), this.second());
+        value = out.value;
+        return out.events;
+      } catch (error) {
+        throw error instanceof WriteError ? error : new WriteError(error instanceof Error ? error.message : String(error));
+      }
+    });
+    return value as T;
+  }
+
+  /** The level the claim reads: a seeded player's own, else the XP's (`playerLevel`'s rule). */
+  private expeditionLevel(playerId: string, p: StoredPlayer): number {
+    return seededPlayer(playerId)?.level ?? levelStatus(p.v2?.xp ?? 0).level;
+  }
+
+  /** `ExpeditionSource.state`: the week as `viewer` sees it, their level the XP's. */
+  async expeditionState(viewer: string | null): Promise<ExpeditionState> {
+    this.sync();
+    const level = viewer === null ? null : this.expeditionLevel(viewer, this.peek(viewer));
+    return expedition.stateOf(this.state.expedition ?? expedition.freshExpedition(), this.second(), viewer, level);
+  }
+
+  /** `ExpeditionSource.board`: the account's board of this week; none opened is the view's refusal. */
+  async expeditionBoard(player: string): Promise<ExpeditionBoardRecord> {
+    this.sync();
+    const board = expedition.boardOf(this.state.expedition ?? expedition.freshExpedition(), player, expeditionWeekOf(this.second()));
+    if (!board) throw new ViewError("game-not-found", "Expedition: board does not exist");
+    return expedition.recordOf(board);
+  }
+
+  /** `ExpeditionSource.open`: the account's board of this week, created on the first visit, today's rations drawn (`ExpeditionDrawn`). */
+  async expeditionOpen(player: string): Promise<ExpeditionBoardRecord> {
+    return this.writeExpedition(player, (_p, stored, now) => {
+      const board = expedition.open(stored, player, now);
+      return { events: [this.event("ExpeditionDrawn", { playerId: player, week: board.week, day: expeditionDayOf(now) })], value: expedition.recordOf(board) };
+    });
+  }
+
+  /** `ExpeditionSource.play`: a tile of the account's hand laid or discarded, by the engine's rules (`ExpeditionLandmark` per objective done). */
+  async expeditionPlay(player: string, week: number, move: ExpeditionPlay): Promise<void> {
+    await this.writeExpedition(player, (_p, stored, now) => {
+      const { score, done } = expedition.play(stored, player, week, move, now);
+      return { events: done.map((landmark) => this.event("ExpeditionLandmark", { playerId: player, week, landmark, score })), value: undefined };
+    });
+  }
+
+  /** `ExpeditionSource.claim`: the Cobbles of a finished week's tier, added (`ExpeditionClaimed`). */
+  async expeditionClaim(player: string, week: number): Promise<{ cobbles: number }> {
+    return this.writeExpedition(player, (p, stored, now) => {
+      const cobbles = expedition.claim(stored, player, week, now, this.expeditionLevel(player, p));
+      p.cobbles += cobbles;
+      return { events: [this.event("ExpeditionClaimed", { playerId: player, week, cobbles, balance: p.cobbles })], value: { cobbles } };
+    });
+  }
+
+  // --- The Masterpiece (the weekly individual event, `masterpiece.ts`) --------------------------------------------------
+
+  /**
+   * A Masterpiece write: `change` works on the player's copy and the stored Masterpiece (created on the first write, put back on a
+   * throw, `commit`) at the write's second; a rule's refusal is the writer's `WriteError` with the contract's text.
+   */
+  private async writeMasterpiece<T>(account: string, change: (player: StoredPlayer, stored: masterpiece.StoredMasterpiece, now: number) => { events: DecodedEvent[]; value: T }): Promise<T> {
+    await sleep(this.latency);
+    let value: T | undefined;
+    await this.write(account, (p) => {
+      try {
+        const out = change(p, (this.state.masterpiece ??= masterpiece.freshMasterpiece()), this.second());
+        value = out.value;
+        return out.events;
+      } catch (error) {
+        throw error instanceof WriteError ? error : new WriteError(error instanceof Error ? error.message : String(error));
+      }
+    });
+    return value as T;
+  }
+
+  /** The name a builder's own line shows: the account's, "You" without one. */
+  private masterpieceName(viewer: string | null): string {
+    return (viewer === null ? null : this.peek(viewer).name) ?? "You";
+  }
+
+  /** `MasterpieceSource.state`: the week as `viewer` sees it. */
+  async masterpieceState(viewer: string | null): Promise<MasterpieceState> {
+    this.sync();
+    return masterpiece.stateOf(this.state.masterpiece ?? masterpiece.freshMasterpiece(), this.second(), viewer, this.masterpieceName(viewer));
+  }
+
+  /** `MasterpieceSource.ranking`: the week's live ranking, its bars and the Hall's records. */
+  async masterpieceRanking(viewer: string | null): Promise<MasterpieceRanking> {
+    this.sync();
+    return masterpiece.rankingOf(this.state.masterpiece ?? masterpiece.freshMasterpiece(), this.second(), viewer, this.masterpieceName(viewer));
+  }
+
+  /** `MasterpieceSource.board`: the account's board of this week; none opened is the view's refusal. */
+  async masterpieceBoard(player: string): Promise<MasterpieceBoardRecord> {
+    this.sync();
+    const board = masterpiece.boardOf(this.state.masterpiece ?? masterpiece.freshMasterpiece(), player, masterpieceWeekOf(this.second()));
+    if (!board) throw new ViewError("game-not-found", "Masterpiece: board does not exist");
+    return masterpiece.recordOf(board);
+  }
+
+  /** `MasterpieceSource.open`: the account's board of this week, created on the first visit (`MasterpieceOpened`). */
+  async masterpieceOpen(player: string): Promise<MasterpieceBoardRecord> {
+    return this.writeMasterpiece(player, (_p, stored, now) => {
+      const { board, created } = masterpiece.open(stored, player, now);
+      return { events: created ? [this.event("MasterpieceOpened", { playerId: player, week: board.week })] : [], value: masterpiece.recordOf(board) };
+    });
+  }
+
+  /** `MasterpieceSource.play`: the account's tile in hand laid or discarded, by the engine's rules (`MasterpieceClosed` when it makes the masterpiece). */
+  async masterpiecePlay(player: string, week: number, move: MasterpieceEntry): Promise<void> {
+    await this.writeMasterpiece(player, (_p, stored, now) => {
+      const { score, improved, size } = masterpiece.play(stored, player, week, move, now);
+      return { events: improved ? [this.event("MasterpieceClosed", { playerId: player, week, size, score })] : [], value: undefined };
+    });
+  }
+
+  /** `MasterpieceSource.claim`: the Cobbles of a finished week's tier, added (`MasterpieceClaimed`). */
+  async masterpieceClaim(player: string, week: number): Promise<{ cobbles: number }> {
+    return this.writeMasterpiece(player, (p, stored, now) => {
+      const cobbles = masterpiece.claim(stored, player, week, now);
+      p.cobbles += cobbles;
+      return { events: [this.event("MasterpieceClaimed", { playerId: player, week, cobbles, balance: p.cobbles })], value: { cobbles } };
+    });
+  }
+
+  // --- The Tournament (the weekly individual event, `tournament.ts`) ----------------------------------------------------
+
+  /** An account's name on the device, for a bracket's rows. */
+  private tournamentNames: tournament.TournamentNames = (address) => this.state.players[addressKey(address)]?.name ?? null;
+
+  /** A Tournament read: the stored Tournament (none yet: a fresh one's) at the ledger's clock. */
+  private tournamentRead<T>(read: (stored: tournament.StoredTournament, now: number) => T): T {
+    this.sync();
+    return read(this.state.tournament ?? tournament.freshTournament(), this.second());
+  }
+
+  /** A Tournament write, as the Joust's: the stored Tournament created on the first write, put back on a throw (`commit`). */
+  private async writeTournament<T>(account: string, change: (player: StoredPlayer, stored: tournament.StoredTournament, now: number) => { events: DecodedEvent[]; value: T }): Promise<T> {
+    await sleep(this.latency);
+    let value: T | undefined;
+    await this.write(account, (p) => {
+      try {
+        const out = change(p, (this.state.tournament ??= tournament.freshTournament()), this.second());
+        value = out.value;
+        return out.events;
+      } catch (error) {
+        throw error instanceof WriteError ? error : new WriteError(error instanceof Error ? error.message : String(error));
+      }
+    });
+    return value as T;
+  }
+
+  /** `TournamentSource.state`: the week as `viewer` sees it, their league group read from their crowns. */
+  async tournamentState(viewer: string | null): Promise<TournamentState> {
+    return this.tournamentRead((stored, now) => {
+      const group = viewer === null ? null : tournamentLeagueGroup(leagueIndex(this.state.players[addressKey(viewer)]?.pvp?.crowns ?? 0));
+      return tournament.stateOf(stored, now, viewer, group, this.tournamentNames);
+    });
+  }
+
+  /** `TournamentSource.game`: a game by its id; an id with no game is the view's refusal. */
+  async tournamentGame(gameId: number): Promise<TournamentGameRecord> {
+    return this.tournamentRead((stored, now) => {
+      const game = stored.games[gameId];
+      if (!game) throw new ViewError("game-not-found", "Tournament: game does not exist");
+      return tournament.recordOf(stored, game, now, this.tournamentNames);
+    });
+  }
+
+  /** `TournamentSource.result`: a finished game's standing in its duel. */
+  async tournamentResult(gameId: number): Promise<TournamentGameResult> {
+    return this.tournamentRead((stored, now) => {
+      const game = stored.games[gameId];
+      if (!game) throw new ViewError("game-not-found", "Tournament: game does not exist");
+      if (!game.over) throw new ViewError("not-available", "Tournament: the game is not over");
+      return tournament.gameResultOf(stored, game, now, this.tournamentNames);
+    });
+  }
+
+  /** `TournamentSource.register`: the account in its league's group, on Monday (`TournamentRegistered`). */
+  async tournamentRegister(player: string): Promise<void> {
+    await this.writeTournament(player, (p, stored, now) => {
+      const done = tournament.register(stored, player, tournamentLeagueGroup(this.leagueOf(p)), now);
+      return { events: [this.event("TournamentRegistered", { playerId: player, week: done.week, group: done.group })], value: undefined };
+    });
+  }
+
+  /** `TournamentSource.start`: the account's game of today's round, by the Tournament's rules (`TournamentSpawned`). */
+  async tournamentStart(player: string): Promise<TournamentGameRecord> {
+    return this.writeTournament(player, (_p, stored, now) => {
+      const game = tournament.newGame(stored, player, now, this.tournamentNames);
+      return { events: [this.event("TournamentSpawned", { gameId: game.id, playerId: player, week: game.week, round: game.round })], value: tournament.recordOf(stored, game, now, this.tournamentNames) };
+    });
+  }
+
+  /**
+   * `TournamentSource.play`: a move of the account's open game, by the engine's rules; a build or a discard past the round's end is
+   * refused, a surrender is not. `TournamentOver` when the move ends it.
+   */
+  async tournamentPlay(player: string, gameId: number, move: SeededMove): Promise<void> {
+    await this.writeTournament(player, (_p, stored, now) => {
+      const game = stored.games[gameId];
+      if (!game) throw new WriteError("Tournament: game does not exist");
+      if (game.player !== addressKey(player)) throw new WriteError("Tournament: not the game player");
+      if (game.over) throw new WriteError("Game: is over");
+      if (move.kind !== "surrender" && now >= tournamentRoundEnd(game.week, game.round)) throw new WriteError("Tournament: the round is over");
+      tournament.playMove(game, move, now);
+      return { events: game.over ? [this.event("TournamentOver", { gameId, playerId: player, week: game.week, round: game.round, score: game.score })] : [], value: undefined };
+    });
+  }
+
+  /** `TournamentSource.claim`: the Cobbles of a run that is over, added (`TournamentClaimed`). */
+  async tournamentClaim(player: string, week: number): Promise<{ cobbles: number }> {
+    return this.writeTournament(player, (p, stored, now) => {
+      const cobbles = tournament.claim(stored, player, week, now, this.tournamentNames);
+      p.cobbles += cobbles;
+      return { events: [this.event("TournamentClaimed", { playerId: player, week, cobbles, balance: p.cobbles })], value: { cobbles } };
+    });
+  }
+
   // --- The follows (#954) ----------------------------------------------------------------------------------------------
 
   /** The stored follows at the ledger's clock, the follow backs due made (`settleFollows`). Not saved: a read stores nothing. */
@@ -1469,6 +1892,8 @@ export class MockLedger {
   // --- The messages (#955, `chat.ts`) ---------------------------------------------------------------------------------
 
   private readonly chatSubscribers = new Set<ChatSubscriber>();
+  /** The badge's listeners (`subscribeBadge`): keyless, each with its timer to what comes next. */
+  private readonly badgeSubscribers = new Set<BadgeSubscriber>();
 
   /** What the chat reads at `now`: anyone's profile, the follows' graph and the guilds, settled; the players the mock knows. */
   private chatWorld(now: number): chat.ChatWorld {
@@ -1495,9 +1920,49 @@ export class MockLedger {
     return read(settled.chat, w);
   }
 
+  /**
+   * A keyless read of the chat (the home's badge, #1221): the stored chat as it is, with what is due added in clear
+   * (`dueInClear`). Nothing is settled, sealed nor stored, and the encryption is not loaded.
+   */
+  private chatPeek<T>(player: string, read: (stored: chat.StoredChat, w: chat.ChatWorld, player: string) => T): T {
+    this.sync();
+    const w = this.chatWorld(this.second());
+    return read(chat.dueInClear(chat.parseChat(this.state.chat) ?? chat.freshChat(), w), w, addressKey(player));
+  }
+
+  /** Sets a badge listener's timer to the next line due for its player (`nextDue`), read with no key; tells it then. */
+  private wakeBadge(sub: BadgeSubscriber): void {
+    if (sub.timer) clearTimeout(sub.timer);
+    sub.timer = null;
+    if (!this.badgeSubscribers.has(sub)) return;
+    const due = this.chatPeek(sub.player, (stored, w, player) => chat.nextDue(stored, w, player, null));
+    if (due === null) return;
+    sub.timer = setTimeout(
+      () => {
+        sub.timer = null;
+        if (!this.badgeSubscribers.has(sub)) return;
+        sub.listener();
+        this.wakeBadge(sub);
+      },
+      Math.max(0, due - this.now()) * 1000 + 20,
+    );
+  }
+
+  /**
+   * What the chat's code needs before a read or a write settles it: the encryption (`loadEncryption`, once), and the scheme of
+   * before #1220 when the stored chat is of version 2 or 3, to seal its history again (`chat-legacy.ts`).
+   */
+  private async chatReady(): Promise<void> {
+    this.sync();
+    const version = (this.state.chat as { version?: number } | undefined)?.version;
+    await Promise.all([loadEncryption(), version === 2 || version === 3 ? loadLegacyChat() : null]);
+    // A subscriber whose own load failed has no timer: the load is in now, so it hears what comes again.
+    for (const sub of this.chatSubscribers) if (sub.dormant) this.wakeChat(sub);
+  }
+
   /** One chat write under the lock: the chat settled, the change applied and stored, or, refused, left as it was. */
   private async chatWrite<T>(player: string, change: (write: chat.ChatWrite) => T): Promise<T> {
-    await sleep(this.latency);
+    await Promise.all([sleep(this.latency), this.chatReady()]);
     return this.lock(() => {
       this.sync();
       const w = this.chatWorld(this.second());
@@ -1512,6 +1977,11 @@ export class MockLedger {
         if (sub.timer) clearTimeout(sub.timer);
         sub.timer = null;
         this.wakeChat(sub);
+      }
+      // A write may change any device player's badge (a read, a message to another of them): each listener is told.
+      for (const sub of this.badgeSubscribers) {
+        sub.listener();
+        this.wakeBadge(sub);
       }
     });
   }
@@ -1550,6 +2020,7 @@ export class MockLedger {
   /** Sets a subscriber's timer to the next line due for it (`nextDue`): no polling, one timer to what comes next. */
   private wakeChat(sub: ChatSubscriber): void {
     if (!this.chatSubscribers.has(sub)) return;
+    sub.dormant = false;
     const due = this.chatRead(sub.player, (stored, w) => chat.nextDue(stored, w, sub.player, sub.conversation));
     if (due === null) return;
     sub.timer = setTimeout(
@@ -1565,23 +2036,44 @@ export class MockLedger {
 
   /**
    * The chat source of the ledger (#955): every read and write of `ChatSource`, on game-core's rules (`chat.ts`), sealed end
-   * to end (#997); and `rotateKeys`, the mock's own, for the tests and the stories (no page calls it).
+   * to end (#997); and `rotateKeys`, the mock's own, for the tests and the stories (no page calls it). Each read and write
+   * loads the encryption first (`chatReady`): the chat's first call fetches its chunk. The badge's two (`badge`,
+   * `subscribeBadge`) need no key: they never load it (#1221).
    */
   chatSource(): MockChatSource {
+    const read = async <T>(player: string, run: (stored: chat.StoredChat, w: chat.ChatWorld) => T): Promise<T> => {
+      await this.chatReady();
+      return this.chatRead(player, run);
+    };
     return {
-      overview: async (player) => this.chatRead(player, (stored, w) => chat.overviewOf(stored, w, player)),
-      conversation: async (player, id, before = null) => this.chatRead(player, (stored, w) => chat.pageOf(stored, w, player, id, before)),
+      overview: (player) => read(player, (stored, w) => chat.overviewOf(stored, w, player)),
+      badge: async (player) => this.chatPeek(player, (stored, w, me) => chat.badgeOf(stored, w, me)),
+      subscribeBadge: (player, listener) => {
+        const sub: BadgeSubscriber = { player: addressKey(player), listener, timer: null };
+        this.badgeSubscribers.add(sub);
+        this.wakeBadge(sub);
+        return () => {
+          if (sub.timer) clearTimeout(sub.timer);
+          this.badgeSubscribers.delete(sub);
+        };
+      },
+      conversation: (player, id, before = null) => read(player, (stored, w) => chat.pageOf(stored, w, player, id, before)),
       subscribe: (player, conversation, listener) => {
         const sub: ChatSubscriber = { player: addressKey(player), conversation, listener, since: this.second(), heard: new Set(), timer: null };
         this.chatSubscribers.add(sub);
-        this.wakeChat(sub);
+        // Its timer once the encryption is in: what it hears is read sealed. A load that fails leaves it dormant, woken by the
+        // next load that succeeds (`chatReady`: a read, a write).
+        this.chatReady().then(
+          () => this.wakeChat(sub),
+          () => (sub.dormant = true),
+        );
         return () => {
           if (sub.timer) clearTimeout(sub.timer);
           this.chatSubscribers.delete(sub);
         };
       },
-      send: async (player, id, text) => {
-        const message = await this.chatWrite(player, (write) => chat.sendIn(write, id, text));
+      send: async (player, id, text, replyTo = null) => {
+        const message = await this.chatWrite(player, (write) => chat.sendIn(write, id, text, replyTo));
         this.tellChat(id, message, "message");
         return this.chatRead(player, (stored, w) => chat.messageView(stored, w, player, id, message))!;
       },
@@ -1592,7 +2084,7 @@ export class MockLedger {
       report: (player, id, message, reason) => this.chatWrite(player, (write) => chat.reportIn(write, id, message, reason)),
       mute: (player, target) => this.chatWrite(player, (write) => chat.muteIn(write, target)),
       unmute: (player, target) => this.chatWrite(player, (write) => chat.unmuteIn(write, target)),
-      mutes: async (player) => this.chatRead(player, (stored, w) => chat.mutesOf(stored, w, player)),
+      mutes: (player) => read(player, (stored, w) => chat.mutesOf(stored, w, player)),
       answerRequest: (player, id, accept) => this.chatWrite(player, (write) => chat.answerRequestIn(write, id, accept)),
       markRead: (player, id) => this.chatWrite(player, (write) => chat.markReadIn(write, id)),
       seeNotice: (player) => this.chatWrite(player, (write) => chat.seeNoticeIn(write)),
@@ -1648,9 +2140,10 @@ export class MockLedger {
     return read(world, people, now);
   }
 
-  /** One guild write under the lock: the world settled, the change applied and stored, or, refused, left as it was. */
+  /** One guild write under the lock: the world (and the Joust's weeks) settled, the change applied and stored, or, refused, left as it was. */
   private async guildWrite<T>(player: string, change: (w: guilds.GuildWrite) => T): Promise<T> {
-    await sleep(this.latency);
+    // A guild write settles the chat's epochs (below): the encryption first.
+    await Promise.all([sleep(this.latency), this.chatReady()]);
     return this.lock(() => {
       this.sync();
       const now = this.second();
@@ -1659,13 +2152,16 @@ export class MockLedger {
       const blocked = this.blocksAt(now);
       const w: guilds.GuildWrite = { world, people, now, player: addressKey(player), blocked };
       guilds.settle(world, people, now, blocked);
+      // The Joust's weeks drawn by now, recorded before the change: a departure or a disbanding leaves them as they were.
+      const jousts = structuredClone(this.state.joust ?? joust.freshJoust());
+      const recorded = joust.settleJoust(jousts, world.guilds, now);
       const before = new Map(world.guilds.map((g) => [g.id, g.members.map((m) => ({ address: m.address, joinedAt: m.joinedAt }))] as const));
       const result = change(w);
       guilds.seen(w);
       // The memberships the write ended (#955): the guild's past lines keep their authors.
       const stored = chat.parseChat(this.state.chat);
       const chatState = chat.recordDepartures(stored ?? chat.freshChat(), before, world, now);
-      this.state = { ...this.state, guilds: world, ...(stored || chatState.departed ? { chat: chatState } : {}) };
+      this.state = { ...this.state, guilds: world, ...(recorded ? { joust: jousts } : {}), ...(stored || chatState.departed ? { chat: chatState } : {}) };
       // Each joining, kick or leave starts the guild's next epoch now (#997, point 4), not at the chat's next read: a leave and a
       // rejoin before it are two epochs.
       const settled = chat.settleChat(chat.parseChat(this.state.chat) ?? chat.freshChat(), this.chatWorld(now));
@@ -1910,7 +2406,7 @@ export class MockLedger {
     return dayView(this.challenge(), day);
   }
 
-  /** `Setup.tutorial_claimed(player)`: whether the account claimed First Stone (`claimTutorial`). */
+  /** `Missions.tutorial_claimed(player)`: whether the account claimed First Stone (`claimTutorial`). */
   async tutorialClaimed(playerId: string): Promise<boolean> {
     return this.tutorialAt(playerId) !== null;
   }
@@ -1952,6 +2448,7 @@ export class MockLedger {
       saveLayoutTo: (slot, tiles) => this.saveLayoutTo(account, slot, tiles),
       activateLayout: (slot) => this.activateLayout(account, slot),
       buyLayoutSlot: (request) => this.buyLayoutSlot(account, request),
+      upgradeTownHall: (request) => this.upgradeTownHall(account, request),
       openChest: (index) => this.openChest(account, index),
       claimChest: (slot) => this.claimChest(account, slot),
       buyTile: (request) => this.buyTile(account, request),
@@ -2017,7 +2514,7 @@ export class MockLedger {
   }
 
   /**
-   * `Setup.claim_tutorial()` (D-21, #927): First Stone's progress, reported once. Idempotent as the contract's: the first claim
+   * `Missions.claim_tutorial()` (D-21, #927): First Stone's progress, reported once. Idempotent as the contract's: the first claim
    * emits `AchievementProgressed { task 10 }`, a later one nothing, so the receipt tells them apart (`claimOutcome`).
    */
   async claimTutorial(account: string): Promise<WriteResult> {
@@ -2083,7 +2580,7 @@ export class MockLedger {
     });
   }
 
-  /** `Setup.buy_skin(theme, plan)`, after the writer's checks: the confirmed price, then owned, then the balance. */
+  /** `Avatar.buy_skin(theme, plan)`, after the writer's checks: the confirmed price, then owned, then the balance. */
   async buySkin(account: string, { theme, plan, confirmedPrice }: BuySkinRequest): Promise<WriteResult> {
     if (!Number.isInteger(theme) || theme < 1 || theme > 255 || !Number.isInteger(plan) || plan < 1 || plan > SKIN_PLANS) throw new SkinRefusedError("invalid-skin");
     if (!Number.isInteger(confirmedPrice) || confirmedPrice <= 0) throw new WriteError("No confirmed price for this skin: nothing was sent");
@@ -2094,15 +2591,13 @@ export class MockLedger {
       const owned = p.owned[theme] ?? 0;
       if ((owned >>> plan) & 1) throw new SkinRefusedError("owned", hash);
       if (p.cobbles < price) throw new SkinRefusedError("not-enough-cobbles", hash);
-      const tier = MOCK_SKIN_TIERS.get(theme)?.[plan] ?? 0;
-      if (tier > 0 && tierOf((p.rewards ?? freshRewards()).copies[plan - 1] ?? 0) < tier) throw new SkinRefusedError("tier-too-low", hash);
       p.owned[theme] = owned | (1 << plan);
       p.cobbles -= price;
       return [this.event("SkinBought", { playerId: account, theme, plan, price, balance: p.cobbles })];
     });
   }
 
-  /** `Setup.set_skins(changes)`: theme 0 always passes, another only when owned; the whole batch or nothing. */
+  /** `Avatar.set_skins(changes)`: theme 0 always passes, another only when owned; the whole batch or nothing. */
   async setSkins(account: string, changes: readonly SkinChange[]): Promise<WriteResult> {
     if (changes.length === 0) throw new WriteError("No skin changed");
     if (new Set(changes.map((c) => c.plan)).size !== changes.length) throw new WriteError("A plan is named twice");
@@ -2117,7 +2612,7 @@ export class MockLedger {
 
   /**
    * `Avatar.buy_avatar_item(part, id, max_cobbles)`, after the writer's checks: the item on sale at the confirmed price (the
-   * block time is the device's), then owned, then the balance. Its Cobbles leave the balance as `Setup.spend_cobbles` takes them.
+   * block time is the device's), then owned, then the balance. Its Cobbles leave the balance as `Account.spend_cobbles` takes them.
    */
   async buyAvatarItem(account: string, { part, id, confirmedPrice }: BuyAvatarItemRequest): Promise<WriteResult> {
     const item = await this.avatarItem(part, id);
@@ -2379,7 +2874,7 @@ export class MockLedger {
   /**
    * `Arena.play(...)`: the tile in hand built (checked on game-core's engine in the snapshot's territory, as `Arena` checks
    * it) or discarded; the next tile drawn, or the finish: the moves scored, the stars, the crowns settled, a village reward
-   * granted (#642, `Setup.report_pvp`).
+   * granted (#642, `Missions.report_pvp`).
    */
   async playAttack(account: string, play: AttackPlay): Promise<WriteResult> {
     await sleep(this.latency);
@@ -2449,7 +2944,7 @@ export class MockLedger {
     return this.writeV2(account, (p, v2, hash) => {
       if (!v2.layout) throw new V2RefusedError("no-village", hash);
       const layout = tiles.map((t) => ({ plan: t.plan, orientation: t.orientation, x: t.x, y: t.y }));
-      const refused = layoutRefusal(layout, { slots: levelStatus(v2.xp).slots, inventory: v2.inventory });
+      const refused = layoutRefusal(layout, { slots: villageSlotsV2(v2), inventory: v2.inventory });
       if (refused) throw new V2RefusedError(refused, hash);
       const slots = slotsOfV2({ ...v2, layout: v2.layout });
       storeSlotsV2(v2, withSlotSaved(slots, slots.active, layout));
@@ -2466,7 +2961,7 @@ export class MockLedger {
       if (!v2.layout) throw new V2RefusedError("no-village", hash);
       const layout = tiles.map((t) => ({ plan: t.plan, orientation: t.orientation, x: t.x, y: t.y }));
       const slots = slotsOfV2({ ...v2, layout: v2.layout });
-      const refused = saveSlotRefusal(slots, slot, layout, { slots: levelStatus(v2.xp).slots, inventory: v2.inventory });
+      const refused = saveSlotRefusal(slots, slot, layout, { slots: villageSlotsV2(v2), inventory: v2.inventory });
       if (refused) throw new V2RefusedError(refused, hash);
       storeSlotsV2(v2, withSlotSaved(slots, slot, layout));
       // A tile placed and saved (#977, Builder): an empty layout places none.
@@ -2481,7 +2976,7 @@ export class MockLedger {
     return this.writeV2(account, (_p, v2, hash) => {
       if (!v2.layout) throw new V2RefusedError("no-village", hash);
       const slots = slotsOfV2({ ...v2, layout: v2.layout });
-      const refused = activateSlotRefusal(slots, slot, { slots: levelStatus(v2.xp).slots, inventory: v2.inventory });
+      const refused = activateSlotRefusal(slots, slot, { slots: villageSlotsV2(v2), inventory: v2.inventory });
       if (refused) throw new V2RefusedError(refused, hash);
       storeSlotsV2(v2, withSlotActive(slots, slot));
       return [this.event("LayoutActivated", { playerId: account, slot, score: layoutScore(v2.layout) })];
@@ -2501,6 +2996,26 @@ export class MockLedger {
       return [
         this.event("CobblesSpent", { playerId: account, spender: this.options.seller, reason: "LAYOUT_SLOT", cobbles: confirmedPrice, balance: p.cobbles }),
         this.event("LayoutSlotBought", { playerId: account, slot, price: confirmedPrice }),
+      ];
+    });
+  }
+
+  /**
+   * Upgrades the Town Hall to its next level (TOWN-HALL) at the price the page showed, in Cobbles: the player's level must
+   * reach the level's (`townHallRefusal`). The village's slots grow with it.
+   */
+  async upgradeTownHall(account: string, { confirmedPrice }: UpgradeTownHallRequest): Promise<WriteResult> {
+    await sleep(this.latency);
+    return this.writeV2(account, (p, v2, hash) => {
+      if (!v2.layout) throw new V2RefusedError("no-village", hash);
+      const from = v2.townHall ?? 1;
+      const refused = townHallRefusal(from, levelStatus(v2.xp).level, confirmedPrice, p.cobbles);
+      if (refused) throw new V2RefusedError(refused, hash);
+      p.cobbles -= confirmedPrice;
+      v2.townHall = from + 1;
+      return [
+        this.event("CobblesSpent", { playerId: account, spender: this.options.seller, reason: "TOWN_HALL", cobbles: confirmedPrice, balance: p.cobbles }),
+        this.event("TownHallUpgraded", { playerId: account, level: from + 1, price: confirmedPrice, slots: villageSlotsV2(v2) }),
       ];
     });
   }
@@ -2635,6 +3150,7 @@ export class MockLedger {
         status: "open",
         defender: rival.address,
         slots: rival.slots,
+        townHall: rival.townHall,
         target: rival.score,
         // The snapshot (#786): the defender's layout as the attack found it.
         village: rival.tiles.map((t) => ({ ...t })),
@@ -2686,7 +3202,7 @@ export class MockLedger {
   }
 
   /**
-   * `Setup.buy_pack`: the pack on sale at the confirmed price (`PackBuyer`'s checks), paid from the player's USDC, its Cobbles
+   * `Account.buy_pack`: the pack on sale at the confirmed price (`PackBuyer`'s checks), paid from the player's USDC, its Cobbles
    * added. The pool and the referral are not run: no PAVED is burned.
    */
   async buyPack(account: string, request: PackPurchaseRequest): Promise<PackReceipt> {
@@ -3017,6 +3533,11 @@ export class MockLedger {
     const vault = { ...this.state.vault };
     const challenge = this.state.challenge && structuredClone(this.state.challenge);
     const puzzle = this.state.puzzle && structuredClone(this.state.puzzle);
+    const jousts = this.state.joust && structuredClone(this.state.joust);
+    const expeditions = this.state.expedition && structuredClone(this.state.expedition);
+    const masterpieces = this.state.masterpiece && structuredClone(this.state.masterpiece);
+    const colossi = this.state.colossus && structuredClone(this.state.colossus);
+    const tournaments = this.state.tournament && structuredClone(this.state.tournament);
     const hash = `0x6d6f636b${(this.state.transactions + 1).toString(16).padStart(8, "0")}`;
     let events: DecodedEvent[];
     try {
@@ -3025,6 +3546,11 @@ export class MockLedger {
       this.state.vault = vault;
       this.state.challenge = challenge;
       this.state.puzzle = puzzle;
+      this.state.joust = jousts;
+      this.state.expedition = expeditions;
+      this.state.masterpiece = masterpieces;
+      this.state.colossus = colossi;
+      this.state.tournament = tournaments;
       throw error;
     }
     this.state = { ...this.state, players: { ...this.state.players, [key]: player }, transactions: this.state.transactions + 1 };
@@ -3173,6 +3699,7 @@ export class MockLedger {
       id: a.id,
       status: a.status,
       defender: a.defender,
+      townHall: a.townHall ?? 1,
       slots: a.slots,
       target: a.target,
       deck: a.deck.length,
@@ -3222,7 +3749,7 @@ export class MockLedger {
     v2.answered = last.id;
     const village = v2.layout.map((t) => ({ ...t }));
     const target = layoutScore(village);
-    const { slots } = levelStatus(v2.xp);
+    const slots = villageSlotsV2(v2);
     const id = (v2.defences?.length ?? 0) + 1;
     const deck = attackDeck(village.map((t) => t.plan), slots, poseidon(DEFENCE_DRAW_V2, BigInt(account), BigInt(id)));
     const attack = new QueuedAttack(deck);
@@ -3240,7 +3767,7 @@ export class MockLedger {
     pvp.crowns += crowns;
     const finishedAt = Math.floor(this.now());
     pvp.shieldUntil = finishedAt + SHIELD_S;
-    (v2.defences ??= []).push({ id, attacker: rival.address, slots, village, target, deck, moves, score: attack.score, stars, crowns, finishedAt });
+    (v2.defences ??= []).push({ id, attacker: rival.address, slots, townHall: v2.townHall ?? 1, village, target, deck, moves, score: attack.score, stars, crowns, finishedAt });
     return [this.event("DefenceFinished", { attacker: rival.address, defender: account, id, score: attack.score, stars, crowns })];
   }
 

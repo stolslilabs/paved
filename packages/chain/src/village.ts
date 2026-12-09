@@ -6,7 +6,7 @@ import type { Call } from "./writer";
 // demolish a tile) and the shapes of its views, decoded from their ABI structs. Coordinates on chain are the game's
 // (`CENTER` the starter); `toCell` and `fromCell` convert to the client's, relative to the starter. The curves (the parcel's
 // price and level, the demolition's price) are game-core's (`parcelPrice`, `parcelLevel`, `demolitionPrice`), the
-// contract's mirror. `VillageViews` reads `Village`, `Rewards` (#642) and the skins' tiers on `Setup`: the village screen's
+// contract's mirror. `VillageViews` reads `Village` and `Rewards` (#642): the village screen's
 // wiring (#646) takes the addresses from the deployment (`Village`, `Rewards`); a deployment without them reads
 // `not-configured`.
 
@@ -45,13 +45,13 @@ export interface VillageTile extends VillageCell {
   orientation: number;
 }
 
-/** The struct fields of the views, in ABI order (camelCased); a test checks them against `contracts/abis/Village.json`. */
+/** The struct fields of the views, in ABI order (camelCased); a test checks them against the frozen v1 ABI (`legacy/village-v1.abi.json`). */
 export const VILLAGE_INFO_FIELDS = ["gameId", "cells", "tiles", "score", "nextParcel", "nextPrice", "nextLevel"];
 export const DEMOLITION_OFFER_FIELDS = ["day", "count", "price"];
 export const VILLAGE_CELL_FIELDS = ["x", "y"];
 export const VILLAGE_TILE_FIELDS = ["id", "plan", "orientation", "x", "y"];
 
-/** The reasons of `Village`'s spends on `Setup` (`CobblesSpent.reason`, a short string). */
+/** The reasons of `Village`'s spends on `Account` (`CobblesSpent.reason`, a short string). */
 export const VILLAGE_SPEND_REASON = { parcel: "VILLAGE_PARCEL", demolition: "VILLAGE_DEMOLISH" } as const;
 
 /** A chain coordinate pair to a cell relative to the starter. */
@@ -95,7 +95,7 @@ export const villageTile = (s: Record<string, Decoded>): VillageTile => ({
 /** `Village.found()`: the caller's village, once. */
 export const foundVillageCall = (village: string): Call => ({ contractAddress: village, entrypoint: "found", calldata: [] });
 
-/** `Village.buy_parcel(x, y)`: the parcel at `cell`, paid in Cobbles on `Setup`'s ledger. */
+/** `Village.buy_parcel(x, y)`: the parcel at `cell`, paid in Cobbles on `Account`'s ledger. */
 export const buyParcelCall = (village: string, cell: VillageCell): Call => ({
   contractAddress: village,
   entrypoint: "buy_parcel",
@@ -110,8 +110,8 @@ export const demolishCall = (village: string, cell: VillageCell): Call => ({
 });
 
 /**
- * The reads of the village screen (#646): `Village`'s views (#640), `Rewards`' (#642) and the tiers of the skins on `Setup`.
- * `RpcGameViews` implements them (a `not-configured` `ViewError` without a Village, Rewards or Setup address) and
+ * The reads of the village screen (#646): `Village`'s views (#640) and `Rewards`' (#642).
+ * `RpcGameViews` implements them (a `not-configured` `ViewError` without a Village or Rewards address) and
  * `FakeGameViews` answers them in memory; `GameViews` does not require them.
  */
 export interface VillageViews {
@@ -129,8 +129,6 @@ export interface VillageViews {
   rewardOffer(playerId: string): Promise<RewardOffer>;
   /** `Rewards.copies(player_id)`: the copies of each plan, plan 1 first (19). */
   planCopies(playerId: string): Promise<number[]>;
-  /** `Setup.skin_tier(theme, plan)` of the 19 plans of a theme, plan 1 first: the tier a skin needs, 0 for none. */
-  skinTiers(theme: number): Promise<number[]>;
 }
 
 /** Whether `views` reads the village (#646). */

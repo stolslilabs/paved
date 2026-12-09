@@ -625,14 +625,14 @@ describe("the podium credit is ordered at the day's close", () => {
     expect(queries.playerAchievements(head, padded(A)).achievements[0]).toMatchObject({ completed: false, tasks: [{ count: 0 }] });
   });
 
-  test("the definitions and the progress come from Setup's address (D-24)", async () => {
+  test("the definitions and the progress come from Missions' address (D-24, #1182)", async () => {
     const { indexer, queries, head } = await open((node) => {
       defineList(node);
       node.mine(finished(A, 1200));
     });
     const sources = indexer.store.dump().events.map((e) => [String(e.name), String(e.source)]);
     expect(sources.length).toBeGreaterThan(0);
-    expect(sources.filter(([name]) => /^(Quest|Achievement)/.test(name!)).every(([, source]) => source === "setup")).toBe(true);
+    expect(sources.filter(([name]) => /^(Quest|Achievement)/.test(name!)).every(([, source]) => source === "missions")).toBe(true);
     expect(queries.definitions(head).quests.map((q) => q.quest_id)).toEqual([1, 4]);
     expect(queries.playerQuests(head, padded(A), DAY).find((q) => q.quest_id === 4)).toMatchObject({ tasks: [{ count: 1200 }] });
     expect(queries.playerAchievements(head, padded(A)).achievements.find((a) => a.achievement_id === 2)).toMatchObject({ completed: true });

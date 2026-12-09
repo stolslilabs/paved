@@ -1,5 +1,7 @@
 # Public read-only interface
 
+> Removed contracts (#1200): `Setup`, `Rewards`, `Daily`, `Tutorial` and `Lobby` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182), `Rewards` went into `Account` (B3, #1187), `Daily` is `Challenge` since D-23, `Tutorial` left in D-21 (the tutorial is off chain), `Lobby`, a class declared and never deployed, left in D-24). Where this document names them, it describes those contracts as they were; the deployed set is `contracts-v2.md`, section 23.
+
 > History note: `packages/app-web`, which this document names, was removed in P-70; see git history.
 
 The views that `Challenge` (named `Daily` before D-23) and `Tutorial` expose so that a client can show a game, its board, the
@@ -444,7 +446,7 @@ working.
     added to `Setup`, no entry point changes signature and none is removed. A client that reads `kind` as 1 or 2 only
     must accept 3; the indexer does since this change.
 - **XP-LEVEL** (#641, `docs/architecture/xp-level.md`; below, "XP-LEVEL: the player's XP and level (`Setup`)").
-  - `Setup` gains the interface `ISetupLevel`: `credit_xp` (an allowlisted reporter only) and the view `player_level`, and the
+  - `Setup` gains the interface `ISetupLevel`: `credit_xp` (an allowlisted reporter only; replaced by `ISpoils::grant` in #1185) and the view `player_level`, and the
     event `XpGained`. `report` and `credit_story` emit it too. **The `account` view changes shape**: `Account` gains a last
     field, `xp: u32`, so a client that decodes `Account` by its ABI must take the new ABI (`@paved/chain` does). No entry point
     changes signature and none is removed.
@@ -1338,31 +1340,276 @@ Events of `Setup` (flat variants: the selector is the name):
 
 ## XP-LEVEL: the player's XP and level (`Setup`)
 
-Built from `docs/architecture/xp-level.md` (#641). The XP is a count per account in `Setup`'s `accounts` slot (bits `[224, 251)`),
-saturating at `MAX_XP` (2^27 - 1); the level is computed from it (`level_of`), never stored. Only allowlisted reporters credit XP:
-`report` (`Challenge`, `GAME_XP` per game over), `credit_story` (`Story`, `STAR_XP` per star paid) and `credit_xp` (PvP, #643).
+Built from `docs/architecture/xp-level.md` (#641; v2, #1185). The XP is a count per account, in `Account`'s purse with the
+cobbles since #1185 (`Purse { cobbles, xp }`, `xp` at bits `[64, 96)`; in `Missions`' record under #1182), stopped at `XP_CAP` (19,000, the floor of `LEVEL_CAP` 20); the level is computed from it (`level_of`), never
+stored. Only allowlisted reporters credit XP: `credit_story` (`Story`, `STAR_XP` 5 per star paid) and `grant` (the `Spoils` port
+of a game over: an attack, `attack_xp(stars)` 0, 5, 10, 20). A Challenge game over and a defence give none.
 
-### `Setup` (`paved::systems::setup::ISetupLevel`, impl `SetupLevelImpl`)
+### `Account` (`paved::systems::account::IAccountLevel`, impl `AccountLevelImpl`; `paved::ports::spoils::ISpoils`, impl `AccountSpoilsImpl`)
 
 | Entry point | Who | What | Errors |
 |---|---|---|---|
-| `credit_xp(player_id: felt252, source: u8, xp: u32)` | an allowlisted reporter | adds `xp` (1 to `MAX_CREDIT_XP`, 100) to the player's XP, saturating; `source` 3 a PvP attack or 4 a PvP defence | `'Quest: not reporter'`, `'Setup: invalid xp source'` (not 3 or 4), `'Setup: invalid xp'` (0 or above 100) |
-| `player_level(player_id: felt252) -> PlayerLevel` (view) | anyone | `{ xp: u32, level: u16, floor: u32, next: u32 }`: the XP, its level (1 at 0 XP), the XP at which the level starts and the next one starts | |
+| `grant(player_id: felt252, spoils: felt252) -> u64` | a reporter of `Account` | the spoils of one game over, packed low to high: `xp` [0, 32), `chest` [32, 40), `source` [40, 48), `league` [48, 56), `cobbles` [56, 88). Adds `xp` (0 to `MAX_GRANT_XP`, 100), stopped at `XP_CAP`, and `cobbles` to the player's purse in one write, emits `XpGained` when `xp` is not 0, and returns the cobbles after it; a grant of nothing writes and emits nothing. `source` 2 Story (`Missions.credit_story`) or 3 an attack. The chest is refused until #1187 | `'Quest: not reporter'`, `'Setup: invalid xp source'` (not 2 or 3), `'Setup: invalid xp'` (above 100), `'Setup: spoils unsupported'` (a chest), `'Spoils: invalid'` (bits at 88 or above) |
+| `player_level(player_id: felt252) -> PlayerLevel` (view) | anyone | `{ xp: u32, level: u16, floor: u32, next: u32 }`: the XP, its level (1 at 0 XP), the XP at which the level starts and the next one starts (the floor itself at `LEVEL_CAP`) | |
 
-`account(player_id) -> Account` returns `xp: u32` as its last field. The curve: level `L` starts at `LEVEL_STEP x L (L - 1) / 2`
-XP, `LEVEL_STEP` 100 (`level_floor`); the pure functions `level_of(xp: u32) -> u16` and `level_floor(level: u16) -> u64` are public in
-`paved::systems::setup` for any system that holds an XP value.
+`purse(player_id) -> Purse` returns `xp: u32` after `cobbles`; `Missions.record` has no `xp` any more (#1185). The curve: level `L` starts at `LEVEL_STEP x L (L - 1) / 2`
+XP, `LEVEL_STEP` 100 (`level_floor`); the pure functions `level_of(xp: u32) -> u16`, `level_floor(level: u16) -> u64` and
+`attack_xp(stars: u8) -> u32` are public in `paved::systems::account` for any system that holds an XP value. `credit_xp` (v1, PvP)
+is gone: `grant` replaces it.
 
-Events of `Setup` (flat variant: the selector is the name):
+Events of `Account` (`LevelComponent`, flat variant: the selector is the name):
 
 | Event | Keys | Data |
 |---|---|---|
-| `XpGained` | `player_id: felt252` | `source: u8` (1 a Challenge game over, 2 Story stars, 3 a PvP attack, 4 a PvP defence), `xp: u32` (added; 0 at the ceiling), `total: u32`, `level: u16` (the player's after it) |
+| `XpGained` | `player_id: felt252` | `source: u8` (2 Story stars, 3 a PvP attack; 1 and 4 were v1's), `xp: u32` (kept: a grant over the cap is cut, 0 at the cap), `total: u32`, `level: u16` (the player's after it) |
 
 **For the indexer and the client.**
 
-- One `XpGained` per credit: one per game over reported (task 1 in the achievement entries), one per `credit_story` call (all its
-  stars together), one per `credit_xp`. A game over that reports no achievement entry of task 1 credits nothing and emits nothing.
+- One `XpGained` per credit, emitted by `Account`: one per `credit_story` call (all its stars together, through `grant`), one
+  per `grant` of some XP. A game over
+  reported by `report` gives no XP and emits none.
 - `total` is the running XP: each event's `total` is the previous one's plus its `xp`. The last event of a player is its XP and level.
 - `Account` read from storage written before XP-LEVEL reads `xp` 0: no migration.
+
+
+## Breaking change #1182 (Contracts v2 A4): `Setup` split into `Account` and `Missions`, the skins to `Avatar`
+
+`Setup` is gone. Its features are the same components in three contracts (`docs/architecture/contracts-v2.md`, "A4"); the
+sections above that name `Setup` read with this table. A fresh deployment writes `contracts.Account` and `contracts.Missions`
+in the deployment file instead of `contracts.Setup` (`scripts/deploy.sh`). Error messages are unchanged (`'Setup: ...'`,
+`'Quest: not reporter'`), whichever contract reverts.
+
+| Was (`Setup`) | Is | Notes |
+|---|---|---|
+| `ISetup` (definitions, `set_reporter`, `report`, `claim_tutorial`, `is_reporter`, `tutorial_claimed`) | `Missions`, `IMissions` | `set_economy`, `set_collection` and `wiring` left: see `Challenge` below. New: `set_purse(purse)` (once, the owner, never zero; `PurseSet`) and `purse()` |
+| `ISetupCobbles` | `Missions`, `IMissionsCobbles` | `account(player_id) -> Account` is replaced by `record(player_id) -> Record { credits, games, forests, wonders, big, high, achievements_claimed, xp }`; the cobbles are `Account.purse` |
+| `ISetupStory`, `ISetupLeague`, `ISetupRewards` | `Missions`, `IMissionsStory`, `IMissionsLeague`, `IMissionsRewards` | same entry points |
+| `ISetupLevel` | `Account`, `IAccountLevel` | same entry points (`credit_xp` replaced by `ISpoils::grant` in #1185); the XP was read from `Missions` (`IExperience`) until #1185 moved it into `Account`'s purse |
+| `ISetupPacks` | `Account`, `IAccountPacks` | the player approves `Account` on USDC before `buy_pack`; `Economy.seller()` is `Account` |
+| `ISetupSpend` (`set_spender`, `is_spender`, `spend_cobbles`) | `Account`: `IAccount` (`set_spender`, `is_spender`), `IPurse` (`spend_cobbles`) | |
+| `account(player_id)` (cobbles, xp) | `Account`, `IAccount::purse(player_id) -> Purse { cobbles: u64 }`; the XP is `Missions.record(player_id).xp` | |
+| (new) | `Account`, `IAccount` (`set_reporter`, `is_reporter`, `set_economy`, `economy`; `set_missions`, `missions` and `MissionsSet` until #1185) and `IPurse::credit(player_id, cobbles: u32) -> u64` | the purse's reporters may credit (`Missions`); a spender may only spend |
+| `ISetupSkins` | `Avatar`, `IAvatarSkins` | `set_skin_tier` and `skin_tier` are removed (the plan removes the tiers with `Rewards`). A skin's price is spent on `Account` (`Avatar` a spender there) |
+| `Challenge`: `IChallengeSetup` (`set_setup`, `setup`, `SetupSet`) | `Challenge`: `IChallengeWiring` (`set_missions`, `missions`, `set_economy`, `set_collection`, `wiring() -> Wiring`; `MissionsSet`, `EconomySet`, `CollectionSet`) | the wiring `Setup.wiring()` returned is `Challenge`'s own, read in its storage; `'Challenge: setup is zero'` is `'Challenge: missions is zero'` |
+| `Story.set_setup`, `setup` | `Story.set_missions`, `missions` (`MissionsSet`) | |
+| `Avatar.set_setup`, `setup` | `Avatar.set_purse`, `purse` (`PurseSet`) | |
+| `Matchmaker.set_setup`, `setup` | `Matchmaker.set_missions`, `missions`, and `set_purse`, `purse` | constructor `(owner, missions, purse, vrf_provider)` |
+| `Village.set_setup`, `setup` | `Village.set_purse`, `purse` | |
+| `Rewards.set_setup`, `setup` | `Rewards.set_missions`, `missions` | |
+
+**Events: who emits what.** Each feature's events are now its component's (`#[flat]`: the selector is still the name, the keys
+and data are unchanged), emitted by the contract that hosts it:
+
+| Emitted by | Events |
+|---|---|
+| `Missions` | quiver's `QuestDefined`, `QuestProgressed`, ..., `AchievementProgressed`, ...; `QuestCobblesSet`, `AchievementCobblesSet`, `CobblesClaimed`, `CreditClaimed`, `CreditSpent`, `XpGained`, `PurseSet`, `RewardsSet` |
+| `Account` | `CobblesSpent`, `SpenderSet`, `ReporterSet`, `PackSet`, `PackBought`, `EconomySet`, `MissionsSet` |
+| `Avatar` | `SkinPriced`, `SkinBought`, `SkinsActivated` (and a skin's `CobblesSpent` from `Account`, reason `'SKIN'`) |
+
+**For the indexer and the client.**
+
+- A claim's `CobblesClaimed` comes from `Missions`, with `balance` the cobbles after it as `Account` returned them. Every
+  `XpGained` comes from `Missions` (a game over, Story stars, the XP of PvP credited through `Account`). `credit_story`'s
+  `XpGained` is now emitted before its `CobblesClaimed` (each event still carries the balance or total after it).
+- A player's cobbles: `Account.purse`; its XP, credits, lifetime counts and claimed achievements: `Missions.record`; its
+  level: `Account.player_level`.
+- A deployment file written before #1182 names `Setup` and neither `Account` nor `Missions`: the client then treats them as not
+  configured (it sends them nothing), and only a fresh deployment serves the entry points above.
+- A skin purchase emits `SkinBought` (`Avatar`) and `CobblesSpent` (`Account`); `SkinTierSet` no longer exists.
+
+## The estate (#1186, Contracts v2 B2): the inventory, the Town Hall and the layout slots (`Account`)
+
+Built from `docs/architecture/village-v2.md`. Not deployed yet. Every entry point acts for its caller (`player_id` the caller's
+address) and calls no other contract.
+
+### `Account` (`paved::systems::account::IAccountEstate`, impl `AccountEstateImpl`; `paved::ports::estate::IEstate`, impl `EstateImpl`)
+
+| Entry point | Who | What | Errors |
+|---|---|---|---|
+| `found()` | any account, once | the Town Hall at level 1; the 8 plans of the starter layout `Poseidon('STARTER', address) % 64` added to the inventory | `'Estate: founded'` |
+| `upgrade_town_hall(confirmed_price: u32)` | any account | the Town Hall one level up at the price the page showed (40 to 1,200 Cobbles), the player level asked by the next level reached | `'Estate: not founded'`, `'Estate: max level'`, `'Estate: level too low'`, `'Estate: price changed'`, `'Setup: not enough cobbles'`, in that order |
+| `buy_layout_slot(slot: u8, confirmed_price: u32)` | any account | layout slot 1 (100 Cobbles) or 2 (250), in any order | `'Estate: not founded'`, `'Estate: not a slot'`, `'Estate: slot open'`, `'Estate: price changed'`, `'Setup: not enough cobbles'`, in that order |
+| `estate(player_id: felt252) -> Estate` (view) | anyone | `{ level: u8 (0: not founded), slots: u8 (the tiles a layout may hold, the Town Hall counted as one), bought: u8 (bit i: slot i open), inventory: Span<felt252> }` | |
+
+The inventory's pages: plan `p` is the counter of 12 bits at field `f = (p - 1) % 20` of the page `(p - 1) / 20`, at bit
+`12 x (f % 10) + 128 x (f / 10)` of the felt (fields 0 to 9 in the low `u128` half, 10 to 19 in the high one); 19 plans are one
+page. **`purse(player_id) -> Purse` changes shape**: `Purse { cobbles: u64, xp: u32, estate: u8 }`, `estate` the
+Town Hall's byte (its level in the low 4 bits, the slots bought above them); a client that decodes `Purse` by its ABI must take
+the new ABI (`@paved/chain` does).
+
+Events of `Account` (`HallComponent`, flat variants: the selector is the name), beside the purse's `CobblesSpent` (reasons
+`'TOWN_HALL'` and `'LAYOUT_SLOT'`, spender `Account`):
+
+| Event | Keys | Data |
+|---|---|---|
+| `Founded` | `player_id: felt252` | `starter: u8` (the starter layout, 0 to 63) |
+| `TownHallUpgraded` | `player_id: felt252` | `level: u8`, `slots: u8` (the village's slots at it) |
+| `LayoutSlotBought` | `player_id: felt252` | `slot: u8` |
+
+The indexer knows the three by name and skips them (`IGNORED`); it applies the `CobblesSpent` emitted with them.
+
+## The chests (#1187, Contracts v2 B3): granted with the spoils, opened, claimed (`Account`); `Rewards` removed
+
+Built from `docs/architecture/village-rewards.md`. Not deployed yet. `open_chest` and `claim_chest` act for their caller
+(`player_id` the caller's address); opening calls the VRF's provider and nothing else, claiming calls nothing.
+
+### `Account` (`paved::systems::account::IAccountChests`, impl `AccountChestsImpl`; `paved::ports::spoils::ISpoils`, impl `AccountSpoilsImpl`)
+
+| Entry point | Who | What | Errors |
+|---|---|---|---|
+| `ISpoils::grant(player_id, spoils)` | a reporter of `Account` | as #1185, and now the chest: `chest` 1 basic, 2 rare, 3 epic (0 none) and `league` of the packed spoils queue a chest (origin PvP for the source `XP_ATTACK`, Story for `XP_STORY`); a PvP chest after the day's 3, or any chest past 8 pending, is dropped with `ChestDropped` | as #1185; `'Chest: invalid rank'` above 3 (the former `'Setup: spoils unsupported'` is gone) |
+| `open_chest()` | any account | its oldest pending chest opened (never a chest of its choice, so a revealed draw cannot be moved to another chest): one VRF draw, `draw_salt('CHEST', player, opened)`, gives its distinct plans (as many as its rank) and its Cobbles (10, or 0), credited at once | `'Chest: chest open'`, `'Chest: no chest'`, the VRF's (`'VRF: no provider'`, `'VRF: one draw per tx'`, `'VRF: not first consume'`) |
+| `claim_chest(choice: u8)` | any account | the plan `choice` (0 first) of its open chest into its inventory; the chest closed | `'Chest: none open'`, `'Chest: invalid choice'` |
+| `chests(player_id: felt252) -> Chests` (view) | anyone | `Chests { pending: u64, count: u8, day: u32, today: u8, rank: u8, plans: u32, cobbles: u8, opened: u32 }`: the queue (a byte an entry, the oldest low: rank [0, 2), league [2, 7), origin [7]), the PvP chests granted today, the open chest (its plans a byte each, the first low; 0 none) and the openings so far | |
+| `set_vrf_provider(provider)` | the owner | the provider of the openings | `'Ownable: caller is not owner'`, `'VRF: provider is zero'` |
+| `vrf_provider() -> ContractAddress` (view, `IDrawable`) | anyone | | |
+
+The client opens with `[request_random(Account, Source::Salt(vrfSalt('CHEST', player, chests.opened))), open_chest()]`. No VRF provider is set on `Account` by its constructor or by today's `scripts/deploy.sh`: the owner's `set_vrf_provider` must come before the first opening.
+
+Events of `Account` (`ChestComponent`, flat variants; `DrawableComponent`'s `VrfProviderSet`):
+
+| Event | Keys | Data |
+|---|---|---|
+| `ChestGranted` | `player_id: felt252` | `rank: u8`, `league: u8`, `origin: u8` (0 PvP, 1 Story), `index: u8` (its place in the queue at the grant; later openings move it down) |
+| `ChestDropped` | `player_id: felt252` | `rank: u8`, `origin: u8`, `reason: u8` (1 the day's cap, 2 a full queue) |
+| `ChestOpened` | `player_id: felt252` | `rank: u8`, `origin: u8`, `plans: u32`, `cobbles: u8` (credited to the purse) |
+| `ChestClaimed` | `player_id: felt252` | `plan: u8`, `copies: u16` (held after it) |
+
+The indexer knows the four by name and skips them (`IGNORED`).
+
+**Removed**: the `Rewards` contract and its ABI (`contracts/abis/Rewards.json`; `@paved/chain` keeps a frozen copy for the
+v1 village's client, `packages/chain/src/legacy/rewards-v1.abi.json`), and `Missions`' `IMissionsRewards` (`set_rewards`,
+`rewards`, `credit_reward`) with its event `RewardsSet`. A game over no longer grants a v1 reward. `CobblesClaimed`'s kind
+6 (a v1 reward taken as Cobbles) is retired.
+
+## The daily tile shop (#1188, Contracts v2 B4) (`Account`)
+
+Built from `docs/architecture/village-rewards.md`, section 11. Not deployed yet. `buy_tile` acts for its caller (`player_id`
+the caller's address) and calls no other contract.
+
+### `Account` (`paved::systems::account::IAccountShop`, impl `AccountShopImpl`)
+
+| Entry point | Who | What | Errors |
+|---|---|---|---|
+| `buy_tile(day: u32, slot: u8, confirmed_price: u32)` | any account | offer `slot` (0 to 2) of today's shop (`day` = `time / 86,400`) at the price the page showed (10, 20 or 50 Cobbles by rarity): one copy of its plan into the inventory; each offer once a day | `'Shop: closed'`, `'Shop: not a slot'`, `'Shop: price changed'`, `'Shop: bought'`, `'Setup: not enough cobbles'`, in that order |
+| `shop_offers(day: u32) -> u32` (view) | anyone | the plans of `day`'s 3 offers, a byte each, slot 0 in the low byte (game-core's `shopOffers`) | |
+
+**`purse(player_id) -> Purse` changes shape again**: `Purse { cobbles: u64, xp: u32, estate: u8, shop: u32 }`, `shop` the day of
+the player's last purchase times 8 plus the bitmap of that day's offers bought (bit `i` slot `i`); a client that decodes
+`Purse` by its ABI must take the new ABI (`@paved/chain` does).
+
+Events of `Account` (`ShopComponent`, a flat variant), beside the purse's `CobblesSpent` (reason `'SHOP_TILE'`, spender
+`Account`):
+
+| Event | Keys | Data |
+|---|---|---|
+| `TileBought` | `player_id: felt252` | `day: u32`, `slot: u8`, `plan: u8`, `price: u32` |
+
+The indexer knows it by name and skips it (`IGNORED`); it applies the `CobblesSpent` emitted with it.
+
+## The village v2 (#1189, Contracts v2 B5): layouts round the Town Hall (`Village`); the v1 village removed
+
+Built from `docs/architecture/village-v2.md`, sections 6 to 12. Not deployed yet. `save_layout` and `activate_layout` act for
+their caller (`player_id` the caller's address). A save reads `Account`'s estate (`IEstate::estate`, one call) and lays the
+layout on the `Engine` class (one library call); an activation calls nothing.
+
+### `Village` (`paved::systems::village::IVillage`, impl `VillageImpl`; `IVillageAdmin`, `IEngineHost`)
+
+| Entry point | Who | What | Errors |
+|---|---|---|---|
+| `constructor(owner, estate, engine_class)` | deployment | `estate`: the `Account` a layout is checked against; `engine_class`: the class of `Engine` | `'Village: address is zero'`, `'Engine: class is zero'`, `'Engine: wrong class'` |
+| `save_layout(slot: u8, tiles: Span<felt252>) -> u32` | any account | its layout saved into `slot` (0 to 2), its score returned. `tiles`: the tiles packed nine a felt (25 bits each: plan [0, 8), orientation [8, 11), x + 64 [11, 18), y + 64 [18, 25), cells relative to the Town Hall's south-west cell; five in the low `u128` half, four in the high one), in the canonical order (a breadth-first walk from the Town Hall's four cells, neighbours north, east, south, west: game-core's `buildOrder`). Saving the active slot changes what attackers face at once | `'Village: not a slot'`, `'Village: bad packing'`, `'Village: not founded'`, `'Village: slot locked'`, `'Village: too many tiles'`, `'Village: invalid plan'`, `'Village: invalid orientation'`, `'Village: town hall cell'`, `'Village: duplicate cell'`, `'Village: not held'`, `'Village: not connected'`, `'Tile: cannot place'`, `'Village: out of order'` (the order: section 8 of the note) |
+| `activate_layout(slot: u8)` | any account | `slot` made its active layout | `'Village: not a slot'`, `'Village: slot empty'` |
+| `layout(player_id: felt252, slot: u8) -> Layout` (view) | anyone | `Layout { slot: u8, tiles: u8, slots: u8 (the Town Hall's at the save; 0: none saved), score: u32, packed: Span<felt252> }` | |
+| `active_layout(player_id: felt252) -> Layout` (view) | anyone | the active slot's layout: what an attack faces | |
+| `set_estate(estate)`, `estate()` | the owner; anyone | the `Account` read | `'Ownable: caller is not owner'`, `'Village: address is zero'` |
+| `set_engine_class(class_hash)`, `engine_class()` | the owner; anyone | as `Story`'s (#1211) | as `Story`'s |
+
+Events of `Village` (`LayoutComponent`, flat variants; `EngineHostComponent`'s `EngineClassSet`):
+
+| Event | Keys | Data |
+|---|---|---|
+| `LayoutSaved` | `player_id: felt252` | `slot: u8`, `tiles: u8`, `slots: u8`, `score: u32`, `active: bool` (the slot is the active one), `packed: Span<felt252>` |
+| `LayoutActivated` | `player_id: felt252` | `slot: u8` |
+| `EstateSet` | | `estate: ContractAddress` |
+
+The founding is `Account.found()` then `Village.save_layout(0, starter)` in one multicall (the starter layout the address
+picks, `rules/starters.ts`). No deployment and no indexer reads `Village` yet.
+
+**Removed**: v1's `found`, `buy_parcel`, `demolish`, `place`, `village`, `cells`, `tiles`, `is_owned`, `parcel_of`,
+`parcel_price`, `parcel_level`, `next_demolition`, `set_purse`, `purse`, `set_max_cells`, `max_cells`, `set_placer`,
+`is_placer`, and their events (`VillageFounded`, `ParcelBought`, `TilePlaced`, `TileDemolished`, `PurseSet`, `MaxCellsSet`,
+`PlacerSet`). `Arena`'s `Attack` loses `parcels` (bits [48, 56) of its slot are free), and its moves no longer check a
+territory (`'Arena: outside territory'` is gone): the board is the defender's Town Hall, the deck its active layout's plans.
+`@paved/chain` keeps frozen copies of the v1 `Village` and `Arena` ABIs (`packages/chain/src/legacy/`) for the v1 client.
+
+## The attack v2 (#1190, Contracts v2 B6): round the Town Hall (`Arena`); the end through `Matchmaker` to `Account` and `Missions`
+
+The design is `docs/architecture/pvp-attacks.md`. `Arena` plays each move on the `Engine` class (#1180) and makes no call on a
+move; its rules are `AttacksComponent`'s (`paved::attack`).
+
+| Entry point | Who | What | Errors |
+|---|---|---|---|
+| `constructor(owner, matchmaker, village, story, provider, engine_class)` | deployment | the wiring, the VRF provider, the class of `Engine` | `'Arena: address is zero'`, `'Engine: class is zero'`, `'Engine: wrong class'` |
+| `start(defender) -> u32` | any account | its attack on `defender`, the opponent it drew in `Matchmaker`: the snapshot (one view of `Village` or `Story`), then `Matchmaker.start_attack`; the deck ordered by the start's VRF word (the client puts `request_random(Arena, Salt(vrfSalt('ATTACK', attacker, id)))` first, `id` the attack's number); a defender with no layout saved, or an NPC with no level, is skipped (`AttackSkipped`, the match cancelled). Returns the attack's number | `'Arena: attack open'`, `'Matchmaker: nothing drawn'`, `'Matchmaker: not the drawn'`, `'Matchmaker: attack started'` |
+| `play(discard: bool, orientation: u8, x: u32, y: u32) -> u8` | the attacker | the tile in hand discarded or built (the engine's checks); no VRF request. The last move ends the attack; returns its stars, 0 before | `'Arena: no attack'`, `'Tile: already exists'`, `'Tile: no neighbors'`, `'Tile: cannot place'`, `'Engine: invalid orientation'`, `'Engine: invalid position'` |
+| `surrender()` | the attacker | ends its open attack at 0 stars, its score kept | `'Arena: no attack'` |
+| `attack(attacker) -> Attack` (view) | anyone | `Attack { id: u32, status: u8 (0 none, 1 open, 2 finished, 3 surrendered, 4 skipped), defender, npc: bool, target: u32, game: u32, size: u8, played: u8, started_at: u64, score: u32, stars: u8 }` | |
+| `queue(attacker) -> Array<u8>` (view) | anyone | the plans in view: the tile in hand and the next two (empty: no attack open) | |
+| `npc_level(npc_id) -> NpcLevel`, `set_npc_level`, `set_wiring`, `wiring`, `set_vrf_provider`, `set_engine_class`, `engine_class` | anyone; the owner | as v1, and as `Story`'s engine class | `'Ownable: caller is not owner'`, `'Arena: invalid npc'`, `'Arena: address is zero'` |
+
+Events of `Arena` (flat variants): `AttackOpened`, `AttackFinished`, `AttackSkipped` unchanged; `AttackPlayed` (key `attacker`;
+`id: u32`, `index: u8`, `plan: u8`, `discard: bool`, `orientation: u8`, `x: u32`, `y: u32`, `score: u32`, the running score);
+`TileDrawn` (key `attacker`; `id: u32`, `draw: u8`, `plan: u8`): a tile entering the view, three at the start, one a move.
+
+`Matchmaker`: `start_attack(attacker, defender, playable: bool) -> Match` (an operator: `defender` the drawn opponent, the
+attack started, or the match cancelled when not `playable`) replaces `start_attack(attacker) -> (ContractAddress, u8)` and
+`cancel_match`; `settle(attacker, stars)` keeps its signature and calls `Account.grant` (the `Spoils` of the stars; none at 0
+stars) and `Missions.report_outcome` (the `Herald`). `Matchmaker` must be a reporter of `Account`.
+
+`Missions`: `report_outcome(player_id, outcome: felt252, rival_id: felt252)` (`IHerald`, a reporter only: `outcome` is the
+tally in the low half, then `mode` [0, 8), `stars` [8, 16), `flags` [16, 24), `league` [24, 32), `rival_league` [32, 40) in the
+high half; mode 1 an attack; flags 1 won, 2 three stars, 32 uncounted (groups only); `league` and `rival_league` the new peak
+of the player and of `rival_id` when each entered a league group, 0 none; another mode `'Herald: invalid mode'`) replaces
+`report_pvp(player_id, stars)`; `Matchmaker.settle` no longer calls `report_league` (kept for other reporters).
+
+**Removed**: `Arena.expire`, `Arena.deck`, `Arena.moves` (the moves are the `AttackPlayed` events), `Matchmaker.cancel_match`,
+`Missions.report_pvp`. `@paved/chain` keeps the frozen v1 `Arena` ABI (`packages/chain/src/legacy/`) for the v1 client.
+
+## Breaking change #1211 (Contracts v2 A7): `Challenge` and `Story` on the `Engine` class
+
+`Challenge` and `Story` run their moves through `Engine`, a declared class reached by library call
+(`docs/architecture/class-headroom.md`, "As built: `Story` and `Challenge` on `Engine`"). The entry points a player calls
+and their events are unchanged: the engine's code runs as the host, so `GameSpawned`, `Built`, `Discarded`, `Queued`,
+`Scored`, `GameOver` and the rest are emitted from the host's address with the same keys and data.
+
+| Change | `Challenge` | `Story` |
+|---|---|---|
+| Constructor | `(owner, token, missions, engine_class)` | `(owner, missions, engine_class)` |
+| New, `paved::engine::IEngineHost` | `set_engine_class(class_hash)` (owner), `engine_class() -> ClassHash` | the same |
+| New event | `EngineClassSet { class_hash }` (data only), at the constructor and each `set_engine_class` | the same |
+
+- `set_engine_class` reverts `'Ownable: caller is not owner'` for anyone but the owner, `'Engine: class is zero'` on zero,
+  `'Engine: wrong class'` on a class whose `version` is not the engine's, and fails on a class without `version`.
+- With the slot at zero (an in-place upgrade before the owner's call), `spawn`, `spawn_free`, `build`, `discard`,
+  `surrender` and `submit_run` revert `'Engine: class not set'`; the views answer.
+- `scripts/deploy.sh` declares `Engine` first (it is not deployed: the deployment file has no `contracts.Engine`; the
+  record keeps `classes.Engine`), and the indexer knows `EngineClassSet` by name and reads nothing from it.
+
+## Change #1191 (Contracts v2 B7): milestones, the tutorial, the bonus, the `Herald`'s Challenge mode
+
+Additions; nothing is removed. The rules and the measures are in `docs/architecture/quests.md`, "As built: milestones and the
+tutorial on chain".
+
+| Contract | New | Notes |
+|---|---|---|
+| `Missions`, `IMissionsMilestones` | `list_quest(quest_id)` (owner), `claim_milestone(kind, period, step)`, `claim_tutorial_step(step)`, `tutorial(player_id) -> Tutorial { claimed: u8, reached: u8 }`, `milestones(player_id, kind, period) -> MilestonePeriod { period: u64, done: u8, claimed: u8 }` (the kind's one slot; a period it no longer holds reads as nothing done), `set_challenge_off(off)` (owner), `challenge_off()`, `set_village(village)` (owner, once), `village()` | refusals: `'Missions: no milestone'`, `'Missions: milestone claimed'`, `'Missions: not reached'`; `'Tutorial: no step'`, `'Tutorial: step claimed'`, `'Tutorial: step locked'`, `'Tutorial: step not done'`; `'Missions: village already set'`, `'Missions: village is zero'`, `'Missions: village not set'` |
+| `Missions`, `IHerald::report_outcome` | mode 2, a Challenge game over: the tally of `paved::quests::encode` in `outcome`'s low half | `Challenge`'s game over now calls it in place of `report` |
+| `Missions`, `claim_daily_credit`, `claim_weekly_credit` | with `challenge_off`: the week pays 60 Cobbles (`BonusClaimed`) in place of a credit and counts the PvP weeklies; the day is refused `'Setup: no live quest'` | unchanged otherwise |
+| `Account`, `IFacts` | `facts(player_id) -> u32` (bit 2 a chest opened, bit 4 a tile bought, the level from bit 8) | a view |
+| `Village`, `IFacts` | `facts(player_id) -> u32`: 1 once the player has saved a layout with a tile, kept when it is emptied later | a view |
+
+New events of `Missions`, known by name to the indexer and read by no table yet: `QuestListed { quest_id, kind }`,
+`MilestoneClaimed { player_id, kind, period, step, cobbles, balance }`, `TutorialStepClaimed { player_id, step, cobbles,
+balance }`, `BonusClaimed { player_id, period, cobbles, balance }`, `ChallengeOffSet { off }`, `VillageSet { village }`.
 

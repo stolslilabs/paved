@@ -45,7 +45,7 @@ describe.skipIf(!enabled)("devnet scenario", () => {
   let work: string;
   let committed: string;
   let deployment: {
-    contracts: Record<"Challenge" | "Setup" | "Economy" | "Faucet" | "PavedToken", { address: string }>;
+    contracts: Record<"Challenge" | "Account" | "Missions" | "Economy" | "Faucet" | "PavedToken", { address: string }>;
   };
   let file: string;
   let alice: Player;
@@ -202,7 +202,8 @@ describe.skipIf(!enabled)("devnet scenario", () => {
     expect(head.chain_id).toBe("0x534e5f5345504f4c4941");
     expect(BigInt(head.contracts.challenge)).toBe(BigInt(deployment.contracts.Challenge.address));
     expect(BigInt(head.contracts.economy)).toBe(BigInt(deployment.contracts.Economy.address));
-    expect(BigInt(head.contracts.setup)).toBe(BigInt(deployment.contracts.Setup.address));
+    expect(BigInt(head.contracts.account)).toBe(BigInt(deployment.contracts.Account.address));
+    expect(BigInt(head.contracts.missions)).toBe(BigInt(deployment.contracts.Missions.address));
     const me = padded(alice.address);
     const smoke = await get<PlayerGamesAnswer>(`/v1/players/${me}/games?contract=challenge`);
     expect(smoke.games).toHaveLength(1);
@@ -411,7 +412,8 @@ describe.skipIf(!enabled)("devnet scenario", () => {
     const parsed = readDeployment(file);
     const config = {
       challenge: parsed.challenge,
-      setup: parsed.setup,
+      account: parsed.account,
+      missions: parsed.missions,
       economy: parsed.economy,
       collection: parsed.collection,
       from: parsed.deployedBlock,

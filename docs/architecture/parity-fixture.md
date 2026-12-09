@@ -131,3 +131,16 @@ not a player's game.
 Single-player games only: every tile is the player's (D-19, P-47 (4)), so the owner of a tile is not in the file. When
 the multiplayer mode is planned and needs owners (D-19's seat), the format gains a seat per move and a per-player
 score; `version` goes to 2.
+
+## The features' fixtures (Contracts v2)
+
+The same manner holds for the rules of the features that are not the engine: game-core writes the file with a script, the
+contract's tests replay it, and a game-core test checks that the committed file is the script's output.
+
+| File | Written by | Replayed by | Checked by |
+|---|---|---|---|
+| `contracts/fixtures/tournament.json` (#1194) | `packages/game-core/scripts/tournament-fixture.ts` | `paved::tests::tournament` | `__tests__/tournament-parity.test.ts` |
+| `contracts/fixtures/guild.json` (#1195): `guild.ts`'s refusals and names, and the table of reasons to errors | `packages/game-core/scripts/guild-fixture.ts` | `paved::tests::guild` (against `paved::guild::rules`) | `__tests__/guild-parity.test.ts` |
+| `contracts/fixtures/joust.json` (#1196): the bands, the rating's changes, the scores, the outcomes, pairings and two whole weeks | `packages/game-core/scripts/joust-fixture.ts` | `paved::tests::joust` (the rules, and the weeks through `Guild`) | `__tests__/joust-parity.test.ts` |
+
+The other fixtures of `contracts/fixtures/` follow the same manner; their notes name them.

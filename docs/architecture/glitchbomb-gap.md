@@ -1,5 +1,7 @@
 # D-25: Paved against Glitchbomb (gap analysis)
 
+> Removed contracts (#1200): `Setup`, `Daily`, `Tutorial` and `Lobby` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182), `Daily` is `Challenge` since D-23, `Tutorial` left in D-21 (the tutorial is off chain), `Lobby`, a class declared and never deployed, left in D-24). Where this document names them, it describes those contracts as they were; the deployed set is `contracts-v2.md`, section 23.
+
 > History note: `packages/app-web`, which this document names, was removed in P-70; see git history.
 
 D-25 (owner, via the PM, 2026-10-13): Paved's architecture and macro features follow Glitchbomb as the reference.

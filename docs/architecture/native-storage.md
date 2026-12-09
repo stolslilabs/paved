@@ -1,5 +1,7 @@
 # Native storage (phase P2)
 
+> Removed contracts (#1200): `Daily`, `Tutorial` and `Lobby` no longer exist (`Daily` is `Challenge` since D-23, `Tutorial` left in D-21 (the tutorial is off chain), `Lobby`, a class declared and never deployed, left in D-24). Where this document names them, it describes those contracts as they were; the deployed set is `contracts-v2.md`, section 23.
+
 The contracts of `contracts/` are plain Starknet contracts since P2: no Dojo world, no Dojo model,
 no Dojo permission. This document is the reference for the contract split, the storage layout, the
 events and the access rules. Brief: `docs/briefs/p2-native.md`.

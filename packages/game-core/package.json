@@ -24,7 +24,10 @@
     "test:watch": "vitest",
     "clean": "rm -rf dist",
     "generate:tables": "bun scripts/generate-tables.ts",
-    "generate:parity": "bun scripts/transcribe-goldens.ts"
+    "generate:parity": "bun scripts/transcribe-goldens.ts",
+    "generate:typed-data": "bun scripts/typed-data-vectors.ts",
+    "generate:social-rules": "bun scripts/social-rules.ts",
+    "generate:e2e": "bun scripts/e2e-vectors.ts"
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0",
@@ -34,6 +37,7 @@
   },
   "devDependencies": {
     "vitest": "^5.0.3",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "starknet": "8.9.2"
   }
 }

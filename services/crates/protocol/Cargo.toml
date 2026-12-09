@@ -1,0 +1,40 @@
+[package]
+name = "paved-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Pure: no I/O, no clock, no global state; builds for wasm32-unknown-unknown (the CI's services job checks it).
+[dependencies]
+# The felt, the Stark curve's points, Poseidon and Pedersen (starknet-rs's base, without starknet-crypto: its signing
+# pulls crypto-bigint 0.5, RUSTSEC-2026-0387). The curve's constants come from starknet-curve.
+starknet-types-core = { version = "0.2.4", default-features = false, features = ["alloc", "serde", "curve", "hash"] }
+starknet-curve = { version = "0.6.0", default-features = false }
+# Keccak-256, for SNIP-12's type hashes (starknet_keccak).
+sha3.workspace = true
+serde = { version = "1.0.229", default-features = false, features = ["std", "derive"] }
+# The end-to-end encryption (`messaging-encryption.md` 2.2 and 2.4, #1220): X25519 (RFC 7748), HKDF-SHA-256 (RFC 5869),
+# HMAC-SHA-256, XChaCha20-Poly1305; no random source of their own (no `getrandom`): the caller passes one. Secrets are
+# zeroed on drop.
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"] }
+hkdf = "0.12.4"
+hmac = "0.12.1"
+sha2.workspace = true
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+# The TypeScript declaration of the wire types (packages/chain/src/wire.ts), derived only with the `ts` feature: the
+# services, the WASM and the Swift builds do not carry it.
+ts-rs = { version = "12.0.1", default-features = false, features = ["serde-compat"], optional = true }
+
+[features]
+ts = ["dep:ts-rs"]
+
+[dev-dependencies]
+serde_json.workspace = true
+# Itself with `ts`, so that `cargo test` compares the declaration with the committed one (tests/wire.rs).
+paved-protocol = { path = ".", features = ["ts"] }
+
+[lints]
+workspace = true

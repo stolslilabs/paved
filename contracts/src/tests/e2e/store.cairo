@@ -16,7 +16,7 @@ const MAX_U8: u32 = 255;
 const BIG: felt252 = 0x800000000000011000000000000000000000000000000000000000000000000 - 1;
 
 #[test]
-#[available_gas(l2_gas: 67739240)]
+#[available_gas(l2_gas: 71259899)]
 fn test_store_round_trips_at_maximum_values() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     interact_with_state(
@@ -48,6 +48,10 @@ fn test_store_round_trips_at_maximum_values() {
                     + FREE_GAME,
                 // #645: the queue's 11 bits, above the counters, all set
                 queue: 0x7ff,
+                // #1193: a seeded game's context (48 bits) and end, all set
+                context: 0xffffffffffff,
+                ends_at: Bounded::MAX,
+                boost: Bounded::MAX,
             };
             store.set_game(game);
             assert_eq!(store.game(game.id), game);
@@ -90,7 +94,7 @@ fn test_store_round_trips_at_maximum_values() {
 }
 
 #[test]
-#[available_gas(l2_gas: 62598501)]
+#[available_gas(l2_gas: 66284501)]
 fn test_store_missing_entries_read_as_zero_with_keys() {
     let (_, systems, _) = setup::spawn_game(Mode::None);
     interact_with_state(

@@ -1,9 +1,11 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { GameView } from "@paved/chain";
+import type { GuildEmblem as Emblem } from "@paved/game-core";
 import { cn } from "../../lib/utils";
 import { Icon } from "../ui/icon";
 import { formatShortRemaining } from "../elements/countdown";
-import { modeIconSources, modeSceneSources, type PlayMode } from "../elements/play-art";
+import { GuildEmblem } from "../elements/guild-emblem";
+import { modeIconSources, modeSceneSources, type IconMode, type PlayMode } from "../elements/play-art";
 import { formatPoints } from "../elements/score";
 import { TokenIcon } from "../elements/token-icon";
 import { uiFrameImageSet } from "../elements/ui-art";
@@ -22,6 +24,68 @@ export interface PuzzleCard {
   playing: { score: number } | null;
 }
 
+/**
+ * The Joust's card (Play's Limited mode, the weekly allegiance event): the week's phase and its time left, the player's allegiance and
+ * its match.
+ */
+export interface JoustCard {
+  phase: "registration" | "live";
+  /** When the phase ends, in seconds since the epoch: Friday 00:00 UTC (the draw), then Sunday 24:00 (the joust's end). */
+  endsAt: number;
+  /** The player's allegiance: its emblem, and whether it is registered this week. Null: they are in none. */
+  guild: { emblem: Emblem; registered: boolean } | null;
+  /** From Friday, a registered allegiance's match: both totals; `opponent` null on a bye. */
+  match: { total: number; opponent: { name: string; emblem: Emblem; total: number } | null } | null;
+  /** The player's joust game still open: its score (a tap opens the game). Null: none. */
+  playing: { score: number } | null;
+}
+
+/**
+ * The Expedition's card (Play's Limited mode, the weekly individual event): the week's map, its day and the tiles waiting.
+ */
+export interface ExpeditionCard {
+  /** The map's name ("The Sacred Wood"). */
+  map: string;
+  /** Today in the week: 0 Monday to 6 Sunday. */
+  day: number;
+  /** Sunday 24:00 UTC, in seconds since the epoch: the week's end. */
+  endsAt: number;
+  /** The player's board: its score, the tiles in hand and those today's visit brings. Null: not opened this week. */
+  board: { score: number; hand: number; due: number } | null;
+}
+
+/**
+ * The Masterpiece's card (Play's Limited mode, the weekly individual event): the week's kind, its day, the tiles waiting and the
+ * player's best piece so far.
+ */
+export interface MasterpieceCard {
+  /** The structure the week counts, as the card names it ("city", "crowned wonder"). */
+  kind: string;
+  /** Today in the week: 0 Monday to 6 Sunday. */
+  day: number;
+  /** Sunday 24:00 UTC, in seconds since the epoch: the week's end. */
+  endsAt: number;
+  /** The player's board: the tiles waiting, their masterpiece's size (null: none closed yet) and its score. Null: not opened this week. */
+  board: { waiting: number; size: number | null; score: number } | null;
+}
+
+/**
+ * The Tournament's card (Play's Limited mode, the weekly individual event): the day's phase and its time left, the player's
+ * registration, and from Tuesday where their run stands.
+ */
+export interface TournamentCard {
+  phase: "registration" | "rounds";
+  /** 24:00 UTC today, in seconds since the epoch: the registration closes, or the round ends. */
+  endsAt: number;
+  registered: boolean;
+  /** Today's round by name ("Semi-final"); null on Monday. */
+  round: string | null;
+  /** The player's run: where it stands, today's opponent (null: none, or not known), and the round it went out in. Null: not in the brackets. */
+  run: { status: "waiting" | "to-play" | "playing" | "played" | "out" | "champion"; opponent: string | null; out: string | null; claimable: boolean } | null;
+  /** The player's tournament game still open: its score (a tap opens the game). Null: none. */
+  playing: { score: number } | null;
+}
+
 /** Under this many seconds left, the Puzzle's time turns amber. */
 export const PUZZLE_LATE_S = 3_600;
 
@@ -34,18 +98,49 @@ export interface PlayModesProps {
   now?: number;
   onChallenge?: () => void;
   onResume?: (gameId: number) => void;
-  onTraining?: () => void;
   onStory?: () => void;
   /** The PvP attack (#647, #740): a rival village. Omitted: no Attack. */
   onAttack?: () => void;
-  /** The Puzzle's card (Limited); null or omitted: the Puzzle is not on this network, "Coming soon". */
+  /** The Puzzle's card (Limited, a square beside Story's); null or omitted: the Puzzle is not on this network, "Coming soon". */
   puzzleCard?: PuzzleCard | null;
   /** A tap on the Puzzle's card: its view, or the game still open. */
   onPuzzle?: () => void;
+  /** The Joust's card (Limited, under the Puzzle's and Story's row); null or omitted: the Joust is not on this network, no card. */
+  joustCard?: JoustCard | null;
+  /** A tap on the Joust's card: its view, or the game still open. */
+  onJoust?: () => void;
+  /** The Expedition's card (Limited, over the Joust's); null or omitted: the Expedition is not on this network, no card. */
+  expeditionCard?: ExpeditionCard | null;
+  /** A tap on the Expedition's card: its view. */
+  onExpedition?: () => void;
+  /** The Masterpiece's card (Limited, over the Joust's); null or omitted: the Masterpiece is not on this network, no card. */
+  masterpieceCard?: MasterpieceCard | null;
+  /** A tap on the Masterpiece's card: its view. */
+  onMasterpiece?: () => void;
+  /** The Colossus's card (Limited); null or omitted: the Colossus is not on this network, no card. */
+  colossusCard?: ColossusCard | null;
+  onColossus?: () => void;
+  /** The Tournament's card (Limited); null or omitted: the Tournament is not on this network, no card. */
+  tournamentCard?: TournamentCard | null;
+  /** A tap on the Tournament's card: its view, or the game still open. */
+  onTournament?: () => void;
+}
+
+/** The Colossus's card (Play's Limited mode, the weekly collective event): the week's day, the monument, the gauge, the tiles in hand. */
+export interface ColossusCard {
+  /** 0 Monday to 6 Sunday. */
+  day: number;
+  /** Sunday 24:00 UTC, in seconds since the epoch. */
+  endsAt: number;
+  monument: string;
+  stones: number;
+  cells: number;
+  /** The tiles in the player's hand; null: no account. */
+  hand: number | null;
 }
 
 /** A mode's icon (PLAY-MODES): one object, used nowhere else; decorative, the card's words name the mode. `px` its drawn width. */
-export function ModeIcon({ mode, px, className, style }: { mode: PlayMode; px: number; className?: string; style?: CSSProperties }) {
+export function ModeIcon({ mode, px, className, style }: { mode: IconMode; px: number; className?: string; style?: CSSProperties }) {
   return <img {...modeIconSources(mode, px)} alt="" aria-hidden draggable={false} decoding="async" style={style} className={cn("pointer-events-none h-auto shrink-0", className)} />;
 }
 
@@ -106,9 +201,13 @@ const PUZZLE_REWARDS: readonly Reward[] = ["cobbles"];
 const SHAPES = {
   attack: "polygon(18px 0, 58% 0, 61% 5px, calc(100% - 6px) 0, 100% 8px, 100% calc(100% - 22px), calc(100% - 16px) 100%, 34% 100%, 31% calc(100% - 4px), 4px 100%, 0 calc(100% - 6px), 0 16px)",
   challenge: "polygon(0 10px, 10px 0, calc(100% - 22px) 0, 100% 14px, 100% 100%, 64% 100%, 61% calc(100% - 4px), 12px calc(100% - 2px), 0 calc(100% - 12px))",
-  training: "polygon(14px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 46%, 3px 42%, 0 38%, 0 14px)",
   story: "polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 26px 100%, 0 calc(100% - 6px), 2px 60%, 0 55%)",
   puzzle: "polygon(8px 0, 40% 0, 42% 4px, 100% 2px, 100% 100%, 16px 100%, 0 calc(100% - 16px), 0 8px)",
+  joust: "polygon(0 12px, 12px 0, 46% 0, 49% 5px, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 6px 100%, 0 calc(100% - 6px))",
+  expedition: "polygon(10px 0, 62% 0, 65% 4px, 100% 0, 100% calc(100% - 10px), calc(100% - 12px) 100%, 30% 100%, 27% calc(100% - 4px), 0 100%, 0 10px)",
+  masterpiece: "polygon(0 8px, 10px 0, 38% 0, 41% 5px, 100% 3px, 100% calc(100% - 12px), calc(100% - 10px) 100%, 58% 100%, 55% calc(100% - 4px), 8px 100%, 0 calc(100% - 10px))",
+  colossus: "polygon(10px 0, calc(100% - 16px) 0, 100% 16px, 100% 58%, calc(100% - 3px) 62%, 100% 66%, 100% 100%, 20px 100%, 0 calc(100% - 12px), 0 10px)",
+  tournament: "polygon(10px 0, 54% 0, 57% 5px, calc(100% - 12px) 0, 100% 12px, 100% 100%, 22px 100%, 0 calc(100% - 12px), 0 44%, 3px 40%, 0 36%, 0 10px)",
 } as const satisfies Record<PlayMode, string>;
 
 /** The scene darkened under the words: from the foot (the cards whose title sits at the bottom), or from the left (the Puzzle's). */
@@ -116,12 +215,20 @@ const SHADE_UP: CSSProperties = { backgroundImage: "linear-gradient(180deg, tran
 const SHADE_LEFT: CSSProperties = { backgroundImage: "linear-gradient(90deg, color-mix(in oklab, var(--card) 85%, transparent) 20%, color-mix(in oklab, var(--card) 10%, transparent) 70%)" };
 
 /**
+ * An event's icon on its wide card (EVENT-ICONS): at the card's right, breaking out of its top edge, clear of the rewards under it and
+ * of the card above it (EVENT-ICONS-FIX, #1173): the Limited cards are 14 px apart, so its painted top stays within 12 px over its
+ * card (the card above's outline shadow is 2 px), and its foot above the rewards (56 px down); the Tournament trophy's right edge.
+ * `e2e/event-icons.e2e.ts` measures both at 320, 360 and 375 px.
+ */
+const EVENT_ICON = { px: 68, style: { right: 14, top: -11 } } as const;
+
+/**
  * A mode's card (PLAY-MODES): its slab (`SHAPES`), its scene filling it (`sceneAt` its crop, `scenePx` the width it is drawn), the
  * scene darkened under the words, a light bevel along its top, and its icon breaking out of its top edge (`icon`). The card's whole
  * face is its button (`COVER`, `after:inset-0`); hovered or pressed, the scene takes the state layer, inside the slab's cut. The slab
  * is drawn under the card's words (`-z-*` in the card's own stacking context, `isolate`), the words being in the flow.
  */
-function ModeCard({ mode, sceneAt, scenePx, shade = SHADE_UP, icon, disabled = false, slot, className, children }: { mode: PlayMode; sceneAt: string; scenePx: number; shade?: CSSProperties; icon: { px: number; style: CSSProperties }; disabled?: boolean; slot?: string; className?: string; children: ReactNode }) {
+function ModeCard({ mode, sceneAt, scenePx, shade = SHADE_UP, icon, disabled = false, slot, className, children }: { mode: PlayMode; sceneAt: string; scenePx: number; shade?: CSSProperties; icon?: { px: number; style: CSSProperties }; disabled?: boolean; slot?: string; className?: string; children: ReactNode }) {
   return (
     <div data-slot={slot ?? "play-card"} data-mode={mode} aria-disabled={disabled || undefined} style={{ "--shape": SHAPES[mode] } as CSSProperties} className={cn("group/card relative isolate flex", disabled && "opacity-60", className)}>
       <span aria-hidden className="pointer-events-none absolute inset-0 -z-20 [filter:drop-shadow(0_2px_0_var(--hud-outline))]">
@@ -133,7 +240,7 @@ function ModeCard({ mode, sceneAt, scenePx, shade = SHADE_UP, icon, disabled = f
         <span className="absolute inset-x-0 top-0 h-0.5 bg-foreground/30" />
         {!disabled && <span className="absolute inset-0 group-hover/card:bg-(--state-hover) group-active/card:bg-(--state-pressed)" />}
       </span>
-      <ModeIcon mode={mode} px={icon.px} className={cn("absolute z-10 [filter:drop-shadow(0_3px_0_var(--hud-outline))]", disabled && "grayscale")} style={{ width: icon.px, ...icon.style }} />
+      {icon && mode !== "joust" && mode !== "tournament" && <ModeIcon mode={mode} px={icon.px} className={cn("absolute z-10 [filter:drop-shadow(0_3px_0_var(--hud-outline))]", disabled && "grayscale")} style={{ width: icon.px, ...icon.style }} />}
       {children}
     </div>
   );
@@ -159,19 +266,23 @@ const SAVE_PILL = { "--save-pill": uiFrameImageSet("save-pill") } as CSSProperti
 /** The scenes' drawn widths: a wide card's width on a phone (about 358 px), a square's height times 1.5 (186 px tall). */
 const WIDE_PX = 380;
 const SQUARE_PX = 280;
+/** A square card's icon, centred, breaking out of its top edge. */
+const SQUARE_ICON = { px: 92, style: { left: "50%", top: -18, transform: "translateX(-50%)" } } satisfies { px: number; style: CSSProperties };
+/** The Puzzle's crop of its scene on its square card. */
+const PUZZLE_SCENE_AT = "55% 50%";
 
 /**
  * The Play page's modes (PLAY-PAGE, then PLAY-MODES: the owner's direction C of 2026-11-08), a game menu more than a list: Attack the
- * hero, the Challenge wide, Training and Story two square tiles side by side, the Puzzle wide. Every card a stone slab in a painted
- * scene of its mode, its icon breaking out of its top edge, its group as a tag (the groups' titles kept for a screen reader). Attack
- * (Ranked): the catapult, "Raid a rival village", its rewards: crowns, XP and chests. The Challenge (Paid): the war horn, "Beat the
- * threshold", its rewards: PAVED, XP and chests; with a game still open, its time left and its score as its line, Resume in
- * the rewards' place ("modes-resume"). Training (Free): the straw dummy and its line. Story (Free): the map, its line and its rewards in a column:
- * Cobbles, XP and chests. The Puzzle (Limited, `PuzzleMode`): the jigsaw tile, the day's deck for every player, its first place paid
- * in Cobbles; "Coming soon" where the network has no Puzzle. No Connect (NO-GUEST: every player has an account); a pause turns the
- * Challenge off and says why. The rewards are static.
+ * hero, the Challenge wide, the Puzzle and Story two square tiles side by side (the Puzzle in the square Training left), the weekly
+ * events wide under them. Every card a stone slab in a painted scene of its mode, its icon breaking out of its top edge, its group as
+ * a tag (the groups' titles kept for a screen reader). Attack (Ranked): the catapult, "Raid a rival village", its rewards: crowns, XP
+ * and chests. The Challenge (Paid): the war horn, "Beat the threshold", its rewards: PAVED, XP and chests; with a game still open, its
+ * time left and its score as its line, Resume in the rewards' place ("modes-resume"). The Puzzle (Limited, `PuzzleMode`): the jigsaw
+ * tile, the day's deck for every player, its first place paid in Cobbles; "Coming soon" where the network has no Puzzle. Story
+ * (Free): the map, its line and its rewards in a column: Cobbles, XP and chests. No Connect (NO-GUEST: every player has an account);
+ * a pause turns the Challenge off and says why. The rewards are static.
  */
-export function PlayModes({ spawnPaused, running = null, now = 0, onChallenge, onResume, onTraining, onStory, onAttack, puzzleCard = null, onPuzzle }: PlayModesProps) {
+export function PlayModes({ spawnPaused, running = null, now = 0, onChallenge, onResume, onStory, onAttack, puzzleCard = null, onPuzzle, joustCard = null, onJoust, expeditionCard = null, onExpedition, masterpieceCard = null, onMasterpiece, colossusCard = null, onColossus, tournamentCard = null, onTournament }: PlayModesProps) {
   const left = running ? running.expiresAt - now : 0;
   return (
     <div data-slot="play-modes" className="flex flex-col gap-3.5 pt-5">
@@ -234,46 +345,49 @@ export function PlayModes({ spawnPaused, running = null, now = 0, onChallenge, o
         </ModeCard>
       </section>
 
-      <section aria-labelledby="play-free" className="grid grid-cols-2 gap-3 pt-3">
-        <h3 id="play-free" className="sr-only">
-          Free
-        </h3>
-        <ModeCard mode="training" sceneAt="62% 50%" scenePx={SQUARE_PX} icon={{ px: 92, style: { left: "50%", top: -18, transform: "translateX(-50%)" } }} className="h-46.5 p-3 pb-3">
-          <div className="flex flex-col items-start gap-1 self-end">
-            <Chip>Free</Chip>
-            <button type="button" onClick={onTraining} className={COVER}>
-              <span className={cn(TITLE, "text-[1.625rem]")}>Training</span>
-              <span className={LINE}>A full game, just for practice</span>
-            </button>
-          </div>
-        </ModeCard>
-        <ModeCard mode="story" sceneAt="82% 40%" scenePx={SQUARE_PX} icon={{ px: 92, style: { left: "50%", top: -18, transform: "translateX(-50%)" } }} className="h-46.5 p-3 pr-10 pb-3">
-          <div className="flex flex-col items-start gap-1 self-end">
-            <Chip>Free</Chip>
-            <button type="button" onClick={onStory} className={COVER}>
-              <span className={cn(TITLE, "text-[1.625rem]")}>Story</span>
-              <span className={LINE}>Learn and play fun levels</span>
-            </button>
-          </div>
-          <Rewards rewards={STORY_REWARDS} column className="right-2 bottom-3" />
-        </ModeCard>
-      </section>
-
-      <section aria-labelledby="play-limited" className="pt-2">
-        <h3 id="play-limited" className="sr-only">
-          Limited
-        </h3>
-        {puzzleCard ? (
-          <PuzzleMode card={puzzleCard} now={now} onSelect={onPuzzle} />
-        ) : (
-          <ModeCard mode="puzzle" sceneAt="55% 50%" scenePx={WIDE_PX} shade={SHADE_LEFT} icon={{ px: 76, style: { right: 14, top: -16 } }} disabled className="h-29">
-            <button type="button" disabled className="absolute inset-0 flex cursor-not-allowed items-center justify-center gap-3">
-              <UiIcon name="padlock" px={32} className="size-8 [filter:drop-shadow(0_2px_0_var(--hud-outline))]" />
-              <span className="text-outline font-display text-2xl font-bold">Coming soon</span>
-            </button>
+      <div className="grid grid-cols-2 gap-3 pt-3">
+        <section aria-labelledby="play-limited">
+          <h3 id="play-limited" className="sr-only">
+            Limited
+          </h3>
+          {puzzleCard ? (
+            <PuzzleMode card={puzzleCard} now={now} onSelect={onPuzzle} />
+          ) : (
+            <ModeCard mode="puzzle" sceneAt={PUZZLE_SCENE_AT} scenePx={SQUARE_PX} icon={SQUARE_ICON} disabled className="h-46.5">
+              <button type="button" disabled className="absolute inset-0 flex cursor-not-allowed flex-col items-center justify-end gap-1 p-3 pb-4">
+                <UiIcon name="padlock" px={28} className="size-7 [filter:drop-shadow(0_2px_0_var(--hud-outline))]" />
+                <span className="text-outline font-display text-xl leading-none font-bold">Coming soon</span>
+              </button>
+            </ModeCard>
+          )}
+        </section>
+        <section aria-labelledby="play-free">
+          <h3 id="play-free" className="sr-only">
+            Free
+          </h3>
+          <ModeCard mode="story" sceneAt="82% 40%" scenePx={SQUARE_PX} icon={SQUARE_ICON} className="h-46.5 p-3 pr-10 pb-3">
+            <div className="flex flex-col items-start gap-1 self-end">
+              <Chip>Free</Chip>
+              <button type="button" onClick={onStory} className={COVER}>
+                <span className={cn(TITLE, "text-[1.625rem]")}>Story</span>
+                <span className={LINE}>Learn and play fun levels</span>
+              </button>
+            </div>
+            <Rewards rewards={STORY_REWARDS} column className="right-2 bottom-3" />
           </ModeCard>
-        )}
-      </section>
+        </section>
+      </div>
+
+      {/* The weekly events, under the Puzzle's and Story's row: Limited too, named by the Puzzle's group title. */}
+      {(expeditionCard || masterpieceCard || joustCard || tournamentCard || colossusCard) && (
+        <section aria-labelledby="play-limited" data-slot="play-events" className={cn("flex flex-col gap-3.5", joustCard || tournamentCard ? "pt-4" : "pt-2")}>
+          {expeditionCard && <ExpeditionMode card={expeditionCard} now={now} onSelect={onExpedition} />}
+          {masterpieceCard && <MasterpieceMode card={masterpieceCard} now={now} onSelect={onMasterpiece} />}
+          {joustCard && <JoustMode card={joustCard} now={now} onSelect={onJoust} />}
+          {tournamentCard && <TournamentMode card={tournamentCard} now={now} onSelect={onTournament} />}
+          {colossusCard && <ColossusMode card={colossusCard} now={now} onSelect={onColossus} />}
+        </section>
+      )}
     </div>
   );
 }
@@ -291,15 +405,16 @@ export function PuzzleRank({ place, className }: { place: number; className?: st
 export const puzzleTimeLeft = (endsAt: number, now: number): string => formatShortRemaining(Math.max(0, endsAt - now));
 
 /**
- * The Puzzle's card (Limited, the owner's asks of 2026-11-08), a wide slab on its scene darkened from the left, the jigsaw tile
- * breaking out at its right. "Puzzle" and the player's place of the day beside it (carved, "#28", no total), then the line: "One deck
- * for all" until they play, their best of the day (PB) once they have one, their game's score while one is open (a tap then opens
- * it). Its reward at its end, the Cobbles alone; the day's time left in a carved tab in its bottom-right corner, amber under an hour.
+ * The Puzzle's card (Limited, the owner's asks of 2026-11-08), a square slab beside Story's in the layout Training's card had: its
+ * scene darkened from the foot, the jigsaw tile breaking out of its top edge, its words at the foot. Its tag, then "Puzzle" and the
+ * player's place of the day beside it (carved, "#28", no total), then the line: "One deck for all" until they play, their best of
+ * the day (its star and score, no "PB": the owner's ask of 2026-11-08) once they have one, their game's score while one is open (a
+ * tap then opens it); the day's time left under it, amber under an hour. Its reward in the corner beside the time, the Cobbles alone.
  */
 function PuzzleMode({ card, now, onSelect }: { card: PuzzleCard; now: number; onSelect?: () => void }) {
   const left = card.endsAt - now;
   const line = card.playing ? (
-    <span className="text-outline flex items-center gap-1 text-base leading-tight font-bold">
+    <span className="text-outline flex flex-wrap items-center gap-x-1 text-base leading-tight font-bold">
       <UiIcon name="star" px={20} className="size-5" />
       <span className="numeric">{formatPoints(card.playing.score)}</span>
       <span className="text-[0.8125rem] font-semibold text-foreground/90">in play</span>
@@ -308,32 +423,283 @@ function PuzzleMode({ card, now, onSelect }: { card: PuzzleCard; now: number; on
     <span className="text-outline flex items-center gap-1 text-base leading-tight font-bold">
       <UiIcon name="star" px={20} className="size-5" />
       <span className="numeric">{formatPoints(card.best.score)}</span>
-      <span className="text-[0.8125rem] font-semibold text-foreground/90">PB</span>
     </span>
   ) : (
     <span className={LINE}>One deck for all</span>
   );
   return (
-    <ModeCard mode="puzzle" slot="puzzle-card" sceneAt="55% 50%" scenePx={WIDE_PX} shade={SHADE_LEFT} icon={{ px: 76, style: { right: 14, top: -16 } }} className="h-29 p-3.5 pb-3">
-      <Chip className="absolute top-2.5 left-3">Limited</Chip>
-      <button type="button" onClick={onSelect} aria-label={card.playing ? `Puzzle: resume your game, ${formatPoints(card.playing.score)} points` : "Puzzle"} className={cn(COVER, "flex-1")}>
-        <span className="flex items-center gap-2">
-          <span className={cn(TITLE, "text-[1.75rem]")}>Puzzle</span>
-          {card.best && <PuzzleRank place={card.best.place} />}
+    // 10 px at the sides (Story's 12): "Puzzle" and its place keep one row on a 320 px phone.
+    <ModeCard mode="puzzle" slot="puzzle-card" sceneAt={PUZZLE_SCENE_AT} scenePx={SQUARE_PX} icon={SQUARE_ICON} className="h-46.5 px-2.5 py-3">
+      <div className="flex min-w-0 flex-col items-start gap-1 self-end">
+        <Chip>Limited</Chip>
+        <button type="button" onClick={onSelect} aria-label={card.playing ? `Puzzle: resume your game, ${formatPoints(card.playing.score)} points` : "Puzzle"} className={COVER}>
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span className={cn(TITLE, "text-[1.625rem]")}>Puzzle</span>
+            {card.best && <PuzzleRank place={card.best.place} />}
+          </span>
+          {line}
+        </button>
+        <span
+          role="timer"
+          aria-label={`${puzzleTimeLeft(card.endsAt, now)} left today`}
+          className={cn("text-outline pointer-events-none flex h-5 items-center gap-1 font-mono text-xs font-bold", left < PUZZLE_LATE_S && "text-warning")}
+        >
+          <UiIcon name="countdown" px={14} className="size-3.5" />
+          <span className="numeric">{puzzleTimeLeft(card.endsAt, now)}</span>
         </span>
+      </div>
+      {/* Centred on the time's row, under the line: the line keeps the card's whole width. */}
+      <Rewards rewards={PUZZLE_REWARDS} className="right-2 bottom-2" />
+    </ModeCard>
+  );
+}
+
+/**
+ * The Joust's card (Limited, over the Puzzle's; the design proposal of 2026-11-09): a wide slab on the tournament ground darkened from
+ * the left, the two allegiances' emblems breaking out at its right (the player's alone until the draw). "Joust", then the week's line:
+ * the registration (open, or done: "the draw on Friday"), the match from Friday ("vs Ironvale · 18,290 to 17,940", a bye, or the
+ * allegiance sitting the week out), the player's game's score while one is open (a tap then opens it); "Join an allegiance" without
+ * one. Its tag says "Live" in red while the match is on. Its reward, the Cobbles alone; the phase's time left in the corner's tab.
+ */
+function JoustMode({ card, now, onSelect }: { card: JoustCard; now: number; onSelect?: () => void }) {
+  const live = card.phase === "live" && card.match !== null;
+  const opponent = card.match?.opponent ?? null;
+  const line = card.playing ? (
+    <span className="text-outline flex items-center gap-1 text-base leading-tight font-bold">
+      <UiIcon name="star" px={20} className="size-5" />
+      <span className="numeric">{formatPoints(card.playing.score)}</span>
+      <span className="text-[0.8125rem] font-semibold text-foreground/90">in play</span>
+    </span>
+  ) : (
+    <span className={LINE}>
+      {!card.guild ? (
+        "Join an allegiance to joust"
+      ) : card.phase === "registration" ? (
+        card.guild.registered ? (
+          "Registered · the draw on Friday"
+        ) : (
+          "Registration is open"
+        )
+      ) : !card.match ? (
+        "Your allegiance sits this one out"
+      ) : opponent ? (
+        <>
+          vs {opponent.name} · <span className="numeric">{formatPoints(card.match.total)}</span> to <span className="numeric">{formatPoints(opponent.total)}</span>
+        </>
+      ) : (
+        "A bye this week"
+      )}
+    </span>
+  );
+  const left = puzzleTimeLeft(card.endsAt, now);
+  return (
+    <ModeCard mode="joust" slot="joust-card" sceneAt="60% 55%" scenePx={WIDE_PX} shade={SHADE_LEFT} className="h-29 p-3.5 pb-3">
+      <Chip className={cn("absolute top-2.5 left-3", live && "bg-joust-rival-fill text-foreground")}>{live ? "Limited · Live" : "Limited"}</Chip>
+      {card.guild && (
+        <span aria-hidden className="pointer-events-none absolute -top-4 right-3.5 z-10 flex items-start [filter:drop-shadow(0_3px_0_var(--hud-outline))]">
+          <GuildEmblem emblem={card.guild.emblem} size="md" className="-rotate-6" />
+          {opponent && <GuildEmblem emblem={opponent.emblem} size="md" className="-ml-1.5 rotate-6" />}
+        </span>
+      )}
+      <button type="button" onClick={onSelect} aria-label={card.playing ? `Joust: resume your game, ${formatPoints(card.playing.score)} points` : "Joust"} className={cn(COVER, "flex-1")}>
+        <span className={cn(TITLE, "text-[1.75rem]")}>Joust</span>
         {line}
       </button>
       <Rewards rewards={PUZZLE_REWARDS} className="right-3 bottom-8" />
       <span
         role="timer"
-        aria-label={`${puzzleTimeLeft(card.endsAt, now)} left today`}
-        className={cn(
-          "text-outline pointer-events-none absolute right-[3px] bottom-[3px] z-10 flex h-5.5 items-center gap-1 rounded-tl-[0.5625rem] bg-card pr-2.5 pl-1.5 font-mono text-xs font-bold",
-          left < PUZZLE_LATE_S && "text-warning",
-        )}
+        aria-label={card.phase === "live" ? `${left} left in the joust` : `${left} until the draw`}
+        className="text-outline pointer-events-none absolute right-[3px] bottom-[3px] z-10 flex h-5.5 items-center gap-1 rounded-tl-[0.5625rem] bg-card pr-2.5 pl-1.5 font-mono text-xs font-bold"
       >
         <UiIcon name="countdown" px={14} className="size-3.5" />
-        <span className="numeric">{puzzleTimeLeft(card.endsAt, now)}</span>
+        <span className="numeric">{left}</span>
+      </span>
+    </ModeCard>
+  );
+}
+
+/**
+ * The Expedition's card (Limited, over the Joust's; the design proposal of 2026-11-09): a wide slab on the camp and its road darkened
+ * from the left. "Expedition", then the week's line: the map and the tiles waiting ("The Sacred Wood · 6 new tiles, 1 kept"; "open the map" before the first visit), the
+ * board's score once it has one. Its tag names the day ("Day 3 of 7"). Its reward, the Cobbles alone; the week's time left in the
+ * corner's tab.
+ */
+function ExpeditionMode({ card, now, onSelect }: { card: ExpeditionCard; now: number; onSelect?: () => void }) {
+  const board = card.board;
+  const waiting = board ? board.due : 0;
+  const left = puzzleTimeLeft(card.endsAt, now);
+  return (
+    <ModeCard mode="expedition" slot="expedition-card" sceneAt="50% 60%" scenePx={WIDE_PX} shade={SHADE_LEFT} icon={EVENT_ICON} className="h-29 p-3.5 pb-3">
+      <Chip className="absolute top-2.5 left-3">Limited · Day {card.day + 1} of 7</Chip>
+      <button type="button" onClick={onSelect} aria-label={board ? `Expedition: ${formatPoints(board.score)} points` : "Expedition"} className={cn(COVER, "flex-1")}>
+        <span className={cn(TITLE, "text-[1.75rem]")}>Expedition</span>
+        <span className={LINE}>
+          {card.map} ·{" "}
+          {!board ? (
+            "open the map"
+          ) : waiting > 0 ? (
+            <>
+              <span className="numeric">{waiting}</span> new {waiting === 1 ? "tile" : "tiles"}, <span className="numeric">{board.hand}</span> kept
+            </>
+          ) : (
+            <>
+              <span className="numeric">{board.hand}</span> in hand · <span className="numeric">{formatPoints(board.score)}</span>
+            </>
+          )}
+        </span>
+      </button>
+      <Rewards rewards={PUZZLE_REWARDS} className="right-3 bottom-8" />
+      <span
+        role="timer"
+        aria-label={`${left} left in the expedition`}
+        className="text-outline pointer-events-none absolute right-[3px] bottom-[3px] z-10 flex h-5.5 items-center gap-1 rounded-tl-[0.5625rem] bg-card pr-2.5 pl-1.5 font-mono text-xs font-bold"
+      >
+        <UiIcon name="countdown" px={14} className="size-3.5" />
+        <span className="numeric">{left}</span>
+      </span>
+    </ModeCard>
+  );
+}
+
+/**
+ * The Masterpiece's card (Limited, over the Joust's; the design proposal of 2026-11-09): a wide slab on the giant city in the snow,
+ * darkened from the left. "Masterpiece", then the week's line: the tiles waiting and the best piece so far ("5 tiles waiting · city
+ * of 14"; "One city counts · open your board" before the first visit), the piece and its score once today's tiles are played. Its
+ * tag names the day ("Day 3 of 7"). Its reward, the Cobbles alone; the week's time left in the corner's tab.
+ */
+function MasterpieceMode({ card, now, onSelect }: { card: MasterpieceCard; now: number; onSelect?: () => void }) {
+  const board = card.board;
+  const piece = board?.size ? (
+    <>
+      {card.kind} of <span className="numeric">{board.size}</span>
+    </>
+  ) : (
+    `no ${card.kind} closed yet`
+  );
+  const left = puzzleTimeLeft(card.endsAt, now);
+  return (
+    <ModeCard mode="masterpiece" slot="masterpiece-card" sceneAt="50% 45%" scenePx={WIDE_PX} shade={SHADE_LEFT} icon={EVENT_ICON} className="h-29 p-3.5 pb-3">
+      <Chip className="absolute top-2.5 left-3">Limited · Day {card.day + 1} of 7</Chip>
+      <button type="button" onClick={onSelect} aria-label={board?.size ? `Masterpiece: ${formatPoints(board.score)} points` : "Masterpiece"} className={cn(COVER, "flex-1")}>
+        <span className={cn(TITLE, "text-[1.75rem]")}>Masterpiece</span>
+        <span className={LINE}>
+          {!board ? (
+            `One ${card.kind} counts · open your board`
+          ) : board.waiting > 0 ? (
+            <>
+              <span className="numeric">{board.waiting}</span> {board.waiting === 1 ? "tile" : "tiles"} waiting · {piece}
+            </>
+          ) : board.size ? (
+            <>
+              {piece} · <span className="numeric">{formatPoints(board.score)}</span>
+            </>
+          ) : (
+            piece
+          )}
+        </span>
+      </button>
+      <Rewards rewards={PUZZLE_REWARDS} className="right-3 bottom-8" />
+      <span
+        role="timer"
+        aria-label={`${left} left in the masterpiece's week`}
+        className="text-outline pointer-events-none absolute right-[3px] bottom-[3px] z-10 flex h-5.5 items-center gap-1 rounded-tl-[0.5625rem] bg-card pr-2.5 pl-1.5 font-mono text-xs font-bold"
+      >
+        <UiIcon name="countdown" px={14} className="size-3.5" />
+        <span className="numeric">{left}</span>
+      </span>
+    </ModeCard>
+  );
+}
+
+/**
+ * The Colossus's card (Limited; the design proposal of 2026-11-10): a wide slab on the half-built wonder-city darkened from the left.
+ * "Colossus", then the week's line: the season's monument, the gauge and the tiles in the player's hand. Its tag says the day of the
+ * week; its reward, the Cobbles alone; the week's time left in the corner's tab.
+ */
+function ColossusMode({ card, now, onSelect }: { card: ColossusCard; now: number; onSelect?: () => void }) {
+  const left = puzzleTimeLeft(card.endsAt, now);
+  const share = Math.floor((card.stones * 100) / Math.max(1, card.cells));
+  return (
+    <ModeCard mode="colossus" slot="colossus-card" sceneAt="50% 38%" scenePx={WIDE_PX} shade={SHADE_LEFT} icon={EVENT_ICON} className="h-29 p-3.5 pb-3">
+      <Chip className="absolute top-2.5 left-3">Limited · Day {card.day + 1} of 7</Chip>
+      <button type="button" onClick={onSelect} aria-label="Colossus" className={cn(COVER, "flex-1")}>
+        <span className={cn(TITLE, "text-[1.75rem]")}>Colossus</span>
+        <span className={LINE}>
+          {card.monument} · <span className="numeric">{share}%</span>
+          {card.hand !== null && (
+            <>
+              {" "}
+              · <span className="numeric">{card.hand}</span> {card.hand === 1 ? "tile" : "tiles"}
+            </>
+          )}
+        </span>
+      </button>
+      <Rewards rewards={PUZZLE_REWARDS} className="right-3 bottom-8" />
+      <span role="timer" aria-label={`${left} left this week`} className="text-outline pointer-events-none absolute right-[3px] bottom-[3px] z-10 flex h-5.5 items-center gap-1 rounded-tl-[0.5625rem] bg-card pr-2.5 pl-1.5 font-mono text-xs font-bold">
+        <UiIcon name="countdown" px={14} className="size-3.5" />
+        <span className="numeric">{left}</span>
+      </span>
+    </ModeCard>
+  );
+}
+
+/**
+ * The Tournament's card (Limited; the design proposal of 2026-11-09): a wide slab on the hillside of duel pavilions darkened from the
+ * left, the trophy breaking out at its right. "Tournament", then the day's line: the registration (open, or done: "the draw on
+ * Tuesday"), from Tuesday today's duel ("Semi-final · vs Vael"), the game's score while one is open (a tap then opens it), the wait
+ * once played, a bye, the round the run ended in (its Cobbles to claim), or that the week is drawn without the player. Its tag says
+ * "Live" in red while a duel is to play. Its reward, the Cobbles alone; the day's time left in the corner's tab.
+ */
+function TournamentMode({ card, now, onSelect }: { card: TournamentCard; now: number; onSelect?: () => void }) {
+  const run = card.run;
+  const live = run !== null && (run.status === "to-play" || run.status === "playing");
+  const text =
+    card.phase === "registration"
+      ? card.registered
+        ? "Registered · the draw on Tuesday"
+        : "Registration is open today"
+      : !run
+        ? "Registration reopens on Monday"
+        : run.status === "to-play"
+          ? `${card.round} · ${run.opponent ? `vs ${run.opponent}` : "your game to play"}`
+          : run.status === "played"
+            ? "Played · midnight decides"
+            : run.status === "waiting"
+              ? "No duel today"
+              : run.status === "champion"
+                ? "Champion"
+                : run.claimable
+                  ? "Out · Cobbles to claim"
+                  : `Out in the ${run.out?.toLowerCase()}`;
+  const line = card.playing ? (
+    <span className="text-outline flex items-center gap-1 text-base leading-tight font-bold">
+      <UiIcon name="star" px={20} className="size-5" />
+      <span className="numeric">{formatPoints(card.playing.score)}</span>
+      <span className="text-[0.8125rem] font-semibold text-foreground/90">in play</span>
+    </span>
+  ) : (
+    // A long line (an opponent's name) is cut at the rewards' edge, its whole text in its title (WRAP360).
+    <span className={cn(LINE, "max-w-full truncate pr-9")} title={text}>
+      {text}
+    </span>
+  );
+  const left = puzzleTimeLeft(card.endsAt, now);
+  return (
+    <ModeCard mode="tournament" slot="tournament-card" sceneAt="50% 30%" scenePx={WIDE_PX} shade={SHADE_LEFT} className="h-29 p-3.5 pb-3">
+      <Chip className={cn("absolute top-2.5 left-3", live && "bg-joust-rival-fill text-foreground")}>{live ? "Limited · Live" : "Limited"}</Chip>
+      <UiIcon name="trophy" px={56} className="pointer-events-none absolute -top-4 right-3.5 z-10 size-14 [filter:drop-shadow(0_3px_0_var(--hud-outline))]" />
+      <button type="button" onClick={onSelect} aria-label={card.playing ? `Tournament: resume your game, ${formatPoints(card.playing.score)} points` : "Tournament"} className={cn(COVER, "min-w-0 flex-1")}>
+        <span className={cn(TITLE, "text-[1.75rem]")}>Tournament</span>
+        {line}
+      </button>
+      <Rewards rewards={PUZZLE_REWARDS} className="right-3 bottom-8" />
+      <span
+        role="timer"
+        aria-label={card.phase === "rounds" ? `${left} left in today's round` : `${left} left to register`}
+        className="text-outline pointer-events-none absolute right-[3px] bottom-[3px] z-10 flex h-5.5 items-center gap-1 rounded-tl-[0.5625rem] bg-card pr-2.5 pl-1.5 font-mono text-xs font-bold"
+      >
+        <UiIcon name="countdown" px={14} className="size-3.5" />
+        <span className="numeric">{left}</span>
       </span>
     </ModeCard>
   );

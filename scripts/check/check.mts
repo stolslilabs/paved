@@ -7,6 +7,9 @@
  *
  * 1. format: `scarb fmt --check` when contracts/ changed and scarb is on PATH (never a Cairo build). There is no
  *    TypeScript formatter in the repository; the CI has none either.
+ *    services: when services/ changed and cargo is on PATH, `cargo fmt --check`, `cargo clippy -- -D warnings`,
+ *    `cargo test`, the protocol crate's WASM build, the committed WASM's byte check (#1221), the Swift bindings' (#1222) and the notices' check, in services/ (the CI's `services` job, its
+ *    cargo-deny step aside); "skip (cargo absent)" without cargo. The pre-push run takes `cargo fmt --check` alone.
  * 2. lint: `bun run lint` (turbo; no package has a lint script today, so it passes at once until one does).
  * 3. typecheck: the touched packages and every package that depends on one, after their workspace dependencies are
  *    built (turbo's cache makes that instant when nothing changed).
@@ -35,7 +38,7 @@
  * gets exit 1, a crash of the runner, which lets the push through.
  */
 import { spawnSync } from "node:child_process";
-import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { APP_DIR, GUARD_TESTS, TEST_HEAP_MB, appSources, changedFiles, plan, quickAppTests, topological, workspace, type Plan } from "./touched.mts";
@@ -172,7 +175,7 @@ step("changes", () => {
   const files = everything ? null : changedFiles(undefined, head);
   if (files === null) {
     console.log(everything ? "--all: checking everything" : "no merge base with origin/main: checking everything");
-    p = { ...plan(["bun.lock", "contracts/", "scripts/check/"]), files: [] };
+    p = { ...plan(["bun.lock", "contracts/", "scripts/check/", "services/"]), files: [] };
     p.vercel = ["client", "storybook"];
     whole = true;
     return { outcome: "ok", note: "everything" };
@@ -181,11 +184,12 @@ step("changes", () => {
   console.log(`${files.length} file(s) changed since the merge base with ${process.env.PAVED_CHECK_BASE || "origin/main"}${head ? ` (to ${head.slice(0, 8)})` : " (working tree included)"}`);
   console.log(`touched: ${p.touched.join(", ") || "no package"}`);
   if (!prePush) console.log(`with their dependents: ${p.reach.join(", ") || "none"}`);
-  console.log(`contracts: ${p.contracts ? "changed" : "unchanged"}; Vercel projects: ${p.vercel.join(", ") || "none"}; guard tooling: ${p.guards ? "changed" : "unchanged"}`);
+  console.log(`contracts: ${p.contracts ? "changed" : "unchanged"}; services: ${p.services ? "changed" : "unchanged"}; Vercel projects: ${p.vercel.join(", ") || "none"}; guard tooling: ${p.guards ? "changed" : "unchanged"}`);
   return { outcome: "ok", note: `${p.touched.length} pkg` };
 });
 // In dependency order: `tsc -b` of a package rewrites the dist/ its dependents' types import.
-const typed = topological(prePush ? p.touched : p.reach, pkgs);
+// A package with no TypeScript of its own (no tsconfig.json) has nothing to typecheck.
+const typed = topological(prePush ? p.touched : p.reach, pkgs).filter((n) => existsSync(join(ROOT, pkgs.find((x) => x.name === n)!.dir, "tsconfig.json")));
 
 // 1. Format.
 step("format", () => {
@@ -195,6 +199,30 @@ step("format", () => {
     return skip("scarb absent");
   }
   return sh("scarb", ["fmt", "--check"], { cwd: "contracts" });
+});
+
+// 1b. The services (services/, Rust): the CI's `services` job but its licence and advisory check (cargo-deny, CI only).
+// The pre-push run takes the format alone.
+step("services", () => {
+  if (!p.services) return skip("no services change");
+  // The shadow run's comparison of the two indexers (#1227): Node only, so it runs without cargo too.
+  const compared = prePush ? [] : [sh("node", ["--test", "scripts/services/shadow-compare.test.mts"])];
+  if (!onPath("cargo")) {
+    console.log("cargo is not on PATH: the services are not checked here (the CI checks them)");
+    return compared.length > 0 ? all(compared) : skip("cargo absent");
+  }
+  const outcomes = [...compared, sh("cargo", ["fmt", "--check"], { cwd: "services" })];
+  if (!prePush) {
+    outcomes.push(sh("cargo", ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"], { cwd: "services" }));
+    outcomes.push(sh("cargo", ["test", "--workspace", "--locked"], { cwd: "services" }));
+    outcomes.push(sh("cargo", ["build", "-p", "paved-protocol", "--target", "wasm32-unknown-unknown", "--locked"], { cwd: "services" }));
+    // The committed WASM of the web client, rebuilt and compared byte for byte (#1221).
+    outcomes.push(sh("sh", ["packages/protocol/scripts/build-wasm.sh", "--check"]));
+    // The committed Swift bindings (services/swift), generated again from the crate and compared byte for byte (#1222).
+    outcomes.push(sh("sh", ["scripts/services/swift-bindings.sh", "--check"]));
+    outcomes.push(sh("sh", ["scripts/services/notices.sh", "--check"]));
+  }
+  return all(outcomes);
 });
 
 // 2. Lint.
@@ -227,7 +255,8 @@ step("guard tests", () => {
   }
   if (p.guards || !prePush) {
     n++;
-    outcomes.push(sh("node", ["--test", "scripts/check/touched.test.mts"]));
+    outcomes.push(sh("node", ["--test", "scripts/check/touched.test.mts", "scripts/check/stories.test.mts", "scripts/check/turbo-inputs.test.mts"]));
+    outcomes.push(sh("node", ["--test", "scripts/ci/nightly-flaky.test.mts", "scripts/ci/turbo-cache-prune.test.mts"]));
     outcomes.push(sh("sh", ["scripts/vercel/ignore-build.test.sh"]));
   }
   return n === 0 ? skip("none touched") : { outcome: all(outcomes), note: `${n} set(s)` };

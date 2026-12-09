@@ -1,13 +1,18 @@
 import { render, screen, within } from "@testing-library/react";
 import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { CAMPAIGNS } from "@paved/game-core";
 import type { CoachTarget } from "../src/components/containers/coach";
 import { TileBubble } from "../src/components/containers/tile-bubble";
 import { BoardScene } from "../src/components/scenes/board-scene";
 import { BOARD } from "../src/mocks/scenes";
 import { COACH } from "../src/routes/pages/story-board";
+import { slow } from "../test-slow";
+import { settleBoardChunks } from "./lazy-chunks";
+
+// The scene's lazy chunks loaded before the environment goes (`lazy-chunks.ts`).
+afterAll(settleBoardChunks, slow(30_000));
 
 // GAME-OVERLAY (the owner's words of 2026-11-07: "un genre de wireframe autour du deck en jaune qui pulse"): one coach mark, the opened
 // chest's light behind the control a Story tip names, on every target; no outline, no ring, no CSS pulse.
@@ -48,7 +53,7 @@ describe("the coach mark (GAME-OVERLAY)", () => {
     ["discard", "stack's trash"],
     ["settings", "gear"],
   ] as const)("%s: the light behind the %s, nothing else coached", (target) => {
-    const { container } = render(wrap(<BoardScene {...BOARD.training} mode="story" onDiscard={vi.fn()} coach={target as CoachTarget} />));
+    const { container } = render(wrap(<BoardScene {...BOARD.story} onDiscard={vi.fn()} coach={target as CoachTarget} />));
     const mark = markOf(target);
     // The painted rays (the opened chest's, white so the code tints them), two fans, the glow, the waves and the flash.
     expect(mark.querySelectorAll("[data-part=rays]")).toHaveLength(2);
@@ -60,7 +65,7 @@ describe("the coach mark (GAME-OVERLAY)", () => {
   });
 
   it("the deck's light comes out of the pile, not the stack's box", () => {
-    render(wrap(<BoardScene {...BOARD.training} mode="story" coach="deck" />));
+    render(wrap(<BoardScene {...BOARD.story} coach="deck" />));
     const mark = markOf("deck");
     expect(screen.getByTestId("tile-stack")).toHaveAttribute("data-coach", "deck");
     // Centred on the pile's top (the tiles in hand and coming hover above it), not on the box's middle; wider than the box.
@@ -80,7 +85,7 @@ describe("the coach mark (GAME-OVERLAY)", () => {
   });
 
   it("under reduced motion: the two fans and the glow, still; no waves, no flash", () => {
-    render(wrap(<BoardScene {...BOARD.training} mode="story" coach="settings" />, true));
+    render(wrap(<BoardScene {...BOARD.story} coach="settings" />, true));
     const mark = markOf("settings");
     expect(mark.querySelectorAll("[data-part=rays]")).toHaveLength(2);
     expect(mark.querySelector("[data-part=glow]")).not.toBeNull();
@@ -89,7 +94,7 @@ describe("the coach mark (GAME-OVERLAY)", () => {
   });
 
   it("no target, no mark: a level that introduces no control shows none", () => {
-    const { container } = render(wrap(<BoardScene {...BOARD.training} mode="story" coach={null} />));
+    const { container } = render(wrap(<BoardScene {...BOARD.story} coach={null} />));
     expect(marks()).toHaveLength(0);
     expect(container.querySelector("[data-coach]")).toBeNull();
     noOldMarks(container);

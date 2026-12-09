@@ -1,5 +1,7 @@
 # Structure state (phase P5)
 
+> Removed contracts (#1200): `Daily` and `Lobby` no longer exist (`Daily` is `Challenge` since D-23, `Lobby`, a class declared and never deployed, left in D-24). Where this document names them, it describes those contracts as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Design of the persistent structure state that replaces the recursive walks of
 `helpers/generic.cairo`, `conflict.cairo`, `wonder.cairo`, `forest.cairo` (and `simple.cairo`, which
 the forest walk calls), with the `Game` split and the packing that go with it. The PRs that build it
@@ -82,6 +84,10 @@ Record, 48 bits:
 
 The category is not stored: a structure never merges across categories, so it is the category of the
 founding node, read from the plan tables.
+
+**A6 (#1184):** the `chars` bits are dead since D-18; their high byte (bits 40..48) now holds `marks`, the
+number of the structure's areas that carry a mark (a shield), and the plan tables gained a river category and
+the marks: see [`tile-properties.md`](tile-properties.md).
 
 ### Where records live: record pages
 

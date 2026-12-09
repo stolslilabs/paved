@@ -1,9 +1,15 @@
 # Story mode on chain (#546, #548, design and as built)
 
+> Removed contracts (#1200): `Setup` no longer exist (`Setup` was split into `Account` and `Missions` (A4, #1182)). Where this document names it, it describes that contract as they were; the deployed set is `contracts-v2.md`, section 23.
+
 Track CORE's Cairo architecture of Story mode, from the owner's amendments on #546 (2026-10-19, campaigns; amendment 2, level
 counts) and the owner's decisions on #548 (2026-10-19, Cobbles per star, levels in storage, unpermissioned verification).
 Nothing is deployed and nothing is wired to the client: the client plays Story mode on the device first (#546, PVD-38
 STORY-CAMPAIGNS); the wiring task adds the end screen's call and the indexer's tables later (section 9).
+
+**Since #1192 (Contracts v2 B8) a star pays no Cobbles**: its XP and the level's chest are granted by `Story` to `Account` in one
+call, a campaign opens on the client's rule, and the deployment holds the three campaigns; the client's wiring is part 2 (B8b). Sections 5 (the campaign unlock), 6, 8
+and 9 below are the design as it was; section 10 is what replaced them.
 
 Code: `contracts/src/systems/story.cairo` (the `Story` system), `ISetupStory::credit_story` in
 `contracts/src/systems/setup.cairo` (the payment), tests `contracts/src/tests/story.cairo`.
@@ -101,7 +107,11 @@ StoryMove { discard: bool, orientation: u8, x: u32, y: u32 }
 
 Calldata: 3 + 4 x tiles felts (291 for the whole deck; the limit is 5,000).
 
-The replay (`Story::replay`), in a new game of `Story`'s storage, with no random draw:
+The replay, in a new game of `Story`'s storage, with no random draw. Since #1211 (A7) it is one library call to
+`Engine` for the whole run (`IEngine::replay`, a new board not kept, every move checked and fitted; the class hash is
+the owner's, `set_engine_class`); `CampaignsComponent` holds the run's rules behind the `Replay` and `Stars`
+ports and checks each built move's orientation and position first, with its own
+errors, and turns the moves into the engine's list (`CampaignsComponent`, `board`):
 
 1. The starter is written as tile 1 (from constants, `placement::place_starter`, when it is the usual one; otherwise
    placed on the structure state like any written tile), then the placed tiles from id 200 (`PLACED_ID`, the client's
@@ -223,3 +233,35 @@ deployment for now; the wiring task runs it with the client's campaigns in the t
 ## 10. Decision row (proposed, number to be given by the PM)
 
 | P-next | Story mode on chain (#546, #548; `docs/architecture/story-mode.md`): a new system `Story` holds the campaigns and levels in storage, keyed (campaign, level), set and corrected by the owner (`set_campaign`, `set_level`), no fixed level count (1 to 64 per campaign); `submit_run(campaign_id, level_index, moves)`, each move `{ discard, orientation, x, y }` as the client records it, replays a whole run in one transaction, free and unpermissioned, on the engine `Challenge` plays; stars 1 / 70 % rounded up / target, best kept at 2 bits per level and player; levels unlock in order and a campaign at `unlock_average` (2) stars per level of the campaigns before it, both enforced on chain; the stars gained are paid 5 / 10 / 15 Cobbles once per star, level and account through `Setup.credit_story` (a reporter-only entry point, `CobblesClaimed` kind 3) | Owner (#546, #548), CORE | 2026-10-19 | The owner changes the scale, the rules or the host |
+
+## 10. As built: the stars' spoils, the wiring (#1192, Contracts v2 B8)
+
+- **The spoils, one call.** At the end of `submit_run`, when the run gains a star, `CampaignsComponent` makes one grant
+  through the `Spoils` port (`ports/spoils.cairo`; remote in `Story`, `ISpoils::grant` on the `Account` of its wiring):
+  `run_spoils(level_id, level_count, held, stars)`, a pure function of the component, gives 5 XP per new star (`STAR_XP`,
+  game-core's `storyXp`) and the level's chest when the run is its first 3 stars (`chests::rules::story_rank`: basic in the
+  first half of the campaign, rare after it, epic for the last level; game-core's `storyChestRank`), source `XP_STORY`
+  (the chest outside the PvP day's cap), no Cobbles. A run that gains no star makes no call. `RunSubmitted` carries `xp`
+  and `chest` in place of `cobbles`.
+- **Open point 1, the default kept: the client's rules win.** The 5, 10 and 15 Cobbles per star are gone with
+  `Missions.credit_story` (`IMissionsStory`), the `Stars` port and `STAR_COBBLES`; `CLAIM_STORY` (3) stays retired, never
+  given to another claim. `Story` is wired to `Account` (`set_account`, `account`, `AccountSet`; the constructor takes the
+  `Account`), one of its reporters; `Missions` no longer knows `Story`. The emergency stop is `Account`'s owner revoking
+  `Story` (`set_reporter(Story, false)`): a run that would gain a star reverts.
+- **Parity.** `contracts/fixtures/story.json`, written from game-core, holds every level of the three campaigns (its target
+  and its 2-star score) and the XP and chest of a run for each best held (0 to 3) and stars scored (1 to 3). Both sides
+  read it: `paved::tests::story` checks `stars_of` and `run_spoils`, game-core's `story-parity.test.ts` checks the file
+  against the plan and the rules files.
+- **The deployment.** `scripts/deploy.sh` deploys `Story(owner, Account, Engine)`, adds `Account.set_reporter(Story)` to the
+  wiring, and sets the three campaigns of the plan (Tutorial, Open Country, Dark Forest, 12 levels each) from
+  `FRESH_STORY_CAMPAIGNS` and `FRESH_STORY_LEVELS`, kept equal to `packages/game-core/src/story/plan.ts` by game-core's
+  `story-solver.test.ts`.
+- **The unlock is the client's.** A campaign after the first opens once every level of the first holds `unlock_stars`
+  stars (`every_level_at`); at 1, every Tutorial level finished, it is game-core's `campaignRequirement` (the owner's rule
+  of 2026-11-07). The field replaces `unlock_average` (stars per level on average over every campaign before, section 5),
+  which no value could make the client's: an average lets a player in with some Tutorial levels unplayed, or keeps out one
+  the client lets in. The deployment sets 1 for Open Country and Dark Forest (the Tutorial's is never read). A campaign
+  already played stays open, as before.
+- **The client** reads `Story` and sends its runs in part 2 of #1192 (B8b).
+- **Arena.** The levels reused as NPC villages keep their view: `level` is unchanged.
+

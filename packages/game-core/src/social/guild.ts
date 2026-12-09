@@ -66,6 +66,12 @@ export const GUILD_ANNOUNCEMENTS_KEPT = 20;
 export const GUILD_LOG_KEPT = 100;
 /** How long an invitation stays open, in seconds: 7 days. */
 export const GUILD_INVITE_TTL_S = 7 * 86_400;
+/** How long a signed join request stays redeemable, in seconds: 7 days, as an invitation (`social.md`, open point 11). */
+export const GUILD_REQUEST_TTL_S = 7 * 86_400;
+/** The level a player needs to create a guild (`social.md`, open point 8): accounts are free, levels are not. */
+export const GUILD_CREATE_MIN_LEVEL = 2;
+/** A player's wait between two guilds they create, in seconds (`social.md`, open point 4): one a day. */
+export const GUILD_CREATE_COOLDOWN_S = 86_400;
 /** An officer's wait between two kicks, in seconds (open point 6's default, as Clash Royale). The leader has none. */
 export const GUILD_KICK_COOLDOWN_S = 20 * 60;
 /** How long a leader may go without playing before the rotation names another, in seconds (open point 9's default). */
@@ -145,6 +151,8 @@ export interface GuildActor {
 export type GuildRefusal =
   /** The player is in a guild already (creating, joining, requesting; accepting an invitation without leaving first). */
   | "in-guild"
+  /** The player created a guild less than `GUILD_CREATE_COOLDOWN_S` ago. */
+  | "create-too-soon"
   /** The player is in no guild, or not in this one. */
   | "not-in-guild"
   /** The target is a member of this guild already (an invitation). */
@@ -256,9 +264,24 @@ export function guildSettingsInvalid(s: GuildSettings): GuildRefusal | null {
   return null;
 }
 
-/** Creating a guild: only for a player in no guild, with a free name and valid settings. Free in this step (open point 5). */
-export function createGuildRefusal(player: { guild: number | null }, draft: GuildDraft, taken?: (key: string) => boolean): GuildRefusal | null {
+/** The contract's brakes on creating a guild (`social.md`, open points 4 and 8): the creator's level, when they last created one. */
+export interface GuildCreateLimits {
+  level: number;
+  /** When they last created a guild, in seconds, or null. */
+  lastCreatedAt: number | null;
+  now: number;
+}
+
+/**
+ * Creating a guild: only for a player in no guild, with a free name and valid settings. Free in this step (open point 5). With
+ * `limits` (the contract's rules, #1195), also from level `GUILD_CREATE_MIN_LEVEL` and one a day; the mock gives none yet.
+ */
+export function createGuildRefusal(player: { guild: number | null }, draft: GuildDraft, taken?: (key: string) => boolean, limits?: GuildCreateLimits): GuildRefusal | null {
   if (player.guild !== null) return "in-guild";
+  if (limits) {
+    if (limits.level < GUILD_CREATE_MIN_LEVEL) return "level-low";
+    if (limits.lastCreatedAt !== null && limits.now - limits.lastCreatedAt < GUILD_CREATE_COOLDOWN_S) return "create-too-soon";
+  }
   return guildNameRefusal(draft.name, taken) ?? guildSettingsInvalid(draft);
 }
 
