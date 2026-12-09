@@ -22,13 +22,14 @@ describe("view types follow the ABIs of contracts/abis", () => {
   });
 
   test("the registration's Account left (D-25 (E)): no player view, no registration (the Account of #1182 is the purse)", () => {
-    for (const codec of Object.values(codecs)) {
-      for (const fn of ["create", "player"]) expect(codec.hasFunction(fn), fn).toBe(false);
+    // `Guild.create` (#1196) creates a guild, not a player: the registration's `create` is the one that left
+    for (const [name, codec] of Object.entries(codecs)) {
+      for (const fn of ["create", "player"]) expect(codec.hasFunction(fn), `${name}.${fn}`).toBe(name === "Guild" && fn === "create");
     }
   });
 
   test("the on-chain Tutorial left (D-21): no Tutorial or Lobby ABI, Missions holds the claim", () => {
-    expect(Object.keys(ABIS).sort()).toEqual(["Account", "Arena", "Avatar", "Challenge", "Matchmaker", "Missions", "Rewards", "Story", "Village"]);
+    expect(Object.keys(ABIS).sort()).toEqual(["Account", "Arena", "Avatar", "Challenge", "Colossus", "Guild", "Masterpiece", "Matchmaker", "Missions", "Rewards", "Story", "Tournament", "Trial", "Village", "Voyage"]);
     expect(codecs.Missions.hasFunction("claim_tutorial")).toBe(true);
     expect(codecs.Missions.encodeCall("claim_tutorial", [])).toEqual([]);
     // The claim's state is a view of Missions (step D, on Setup before #1182): read before any write.

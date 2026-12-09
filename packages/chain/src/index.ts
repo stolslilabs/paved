@@ -322,3 +322,37 @@ export * from "./economy";
 
 // The services' wire types (#1219), generated from the protocol crate: `wire.IndexerState`, `wire.SocialError`, ...
 export type * as wire from "./wire";
+
+// The Puzzle and the weekly events (#1329): one module per contract (`docs/architecture/chain-conventions.md`).
+export { EVENT_CONTRACTS } from "./abis";
+export type { EventContractName } from "./abis";
+export { ContractReader, ContractWriter, RefusedError, SCHEDULE_KIND, clockAt, holdsRevert, refusalOf } from "./contract";
+export type { Clock, Refusals } from "./contract";
+export { eventViews, eventWrites } from "./event-client";
+export type { EventViews, EventWrites } from "./event-client";
+export type { BlockProvider } from "./paved-client";
+export {
+  TILES_PAGE,
+  TRIAL_KIND,
+  TRIAL_REFUSALS,
+  TrialViews,
+  TrialWrites,
+  puzzleContext,
+  trialContext,
+  trialGame,
+  trialOverOf,
+  trialStartedOf,
+  unpackTrialContext,
+} from "./trial";
+export type { PuzzleBest, PuzzleLeader, TrialContext, TrialGame, TrialRefusal, TrialTile } from "./trial";
+export { TOURNAMENT_REFUSALS, TournamentViews, TournamentWrites, tournamentClaimedOf, tournamentContext, tournamentRegisteredOf } from "./tournament";
+export type { TournamentDuel, TournamentEntrant, TournamentPlace, TournamentRefusal } from "./tournament";
+export { GUILD_REFUSALS, GuildViews, GuildWrites, JOUST_OUTCOME, guildName, guildNameOf, joustContext, joustSettledOf } from "./guild";
+export type { CreateGuild, GuildRefusal, GuildView, JoustTeam, JoustWeek, Jouster, Membership } from "./guild";
+export { EXPEDITION_BAG_SIZE, VOYAGE_REFUSALS, VoyageViews, VoyageWrites, bagPlan, bagPlans, cardsOf, expeditionClaimedOf } from "./voyage";
+export type { ExpeditionBoard, RationHand, VoyageRefusal } from "./voyage";
+export { MASTERPIECE_DAY_CARDS, MASTERPIECE_REFUSALS, MasterpieceViews, MasterpieceWrites, masterpieceClaimedOf, masterpieceHand } from "./masterpiece";
+export type { MasterpieceBoard, MasterpieceRefusal } from "./masterpiece";
+export { COLOSSUS_CELL, COLOSSUS_REFUSALS, ColossusViews, ColossusWrites, colossusBoardCount, colossusCell, tilePlacedOf } from "./colossus";
+export type { ColossusBoardCounters, ColossusBuilder, ColossusPlace, ColossusRefusal, ColossusSite } from "./colossus";
+export { EventIndexer } from "./event-indexer";

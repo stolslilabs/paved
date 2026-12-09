@@ -24,7 +24,8 @@
     "test:watch": "vitest",
     "clean": "rm -rf dist",
     "test:devnet": "PAVED_DEVNET=1 vitest run test/devnet.test.ts",
-    "test:e2e": "PAVED_E2E=1 vitest run test/e2e-devnet.test.ts"
+    "test:e2e": "PAVED_E2E=1 vitest run test/e2e-devnet.test.ts",
+    "test:events": "PAVED_E2E=1 vitest run test/events-devnet.test.ts"
   },
   "dependencies": {
     "@paved/game-core": "workspace:*",

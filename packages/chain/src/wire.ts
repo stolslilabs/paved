@@ -35,10 +35,10 @@ export type ErrorAnswer = { version: 1, status: ErrorStatus, error: string, stat
 export type UnavailableAnswer = { version: 1, status: Unavailable, reason?: string, head: ApiHead | null, };
 
 /**
- * `arena`, `vault`, `avatar`, `guild`, `matchmaker`, `village`, `trial`, `tournament` and `voyage` are absent for a
- * deployment without them.
+ * `arena`, `vault`, `avatar`, `guild`, `matchmaker`, `village`, `trial`, `tournament`, `voyage`, `masterpiece` and
+ * `colossus` are absent for a deployment without them.
  */
-export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, village?: string, trial?: string, tournament?: string, voyage?: string, };
+export type HeadContracts = { challenge: string, account: string, missions: string, economy: string, collection: string | null, arena?: string, vault?: string, avatar?: string, guild?: string, matchmaker?: string, village?: string, trial?: string, tournament?: string, voyage?: string, masterpiece?: string, colossus?: string, };
 
 export type HeadChecks = { definitions_excluded: number, };
 
@@ -677,6 +677,156 @@ export type ExpeditionPlace = { place: number, total: number, };
  * (null: not given, or no board). No prize depends on a place: the tiers are absolute.
  */
 export type ExpeditionStandingAnswer = { week: number, explorers: number, entries: Array<ExpeditionStandingEntry>, own: ExpeditionPlace | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A Masterpiece tier claimed (`MasterpieceClaimed`): the board's place among the counted boards (1 plus the counted
+ * boards of the buckets above its own), the counted boards, the tier (5 the top 1 % to 1 a counted board), its
+ * Cobbles, the block.
+ */
+export type MasterpieceClaim = { place: number, counted: number, tier: number, cobbles: number, block: number, };
+
+/**
+ * A tier's bar as the week stands: the tier (5 the top 1 % to 1 every counted board), its last place (its share of
+ * the counted boards, rounded up; 0 with none) and the lowest score that holds it (the bound of the bucket of the
+ * board at that place, as the claim places a board; null while no board is counted).
+ */
+export type MasterpieceBar = { tier: number, place: number, from: number | null, };
+
+/**
+ * A counted board of the week's ranking: its place (the claim's: the boards of one bucket share its best place), its
+ * player, the masterpiece's size and points, the score (the points less 50 a discard).
+ */
+export type MasterpieceEntry = { place: number, player_id: string, name: string | null, size: number, points: number, score: number, };
+
+/**
+ * The viewer's board of a week: its engine game, the days opened (the last opened plus 1), the card in hand (`1 +
+ * 12 d + c`, card `c` of day `d`; 0 none), its moves and discards, the masterpiece (size 0: none) and the score, its
+ * bucket (plus 1; 0 not counted), its place and tier among the counted boards now (null, 0: not counted) and the
+ * tier's Cobbles, its claim.
+ */
+export type MasterpieceOwn = { player_id: string, game_id: number, opened: number, hand: number, moves: number, discards: number, size: number, points: number, score: number, bucket: number, counted: boolean, place: number | null, tier: number, cobbles: number, claim: MasterpieceClaim | null, };
+
+/**
+ * `GET /v1/masterpiece/weeks/{week}?viewer` (#1198; #1229, Rust indexer only): a week of the Masterpiece at the served
+ * block: its season (0 winter to 3 autumn) and kind (the engine's category: 3 the city, 2 the road, 5 the crowned
+ * wonder, 1 the forest), the boards opened, the counted ones (`builders`), the tiers' bars (tier 5 first), the
+ * week's best (null: none counted), the claims, the viewer's board (null: no viewer, or no board).
+ */
+export type MasterpieceWeekAnswer = { week: number, season: number, kind: number, boards: number, builders: number, bars: Array<MasterpieceBar>, master: MasterpieceEntry | null, claims: number, own: MasterpieceOwn | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * The viewer's place among the counted boards and their score.
+ */
+export type MasterpiecePlace = { place: number, score: number, };
+
+/**
+ * `GET /v1/masterpiece/weeks/{week}/ranking?limit&offset&viewer` (#1229, Rust indexer only): the week's counted
+ * boards by score (then the earlier last move, then the lower player id), a page of them, each at the claim's place,
+ * the counted boards and the viewer's place (null: not given, or not counted).
+ */
+export type MasterpieceRankingAnswer = { week: number, kind: number, builders: number, entries: Array<MasterpieceEntry>, own: MasterpiecePlace | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A day's cards (`DayBagDrawn`), the same for every board: their 12 plan codes in card order, the block.
+ */
+export type MasterpieceDay = { day: number, cards: Array<number>, block: number, };
+
+/**
+ * A day opened on a board (`MasterpieceOpened`): the day, the card in hand after it, the block.
+ */
+export type MasterpieceOpen = { day: number, hand: number, block: number, };
+
+/**
+ * A board's move (`MasterpiecePlayed`), `n` from 1: the card played (`1 + 12 d + c`), its plan, its orientation (0 a
+ * discard) and cell (the contract's coordinates), the masterpiece after it (points, size), the discards, the score,
+ * the bucket (plus 1; 0 not counted), the next card in hand, the block.
+ */
+export type MasterpieceMove = { n: number, card: number, plan: number, orientation: number, x: number, y: number, points: number, size: number, discards: number, score: number, bucket: number, hand: number, block: number, };
+
+/**
+ * `GET /v1/masterpiece/weeks/{week}/players/{player}` (#1229, Rust indexer only): a player's board of a week, the
+ * week's days' cards, the board's opens and moves in order (its replay: the starter and the moves' tiles) and its
+ * claim. A week over below the history's floor is `compacted`: its opens are gone and its last move (the final
+ * masterpiece, score and bucket) is the only one kept. 404 for no board.
+ */
+export type MasterpieceBoardAnswer = { week: number, player_id: string, game_id: number, compacted: boolean, days: Array<MasterpieceDay>, opens: Array<MasterpieceOpen>, moves: Array<MasterpieceMove>, claim: MasterpieceClaim | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A tier of the Colossus's gauge: its index (0 to 3), its share in percent, the stones it asks, the Cobbles it pays
+ * each builder, when it was reached (`TierReached`'s time; null: not yet).
+ */
+export type ColossusTier = { tier: number, share: number, stones: number, cobbles: number, reached_at: number | null, };
+
+/**
+ * The site completed (`ColossusCompleted`): the builder of the completing tile, its block's time, the block.
+ */
+export type ColossusCompletion = { capstone: string, at: number, block: number, };
+
+/**
+ * A board of the site, raised (0 the heart): the stones its start set (nobody's), its stones now (the sealed holes
+ * counted), its holes left, the tiles laid on it.
+ */
+export type ColossusLot = { board: number, raised: number, stones: number, holes: number, tiles: number, };
+
+/**
+ * A builder of the week by stones set (then the earlier total, then the lower address): their place (1 first), the
+ * tiles laid, the stones set, when that total was reached (or their first tile, with no stone), the Cobbles the
+ * place pays once the week is over (150, 100, 75, then 50 to the 10th; 0 past it).
+ */
+export type ColossusBuilder = { place: number, player_id: string, name: string | null, tiles: number, stones: number, at: number, cobbles: number, };
+
+/**
+ * A claim of a week (`ColossusClaimed`): the tiers claimed by it (bit `t`), the top ten's place it claimed (0: none),
+ * the Cobbles, the block.
+ */
+export type ColossusClaim = { tiers: number, place: number, cobbles: number, block: number, };
+
+/**
+ * The viewer's week: their place among the builders (null: no tile), tiles, stones and when reached, the cards used
+ * (bit `3 d + s`), the tiers claimed (bit `t`), whether their top ten's Cobbles are claimed, the Cobbles of the tiers
+ * reached and not claimed (`to_claim`) and of their place in the top ten not claimed (`top_cobbles`, paid once the
+ * week is over), their claims.
+ */
+export type ColossusMe = { player_id: string, place: number | null, tiles: number, stones: number, at: number | null, used: number, claimed: number, top_claimed: boolean, to_claim: number, top_cobbles: number, claims: Array<ColossusClaim>, };
+
+/**
+ * `GET /v1/colossus/weeks/{week}?viewer` (#1199; #1229, Rust indexer only): a week's site at the served block: its
+ * season (0 winter to 3 autumn), rings and seed (the hands and the boards' starts are drawn from it), its cells, the
+ * boards raised, the gauge (its stones), the builders, whether the heart is open, the tiers, the completion (null: not
+ * complete), each board raised, the top ten and the viewer's week (null: no viewer). 404 before the site's open.
+ */
+export type ColossusWeekAnswer = { week: number, season: number, rings: number, seed: string, cells: number, raised: number, stones: number, builders: number, heart_open: boolean, tiers: Array<ColossusTier>, completed: ColossusCompletion | null, boards: Array<ColossusLot>, top: Array<ColossusBuilder>, own: ColossusMe | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * The viewer's place among the builders and their stones.
+ */
+export type ColossusPlace = { place: number, stones: number, };
+
+/**
+ * `GET /v1/colossus/weeks/{week}/builders?limit&offset&viewer` (#1229, Rust indexer only): every builder of the week by
+ * stones (the top ten's order), a page of them, the builders and the viewer's place (null: not given, or no tile).
+ * 404 before the site's open.
+ */
+export type ColossusBuildersAnswer = { week: number, builders: number, entries: Array<ColossusBuilder>, own: ColossusPlace | null, version: 1, status: OkStatus, head: ApiHead, behind: number, };
+
+/**
+ * A tile laid (`TilePlaced`): its builder, the card of their hand (`3 d + s`), its plan, orientation and cell ((0, 0)
+ * the south-west), the stones it set (the builder's), its block and the block's time.
+ */
+export type ColossusTile = { player_id: string, card: number, plan: number, orientation: number, x: number, y: number, stones: number, block: number, time: number, };
+
+/**
+ * A hole sealed (no card fits it any more), and the block of the tile that sealed it.
+ */
+export type ColossusCell = { x: number, y: number, block: number, };
+
+/**
+ * `GET /v1/colossus/weeks/{week}/boards/{board}` (#1229, Rust indexer only): a board of the site (0 the heart): its
+ * side, the stones its start set, its stones and holes now, the tiles laid and the holes sealed, in order. The start's
+ * tiles are drawn from the week's seed (not in the events). A week over below the history's floor is `compacted`:
+ * its tiles and seals are gone, its counters kept. 404 for a board not raised.
+ */
+export type ColossusBoardAnswer = { week: number, board: number, size: number, raised: number, stones: number, holes: number, compacted: boolean, tiles: Array<ColossusTile>, sealed: Array<ColossusCell>, version: 1, status: OkStatus, head: ApiHead, behind: number, };
 
 /**
  * A refusal's stable code (`services.md` 5): game-core's refusals (`ChatRefusal`, `FollowRefusal`, `BlockRefusal`,

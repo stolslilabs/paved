@@ -3,18 +3,26 @@ import { FAUCET_ABI, createCodecs, type Codecs } from "./abis";
 import { AbiCodec } from "./codec";
 import type { Deployment } from "./deployment";
 import { EventReader, type EventProvider } from "./events";
+import { eventViews, eventWrites, type EventViews, type EventWrites } from "./event-client";
 import { RpcGameViews, ViewError, hasDrawViews, toViewError, type CallProvider, type GameViews } from "./views";
 import { PavedWriter, type ReceiptProvider, type WriteAccount } from "./writer";
 
 /** The ERC20 view of the entry token: the Faucet's ABI (`balance_of`, `allowance`, `approve`) is the USDC's interface. */
 const ERC20_CODEC = new AbiCodec(FAUCET_ABI);
 
-export type PavedRpc = CallProvider & EventProvider & ReceiptProvider;
+/** The latest block's time: the clock of the weekly events' calendar, which a devnet moves. */
+export interface BlockProvider {
+  getBlock(id: "latest"): Promise<{ timestamp: number }>;
+}
+
+export type PavedRpc = CallProvider & EventProvider & ReceiptProvider & Partial<BlockProvider>;
 
 /** Reads and writes of the native contracts for one deployment. */
 export class PavedClient {
   readonly views: GameViews;
   readonly events: EventReader;
+  /** The Puzzle's and the weekly events' views (#1329): `Trial`, `Tournament`, `Guild`, `Voyage`, `Masterpiece`, `Colossus`. */
+  readonly play: EventViews;
 
   constructor(
     readonly deployment: Deployment,
@@ -24,6 +32,18 @@ export class PavedClient {
   ) {
     this.views = views ?? new RpcGameViews(provider, deployment, codecs);
     this.events = new EventReader(provider, deployment, codecs);
+    this.play = eventViews(provider, deployment, codecs);
+  }
+
+  /** The events' writes of the account behind `writer` (one of this client's `writer(account)`). */
+  playWrites(writer: PavedWriter): EventWrites {
+    return eventWrites(this.provider, this.deployment, this.codecs, writer);
+  }
+
+  /** The chain's time: the latest block's, in seconds (the device's clock where the provider cannot read blocks). */
+  async now(): Promise<number> {
+    if (!this.provider.getBlock) return Math.floor(Date.now() / 1000);
+    return Number((await this.provider.getBlock("latest")).timestamp);
   }
 
   /** Balance of the entry token (USDC since E3), in its base unit: the token `Challenge.entry_price` names. */
