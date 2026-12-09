@@ -155,7 +155,8 @@ the level and the slots as two fields in the low half (+21k a read and a write i
 - **`save_layout(slot, tiles)`**: the tiles packed nine a felt, in the canonical order; one read of the estate, one pass over
   the tiles (the plans counted against the inventory, the cells unique, the Town Hall's cells free), the order checked by
   walking the list itself (section 7), then the engine lays the layout and gives the score. **`activate_layout(slot)`** reads
-  nothing outside: nothing it checks can go stale (section 8).
+  nothing outside: nothing it checks can go stale (section 8). A village's first activation joins it to `Matchmaker`'s pool
+  (#1330, section 8): a village with no layout has nothing to attack, so it does not enter the pool before then.
 - **The views**: `layout(player_id, slot)` and `active_layout(player_id)`, the score, the tiles' count, the Town Hall's slots
   at the save and the packed tiles in one read: what `Arena` reads of a village (its snapshot and its playable check), and what
   `Matchmaker` will (it reads nothing of a village today).
@@ -179,6 +180,8 @@ the level and the slots as two fields in the low half (+21k a read and a write i
 | `LayoutComponent.heads` | `(player_id, slot)` | tiles [0, 8) · the Town Hall's slots at the save [8, 16) · score [16, 48); 0: none saved | `save_layout` |
 | `LayoutComponent.tiles` | `(player_id, slot, felt)` | the packed tiles as sent, nine a felt | `save_layout` |
 | `LayoutComponent.actives` | `player_id` | the active slot (0 until an activation) | `activate_layout` |
+| `Village.matchmaker` | | `Matchmaker`'s address, where `Village` is an operator (#1330) | `set_matchmaker` (owner) |
+| `Village.joined` | `player_id` | whether the village joined `Matchmaker`'s pool (its first activation), never cleared | `activate_layout` |
 
 Saving over a slot rewrites its head and its felts; a shorter layout leaves the felts past its own, never read (the head
 counts the tiles). The games a save lays are the engine's (`selector!("paved")`), written by the replay and never read again:
@@ -231,13 +234,18 @@ The check runs before the engine lays anything, so the refusals keep game-core's
   slot, the counts, the score, whether the slot is the active one, the packed tiles).
 - **Open point 1, the default**: saving the active slot changes what attackers face at once (the views read the slot as
   saved), as the client's mock does.
-- **`activate_layout(slot)`**: `'Village: not a slot'`, `'Village: slot empty'`, then the active slot written; **no call**.
+- **`activate_layout(slot)`**: `'Village: not a slot'`, `'Village: slot empty'`, then the active slot written; **no call**,
+  but at the village's first activation, which joins it to `Matchmaker`'s pool (#1330: one call, `Matchmaker.join`, behind
+  the initial shield; `Village` an operator of `Matchmaker` in the wiring table, `'Village: no matchmaker'` while none is
+  set). The `joined` flag keeps it once in a life: `join` refuses a village that has joined.
   What a save checked against the estate cannot go stale: the inventory only grows (`StockPort` has no take), the Town Hall
   never goes down and a bought slot stays bought, so a layout saved stays valid against every later estate. The one thing
   checked is the only one that can be missing: a layout saved in the slot.
-- **The calls**, as `contracts-v2.md`'s budget: a save 1 (`Account`) and one library call (`Engine`), an activation 0. A test
-  proves it: `Village` wired to an address with no contract, its `estate` mocked for one call, saves, then activates.
-- **`set_estate(address)`** (the owner, never zero) and `set_engine_class` (`EngineHostComponent`) are the wiring.
+- **The calls**, as `contracts-v2.md`'s budget: a save 1 (`Account`) and one library call (`Engine`), the first activation 1
+  (`Matchmaker.join`), a later one 0. A test proves it: `Village` wired to addresses with no contract, its `estate` and
+  `join` mocked for one call each, saves, then activates twice.
+- **`set_estate(address)`**, **`set_matchmaker(address)`** (the owner, never zero) and `set_engine_class`
+  (`EngineHostComponent`) are the wiring.
 
 ## 9. The Town Hall on the engine
 
@@ -264,7 +272,8 @@ order being a layout of its own), saved at 9, 17 and 27 slots; `Account` alone a
 | z63 `save_layout`, 8 tiles, 9 slots (1 felt) | 52,456,284 | 25,601,902 |
 | z64 `save_layout`, 16 tiles, 17 slots (2 felts) | 89,668,415 | 43,560,271 |
 | z65 `save_layout`, 26 tiles, 27 slots (3 felts) | 147,825,940 | 71,793,891 |
-| z66 `activate_layout` | 285,970 | 216,110 |
+| z66 `activate_layout` (a later one since #1330: 348,240 in the test profile, its `joined` flag read) | 285,970 | 216,110 |
+| z89 the first `activate_layout`, with `Matchmaker.join` (#1330) | 1,353,642 | not measured |
 | z67 `active_layout` of 26 tiles (the attack's read) | 478,949 | 306,109 |
 
 A tile costs about 5.3M in the test profile and 2.6M in release (z65 against z63), the engine's lay of a tile with its

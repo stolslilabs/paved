@@ -5,7 +5,9 @@
 //! once per save (`Estate`, remote); the engine that lays and scores a layout is the `Engine`
 //! class, one library call per save (`Replay`, local). A village is founded in `Account`
 //! (`IAccountEstate::found`); its first layout is saved here, the client sending both calls in one
-//! multicall.
+//! multicall. A village enters `Matchmaker`'s pool at its first activated layout (#1330): the
+//! activation calls `Matchmaker.join` once in the village's life (`Village` is an operator of
+//! `Matchmaker`, set by the wiring); before it, there is nothing to attack.
 
 use starknet::ContractAddress;
 
@@ -34,7 +36,9 @@ pub trait IVillage<TContractState> {
     /// engine). Emits `LayoutSaved`.
     fn save_layout(ref self: TContractState, slot: u8, tiles: Span<felt252>) -> u32;
     /// Makes the caller's `slot` the active one: a slot with a layout saved (`'Village: not a
-    /// slot'`, `'Village: slot empty'`). No call. Emits `LayoutActivated`.
+    /// slot'`, `'Village: slot empty'`). The village's first activation joins it to `Matchmaker`'s
+    /// pool (one call, `Matchmaker.join`; `'Village: no matchmaker'` while none is set); later
+    /// ones make no call. Emits `LayoutActivated`.
     fn activate_layout(ref self: TContractState, slot: u8);
     /// The layout of `player_id` in `slot`.
     fn layout(self: @TContractState, player_id: felt252, slot: u8) -> Layout;
@@ -50,10 +54,18 @@ pub trait IVillageAdmin<TContractState> {
     /// Emits `EstateSet`.
     fn set_estate(ref self: TContractState, estate: ContractAddress);
     fn estate(self: @TContractState) -> ContractAddress;
+    /// Sets the `Matchmaker` a village joins at its first activated layout (where `Village` is an
+    /// operator): the owner only, never zero. Emits `MatchmakerSet`.
+    fn set_matchmaker(ref self: TContractState, matchmaker: ContractAddress);
+    fn matchmaker(self: @TContractState) -> ContractAddress;
+    /// Whether `player_id` has joined `Matchmaker`'s pool through `Village` (its first
+    /// activation).
+    fn joined(self: @TContractState, player_id: felt252) -> bool;
 }
 
 #[starknet::contract]
 pub mod Village {
+    use core::num::traits::Zero;
     use openzeppelin_interfaces::upgrades::IUpgradeable;
     use openzeppelin_upgrades::UpgradeableComponent;
     use paved::components::engine_host::EngineHostComponent;
@@ -65,11 +77,17 @@ pub mod Village {
     use paved::ports::estate::{Estate, EstatePort, IEstateDispatcher, IEstateDispatcherTrait};
     use paved::ports::facts::IFacts;
     use paved::ports::replay::ReplayPort;
-    use starknet::storage::StoragePointerReadAccess;
-    use starknet::{ClassHash, ContractAddress};
+    use paved::systems::matchmaker::{IMatchmakerDispatcher, IMatchmakerDispatcherTrait};
+    use starknet::storage::{
+        Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
+        StoragePointerWriteAccess,
+    };
+    use starknet::{ClassHash, ContractAddress, get_caller_address};
     use super::{IVillage, IVillageAdmin, Layout};
 
     pub const NO_REPORTER: felt252 = 'Village: no reporters';
+    pub const NO_MATCHMAKER: felt252 = 'Village: no matchmaker';
+    pub const ZERO_MATCHMAKER: felt252 = 'Village: zero matchmaker';
 
     component!(path: OwnableComponent, storage: ownable, event: OwnableEvent);
     #[abi(embed_v0)]
@@ -95,6 +113,11 @@ pub mod Village {
         layout: LayoutComponent::Storage,
         #[substorage(v0)]
         engine_host: EngineHostComponent::Storage,
+        /// The `Matchmaker` a village joins at its first activated layout (`set_matchmaker`).
+        matchmaker: ContractAddress,
+        /// Whether a player has joined `Matchmaker`'s pool (key `player_id`): written by its
+        /// first activation, never cleared.
+        joined: Map<felt252, bool>,
     }
 
     #[event]
@@ -110,6 +133,13 @@ pub mod Village {
         LayoutEvent: LayoutComponent::Event,
         #[flat]
         EngineHostEvent: EngineHostComponent::Event,
+        MatchmakerSet: MatchmakerSet,
+    }
+
+    /// The `Matchmaker` a village joins at its first activated layout, set.
+    #[derive(Drop, Debug, PartialEq, starknet::Event)]
+    pub struct MatchmakerSet {
+        pub matchmaker: ContractAddress,
     }
 
     /// `estate`: the `Account` a layout is checked against; `engine_class`: the class of `Engine`
@@ -134,6 +164,16 @@ pub mod Village {
 
         fn activate_layout(ref self: ContractState, slot: u8) {
             self.layout.activate(slot);
+            // [Interaction] The first activation joins the village to the pool (#1330): one call,
+            // once in its life (`Matchmaker.join` refuses a second)
+            let player = get_caller_address();
+            let player_id: felt252 = player.into();
+            if !self.joined.read(player_id) {
+                let matchmaker = self.matchmaker.read();
+                assert(matchmaker.is_non_zero(), NO_MATCHMAKER);
+                self.joined.write(player_id, true);
+                IMatchmakerDispatcher { contract_address: matchmaker }.join(player);
+            }
         }
 
         fn layout(self: @ContractState, player_id: felt252, slot: u8) -> Layout {
@@ -161,6 +201,21 @@ pub mod Village {
 
         fn estate(self: @ContractState) -> ContractAddress {
             self.layout.estate.read()
+        }
+
+        fn set_matchmaker(ref self: ContractState, matchmaker: ContractAddress) {
+            self.ownable.assert_only_owner();
+            assert(matchmaker.is_non_zero(), ZERO_MATCHMAKER);
+            self.matchmaker.write(matchmaker);
+            self.emit(MatchmakerSet { matchmaker });
+        }
+
+        fn matchmaker(self: @ContractState) -> ContractAddress {
+            self.matchmaker.read()
+        }
+
+        fn joined(self: @ContractState, player_id: felt252) -> bool {
+            self.joined.read(player_id)
         }
     }
 
