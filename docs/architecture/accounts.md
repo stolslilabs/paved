@@ -197,3 +197,5 @@ The account's connector takes the local key's place behind `WalletConnector`, so
 7. Key storage on the device: `localStorage` in phase A, then IndexedDB; "Sign out everywhere" rotates the key. The
    messaging key ring is in IndexedDB from the start, as raw keys: a non-exportable WebCrypto key could not be sealed for
    the player's other devices (`messaging-encryption.md`, section 4.6).
+
+<!-- Merge-queue proof (#1126): a comment-only change that goes through the queue. -->
