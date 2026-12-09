@@ -241,7 +241,8 @@ A thread never waits for main and never merges main to stay current. The queue t
 - **R1. No merge of main to stay current.** Never merge origin/main to stay current. Merge it (never rebase) only when the
   pull request shows a conflict (`mergeStateStatus` `DIRTY`) or when the merge queue removed it for a failure it causes.
 - **R2. A clean merge of main needs no re-check and no re-review.** After a merge of main, run
-  `git show --remerge-diff HEAD`. If it prints nothing, git resolved the merge alone: push it as it is, with no local check
+  `git show --remerge-diff --format= HEAD` (`--format=` drops the commit's header and message, which plain
+  `git show` always prints). If it prints nothing, git resolved the merge alone: push it as it is, with no local check
   and no review. If it prints a resolution, that resolution, and only it, gets a scoped review before the pull request is
   enqueued again. (`--remerge-diff` needs git 2.36 or later; the VPS has 2.43.0.)
 - **R5. Approval enqueues.** The approver (the review thread, or the owning thread for a merge without review) runs
