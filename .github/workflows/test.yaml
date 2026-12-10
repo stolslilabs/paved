@@ -40,6 +40,10 @@ jobs:
       shards: ${{ steps.stories.outputs.shards }}
       shard_count: ${{ steps.stories.outputs.shard_count }}
     steps:
+      - name: Merge-queue proof (#1126), fails on purpose in the queue only; never merged
+        if: github.event_name == 'merge_group'
+        run: exit 1
+        shell: bash
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # dorny/paths-filter v3.0.4
       - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad
