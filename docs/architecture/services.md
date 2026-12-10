@@ -268,6 +268,40 @@ at once at most for 10,000 daily players (`social.md`, 5.2), which one process h
   message. A World deletion is numbered as the World's event in the file, which no broadcast carries: a socket sends the
   events it skipped before the next one it is broadcast, and one left behind the file's head for a whole tick (2 seconds;
   the head read at most once a second for every socket together) reads them from the file; a resume replays them.
+- **Retention and deletion on request** (S6, #1236 part 2, `social.md` 5.2). The service runs the retention job at its
+  start and then once a day (`paved-services admin retention` runs it by hand), in transactions of at most 500 rows:
+  the World's messages past 7 days, a guild's past 90 days, a private conversation's past a year go, except a message
+  under a report, kept until the report is handled and 90 days more; a handled report's revealed texts go 90 days after
+  its handling (the report stays); expired join requests, invitations, sessions, challenges and sanctions go. The
+  guilds' and private reads still filter by time, so nothing past its retention is served meanwhile; a write no longer
+  deletes the old envelopes itself. `paved-services admin --moderator <name> delete-account --request <file>
+  --deployment <file>` deletes a player's data on their `DeletionRequest` (wire type): a `DataDeletion` (SNIP-12, `'Paved
+  Social'`: the account and the time it signed) and its signature, checked as a login is (the account's contract, through
+  `PAVED_RPC_URL`; an account not deployed yet sends its key), run within 30 days of its signing. One transaction removes
+  their World messages' texts, originals and signatures (served "Message deleted", their author no longer named, a
+  deletion's event each), their guild messages' envelopes likewise, their guild announcements and descriptions, their
+  private messages likewise (no content, no author) and their side of each private conversation; their follows, blocks
+  and mutes both ways, the reports they made and the texts of theirs a report revealed, their requests and invitations,
+  read marks, sessions, counters and the player's rows. A private conversation that keeps no other player's message goes
+  whole at once (with the other player's side, read mark and reports of it); the others stay as signed (the default decision
+  on #1236 while the owner's answer is pending): the other player's messages, side and reports are untouched, and since
+  their signed envelopes name the conversation (its id holds both addresses, and feeds the message's key and its
+  authenticated data), the deleted address stays there, with the deleted player's messaging keys to check and open
+  them, until the retention removes the last of those messages (a year), then the keys and the conversations' sides,
+  read marks and reports. The guilds' epoch records stay as signed (their wraps and creator are authenticated); each
+  guild's latest that wraps a key for the player falls due, and since the player stays a member on chain, the next
+  epoch may leave them out while they have no messaging key (`deleted_accounts` keeps the SHA-256 of the address only),
+  so the guild talks on with no change on chain; the retention deletes an epoch record 90 days after a later one. A ban
+  or mute in force is kept under the SHA-256 of the address, so that it still holds. It is logged as `delete-account`.
+  The moderation log keeps the address exactly as long as those private messages: a year after the deletion, once none
+  is kept, the retention replaces it in the log's entries by its SHA-256 (an entry about a message of its private
+  conversations, `dm:<a>:<b>#<id>`, takes the SHA-256 of its target) (the one edit the log's trigger allows). Its
+  answer lists what was removed, what still names the address and until when (the moderation log, those conversations
+  and keys, the epoch records) and what cannot be removed (the chain's events, and the backups until they age out). A
+  reported message goes 90 days after its last report is
+  handled, whatever its class's limit. The World messages a moderator reads around a reported
+  one (5 on each side, its context) stay as long as it. A deleted account takes no new private message (its kept keys
+  have no player: the send is refused as to a player with no key), so nothing extends what is kept of it past the year.
 - The **social service's** file is backed up each day, encrypted, off the host, kept 7 days (`social.md`, 5.2), with SQLite's
   online backup; restored by hand once before the service opens (S6, #1236).
 - **PostgreSQL for the social service** is the alternative if more than one replica is wanted. The store is behind a trait in

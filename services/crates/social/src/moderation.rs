@@ -32,17 +32,27 @@ pub const MUTE: &str = "mute";
 /// A sealed report reveals the reported message and at most this many before it.
 pub const REVEALED_BEFORE: i64 = 5;
 /// The World's messages a report shows on each side of the reported one (their filtered texts).
-const AROUND: i64 = 5;
+pub(crate) const AROUND: i64 = 5;
 /// A moderator's name: what the log keeps of who acted.
 const MODERATOR_MAX: usize = 64;
 /// A word of the list, at most (characters).
 const WORD_MAX: usize = 64;
 
-/// The end of `account`'s sanction of `kind` in force at `now`: `Some(None)` for one with no end.
+/// How a sanction in force is kept once its account's data is deleted on request (`deletion`): under the SHA-256 of its
+/// address, so that it still holds and a search of the file for the address no longer finds it.
+pub fn sealed_account(account: &str) -> String {
+    let digest = Sha256::digest(account.as_bytes());
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
+}
+
+/// The end of `account`'s sanction of `kind` in force at `now` (kept under its address, or under its sealed form after a
+/// deletion): `Some(None)` for one with no end.
 pub(crate) fn sanction(db: &Connection, account: &str, kind: &str, now: u64) -> rusqlite::Result<Option<Option<u64>>> {
-    let until = "SELECT until FROM sanctions WHERE account = ?1 AND kind = ?2 AND (until IS NULL OR until > ?3)";
+    let until = "SELECT until FROM sanctions WHERE account IN (?1, ?4) AND kind = ?2 AND (until IS NULL OR until > ?3) \
+        ORDER BY until IS NOT NULL, until DESC LIMIT 1";
     db.prepare_cached(until)?
-        .query_row(params![account, kind, sql(now)], |r| {
+        .query_row(params![account, kind, sql(now), sealed_account(account)], |r| {
             Ok(r.get::<_, Option<i64>>(0)?.map(time))
         })
         .optional()
@@ -319,7 +329,7 @@ pub fn log(store: &Store, limit: u32) -> store::Result<Vec<Value>> {
 }
 
 /// Appends one action to the log.
-fn logged(
+pub(crate) fn logged(
     db: &Connection,
     (at, moderator): (u64, &str),
     action: &str,
@@ -350,7 +360,7 @@ impl<'a> Moderator<'a> {
     }
 
     /// Runs `f` in one transaction of the writer, its action logged in it; a refusal writes nothing.
-    fn act(
+    pub(crate) fn act(
         &self,
         f: impl FnOnce(&rusqlite::Transaction<'_>, (u64, &str)) -> rusqlite::Result<Outcome>,
     ) -> store::Result<Outcome> {
@@ -413,7 +423,8 @@ impl<'a> Moderator<'a> {
     }
 
     /// Bans `account` (`BAN`: its sessions end, its logins are refused) or mutes it in the World (`MUTE`), until `until`
-    /// (none: a ban with no end; a mute always has one). A second sanction of a kind replaces the first.
+    /// (none: a ban with no end; a mute always has one). A second sanction of a kind replaces the first, also one kept
+    /// under the SHA-256 of the address after a deletion on request.
     pub fn sanction(
         &self,
         account: Felt,
@@ -426,10 +437,22 @@ impl<'a> Moderator<'a> {
             if until.is_some_and(|until| until <= now) || (kind == MUTE && until.is_none()) {
                 return Ok(Err("the end must be ahead; a mute has one".into()));
             }
+            // One sanction of a kind per account, under either form: one kept under the SHA-256 of the address after a
+            // deletion on request is replaced too, and its replacement stays under that form (the address is not
+            // written back).
+            let sealed = sealed_account(&target);
+            let held = "SELECT EXISTS (SELECT 1 FROM sanctions WHERE account = ?1 AND kind = ?2)";
+            let under = match tx.query_row(held, params![sealed, kind], |r| r.get::<_, bool>(0))? {
+                true => &sealed,
+                false => &target,
+            };
             tx.execute(
-                "INSERT INTO sanctions (account, kind, until, at) VALUES (?1, ?2, ?3, ?4) \
-                 ON CONFLICT (account, kind) DO UPDATE SET until = excluded.until, at = excluded.at",
-                params![target, kind, until.map(sql), sql(now)],
+                "DELETE FROM sanctions WHERE account IN (?1, ?2) AND kind = ?3",
+                params![target, sealed, kind],
+            )?;
+            tx.execute(
+                "INSERT INTO sanctions (account, kind, until, at) VALUES (?1, ?2, ?3, ?4)",
+                params![under, kind, until.map(sql), sql(now)],
             )?;
             let ended = match kind {
                 BAN => tx.execute("DELETE FROM sessions WHERE account = ?1", [&target])?,
@@ -453,8 +476,8 @@ impl<'a> Moderator<'a> {
         let target = hex(account);
         self.act(|tx, (now, me)| {
             let lifted = tx.execute(
-                "DELETE FROM sanctions WHERE account = ?1 AND kind = ?2 AND (until IS NULL OR until > ?3)",
-                params![target, kind, sql(now)],
+                "DELETE FROM sanctions WHERE account IN (?1, ?4) AND kind = ?2 AND (until IS NULL OR until > ?3)",
+                params![target, kind, sql(now), sealed_account(&target)],
             )?;
             if lifted == 0 {
                 return Ok(Err(format!("no {kind} of {target} in force")));

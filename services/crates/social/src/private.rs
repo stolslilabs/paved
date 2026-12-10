@@ -82,7 +82,7 @@ const PAIR: &str = "SELECT \
     EXISTS (SELECT 1 FROM blocks WHERE blocker = ?2 AND blocked = ?1), \
     (SELECT max(at) FROM envelopes WHERE conversation = ?3 AND author = ?1), \
     (SELECT max(counter) FROM envelopes WHERE conversation = ?3 AND author = ?1), \
-    EXISTS (SELECT 1 FROM keys WHERE account = ?2)";
+    EXISTS (SELECT 1 FROM keys WHERE account = ?2) AND EXISTS (SELECT 1 FROM players WHERE account = ?2)";
 
 impl Pair {
     /// The pair at `now`: a request whose messages are no longer kept has lapsed.
@@ -113,7 +113,9 @@ impl Pair {
         }
     }
 
-    /// `privateRefusal`, then a player with no messaging key (`messaging-encryption.md` 5).
+    /// `privateRefusal`, then a player with no messaging key (`messaging-encryption.md` 5): an account whose data was
+    /// deleted on request has none to write to (its keys, kept only to check and open the messages already sent, have
+    /// no player; `deletion`), so no new message extends what is kept of it.
     fn refusal(&self) -> Option<ErrorCode> {
         match self {
             p if p.blocking => Some(ErrorCode::Blocking),
@@ -247,7 +249,6 @@ impl Social {
             .db(move |store| {
                 store.write(|db| {
                     let tx = db.transaction()?;
-                    tx.execute("DELETE FROM envelopes WHERE at <= ?1", [kept_since(now)])?;
                     let pair = Pair::read(&tx, (&me, &hex(other)), &id, now)?;
                     if let Some(code) = pair.refusal() {
                         return Ok(Err(Refusal::new(code, "the conversation refuses it")));
@@ -265,8 +266,8 @@ impl Social {
                         return Ok(Err(invalid("the counter must rise")));
                     }
                     if let Some(target) = reply_to {
-                        let found = "SELECT count(*) FROM envelopes WHERE id = ?1 AND conversation = ?2";
-                        if tx.query_row(found, params![target, id], |r| r.get::<_, i64>(0))? == 0 {
+                        let found = "SELECT count(*) FROM envelopes WHERE id = ?1 AND conversation = ?2 AND at > ?3";
+                        if tx.query_row(found, params![target, id, kept_since(now)], |r| r.get::<_, i64>(0))? == 0 {
                             return Ok(Err(Refusal::new(ErrorCode::NotFound, "no such message to reply to")));
                         }
                     }

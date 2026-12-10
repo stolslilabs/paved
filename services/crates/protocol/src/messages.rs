@@ -288,3 +288,24 @@ impl TypedMessage for Invitation {
         ]
     }
 }
+
+/// A player's request that the social service delete their data (`social.md` 5.2, #1236): signed by `account`, `at` its
+/// time. The host's operator runs it (`paved-services admin delete-account`) within 30 days of `at`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct DataDeletion {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub account: Felt,
+    #[serde(with = "decimal")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub at: u64,
+}
+
+impl TypedMessage for DataDeletion {
+    const DOMAIN: &'static str = PAVED_SOCIAL;
+    const ENCODED_TYPE: &'static str = r#""DataDeletion"("account":"ContractAddress","at":"timestamp")"#;
+
+    fn encoded_fields(&self) -> Vec<Felt> {
+        vec![self.account, self.at.into()]
+    }
+}

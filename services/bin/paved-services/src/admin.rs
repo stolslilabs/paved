@@ -4,16 +4,23 @@
 //! reads the moderation log. Each action is logged with its moderator (`--moderator`). Its answers are JSON, one value a
 //! line. The running service reads the changes from the same file: a ban's sessions end at their next request, a mute
 //! and the word list hold from the next message; a World deletion is numbered as the World's event, which the open
-//! sockets read from the file within a few seconds (before the next event at the latest) and a resume replays.
+//! sockets read from the file within a few seconds (before the next event at the latest) and a resume replays. Part 2:
+//! `retention` runs the retention job by hand, and `delete-account` deletes a player's data on their signed request
+//! (logged with its operator, as a moderator's action).
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
+use paved_chain::deployment::{default_rpc_url, read_deployment};
 use paved_protocol::Felt;
+use paved_protocol::wire::social::DeletionRequest;
 use paved_social::moderation::{self, BAN, MUTE, Moderator, Outcome};
 use paved_social::store::{self, Store};
+use paved_social::{accounts, deletion, retention};
 use serde_json::Value;
+
+use crate::RPC_URL_ENV;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -28,6 +35,10 @@ pub struct Admin {
     /// Who acts: kept with each action in the moderation log (required by the actions, not by the reads).
     #[arg(long, env = "PAVED_MODERATOR")]
     pub moderator: Option<String>,
+    /// The node's URL (`delete-account`'s check): from the environment only (`PAVED_RPC_URL`, set by `main`), never a
+    /// flag, as the service's; none on a devnet takes the deployment file's local node.
+    #[arg(skip)]
+    pub rpc_url: Option<String>,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -94,6 +105,19 @@ pub enum Command {
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
+    /// Runs the retention job now (the service runs it once a day): what it deleted, by class.
+    Retention,
+    /// Deletes a player's data on their signed request (a `DeletionRequest`, JSON), checked against the deployment's
+    /// chain and the account (the node of `PAVED_RPC_URL`, or the devnet's): what was removed, what is kept, and what
+    /// cannot be removed.
+    DeleteAccount {
+        /// The request's file.
+        #[arg(long)]
+        request: PathBuf,
+        /// The deployment file (`contracts/deployments/<network>.json`): its chain.
+        #[arg(long, env = "PAVED_DEPLOYMENT")]
+        deployment: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -134,6 +158,7 @@ pub fn run(admin: Admin, now: u64, out: &mut dyn Write) -> Result<(), String> {
     let store = Store::open(&admin.social_db).map_err(|e| e.to_string())?;
     let failed = |e: store::Error| e.to_string();
     let moderator = || Moderator::new(&store, admin.moderator.as_deref().unwrap_or_default(), now);
+    let rpc_url = admin.rpc_url.clone();
     let mut print = |values: Vec<Value>| {
         values
             .iter()
@@ -188,8 +213,35 @@ pub fn run(admin: Admin, now: u64, out: &mut dyn Write) -> Result<(), String> {
         Command::Unban { address: a, reason } => moderator()?
             .lift(address(&a)?, BAN, reason.as_deref())
             .map_err(failed)?,
+        Command::Retention => Ok(retention::sweep(&store, now).map_err(failed)?.json()),
+        Command::DeleteAccount { request, deployment } => {
+            let moderator = moderator()?;
+            let account = verified(&request, &deployment, rpc_url, now)?;
+            moderator.delete_account(account).map_err(failed)?
+        }
     };
     print(vec![outcome?])
+}
+
+/// The account of the deletion request at `request`, once checked against `deployment`'s chain and its node.
+fn verified(request: &Path, deployment: &Path, rpc_url: Option<String>, now: u64) -> Result<Felt, String> {
+    let text = std::fs::read_to_string(request).map_err(|e| format!("--request {}: {e}", request.display()))?;
+    let request: DeletionRequest = serde_json::from_str(&text)
+        .map_err(|e| format!("--request {}: not a deletion request: {e}", request.display()))?;
+    let deployment = read_deployment(deployment).map_err(|e| e.to_string())?;
+    let chain_id = Felt::from_hex(&deployment.chain_id).map_err(|_| "the deployment's chain_id is not a felt")?;
+    let url = match rpc_url.filter(|url| !url.is_empty()) {
+        Some(url) => url,
+        None => default_rpc_url(&deployment)
+            .ok_or(format!("no RPC URL: {RPC_URL_ENV}"))?
+            .to_owned(),
+    };
+    let accounts = accounts::Rpc::new(&url)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(deletion::verify(&accounts, chain_id, &request, now))
 }
 
 #[cfg(test)]

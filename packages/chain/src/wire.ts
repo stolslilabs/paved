@@ -703,6 +703,13 @@ export type LoginChallenge = { chain_id: string, challenge: Login, };
 export type LoginRequest = { account: string, chain_id: string, challenge: Login, signature: Signature, public_key?: string, };
 
 /**
+ * A player's request that the service delete their data (`social.md` 5.2, #1236): the file the host's operator runs
+ * with `paved-services admin delete-account`, not a route. `chain_id` the chain signed for; `public_key` only for an
+ * account not deployed yet, as `LoginRequest`'s.
+ */
+export type DeletionRequest = { chain_id: string, deletion: DataDeletion, signature: Signature, public_key?: string, };
+
+/**
  * The bearer token, and its expiry (seconds), renewed while it is used. `POST /v1/logout` ends it.
  */
 export type Session = { token: string, expires_at: number, };
@@ -804,6 +811,12 @@ export type Invitation = { guild: string, guild_id: string, inviter: string, inv
  * can be checked and moved elsewhere later. `at` is the follow's time, within 5 minutes of the service's clock.
  */
 export type Follow = { follower: string, followed: string, at: string, };
+
+/**
+ * A player's request that the social service delete their data (`social.md` 5.2, #1236): signed by `account`, `at` its
+ * time. The host's operator runs it (`paved-services admin delete-account`) within 30 days of `at`.
+ */
+export type DataDeletion = { account: string, at: string, };
 
 /**
  * A player as anyone sees them: the service's names and presence beside the indexer's chain facts. `look` the

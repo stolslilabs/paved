@@ -360,6 +360,8 @@ pub async fn run(
         (Some(path), Some((login, world))) => Some(Social::open(path, login, world).map_err(std::io::Error::other)?),
         _ => None,
     };
+    // The retention job (`paved_social::retention`): at once, then once a day, until the process stops.
+    let retention = social.clone().map(paved_social::retention::spawn);
     let (stop, stopped) = watch::channel(false);
     let mut servers = tokio::task::JoinSet::new();
     for service in &config.services {
@@ -397,6 +399,9 @@ pub async fn run(
         Some(done) = servers.join_next() => result = settle(done, result),
     }
     let _ = stop.send(true);
+    if let Some(retention) = retention {
+        retention.abort();
+    }
     let drain = async {
         while let Some(done) = servers.join_next().await {
             result = settle(done, std::mem::replace(&mut result, Ok(())));

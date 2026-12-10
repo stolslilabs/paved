@@ -265,10 +265,20 @@ Node process in TypeScript importing `@paved/game-core`'s rules, reading the ran
   then 90 days, whatever its conversation's retention, so moderation can be reviewed.
 - Follows, blocks and mutes are kept until undone; descriptions until changed; announcements, the 20 latest per guild
   (#953); expired requests and invitations are deleted at once.
+- As built (#1236 part 2): a job at the service's start and then daily, in small transactions; a handled report's
+  revealed texts follow its message (90 days after the handling), the report itself stays.
 
 **Deleting a player's data on request.** Their messages, original and filtered texts, sealed envelopes and signatures (shown as "Message deleted", as a sender's own deletion), follows
 both ways, blocks, mutes, the reports they made, their pending requests and invitations, and their sessions are deleted;
-the backups age them out within 7 days. **What the chain holds cannot be deleted**: the guild's events (the address joined,
+the backups age them out within 7 days. As built (#1236 part 2): the player signs a `DataDeletion` request, which the
+host's operator runs within 30 days (`paved-services admin delete-account`, `services.md` section 7); a private
+conversation stays as signed (the default decision while the owner's answer is pending): the deleted player's messages
+read "Message deleted", with no content and no name, the other player's are untouched, and the deleted address and
+messaging key stay only as long as those signatures need them, until the year's retention ends, and the moderation log's
+entries keep the address exactly as long, then hold its hash; a guild's epoch records stay as signed, and its next
+epoch leaves the deleted member out, with no change on chain; a ban in force is kept under a hash of the address; the
+command's answer names what still holds the address.
+**What the chain holds cannot be deleted**: the guild's events (the address joined,
 was promoted, left) stay on chain and in any indexer. The address is pseudonymous; the privacy notice says so. This is one
 more reason to keep every text off chain.
 

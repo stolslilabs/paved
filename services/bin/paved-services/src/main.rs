@@ -10,7 +10,8 @@ use tokio::signal::unix::{SignalKind, signal};
 
 fn main() -> ExitCode {
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "admin") {
-        let admin = admin::Admin::parse_from(std::env::args_os().skip(1));
+        let mut admin = admin::Admin::parse_from(std::env::args_os().skip(1));
+        admin.rpc_url = std::env::var(RPC_URL_ENV).ok();
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         return match admin::run(admin, now, &mut std::io::stdout().lock()) {
             Ok(()) => ExitCode::SUCCESS,

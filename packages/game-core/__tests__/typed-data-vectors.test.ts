@@ -17,7 +17,7 @@ describe("the typed-data vectors", () => {
   });
 
   it("hash and verify with starknet.js, and fail on another chain or field", () => {
-    expect(fixture.vectors.length).toBe(18);
+    expect(fixture.vectors.length).toBe(20);
     for (const v of fixture.vectors) {
       const key = fixture.keys[v.key]!;
       const data = v.typedData as TypedData;

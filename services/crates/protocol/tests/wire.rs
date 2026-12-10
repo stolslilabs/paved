@@ -7,7 +7,8 @@
 
 use paved_protocol::wire::{chat::*, guild::*, indexer::*, players::*, social::*};
 use paved_protocol::{
-    Epoch, Felt, Follow, Invitation, JoinRequest, Login, Message, MessagingKey, Signature, U256, WorldMessage,
+    DataDeletion, Epoch, Felt, Follow, Invitation, JoinRequest, Login, Message, MessagingKey, Signature, U256,
+    WorldMessage,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -59,9 +60,9 @@ fn declaration() -> String {
         ExpeditionPlace, ExpeditionStandingAnswer,
         // The social service's.
         // The social service's: its frame, then the signed messages its requests carry, then its routes'.
-        ErrorCode, SocialError, LoginChallenge, LoginRequest, Session, GuildRights, SocialConfig, WordList,
+        ErrorCode, SocialError, LoginChallenge, LoginRequest, DeletionRequest, Session, GuildRights, SocialConfig, WordList,
         Page<PublicProfile>, ClientFrame, ServerFrame,
-        Signature, U256, Login, WorldMessage, Message, Epoch, MessagingKey, JoinRequest, Invitation, Follow,
+        Signature, U256, Login, WorldMessage, Message, Epoch, MessagingKey, JoinRequest, Invitation, Follow, DataDeletion,
         PublicProfile, PlayerQuery, PlayerPlace, PlayerRanking, FollowRow, FollowLists, FollowStatus, FollowRequest, TargetRequest, PresenceSetting, ReportReason,
         RevealedMessage, ReportRequest,
         ChatKind, PrivateStanding, ChatAuthor, SealedEnvelope, ChatBody, ChatRow, ConversationSummary, ChatOverview,

@@ -58,7 +58,7 @@ fn sealed(e: &Value) -> SealedMessage {
 fn every_typed_data_vector_hashes_and_verifies() {
     let f = fixture(include_str!("../../../fixtures/typed-data.json"));
     let vectors = f["vectors"].as_array().unwrap();
-    assert_eq!(vectors.len(), 18);
+    assert_eq!(vectors.len(), 20);
     for v in vectors {
         let key = &f["keys"][v["key"].as_u64().unwrap() as usize];
         let data = &v["typedData"];

@@ -58,7 +58,7 @@ final class VectorsTests: XCTestCase {
         let f = try fixture("typed-data.json")
         let keys = list(f["keys"])
         let vectors = list(f["vectors"])
-        XCTAssertEqual(vectors.count, 18)
+        XCTAssertEqual(vectors.count, 20)
         for (i, value) in vectors.enumerated() {
             let v = object(value)
             let key = object(keys[Int(number(v["key"]))])

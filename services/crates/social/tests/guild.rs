@@ -5,7 +5,8 @@
 //! version; the next epoch falls due at each trigger of `messaging-encryption.md` 6.2. Conversation: two clients (the
 //! `protocol` crate) exchange sealed guild messages under an epoch the service took, none kept in clear; each refusal has
 //! its code; after a kick the kicked member's message is refused; a membership change, a key rotation or a member's
-//! request makes the epoch stale after the grace; 90 days' retention.
+//! request makes the epoch stale after the grace; 90 days' retention. After a member's data is deleted on request, the
+//! guild's epoch records stay as signed and the next epoch leaves them out, with no change on chain.
 
 // A test crate: its helpers fail the test by panicking.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -749,4 +750,68 @@ fn a_kick_a_rotation_or_a_request_makes_the_epoch_stale_after_the_grace() {
         .map(|r| r.epoch.number)
         .collect();
     assert_eq!(numbers, [2, 3]);
+}
+
+#[test]
+fn after_a_members_data_is_deleted_the_guild_rotates_without_them_and_talks_on() {
+    let file = TempFile::new("guild-deletion");
+    let server = Server::start(&file, Arc::new(AtomicU64::new(START)));
+    let (alice, mut bob) = (Writer::new(&server, 0, 1), Writer::new(&server, 1, 1));
+    let (ka, kb) = (
+        KeyPair::labelled("alice", 1).unwrap(),
+        KeyPair::labelled("bob", 1).unwrap(),
+    );
+    guild(&server, &[&alice, &bob], 100, (90, START - 100));
+    assert_eq!((publish(&server, &alice, &ka), publish(&server, &bob, &kb)), (204, 204));
+    let (first, key) = make(&alice, 1, 95, &[(&alice, &ka), (&bob, &kb)], START);
+    assert_eq!(publish_epoch(&server, &alice, &first).0, 204);
+    assert_eq!(say(&server, &mut bob, (1, &key), 1, "before", START).0, 200);
+
+    // Alice's data is deleted on request; she stays a member on chain. Her epoch record stays as signed.
+    let store = paved_social::store::Store::open(&file.0).unwrap();
+    let ops = paved_social::moderation::Moderator::new(&store, "ops", START + 1).unwrap();
+    ops.delete_account(alice.account).unwrap().unwrap();
+    let served: EpochRecord = serde_json::from_str(&current(&server, &bob).1).unwrap();
+    assert_eq!(
+        (&served.epoch, served.signature),
+        (&first.epoch, first.signature),
+        "as signed"
+    );
+    let wraps: Vec<_> = served
+        .wraps
+        .iter()
+        .map(|w| epoch::Wrap {
+            member: Felt::from_hex(&w.member).unwrap(),
+            version: 1,
+            enc: STANDARD.decode(&w.enc).unwrap().try_into().unwrap(),
+            ciphertext: STANDARD.decode(&w.ciphertext).unwrap(),
+        })
+        .collect();
+    epoch::check_record(&first.epoch, &wraps).unwrap();
+
+    // The epoch falls due: past the grace, the next must be started; it leaves her out (no key), and the guild talks on.
+    server.at(START + 62);
+    assert_eq!(
+        refused(say(&server, &mut bob, (1, &key), 1, "stale", START + 62)),
+        (409, ErrorCode::EpochStale)
+    );
+    let (with_her, _) = make(&bob, 2, 100, &[(&alice, &ka), (&bob, &kb)], START + 62);
+    assert_eq!(
+        refused(publish_epoch(&server, &bob, &with_her)),
+        (400, ErrorCode::Invalid),
+        "the members are the chain's but her"
+    );
+    let (second, key) = make(&bob, 2, 100, &[(&bob, &kb)], START + 62);
+    assert_eq!(publish_epoch(&server, &bob, &second).0, 204, "without her");
+    assert_eq!(say(&server, &mut bob, (2, &key), 1, "after", START + 63).0, 200);
+
+    // A member with no key whose data was not deleted is still required.
+    let carol = carol(&server);
+    guild(&server, &[&alice, &bob, &carol], 101, (101, START + 64));
+    server.at(START + 64);
+    let (without_carol, _) = make(&bob, 3, 101, &[(&bob, &kb)], START + 64);
+    assert_eq!(
+        refused(publish_epoch(&server, &bob, &without_carol)).1,
+        ErrorCode::Invalid
+    );
 }
