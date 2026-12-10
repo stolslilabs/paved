@@ -37,6 +37,8 @@ function fakeChain() {
   let lag = false;
   /** The indexer has not indexed the board at all yet: its route answers 404. */
   let unindexed = false;
+  /** The indexer stopped at this many draws and moves (null: it follows the chain). */
+  let frozen: { draws: number; moves: number } | null = null;
   const hand = () => bitmap(truth.hand.map((c) => chainCard(c.card)));
   const voyageWrites = {
     player: ME,
@@ -68,7 +70,7 @@ function fakeChain() {
   const indexer = {
     expeditionBoard: async (week: number, player: string) => {
       if (unindexed) throw new IndexerError("not-found", "Indexer HTTP 404: board not found");
-      return { week, player_id: player, game_id: 3, compacted: false, draws: lag ? draws.slice(0, -1) : [...draws], moves: [...moves], claim: null };
+      return { week, player_id: player, game_id: 3, compacted: false, draws: frozen ? draws.slice(0, frozen.draws) : lag ? draws.slice(0, -1) : [...draws], moves: frozen ? moves.slice(0, frozen.moves) : [...moves], claim: null };
     },
     expeditionWeek: async (week: number) => ({
       week,
@@ -95,6 +97,8 @@ function fakeChain() {
     toDay: (day: number) => (now = weekStart + day * DAY + 3_600),
     setLag: (value: boolean) => (lag = value),
     setUnindexed: (value: boolean) => (unindexed = value),
+    /** The indexer stops where the chain is now (`true`), or catches up (`false`). */
+    freeze: (on: boolean) => (frozen = on ? { draws: draws.length, moves: moves.length } : null),
     /** The chain's own move: the first legal build of its hand, else a discard. */
     chainMove: async () => {
       for (const card of truth.hand) {
@@ -181,6 +185,54 @@ describe("the Expedition on chain (#1329)", () => {
     expect(board.snapshot.toCome).toBe(chain.truth.toCome);
     // Read again before the indexer has it, the board is still the receipt's.
     expect((await chain.source.board(ME)).log).toEqual(record.log);
+  });
+
+  // A board read again while the indexer lags (#1329): the moves this device sent and the chain took are on it, their cards spent.
+  /** Plays `count` moves on `board`: a tile where one fits, else a discard. */
+  const playOn = async (board: ExpeditionGame, count: number) => {
+    for (let n = 0; n < count; n++) {
+      const placed = [1, 2, 3, 4].some((o) => {
+        const [slot] = board.slots(o);
+        return slot ? board.place({ orientation: o, ...slot }) : false;
+      });
+      if (!placed) board.discard();
+      await board.idle();
+      expect(board.snapshot.refused).toBeNull();
+    }
+  };
+
+  it("reopens a board the indexer has not indexed at all with the moves the chain took: spent cards stay spent", async () => {
+    const chain = fakeChain();
+    chain.setUnindexed(true);
+    const play = (move: Parameters<typeof chain.source.play>[2]) => chain.source.play(ME, WEEK, move);
+    await playOn(ExpeditionGame.open(await chain.source.open(ME), play), 1);
+    const reopened = ExpeditionGame.open(await chain.source.board(ME), play);
+    expect(plansOf(reopened.snapshot.hand)).toEqual(plansOf(chain.truth.hand));
+    expect(reopened.snapshot.score).toBe(chain.truth.score);
+    // And it plays on: the hand's cards are the chain's.
+    await playOn(reopened, 1);
+    expect(chain.voyageWrites.play).toHaveBeenCalledTimes(2);
+    expect(reopened.snapshot.score).toBe(chain.truth.score);
+  });
+
+  it("reopens a board the indexer is behind on with every draw and move since, and drops them once it catches up", async () => {
+    const chain = fakeChain();
+    const play = (move: Parameters<typeof chain.source.play>[2]) => chain.source.play(ME, WEEK, move);
+    await playOn(ExpeditionGame.open(await chain.source.open(ME), play), 2);
+    chain.freeze(true);
+    await playOn(ExpeditionGame.open(await chain.source.board(ME), play), 2);
+    chain.toDay(1);
+    await playOn(ExpeditionGame.open(await chain.source.open(ME), play), 1);
+    const behind = ExpeditionGame.open(await chain.source.board(ME), play);
+    expect(behind.snapshot.lastDay).toBe(1);
+    expect(plansOf(behind.snapshot.hand)).toEqual(plansOf(chain.truth.hand));
+    expect(behind.snapshot.score).toBe(chain.truth.score);
+    chain.freeze(false);
+    const caught = ExpeditionGame.open(await chain.source.board(ME), play);
+    expect(plansOf(caught.snapshot.hand)).toEqual(plansOf(chain.truth.hand));
+    expect(caught.snapshot.score).toBe(chain.truth.score);
+    await playOn(caught, 1);
+    expect(caught.snapshot.score).toBe(chain.truth.score);
   });
 
   it("asks to try again for a board the indexer has not indexed and this device did not open", async () => {

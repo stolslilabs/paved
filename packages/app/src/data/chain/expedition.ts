@@ -28,19 +28,35 @@ const UNKNOWN = -1;
 /** The objectives' bits (`ExpeditionOwn.done`): bit `i` is the map's objective `i` (the crossroads, the ruin, the villages, the landmark). */
 const doneBit = (done: number, i: number): boolean => ((done >> i) & 1) === 1;
 
-/** A board replayed from the chain's draws and moves: its record, its engine, and the chain's card of each place of its order. */
+/** A board replayed from the chain's draws and moves: its record, its engine, the chain's card of each place of its order, its moves. */
 interface Replica {
   record: ExpeditionBoardRecord;
   engine: Expedition;
   cards: number[];
+  moves: number;
 }
 
-/** A draw the indexer may not have yet: the one `open` just sent, from its receipt. */
+/** A draw the indexer may not have yet: one `open` sent, from its receipt. */
 interface Drawn {
   day: number;
   hand: bigint;
   lost: number;
 }
+
+/** A move the indexer may not have yet: one `play` sent and landed, its number `n` on the board (1 the first). */
+interface Moved {
+  n: number;
+  card: number;
+  orientation: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * What this device sent to a board and the indexer may not have yet, in the order sent: each landed write, kept until the indexer
+ * answers with it (a draw by its day, a move by its number). So a board read while the indexer lags is the chain's, not the indexer's.
+ */
+type Sent = ({ draw: Drawn } | { move: Moved })[];
 
 const keyOf = (week: number, player: string): string => `${week}:${BigInt(player).toString(16)}`;
 
@@ -48,18 +64,27 @@ const keyOf = (week: number, player: string): string => `${week}:${BigInt(player
  * The replica of a board from its draws and moves (the indexer's, in block order: a draw before a move of its block, as a move needs
  * its day drawn), `extra` a draw it has not indexed yet. Throws on a week compacted below the indexer's floor (its draws are gone).
  */
-function replicaOf(week: number, player: string, answer: Pick<wire.ExpeditionBoardAnswer, "compacted" | "draws" | "moves">, bag: number[], endsAt: number, extra: Drawn | null): Replica {
+function replicaOf(week: number, player: string, answer: Pick<wire.ExpeditionBoardAnswer, "compacted" | "draws" | "moves">, bag: number[], endsAt: number, sent: Sent): Replica {
   if (answer.compacted) throw new Error("Expedition: this week's board is no longer kept in full");
-  type Event = { block: number; draw: wire.ExpeditionDraw } | { block: number; move: wire.ExpeditionMove };
+  type Event = { block: number; draw: wire.ExpeditionDraw } | { block: number; move: Pick<wire.ExpeditionMove, "n" | "card" | "orientation" | "x" | "y"> };
   const events: Event[] = [...answer.draws.map((draw) => ({ block: draw.block, draw })), ...answer.moves.map((move) => ({ block: move.block, move }))];
   events.sort((a, b) => a.block - b.block || ("draw" in a ? 0 : 1) - ("draw" in b ? 0 : 1));
-  if (extra && !answer.draws.some((d) => d.day === extra.day)) events.push({ block: Number.MAX_SAFE_INTEGER, draw: { day: extra.day, hand: Number(extra.hand), drawn: 0, lost: extra.lost, block: 0 } });
+  // Then what this device sent that the indexer has not answered with yet, in the order sent (after every indexed event: it came later).
+  const days = new Set(answer.draws.map((d) => d.day));
+  const indexedMoves = answer.moves.reduce((n, m) => Math.max(n, m.n), 0);
+  for (const step of sent) {
+    if ("draw" in step) {
+      const { day, hand, lost } = step.draw;
+      if (!days.has(day)) events.push({ block: Number.MAX_SAFE_INTEGER, draw: { day, hand: Number(hand), drawn: 0, lost, block: 0 } });
+    } else if (step.move.n > indexedMoves) events.push({ block: Number.MAX_SAFE_INTEGER, move: step.move });
+  }
 
   const order: number[] = [];
   const cards: number[] = [];
   const placeOf = new Map<number, number>();
   const held = new Set<number>();
   const log: ExpeditionEntry[] = [];
+  let moves = 0;
   const stand = bag[0] ?? 0;
   for (const event of events) {
     if ("draw" in event) {
@@ -80,6 +105,7 @@ function replicaOf(week: number, player: string, answer: Pick<wire.ExpeditionBoa
       const { move } = event;
       const place = placeOf.get(move.card);
       if (place === undefined) throw new Error(`Expedition: move ${move.n} lays card ${move.card}, never drawn`);
+      moves += 1;
       held.delete(move.card);
       log.push(move.orientation === 0 ? { k: "discard", card: place } : { k: "build", card: place, o: move.orientation, x: move.x - CENTER, y: move.y - CENTER });
     }
@@ -89,7 +115,7 @@ function replicaOf(week: number, player: string, answer: Pick<wire.ExpeditionBoa
     order.push(stand);
   }
   const record: ExpeditionBoardRecord = { week, player, seed: "0x0", log, endsAt, order, bag };
-  return { record, engine: replayed(week, log, order), cards };
+  return { record, engine: replayed(week, log, order), cards, moves };
 }
 
 /** The board of `log` on the chain's `order` (the seed then unused). */
@@ -141,10 +167,10 @@ function resultOf(a: wire.ExpeditionWeekAnswer, claimed: boolean): ExpeditionRes
   };
 }
 
-/** Null for the indexer's 404 of a board when this device holds its draw (`extra`), else the error again ("try again" for a 404). */
-function notIndexed(error: unknown, extra: Drawn | null): null {
+/** Null for the indexer's 404 of a board when this device sent its draws (`opened`), else the error again ("try again" for a 404). */
+function notIndexed(error: unknown, opened: boolean): null {
   if (!(error instanceof IndexerError) || error.kind !== "not-found") throw error;
-  if (extra) return null;
+  if (opened) return null;
   throw new ViewError("not-available", "Expedition: the board is not indexed yet, try again");
 }
 
@@ -152,8 +178,11 @@ export function chainExpedition(chain: PlayChain): ExpeditionSource {
   const { voyage } = chain.views;
   /** Each board's chain card by place, as last built: a move names a place, the contract a card. */
   const placed = new Map<string, number[]>();
-  /** Each board's last draw sent from this device, until the indexer has it. */
-  const opened = new Map<string, Drawn>();
+  /** Each board's draws and moves sent from this device, until the indexer has them (`Sent`). */
+  const journal = new Map<string, Sent>();
+  /** Each board's moves as last replayed, then counted on with each move sent: the number of the next. */
+  const movesOf = new Map<string, number>();
+  const sentTo = (key: string): Sent => journal.get(key) ?? journal.set(key, []).get(key)!;
 
   /** The week now: its number, today (0 Monday) and its end (Sunday 24:00, from today: the week is seven days). */
   const today = async () => {
@@ -166,13 +195,26 @@ export function chainExpedition(chain: PlayChain): ExpeditionSource {
     const view = await voyage.board(player, week);
     if (view.gameId === 0) throw noGame("Expedition");
     const key = keyOf(week, player);
-    const extra = opened.get(key) ?? null;
-    const [indexed, bag] = await Promise.all([chain.indexer().expeditionBoard(week, player).catch((error: unknown) => notIndexed(error, extra)), voyage.bag(week)]);
-    // A board the indexer has not indexed yet (its route's 404) whose draw this device just sent: the first open of the week, its
-    // only draw the receipt's. Without that draw the board cannot be built here: read again once the indexer has it.
+    const sent = journal.get(key) ?? [];
+    const [indexed, bag] = await Promise.all([
+      chain
+        .indexer()
+        .expeditionBoard(week, player)
+        .catch((error: unknown) => notIndexed(error, sent.some((s) => "draw" in s))),
+      voyage.bag(week),
+    ]);
+    // A board the indexer has not indexed yet (its route's 404) that this device opened: the week's first open, its draws and moves
+    // the receipts'. Without them the board cannot be built here: read again once the indexer has it.
     const answer = indexed ?? { compacted: false, draws: [], moves: [] };
-    const replica = replicaOf(week, player, answer, bagPlans(bag, EXPEDITION_BAG_SIZE), endsAt, extra);
+    const replica = replicaOf(week, player, answer, bagPlans(bag, EXPEDITION_BAG_SIZE), endsAt, sent);
+    // What the indexer answers with is no longer kept here.
+    if (indexed) {
+      const days = new Set(indexed.draws.map((d) => d.day));
+      const indexedMoves = indexed.moves.reduce((n, m) => Math.max(n, m.n), 0);
+      journal.set(key, sent.filter((step) => ("draw" in step ? !days.has(step.draw.day) : step.move.n > indexedMoves)));
+    }
     placed.set(key, replica.cards);
+    movesOf.set(key, replica.moves);
     return replica;
   };
 
@@ -198,7 +240,7 @@ export function chainExpedition(chain: PlayChain): ExpeditionSource {
       const t = await today();
       const writes = chain.writes().voyage;
       const { hand, lost } = await writes.open(t.week, t.day);
-      opened.set(keyOf(t.week, writes.player), { day: t.day, hand, lost });
+      sentTo(keyOf(t.week, writes.player)).push({ draw: { day: t.day, hand, lost } });
       return (await replicaFor(t.week, writes.player, t.endsAt)).record;
     },
 
@@ -208,8 +250,13 @@ export function chainExpedition(chain: PlayChain): ExpeditionSource {
       let card = placed.get(key)?.[move.card];
       if (card === undefined || card === UNKNOWN) card = (await replicaFor(week, writes.player, 0)).cards[move.card];
       if (card === undefined || card === UNKNOWN) throw new Error("Expedition: that card is not in your hand");
-      if (move.k === "build") await writes.play(card, move.o, CENTER + move.x, CENTER + move.y);
-      else await writes.play(card, 0, 0, 0);
+      if (movesOf.get(key) === undefined) await replicaFor(week, writes.player, 0);
+      const [orientation, x, y] = move.k === "build" ? [move.o, CENTER + move.x, CENTER + move.y] : [0, 0, 0];
+      await writes.play(card, orientation, x, y);
+      // Landed: kept until the indexer has it, so a board read before then holds it (its card spent, its tile laid).
+      const n = (movesOf.get(key) ?? 0) + 1;
+      movesOf.set(key, n);
+      sentTo(key).push({ move: { n, card, orientation, x, y } });
     },
 
     async claim(_player, week) {
