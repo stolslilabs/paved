@@ -249,3 +249,5 @@ first) and `count`.
   written before the debit, in the same call. A player's key is kept (`name_keys`) and freed only when it is not the new one, so
   a player changing its own name's case never collides with itself. The UTF-8 is decoded strictly (no overlong form, no
   surrogate, nothing past U+10FFFF), and a name is at most 60 bytes, so its check is bounded.
+
+<!-- Merge-queue proof 2 (#1126): a comment-only change that goes through the queue. -->
