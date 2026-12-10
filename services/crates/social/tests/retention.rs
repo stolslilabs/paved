@@ -313,6 +313,49 @@ fn a_deleted_players_key_goes_with_the_last_message_kept_to_them() {
 }
 
 #[test]
+fn a_deleted_accounts_moderation_history_is_sealed_in_transactions_of_a_batch_at_most() {
+    let file = TempFile::new("retention-log");
+    let store = Store::open(&file.0).unwrap();
+    let account = format!("0x{:0>64}", "a");
+    let entries = 2 * BATCH + 201;
+    store
+        .write(|db| {
+            let tx = db.transaction()?;
+            let entry =
+                "INSERT INTO moderation_log (at, moderator, action, target, detail) VALUES (?1, 'ops', ?2, ?3, '{}')";
+            // Its history: mutes, then messages of its private conversations deleted, then its deletion.
+            for n in 0..entries - 1 {
+                let target = match n % 2 {
+                    0 => account.clone(),
+                    _ => format!("dm:0xa:0xb#{n}"),
+                };
+                tx.execute(entry, params![sql(START), "mute", target])?;
+            }
+            tx.execute(entry, params![sql(START), "delete-account", account])?;
+            tx.commit()?;
+            Ok(())
+        })
+        .unwrap();
+    let clear = "SELECT count(*) FROM moderation_log WHERE target NOT LIKE 'sha256:%'";
+
+    // One transaction seals a batch at most, the deletion's own entry last.
+    assert_eq!(retention::seal_log_batch(&store, &account).unwrap(), BATCH as u64);
+    assert_eq!(count(&store, clear), entries - BATCH);
+    let marked = "SELECT count(*) FROM moderation_log WHERE action = 'delete-account' AND target NOT LIKE 'sha256:%'";
+    assert_eq!(
+        count(&store, marked),
+        1,
+        "still due, an interrupted run takes it up again"
+    );
+
+    // The job takes up the rest, batch after batch: the whole history ends sealed.
+    let swept = retention::sweep(&store, START + PRIVATE).unwrap();
+    assert_eq!(swept.log_sealed, (entries - BATCH) as u64);
+    assert_eq!(count(&store, clear), 0);
+    assert_eq!(retention::sweep(&store, START + PRIVATE + DAY).unwrap().log_sealed, 0);
+}
+
+#[test]
 fn expired_requests_invitations_sessions_and_sanctions_go_at_once() {
     let file = TempFile::new("retention-expired");
     let store = Store::open(&file.0).unwrap();

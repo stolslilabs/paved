@@ -245,47 +245,60 @@ fn orphaned(store: &Store) -> store::Result<u64> {
 /// many entries.
 fn sealed_log(store: &Store, now: u64) -> store::Result<u64> {
     let due = sql(now.saturating_sub(CHAT_RETENTION_PRIVATE_S as u64));
+    let short = "'0x' || ltrim(substr(l.target, 3), '0')";
+    let accounts = format!(
+        "SELECT l.target FROM moderation_log l WHERE l.action = 'delete-account' \
+         AND l.target NOT LIKE 'sha256:%' GROUP BY l.target HAVING max(l.at) <= ?1 \
+         AND NOT EXISTS (SELECT 1 FROM players p WHERE p.account = l.target) \
+         AND NOT EXISTS (SELECT 1 FROM envelopes e WHERE e.envelope <> '' \
+         AND (e.conversation LIKE 'dm:' || {short} || ':%' OR e.conversation LIKE 'dm:%:' || {short})) LIMIT ?2"
+    );
+    let mut total = 0;
+    loop {
+        let due: Vec<String> = store.read(|db| {
+            let mut query = db.prepare_cached(&accounts)?;
+            let rows = query.query_map(params![due, BATCH], |r| r.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })?;
+        if due.is_empty() {
+            return Ok(total);
+        }
+        for account in due {
+            loop {
+                let sealed = seal_log_batch(store, &account)?;
+                total += sealed;
+                if sealed < BATCH as u64 {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// One transaction of `sealed_log` for `account` (its full form): at most `BATCH` of the moderation log's entries that
+/// name it take the SHA-256 of their target; those about a message of its private conversations (`dm:<a>:<b>#<id>`)
+/// and about the account first, its deletions' own last (they mark it due, so an interrupted run takes it up again).
+/// How many entries.
+pub fn seal_log_batch(store: &Store, account: &str) -> store::Result<u64> {
+    let short = format!("0x{}", account.trim_start_matches("0x").trim_start_matches('0'));
     store.write(|db| {
-        let short = "'0x' || ltrim(substr(l.target, 3), '0')";
-        let accounts = format!(
-            "SELECT l.target FROM moderation_log l WHERE l.action = 'delete-account' \
-             AND l.target NOT LIKE 'sha256:%' GROUP BY l.target HAVING max(l.at) <= ?1 \
-             AND NOT EXISTS (SELECT 1 FROM players p WHERE p.account = l.target) \
-             AND NOT EXISTS (SELECT 1 FROM envelopes e WHERE e.envelope <> '' \
-             AND (e.conversation LIKE 'dm:' || {short} || ':%' OR e.conversation LIKE 'dm:%:' || {short})) LIMIT ?2"
-        );
-        let mut query = db.prepare(&accounts)?;
-        let due: Vec<String> = query
-            .query_map(params![due, BATCH], |r| r.get(0))?
+        let tx = db.transaction()?;
+        let mut query = tx.prepare_cached(
+            "SELECT id, target FROM moderation_log WHERE target = ?1 \
+             OR target LIKE 'dm:' || ?2 || ':%' OR target LIKE 'dm:%:' || ?2 || '#%' \
+             ORDER BY action = 'delete-account', id LIMIT ?3",
+        )?;
+        let entries: Vec<(i64, String)> = query
+            .query_map(params![account, short, BATCH], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         drop(query);
-        let mut n = 0;
-        for account in due {
-            let tx = db.transaction()?;
-            // The entries about a message of their private conversations (`dm:<a>:<b>#<id>`) name them too: each takes
-            // the SHA-256 of its target. Then those about the account, the deletion's own last.
-            let short = format!("0x{}", account.trim_start_matches("0x").trim_start_matches('0'));
-            let mut query = tx.prepare(
-                "SELECT id, target FROM moderation_log \
-                 WHERE target LIKE 'dm:' || ?1 || ':%' OR target LIKE 'dm:%:' || ?1 || '#%'",
-            )?;
-            let messages: Vec<(i64, String)> = query
-                .query_map([short], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<rusqlite::Result<_>>()?;
-            drop(query);
-            for (id, target) in messages {
-                n += tx.execute(
-                    "UPDATE moderation_log SET target = ?2 WHERE id = ?1",
-                    params![id, sealed_account(&target)],
-                )?;
-            }
-            n += tx.execute(
-                "UPDATE moderation_log SET target = ?2 WHERE target = ?1",
-                params![account, sealed_account(&account)],
-            )?;
-            tx.commit()?;
+        let mut update = tx.prepare_cached("UPDATE moderation_log SET target = ?2 WHERE id = ?1")?;
+        for (id, target) in &entries {
+            update.execute(params![id, sealed_account(target)])?;
         }
-        Ok(n as u64)
+        drop(update);
+        tx.commit()?;
+        Ok(entries.len() as u64)
     })
 }
 
