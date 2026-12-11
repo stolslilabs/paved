@@ -105,6 +105,18 @@ pub const INDEXED: &[&str] = &[
     "ExpeditionDrawn",
     "ExpeditionPlayed",
     "ExpeditionClaimed",
+    // The Masterpiece (#1229, part 5): its days' cards, a board's opens, moves and claims; the Colossus (part 6): its
+    // sites, boards raised, tiles, tiers, completions and claims. Read by the Rust indexer only (`Source::rust_only`).
+    "DayBagDrawn",
+    "MasterpieceOpened",
+    "MasterpiecePlayed",
+    "MasterpieceClaimed",
+    "ColossusOpened",
+    "BoardRaised",
+    "TilePlaced",
+    "TierReached",
+    "ColossusCompleted",
+    "ColossusClaimed",
 ];
 
 /// The events of the contracts that no table reads (indexer.md, "Not indexed"): known by name and skipped from any source,

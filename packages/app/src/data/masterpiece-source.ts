@@ -14,6 +14,18 @@ export interface MasterpieceBoardRecord {
   log: MasterpieceEntry[];
   /** Sunday 24:00 UTC: the board freezes. */
   endsAt: number;
+  /**
+   * On chain (#1329): the plans (chain codes) the board draws, in its order, as far as the chain has fixed them (the cards played,
+   * the card in hand, then the picks its days opened still make), in place of the seed's order; and each day's twelve cards dealt so
+   * far, in card order (the deck sheet's). Absent on the mock: both from the seed and the week.
+   */
+  order?: number[];
+  cards?: number[][];
+}
+
+/** What a move answers on chain: the plans the board draws from its card in hand on, as far as the chain has fixed them. */
+export interface MasterpiecePlayAnswer {
+  next: number[];
 }
 
 /** A masterpiece as the pages show it: its kind, its size and the engine's points for it. */
@@ -133,8 +145,11 @@ export interface MasterpieceSource {
   board(player: string): Promise<MasterpieceBoardRecord>;
   /** Opens the player's board of this week (the first visit creates it). */
   open(player: string): Promise<MasterpieceBoardRecord>;
-  /** One move of the player's board of `week`: the tile in hand laid or discarded; refused with no tile waiting, or once the week is over. */
-  play(player: string, week: number, move: MasterpieceEntry): Promise<void>;
+  /**
+   * One move of the player's board of `week`: the tile in hand laid or discarded; refused with no tile waiting, or once the week is
+   * over. On chain it answers the tiles the board draws next (`MasterpiecePlayAnswer`); the mock answers nothing.
+   */
+  play(player: string, week: number, move: MasterpieceEntry): Promise<MasterpiecePlayAnswer | void>;
   /** The Cobbles of a finished week's tier. */
   claim(player: string, week: number): Promise<{ cobbles: number }>;
 }

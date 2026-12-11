@@ -70,6 +70,8 @@ async fn replaying() -> (FakeNode, Chain) {
         trial: None,
         tournament: None,
         voyage: None,
+        masterpiece: None,
+        colossus: None,
         key_history: false,
     };
     let rpc = HttpRpc::new(node.url(), Duration::from_secs(5)).unwrap();

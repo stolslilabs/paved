@@ -17,6 +17,14 @@ import rewardsAbi from "./legacy/rewards-v1.abi.json";
 import villageAbi from "./legacy/village-v1.abi.json";
 import arenaAbi from "./legacy/arena-v1.abi.json";
 import storyAbi from "../../../contracts/abis/Story.json";
+// The Puzzle and the weekly events (#1329): `Trial` (the Puzzle's games and the events' games), `Tournament`, `Guild` (the guilds
+// and the Joust), `Voyage` (the Expedition), `Masterpiece` and `Colossus`, each with its module (`trial.ts`...).
+import trialAbi from "../../../contracts/abis/Trial.json";
+import tournamentAbi from "../../../contracts/abis/Tournament.json";
+import guildAbi from "../../../contracts/abis/Guild.json";
+import voyageAbi from "../../../contracts/abis/Voyage.json";
+import masterpieceAbi from "../../../contracts/abis/Masterpiece.json";
+import colossusAbi from "../../../contracts/abis/Colossus.json";
 import { AbiCodec, type Abi } from "./codec";
 
 /**
@@ -26,9 +34,25 @@ import { AbiCodec, type Abi } from "./codec";
  * `Avatar` (#627) holds the avatar items, each player's avatar and the tile skins; it is optional too. `Village` (#640) and `Rewards` (#642) hold the player's village,
  * its rewards and the tiers; both are optional. `Matchmaker` (#639, #644) and `Arena` (#643) hold the PvP: the opponents drawn, the
  * crowns, the leagues, the attacks; both are optional. `Story` (#1192) holds the campaigns, the levels and each player's stars;
- * optional too.
+ * optional too. The Puzzle and the weekly events (#1329) are `Trial`, `Tournament`, `Guild`, `Voyage`, `Masterpiece` and `Colossus`:
+ * every one optional (`EVENT_CONTRACTS`), each read and written through its own module (`docs/architecture/chain-conventions.md`).
  */
-export type ContractName = "Challenge" | "Account" | "Missions" | "Avatar" | "Village" | "Rewards" | "Matchmaker" | "Arena" | "Story";
+export type ContractName =
+  | "Challenge"
+  | "Account"
+  | "Missions"
+  | "Avatar"
+  | "Village"
+  | "Rewards"
+  | "Matchmaker"
+  | "Arena"
+  | "Story"
+  | EventContractName;
+
+/** The contracts of the Puzzle and the weekly events (#1329), all optional in a deployment. */
+export type EventContractName = "Trial" | "Tournament" | "Guild" | "Voyage" | "Masterpiece" | "Colossus";
+
+export const EVENT_CONTRACTS: readonly EventContractName[] = ["Trial", "Tournament", "Guild", "Voyage", "Masterpiece", "Colossus"];
 
 export const ABIS: Record<ContractName, Abi> = {
   Challenge: challengeAbi as Abi,
@@ -40,6 +64,12 @@ export const ABIS: Record<ContractName, Abi> = {
   Matchmaker: matchmakerAbi as Abi,
   Arena: arenaAbi as Abi,
   Story: storyAbi as Abi,
+  Trial: trialAbi as Abi,
+  Tournament: tournamentAbi as Abi,
+  Guild: guildAbi as Abi,
+  Voyage: voyageAbi as Abi,
+  Masterpiece: masterpieceAbi as Abi,
+  Colossus: colossusAbi as Abi,
 };
 
 export type Codecs = Record<ContractName, AbiCodec>;
@@ -55,6 +85,12 @@ export function createCodecs(abis: Record<ContractName, Abi> = ABIS): Codecs {
     Matchmaker: new AbiCodec(abis.Matchmaker),
     Arena: new AbiCodec(abis.Arena),
     Story: new AbiCodec(abis.Story),
+    Trial: new AbiCodec(abis.Trial),
+    Tournament: new AbiCodec(abis.Tournament),
+    Guild: new AbiCodec(abis.Guild),
+    Voyage: new AbiCodec(abis.Voyage),
+    Masterpiece: new AbiCodec(abis.Masterpiece),
+    Colossus: new AbiCodec(abis.Colossus),
   };
 }
 

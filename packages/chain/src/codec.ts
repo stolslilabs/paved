@@ -18,7 +18,7 @@ export type Abi = readonly AbiEntry[];
 /** A decoded value: felts and addresses are 0x-hex strings, small integers numbers, wide ones bigints. */
 export type Decoded = string | number | bigint | boolean | Decoded[] | { [field: string]: Decoded };
 
-export type Encodable = string | number | bigint | boolean;
+export type Encodable = string | number | bigint | boolean | readonly Encodable[];
 
 /** The felts of a result do not match the ABI (e.g. a contract upgraded with a grown struct). */
 export class AbiMismatchError extends Error {
@@ -96,6 +96,27 @@ export function byteArrayFelts(text: string): string[] {
 /** Words a decoded `ByteArray` may hold (31 bytes each): a bound on what a contract can make the client allocate. */
 export const MAX_BYTE_ARRAY_WORDS = 8192;
 const ARRAY = /^core::array::(?:Array|Span)::<(.+)>$/;
+
+/** The item types of a tuple type (`(core::integer::u32, core::bool)`), split at its top-level commas; null for another type. */
+export function tupleItems(type: string): string[] | null {
+  if (!type.startsWith("(") || !type.endsWith(")")) return null;
+  const inner = type.slice(1, -1).trim();
+  if (!inner) return [];
+  const items: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i];
+    if (c === "<" || c === "(") depth++;
+    else if (c === ">" || c === ")") depth--;
+    else if (c === "," && depth === 0) {
+      items.push(inner.slice(from, i).trim());
+      from = i + 1;
+    }
+  }
+  items.push(inner.slice(from).trim());
+  return items;
+}
 
 export function camelCase(name: string): string {
   return name.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
@@ -281,6 +302,14 @@ export class AbiCodec {
       out.push(toHex(v));
       return;
     }
+    const items = ARRAY.exec(type);
+    if (items) {
+      // An `Array` or `Span` argument (the events' claims of several periods): its length, then each item.
+      if (!Array.isArray(value)) throw new Error(`${type} takes a list, not ${typeof value}`);
+      out.push(toHex(value.length));
+      for (const item of value as readonly Encodable[]) this.encode(items[1]!, item, out);
+      return;
+    }
     if (type === BYTE_ARRAY) {
       // UTF-8 text (PLAYER-RENAME's names): its full 31-byte words, then the pending word and its length.
       if (typeof value !== "string") throw new Error(`${type} takes text, not ${typeof value}`);
@@ -326,6 +355,8 @@ export class AbiCodec {
       return low + (high << 128n);
     }
     if (type === BYTE_ARRAY) return this.decodeByteArray(cursor);
+    const tuple = tupleItems(type);
+    if (tuple) return tuple.map((item) => this.decode(item, cursor));
     const array = ARRAY.exec(type);
     if (array) {
       const length = Number(next());

@@ -14,6 +14,12 @@ export interface ExpeditionBoardRecord {
   log: ExpeditionEntry[];
   /** Sunday 24:00 UTC: the board takes no tile after. */
   endsAt: number;
+  /**
+   * On chain (#1329): the plans (chain codes) in the order the board drew them, the chain's draws in place of the seed's
+   * (`Expedition`'s scripted order), and the week's bag in card order (the deck sheet's). Absent on the mock: both from the seed.
+   */
+  order?: number[];
+  bag?: number[];
 }
 
 /** The viewer's board as the week's page shows it. */

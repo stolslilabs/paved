@@ -100,6 +100,7 @@ export const TOURNAMENT = {
   out: { state: { ...SATURDAY, run: OUT }, ...saturday },
   outClaimed: { state: { ...SATURDAY, run: { ...OUT, claimable: false, claimed: true } }, ...saturday },
   notRegistered: { state: { ...SATURDAY, registered: false, run: null }, ...saturday },
+  undrawn: { state: { ...TUESDAY, registered: true, run: null }, ...tuesday },
   bracket: { state: SATURDAY, view: "bracket", ...saturday },
   bracketEarly: { state: TUESDAY, view: "bracket", ...tuesday },
   bracketChampion: { state: { ...MONDAY, last: CHAMPION }, view: "bracket", ...monday },
@@ -123,6 +124,7 @@ export const TOURNAMENT_CARD = {
   out: card({ ...ROUNDS, run: { status: "out", opponent: null, out: "Round of 16", claimable: true } }, TOURNAMENT_SATURDAY_NOW),
   outClaimed: card({ ...ROUNDS, run: { status: "out", opponent: null, out: "Round of 16", claimable: false } }, TOURNAMENT_SATURDAY_NOW),
   notRegistered: card({ ...ROUNDS, registered: false, run: null }, TOURNAMENT_SATURDAY_NOW),
+  undrawn: card({ ...ROUNDS, registered: true, run: null }, TOURNAMENT_SATURDAY_NOW),
 } satisfies Record<string, Pick<PlayModesProps, "tournamentCard" | "now">>;
 
 const result = (change: Partial<TournamentGameResult>): TournamentGameResult => ({ gameId: 7, score: 5_693, round: 5, opponent: VAEL, theirs: played(5_486, 5, 9), standing: "ahead", secures: TOURNAMENT_COBBLES[5], ...change });

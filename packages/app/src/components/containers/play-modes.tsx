@@ -652,14 +652,18 @@ function ColossusMode({ card, now, onSelect }: { card: ColossusCard; now: number
  */
 function TournamentMode({ card, now, onSelect }: { card: TournamentCard; now: number; onSelect?: () => void }) {
   const run = card.run;
-  const live = run !== null && (run.status === "to-play" || run.status === "playing");
+  // Registered with no bracket yet: the week is not drawn, and the first game draws it (#1329).
+  const undrawn = card.phase !== "registration" && run === null && card.registered;
+  const live = undrawn || (run !== null && (run.status === "to-play" || run.status === "playing"));
   const text =
     card.phase === "registration"
       ? card.registered
         ? "Registered · the draw on Tuesday"
         : "Registration is open today"
-      : !run
-        ? "Registration reopens on Monday"
+      : undrawn
+        ? `${card.round} · your game to play`
+        : !run
+          ? "Registration reopens on Monday"
         : run.status === "to-play"
           ? `${card.round} · ${run.opponent ? `vs ${run.opponent}` : "your game to play"}`
           : run.status === "played"

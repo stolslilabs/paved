@@ -44,6 +44,16 @@ export interface PuzzleGameRecord {
   over: boolean;
   start: number;
   end: number;
+  /**
+   * A game on chain (#1329): the plans the chain drew, (tile id, plan code), its tiles played and in hand and the next two. Its
+   * spawn is its seed's, every later tile the VRF's (`SeededChallenge`'s `drawn`). Left out: the mock's, every draw its seed's.
+   */
+  drawn?: [number, number][];
+}
+
+/** What a move sent to the chain answers (#1329): the plans it drew (`PuzzleGameRecord.drawn`). The mock's answers nothing. */
+export interface SeededPlayAnswer {
+  drawn: [number, number][];
 }
 
 /** What a finished game did to its player's day: their best and their place before and after it. */
@@ -95,7 +105,7 @@ export interface PuzzleSource {
   /** A new game of today for the player; refused while one of today is open. */
   start(player: string): Promise<PuzzleGameRecord>;
   /** One move of the player's open game; refused when not legal, when the game is over, past its day (but a surrender). */
-  play(player: string, gameId: number, move: SeededMove): Promise<void>;
+  play(player: string, gameId: number, move: SeededMove): Promise<SeededPlayAnswer | void>;
   /** The Cobbles of the prizes of `days`, each a day the player finished first and has not claimed. */
   claim(player: string, days: readonly number[]): Promise<{ cobbles: number }>;
 }

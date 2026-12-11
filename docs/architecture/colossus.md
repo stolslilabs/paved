@@ -285,7 +285,7 @@ checkpoint's cells six a word.
 
 ## Not done
 
-- Contracts: done (`Colossus`, above). Indexer: none.
+- Contracts: done (`Colossus`, above). Indexer: its routes (`services.md`, #1229 part 6); the devnet comparison is a later part.
 - The season's calendar: week 4 of each season, the holidays' weeks, the Conquest.
 - The name in the season's stone and the plaque's gilded names in the chat and on the profile; the Colossus's mark beside a name.
 - The archive: a past week's board and its replay; the plaque drawn at the heart of the monument.

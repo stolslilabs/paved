@@ -51,8 +51,8 @@ wire! {
         pub head: Option<ApiHead>,
     }
 
-    /// `arena`, `vault`, `avatar`, `guild`, `matchmaker`, `village`, `trial`, `tournament` and `voyage` are absent for a
-    /// deployment without them.
+    /// `arena`, `vault`, `avatar`, `guild`, `matchmaker`, `village`, `trial`, `tournament`, `voyage`, `masterpiece` and
+    /// `colossus` are absent for a deployment without them.
     pub struct HeadContracts {
         pub challenge: String,
         pub account: String,
@@ -77,6 +77,10 @@ wire! {
         pub tournament: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
         pub voyage: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub masterpiece: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))]
+        pub colossus: Option<String>,
     }
 
     pub struct HeadChecks { pub definitions_excluded: u64 }
@@ -1106,5 +1110,237 @@ wire! {
         pub explorers: u64,
         pub entries: Vec<ExpeditionStandingEntry>,
         pub own: Option<ExpeditionPlace>,
+    }
+
+    /// A Masterpiece tier claimed (`MasterpieceClaimed`): the board's place among the counted boards (1 plus the counted
+    /// boards of the buckets above its own), the counted boards, the tier (5 the top 1 % to 1 a counted board), its
+    /// Cobbles, the block.
+    pub struct MasterpieceClaim { pub place: u64, pub counted: u64, pub tier: u64, pub cobbles: u64, pub block: u64 }
+
+    /// A tier's bar as the week stands: the tier (5 the top 1 % to 1 every counted board), its last place (its share of
+    /// the counted boards, rounded up; 0 with none) and the lowest score that holds it (the bound of the bucket of the
+    /// board at that place, as the claim places a board; null while no board is counted).
+    pub struct MasterpieceBar { pub tier: u64, pub place: u64, pub from: Option<u64> }
+
+    /// A counted board of the week's ranking: its place (the claim's: the boards of one bucket share its best place), its
+    /// player, the masterpiece's size and points, the score (the points less 50 a discard).
+    pub struct MasterpieceEntry {
+        pub place: u64,
+        pub player_id: String,
+        pub name: Option<String>,
+        pub size: u64,
+        pub points: u64,
+        pub score: u64,
+    }
+
+    /// The viewer's board of a week: its engine game, the days opened (the last opened plus 1), the card in hand (`1 +
+    /// 12 d + c`, card `c` of day `d`; 0 none), its moves and discards, the masterpiece (size 0: none) and the score, its
+    /// bucket (plus 1; 0 not counted), its place and tier among the counted boards now (null, 0: not counted) and the
+    /// tier's Cobbles, its claim.
+    pub struct MasterpieceOwn {
+        pub player_id: String,
+        pub game_id: u64,
+        pub opened: u64,
+        pub hand: u64,
+        pub moves: u64,
+        pub discards: u64,
+        pub size: u64,
+        pub points: u64,
+        pub score: u64,
+        pub bucket: u64,
+        pub counted: bool,
+        pub place: Option<u64>,
+        pub tier: u64,
+        pub cobbles: u64,
+        pub claim: Option<MasterpieceClaim>,
+    }
+
+    /// `GET /v1/masterpiece/weeks/{week}?viewer` (#1198; #1229, Rust indexer only): a week of the Masterpiece at the served
+    /// block: its season (0 winter to 3 autumn) and kind (the engine's category: 3 the city, 2 the road, 5 the crowned
+    /// wonder, 1 the forest), the boards opened, the counted ones (`builders`), the tiers' bars (tier 5 first), the
+    /// week's best (null: none counted), the claims, the viewer's board (null: no viewer, or no board).
+    pub struct MasterpieceWeekAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub season: u64,
+        pub kind: u64,
+        pub boards: u64,
+        pub builders: u64,
+        pub bars: Vec<MasterpieceBar>,
+        pub master: Option<MasterpieceEntry>,
+        pub claims: u64,
+        pub own: Option<MasterpieceOwn>,
+    }
+
+    /// The viewer's place among the counted boards and their score.
+    pub struct MasterpiecePlace { pub place: u64, pub score: u64 }
+
+    /// `GET /v1/masterpiece/weeks/{week}/ranking?limit&offset&viewer` (#1229, Rust indexer only): the week's counted
+    /// boards by score (then the earlier last move, then the lower player id), a page of them, each at the claim's place,
+    /// the counted boards and the viewer's place (null: not given, or not counted).
+    pub struct MasterpieceRankingAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub kind: u64,
+        pub builders: u64,
+        pub entries: Vec<MasterpieceEntry>,
+        pub own: Option<MasterpiecePlace>,
+    }
+
+    /// A day's cards (`DayBagDrawn`), the same for every board: their 12 plan codes in card order, the block.
+    pub struct MasterpieceDay { pub day: u64, pub cards: Vec<u64>, pub block: u64 }
+
+    /// A day opened on a board (`MasterpieceOpened`): the day, the card in hand after it, the block.
+    pub struct MasterpieceOpen { pub day: u64, pub hand: u64, pub block: u64 }
+
+    /// A board's move (`MasterpiecePlayed`), `n` from 1: the card played (`1 + 12 d + c`), its plan, its orientation (0 a
+    /// discard) and cell (the contract's coordinates), the masterpiece after it (points, size), the discards, the score,
+    /// the bucket (plus 1; 0 not counted), the next card in hand, the block.
+    pub struct MasterpieceMove {
+        pub n: u64,
+        pub card: u64,
+        pub plan: u64,
+        pub orientation: u64,
+        pub x: u64,
+        pub y: u64,
+        pub points: u64,
+        pub size: u64,
+        pub discards: u64,
+        pub score: u64,
+        pub bucket: u64,
+        pub hand: u64,
+        pub block: u64,
+    }
+
+    /// `GET /v1/masterpiece/weeks/{week}/players/{player}` (#1229, Rust indexer only): a player's board of a week, the
+    /// week's days' cards, the board's opens and moves in order (its replay: the starter and the moves' tiles) and its
+    /// claim. A week over below the history's floor is `compacted`: its opens are gone and its last move (the final
+    /// masterpiece, score and bucket) is the only one kept. 404 for no board.
+    pub struct MasterpieceBoardAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub player_id: String,
+        pub game_id: u64,
+        pub compacted: bool,
+        pub days: Vec<MasterpieceDay>,
+        pub opens: Vec<MasterpieceOpen>,
+        pub moves: Vec<MasterpieceMove>,
+        pub claim: Option<MasterpieceClaim>,
+    }
+
+    /// A tier of the Colossus's gauge: its index (0 to 3), its share in percent, the stones it asks, the Cobbles it pays
+    /// each builder, when it was reached (`TierReached`'s time; null: not yet).
+    pub struct ColossusTier { pub tier: u64, pub share: u64, pub stones: u64, pub cobbles: u64, pub reached_at: Option<u64> }
+
+    /// The site completed (`ColossusCompleted`): the builder of the completing tile, its block's time, the block.
+    pub struct ColossusCompletion { pub capstone: String, pub at: u64, pub block: u64 }
+
+    /// A board of the site, raised (0 the heart): the stones its start set (nobody's), its stones now (the sealed holes
+    /// counted), its holes left, the tiles laid on it.
+    pub struct ColossusLot { pub board: u64, pub raised: u64, pub stones: u64, pub holes: u64, pub tiles: u64 }
+
+    /// A builder of the week by stones set (then the earlier total, then the lower address): their place (1 first), the
+    /// tiles laid, the stones set, when that total was reached (or their first tile, with no stone), the Cobbles the
+    /// place pays once the week is over (150, 100, 75, then 50 to the 10th; 0 past it).
+    pub struct ColossusBuilder {
+        pub place: u64,
+        pub player_id: String,
+        pub name: Option<String>,
+        pub tiles: u64,
+        pub stones: u64,
+        pub at: u64,
+        pub cobbles: u64,
+    }
+
+    /// A claim of a week (`ColossusClaimed`): the tiers claimed by it (bit `t`), the top ten's place it claimed (0: none),
+    /// the Cobbles, the block.
+    pub struct ColossusClaim { pub tiers: u64, pub place: u64, pub cobbles: u64, pub block: u64 }
+
+    /// The viewer's week: their place among the builders (null: no tile), tiles, stones and when reached, the cards used
+    /// (bit `3 d + s`), the tiers claimed (bit `t`), whether their top ten's Cobbles are claimed, the Cobbles of the tiers
+    /// reached and not claimed (`to_claim`) and of their place in the top ten not claimed (`top_cobbles`, paid once the
+    /// week is over), their claims.
+    pub struct ColossusMe {
+        pub player_id: String,
+        pub place: Option<u64>,
+        pub tiles: u64,
+        pub stones: u64,
+        pub at: Option<u64>,
+        pub used: u64,
+        pub claimed: u64,
+        pub top_claimed: bool,
+        pub to_claim: u64,
+        pub top_cobbles: u64,
+        pub claims: Vec<ColossusClaim>,
+    }
+
+    /// `GET /v1/colossus/weeks/{week}?viewer` (#1199; #1229, Rust indexer only): a week's site at the served block: its
+    /// season (0 winter to 3 autumn), rings and seed (the hands and the boards' starts are drawn from it), its cells, the
+    /// boards raised, the gauge (its stones), the builders, whether the heart is open, the tiers, the completion (null: not
+    /// complete), each board raised, the top ten and the viewer's week (null: no viewer). 404 before the site's open.
+    pub struct ColossusWeekAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub season: u64,
+        pub rings: u64,
+        pub seed: String,
+        pub cells: u64,
+        pub raised: u64,
+        pub stones: u64,
+        pub builders: u64,
+        pub heart_open: bool,
+        pub tiers: Vec<ColossusTier>,
+        pub completed: Option<ColossusCompletion>,
+        pub boards: Vec<ColossusLot>,
+        pub top: Vec<ColossusBuilder>,
+        pub own: Option<ColossusMe>,
+    }
+
+    /// The viewer's place among the builders and their stones.
+    pub struct ColossusPlace { pub place: u64, pub stones: u64 }
+
+    /// `GET /v1/colossus/weeks/{week}/builders?limit&offset&viewer` (#1229, Rust indexer only): every builder of the week by
+    /// stones (the top ten's order), a page of them, the builders and the viewer's place (null: not given, or no tile).
+    /// 404 before the site's open.
+    pub struct ColossusBuildersAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub builders: u64,
+        pub entries: Vec<ColossusBuilder>,
+        pub own: Option<ColossusPlace>,
+    }
+
+    /// A tile laid (`TilePlaced`): its builder, the card of their hand (`3 d + s`), its plan, orientation and cell ((0, 0)
+    /// the south-west), the stones it set (the builder's), its block and the block's time.
+    pub struct ColossusTile {
+        pub player_id: String,
+        pub card: u64,
+        pub plan: u64,
+        pub orientation: u64,
+        pub x: u64,
+        pub y: u64,
+        pub stones: u64,
+        pub block: u64,
+        pub time: u64,
+    }
+
+    /// A hole sealed (no card fits it any more), and the block of the tile that sealed it.
+    pub struct ColossusCell { pub x: u64, pub y: u64, pub block: u64 }
+
+    /// `GET /v1/colossus/weeks/{week}/boards/{board}` (#1229, Rust indexer only): a board of the site (0 the heart): its
+    /// side, the stones its start set, its stones and holes now, the tiles laid and the holes sealed, in order. The start's
+    /// tiles are drawn from the week's seed (not in the events). A week over below the history's floor is `compacted`:
+    /// its tiles and seals are gone, its counters kept. 404 for a board not raised.
+    pub struct ColossusBoardAnswer {
+        #[serde(flatten)] pub envelope: Envelope,
+        pub week: u64,
+        pub board: u64,
+        pub size: u64,
+        pub raised: u64,
+        pub stones: u64,
+        pub holes: u64,
+        pub compacted: bool,
+        pub tiles: Vec<ColossusTile>,
+        pub sealed: Vec<ColossusCell>,
     }
 }

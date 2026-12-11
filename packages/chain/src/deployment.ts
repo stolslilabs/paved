@@ -1,4 +1,4 @@
-import type { ContractName } from "./abis";
+import { EVENT_CONTRACTS, type ContractName } from "./abis";
 
 /** `contracts/deployments/<network>.json`, as CORE's deploy script writes it (O-19). */
 export interface DeploymentFile {
@@ -6,7 +6,11 @@ export interface DeploymentFile {
   rpc_url?: string;
   deployed_at?: string;
   deployed_block?: number;
-  /** The symbol is for the record only: the app labels the token `PAVED` whatever it says (D-10, which replaces D-2's old label); reading it waits for P8's token. */
+  /**
+   * The symbol is for the record only: the app labels the token `PAVED` whatever it says (D-10, which replaces D-2's old label); reading it waits for P8's token.
+   * Absent from a deployment without the economy (`scripts/deploy.sh --no-economy`, #1200): `tokenDecimals` is then null and
+   * no amount is shown.
+   */
   token?: { address?: string; class_hash?: string; decimals?: number; symbol?: string };
   /** `MockVrfProvider`: the devnet's VRF provider (#638), read by `vrfProvider`. */
   contracts?: Partial<Record<ContractName | "Setup" | "Faucet" | "Collection" | "MockVrfProvider", { address?: string; class_hash?: string }>>;
@@ -29,7 +33,12 @@ export interface Deployment {
   deployedBlock: number;
   /** From the deployment file only; null when it is missing or not an integer 0..77: amounts are then not shown. */
   tokenDecimals: number | null;
-  /** Addresses of the contracts; an empty string when unknown. `Account`, `Missions`, `Avatar`, `Village`, `Rewards`, `Matchmaker`, `Arena` and `Story` are optional: not part of `configured`. */
+  /**
+   * Addresses of the contracts; an empty string when unknown. Every one but the game's is optional (not part of `configured`):
+   * `Account`, `Missions`, `Avatar`, `Village`, `Rewards`, `Matchmaker`, `Arena`, `Story`, and the Puzzle's and the weekly events'
+   * (`EVENT_CONTRACTS`: `Trial`, `Tournament`, `Guild`, `Voyage`, `Masterpiece`, `Colossus`). A read of one that is empty is a
+   * `not-configured` view error, a write a `WriteError`, and nothing is sent.
+   */
   addresses: Record<ContractName, string>;
   /** The `Faucet`, the faucet's token, on devnet and Sepolia; an empty string where there is none (mainnet, any other network). Not part of `configured`. */
   faucet: string;
@@ -41,14 +50,20 @@ export interface Deployment {
    */
   vrfProvider: string;
   /**
-   * True when the RPC URL and the required address (Challenge) are known: the only case where writes are offered.
+   * True when the RPC URL and a game's contract are known: `Challenge`, or `Trial` on a deployment without the economy
+   * (`--no-economy`, #1200: no `Challenge`, no `token`). The only case where a client is built and writes are offered.
    */
   configured: boolean;
   /** What is missing when not configured, for the "not connected" state. */
   missing: string[];
 }
 
-const NAMES: ContractName[] = ["Challenge"];
+/**
+ * The optional contracts, read from the env or the file the same way: an address that is not a non-zero felt is empty. The
+ * Contracts v2 set's `Village` and `Arena` keys name v2 classes; this client still reads them with the v1 ABIs it froze
+ * (`legacy/`) until the village (#742) and the attack (#743) move to v2.
+ */
+const OPTIONAL: readonly ContractName[] = ["Account", "Missions", "Avatar", "Village", "Rewards", "Matchmaker", "Arena", "Story", ...EVENT_CONTRACTS];
 
 /**
  * The networks that resolve a `Faucet` (the faucet's token): devnet, and Sepolia (D-16, P-39: the devnet economy path,
@@ -102,36 +117,22 @@ export function resolveDeployment(input: {
   const addresses = {} as Record<ContractName, string>;
   const missing: string[] = [];
 
-  for (const name of NAMES) {
-    // The old `Token` is gone: the entry token is the one `Challenge.entry_price` names (the Faucet, the test USDC, on devnet
-    // and Sepolia), read at run time (`PavedClient.balance`), not a deployment address.
-    const value = env.addresses?.[name] || file.contracts?.[name]?.address;
-    addresses[name] = isAddress(value) ? value : "";
-    if (!addresses[name]) missing.push(`${name} address`);
-  }
+  // The old `Token` is gone: the entry token is the one `Challenge.entry_price` names (the Faucet, the test USDC, on devnet and
+  // Sepolia), read at run time (`PavedClient.balance`), not a deployment address.
+  const challenge = env.addresses?.Challenge || file.contracts?.Challenge?.address;
+  addresses.Challenge = isAddress(challenge) ? challenge : "";
 
-  // `Account` and `Missions` (#1182) hold the Cobbles, the packs, the quests, the XP and the tutorial claim. A deployment without
-  // them stays configured, and only their reads and writes are refused. A file written before #1182 names the one `Setup` that
-  // served both roles: it is never read as either, since the old contract does not implement their entry points (`purse`,
-  // `record`, the skins on `Avatar`...). Such a file leaves both empty, unless the env names them.
-  for (const name of ["Account", "Missions"] as const) {
+  // `Account` and `Missions` (#1182) hold the Cobbles, the packs, the quests, the XP and the tutorial claim. A file written before
+  // #1182 names the one `Setup` that served both roles: it is never read as either, since the old contract does not implement
+  // their entry points. `Avatar` (#627), `Village` (#640), `Rewards` (#642), `Matchmaker` (#639), `Arena` (#643), `Story` (#1192)
+  // and the events' contracts (#1329) are optional the same way: without one, its reads are `not-configured` and its writes
+  // refused, and the deployment stays configured.
+  for (const name of OPTIONAL) {
     const value = env.addresses?.[name] || file.contracts?.[name]?.address;
     addresses[name] = isAddress(value) ? value : "";
   }
-  // `Avatar` (#627) holds the avatar items and each player's avatar. A deployment without it stays configured: the avatar
-  // reads are `not-configured` and its writes refused.
-  const avatar = env.addresses?.Avatar || file.contracts?.Avatar?.address;
-  addresses.Avatar = isAddress(avatar) ? avatar : "";
-  // `Village` (#640) and `Rewards` (#642): the player's village, its rewards and the tiers. Optional as `Avatar`: without them
-  // the village's reads are `not-configured` and its writes refused.
-  // `Matchmaker` (#639, #644) and `Arena` (#643): the PvP flow (#647). Optional too: without them the PvP reads are
-  // `not-configured` and its writes refused.
-  // `Story` (#1192): the campaigns and each player's stars. Optional too: without it the Story reads are `not-configured`, its
-  // write refused, and the client keeps Story's progress on the device.
-  for (const name of ["Village", "Rewards", "Matchmaker", "Arena", "Story"] as const) {
-    const value = env.addresses?.[name] || file.contracts?.[name]?.address;
-    addresses[name] = isAddress(value) ? value : "";
-  }
+  // A game's contract is required: `Challenge`, or `Trial` where the economy (and so the Challenge) was left out.
+  if (!addresses.Challenge && !addresses.Trial) missing.push("Challenge address");
 
   // The file's `rpc_url` is used only when it is a URL: the Sepolia file holds the placeholder `$STARKNET_RPC_URL`, never
   // called. Without `VITE_RPC_URL` the deployment is then not connected, and says so.

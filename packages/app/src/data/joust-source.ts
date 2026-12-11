@@ -1,5 +1,5 @@
 import type { GuildEmblem, JoustOutcome, JoustPhase, ScoreBoost, SeededMove } from "@paved/game-core";
-import type { PuzzleGameRecord } from "./puzzle-source";
+import type { PuzzleGameRecord, SeededPlayAnswer } from "./puzzle-source";
 import type { PublicProfile } from "./social-source";
 
 // The Joust's source (the weekly allegiance event, game-core's `joust.ts`): the week as a player sees it (their allegiance, its
@@ -147,7 +147,7 @@ export interface JoustSource {
   /** A new game for the player; refused outside the joust, without a match, past their games, or while one is open. */
   start(player: string): Promise<JoustGameRecord>;
   /** One move of the player's open game; a build or a discard past the joust's end is refused, a surrender is not. */
-  play(player: string, gameId: number, move: SeededMove): Promise<void>;
+  play(player: string, gameId: number, move: SeededMove): Promise<SeededPlayAnswer | void>;
   /** The Cobbles of a finished joust the player played in. */
   claim(player: string, week: number): Promise<{ cobbles: number }>;
 }

@@ -5,7 +5,8 @@
 //! both), and Economy (since E3: without it the paid games would be half indexed). Optional: Collection (E5b: without it
 //! the mints are not read), Arena (#643: the attacks), Vault (D-31: the claims of its USDC), Avatar (PLAYER-RENAME: the
 //! names set on chain), Guild (#1195: the guilds), Matchmaker (#1230: the crowns a guild asks for), Village (#1189: the
-//! layouts), Trial (#1193: the seeded games), Tournament (#1194: the weekly knockout), Voyage (#1197: the Expedition). An optional contract the file
+//! layouts), Trial (#1193: the seeded games), Tournament (#1194: the weekly knockout), Voyage (#1197: the Expedition), Masterpiece (#1198), Colossus (#1199). An
+//! optional contract the file
 //! names with a bad address is refused all the same. `"key_history": true` reads every account's key changes (#1230,
 //! part 3), with no address: for a network whose accounts are the game's.
 
@@ -39,6 +40,10 @@ pub struct Addresses {
     pub tournament: Option<String>,
     /// The week-long boards (#1197, the Expedition): read by this indexer only.
     pub voyage: Option<String>,
+    /// The weekly Masterpiece (#1198): read by this indexer only.
+    pub masterpiece: Option<String>,
+    /// The weekly Colossus (#1199): read by this indexer only.
+    pub colossus: Option<String>,
     /// Every account's `OwnerAdded` and `OwnerRemoved` (#1230, part 3): read by this indexer only.
     pub key_history: bool,
 }
@@ -46,8 +51,8 @@ pub struct Addresses {
 impl Addresses {
     /// The store's `meta` row `deployment`: the sha256 (hex) of the addresses given, canonical, joined by commas, in the
     /// order challenge, account, missions, economy, collection, arena, vault, avatar, guild, matchmaker, village, trial,
-    /// tournament, voyage (as `deploymentHash` of the TypeScript store, which has none of the last six, so a database keeps
-    /// its hash across the port), then `key_history` when it is read.
+    /// tournament, voyage, masterpiece, colossus (as `deploymentHash` of the TypeScript store, which has none of the last
+    /// eight, so a database keeps its hash across the port), then `key_history` when it is read.
     pub fn hash(&self) -> String {
         use sha2::Digest;
         let required = [&self.challenge, &self.account, &self.missions, &self.economy];
@@ -62,6 +67,8 @@ impl Addresses {
             &self.trial,
             &self.tournament,
             &self.voyage,
+            &self.masterpiece,
+            &self.colossus,
         ];
         let joined = required
             .into_iter()
@@ -147,6 +154,8 @@ pub fn parse_deployment(file: &Value) -> Result<Deployment, DeploymentError> {
         trial: optional("Trial")?,
         tournament: optional("Tournament")?,
         voyage: optional("Voyage")?,
+        masterpiece: optional("Masterpiece")?,
+        colossus: optional("Colossus")?,
         key_history: doc.get("key_history").and_then(Value::as_bool) == Some(true),
     };
     Ok(Deployment {

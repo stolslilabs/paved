@@ -44,6 +44,7 @@ describe("Play's Tournament card", () => {
     ["bye", "No duel today"],
     ["out", "Out · Cobbles to claim"],
     ["notRegistered", "Registration reopens on Monday"],
+    ["undrawn", "your game to play"],
   ] as const)("says where the run stands: %s", (state, line) => {
     expect(card(state).button).toHaveTextContent(line);
   });
@@ -135,6 +136,18 @@ describe("the Tournament's view", () => {
     expect(screen.getByText(/20 Cobbles claimed/)).toBeInTheDocument();
     view("notRegistered");
     expect(screen.getByText(/You did not register on Monday/)).toBeInTheDocument();
+  });
+
+  // #1329: the week is drawn by its first game (anyone may draw it once registration closes); a registered player whose bracket
+  // is not drawn yet must reach that game, not be told they did not register.
+  it("offers Play to a registered player whose week is not drawn yet, never 'you did not register'", async () => {
+    const onPlay = vi.fn();
+    view("undrawn", { onPlay });
+    expect(screen.getByText(/brackets are not drawn yet: your first game draws them/)).toBeInTheDocument();
+    expect(screen.queryByText(/You did not register/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Registration reopens/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(onPlay).toHaveBeenCalledOnce();
   });
 
   it("crowns last week's champion on Monday: the title, the Claim", () => {

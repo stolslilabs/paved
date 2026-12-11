@@ -397,6 +397,10 @@ export function mockIndexer(ledger: MockLedger): IndexerClient {
       const holder = await ledger.nameOwner(name);
       return answer({ name, playerId: holder === null ? null : indexerId(holder), source: holder === null ? null : ("chain" as const) });
     },
+    // The Rust indexer's routes (#1329): the mock answers the events through its own sources, never through these.
+    wire: async (path: string) => {
+      throw new IndexerError("not-found", `${path}: not a route of the mock`);
+    },
   } satisfies { [K in keyof IndexerClient]: IndexerClient[K] };
   // `IndexerClient` is a class with private fields: the mock has its public reads only, which is all a caller can reach.
   return client as unknown as IndexerClient;

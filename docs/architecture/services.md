@@ -507,6 +507,73 @@ is replaced and the claim sent again. Then a second indexer keeping one block of
 compacted to each board's last move, and week 2 is kept whole. On 2026-12-08 the 36 answers were equal, and the rebuild
 answered the same in 2.8 s (112 draws and moves of week 1 compacted away).
 
+Part 5 reads the Masterpiece (#1198), its own class `Masterpiece` (optional in the deployment file, a source only the Rust
+indexer reads): its filter is `DayBagDrawn`, `MasterpieceOpened`, `MasterpiecePlayed` and `MasterpieceClaimed` (not its
+calendar's, VRF's or engine's events, nor `BagDrawn`, which this class never emits), into `masterpiece.sql`. The decoder refuses
+a day's cards of another kind than the Masterpiece's (4), of a day outside the week, or not twelve cards of plans 1 to 19 in plan
+code order; a day or a card in hand outside the week; a move's orientation, plan or card in hand out of range, a score above its
+points, a size of 0 with points, a bucket that is not `bucket_of` of its score (plus 1, 0 under the floor of 8); a claim whose
+tier and Cobbles are not `rules::tier_of` of its place and counted boards. Every event is checked (`masterpiece.rs`): a day's
+cards drawn once; an open's game (the board's), its day (after the last opened, every day up to it drawn) and its card in hand
+(the card held kept; with none held, a card of the first day opened with a card left, never taken before, or 0 when none is
+left: the pick within the day is the board's seed's, which no event gives); a move's card (the one in hand) and plan (the day's
+card), its masterpiece (a discard keeps it, a build keeps it or betters it: more points, or as many and larger), its score
+(the points less 50 a discard) and the next card in hand (as an open's); a claim's place (1 plus the boards whose last bucket
+is above its own) and counted boards (those with a bucket), once, of a counted board; no open or move of a week claimed. The
+engine's points are not recomputed. A disagreement is a halt. The rules are checked against the parity fixture
+`contracts/fixtures/masterpiece.json`: its buckets and tiers, its four weeks (one of each kind) replayed through the fake node
+with their claims, and its eight histograms (up to 1,001 boards) replayed as boards whose claim gives the fixture's place. **The
+tie rule at the claim is the histogram's**: the boards of one bucket share the bucket's best place (owner, 2026-12-07); the
+ranking lists them by score, then the earlier last move, then the lower player id. Rows: per week at most seven days' cards;
+per player and week one board (the first open), at most seven opens, at most 84 moves and one claim. A week with a later
+week's cards drawn at or below the history's floor is over and is compacted (`masterpiece::prune`) to each board's last open
+and last move (its days opened, its card in hand, its final masterpiece, score and bucket), the board marked `compacted`; its
+days' cards, boards and claims stay. Kept depth: every past week, seven rows a week and at most four rows per player. `GET
+/v1/masterpiece/weeks/{week}?viewer` (`MasterpieceWeekAnswer`) serves the week's season and kind, the boards opened, the
+counted ones, the tiers' bars (each tier's last place, the share of the counted boards rounded up, and the bound of the bucket
+of the board at that place: the lowest score the claim places within the tier), the week's best, the claims and the viewer's
+board (game, days opened, card in hand, moves, discards, masterpiece, score, bucket, place and tier now, claim); `GET
+/v1/masterpiece/weeks/{week}/ranking?limit&offset&viewer` (`MasterpieceRankingAnswer`) the counted boards, each at the
+claim's place, and the viewer's; `GET /v1/masterpiece/weeks/{week}/players/{player}` (`MasterpieceBoardAnswer`) the week's
+days' cards, the board's opens and moves (the replay: the starter and each move's plan, orientation and cell; a compacted
+week's last ones only) and its claim. Not served, the chain gives none: the board's random (the VRF word of each open: the
+order within a day), the prospect (the engine's open structures), the calendar's times. Schema `r19`.
+
+Part 6 reads the Colossus (#1199), `Colossus` (optional in the deployment file, a source only the Rust indexer reads): its
+filter is `ColossusOpened`, `BoardRaised`, `TilePlaced`, `TierReached`, `ColossusCompleted` and `ColossusClaimed` (not its
+calendar's or VRF's), into `colossus.sql`. The decoder refuses rings outside 1 to 20, a board past the largest site's 1,760
+districts or a start's stones past its cells, a tile's card outside the week's 21, its plan outside 1 to 19, its orientation
+outside 1 to 4, its cell off its board, as many sealed holes as the board's or a sealed cell off it, a tier past the fourth, a
+claim of no Cobbles or whose Cobbles are not its tiers' (10, 15, 20, 30) and its place's (150, 100, 75, then 50 to the 10th).
+Every event is checked (`colossus.rs`): an open once a week, its rings `rules::rings_for` of the builders of the last site
+opened; a board raised once, of the site's, before any tile; a tile once every board is raised, the site not complete, the
+heart once the gauge reaches 50 %, its card never used by its builder and its plan the card of their hand (`rules::hand_plan`:
+`Poseidon(seed, day, player)` and the base deck, checked against the fixture's cells), its hole neither laid nor sealed, its
+sealed holes distinct and free, the board's holes and cells enough, the gauge after it the one before plus its stones and its
+seals; after each tile or raise, the tiers recorded exactly those the gauge reaches (their time the block's) and the completion
+recorded exactly when the gauge fills the cells, by the tile's builder; a claim's tiers exactly those reached and not claimed,
+of a builder with a tile, and its place (when not 0) theirs in the top ten, once; no tile of a week whose top ten is claimed.
+The stones a tile sets and the seals (the grid's fair-play rules) and the starts' tiles are not recomputed. A disagreement is
+a halt. The rules are checked against the parity fixture `contracts/fixtures/colossus.json`: its week (558 tiles by 30
+builders, every seal, the gauge after each) replayed through the fake node at its times with the tiers it reaches and each
+builder's claim, the end's boards, top ten and claims compared. **The tie rule of the top ten** (at the claim as in every
+list): more stones, then the earlier total (the block's time of the builder's last tile that set stones, or of their first
+tile with none), then the lower address as a number. Rows: per week one site, one row a board raised (13 for one ring, 1,761
+for twenty), at most four tiers and one completion, one row a tile laid and a hole sealed (the site's holes at most); per
+builder and week at most 21 tiles and five claims. A week whose next site is opened at or below the history's floor is over and
+is compacted (`colossus::prune`) to one row a builder (their tiles, stones, time, cards used) and each board's counters; its
+tiles and seals are deleted, its site, boards, tiers, completion and claims stay. Kept depth: every past week, its boards and at
+most six rows per builder. `GET /v1/colossus/weeks/{week}?viewer` (`ColossusWeekAnswer`, 404 before the site's open) serves
+the season, rings, seed (the client draws the hands and the starts from it), cells, boards raised, gauge, builders, the heart,
+the tiers (share, stones, Cobbles, time reached), the completion (capstone, time), each board raised (start's stones, stones,
+holes left, tiles), the top ten and the viewer's week (place, tiles, stones, time, cards used, tiers claimed, the Cobbles of
+the tiers reached and not claimed, of their place not claimed, their claims); `GET
+/v1/colossus/weeks/{week}/builders?limit&offset&viewer` (`ColossusBuildersAnswer`) every builder by stones and the viewer's
+place; `GET /v1/colossus/weeks/{week}/boards/{board}` (`ColossusBoardAnswer`, 404 for a board not raised) a board's counters,
+its tiles laid (builder, card, plan, orientation, cell, stones, block and time) and its sealed holes (a compacted week's: none).
+Not served, the chain gives none: the starts' tiles (drawn from the seed), the stones a placement would set and the hard holes
+(the grid's), whether the week is over (the calendar's). Schema `r20`.
+
 I8 (#1230, parts 1a and 1a') reads `Guild`'s events (`Guild`, optional in the deployment file, a source only the Rust indexer reads):
 each is decoded against the contract's ranges (a name, an emblem, a join type, a rank, a cause outside them is refused) and
 applied to the tables of `services/crates/indexer/src/guilds.sql` after the contract's checks (one that fails is a halt).

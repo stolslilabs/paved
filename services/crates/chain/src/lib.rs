@@ -113,13 +113,17 @@ pub enum Source {
     Tournament,
     /// The week-long boards (#1197): the Expedition and its bags, read by this indexer only (`rust_only`).
     Voyage,
+    /// The weekly Masterpiece (#1198): its days' cards and its boards, read by this indexer only (`rust_only`).
+    Masterpiece,
+    /// The weekly Colossus (#1199): its sites, their boards and tiles, read by this indexer only (`rust_only`).
+    Colossus,
     /// Every account's key changes (#1230, part 3), read with no address (the accounts are not known in advance) when the
     /// deployment file asks for the key history; by this indexer only (`rust_only`).
     Accounts,
 }
 
 impl Source {
-    pub const ALL: [Source; 16] = [
+    pub const ALL: [Source; 18] = [
         Source::Challenge,
         Source::Account,
         Source::Missions,
@@ -135,6 +139,8 @@ impl Source {
         Source::Trial,
         Source::Tournament,
         Source::Voyage,
+        Source::Masterpiece,
+        Source::Colossus,
         Source::Accounts,
     ];
 
@@ -155,6 +161,8 @@ impl Source {
             Source::Trial => "trial",
             Source::Tournament => "tournament",
             Source::Voyage => "voyage",
+            Source::Masterpiece => "masterpiece",
+            Source::Colossus => "colossus",
             Source::Accounts => "accounts",
         }
     }
@@ -212,6 +220,23 @@ impl Source {
             // The Expedition's bags, draws, moves and claims (#1229, part 4): not its calendar's, VRF's or engine's events,
             // nor the Masterpiece's day bags (another class).
             Source::Voyage => Some(&["BagDrawn", "ExpeditionDrawn", "ExpeditionPlayed", "ExpeditionClaimed"]),
+            // The Masterpiece's days' cards, opens, moves and claims (#1229, part 5): not its calendar's, VRF's or engine's
+            // events, nor the week bags of its Ration component (`BagDrawn`, never emitted by this class).
+            Source::Masterpiece => Some(&[
+                "DayBagDrawn",
+                "MasterpieceOpened",
+                "MasterpiecePlayed",
+                "MasterpieceClaimed",
+            ]),
+            // The Colossus's sites, boards, tiles, tiers, completions and claims (#1229, part 6): not its calendar's or VRF's.
+            Source::Colossus => Some(&[
+                "ColossusOpened",
+                "BoardRaised",
+                "TilePlaced",
+                "TierReached",
+                "ColossusCompleted",
+                "ColossusClaimed",
+            ]),
             // OpenZeppelin's account component: a key added (at its initialisation and each `set_public_key`), removed.
             Source::Accounts => Some(&["OwnerAdded", "OwnerRemoved"]),
             _ => None,
@@ -228,6 +253,8 @@ impl Source {
                 | Source::Trial
                 | Source::Tournament
                 | Source::Voyage
+                | Source::Masterpiece
+                | Source::Colossus
                 | Source::Accounts
         )
     }

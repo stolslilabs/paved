@@ -1,5 +1,5 @@
 import type { SeededMove, TournamentPhase } from "@paved/game-core";
-import type { PuzzleGameRecord } from "./puzzle-source";
+import type { PuzzleGameRecord, SeededPlayAnswer } from "./puzzle-source";
 
 // The Tournament's source (the weekly individual event, game-core's `tournament.ts`): the week as a player sees it (their league,
 // the registration, their run through their bracket round by round, the last eight, last week's run), the games and the player's
@@ -133,7 +133,7 @@ export interface TournamentSource {
   /** The player's game of today's round; refused outside the rounds, without a duel today, once out, or after their one game. */
   start(player: string): Promise<TournamentGameRecord>;
   /** One move of the player's open game; a build or a discard past the round's end is refused, a surrender is not. */
-  play(player: string, gameId: number, move: SeededMove): Promise<void>;
+  play(player: string, gameId: number, move: SeededMove): Promise<SeededPlayAnswer | void>;
   /** The Cobbles of a run that is over. */
   claim(player: string, week: number): Promise<{ cobbles: number }>;
 }

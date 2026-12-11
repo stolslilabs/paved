@@ -38,6 +38,7 @@ export const CardBye: Story = card("bye");
 export const CardOut: Story = card("out");
 export const CardOutClaimed320: Story = { ...card("outClaimed"), ...PHONE_320 };
 export const CardNotRegistered: Story = card("notRegistered");
+export const CardUndrawn: Story = card("undrawn");
 
 const view = (state: keyof typeof TOURNAMENT, tournamentTitle?: string): Story => ({
   args: { ...PLAY.connected, tournamentTitle, tournament: <TournamentScene onRegister={fn()} onPlay={fn()} onClaim={fn()} onBracket={fn()} onDeck={fn()} onOpenPlayer={fn()} onRetry={fn()} {...TOURNAMENT[state]} /> },
@@ -72,6 +73,8 @@ export const Carried: Story = view("carried");
 export const Out: Story = view("out");
 export const OutClaimed: Story = view("outClaimed");
 export const NotRegistered: Story = view("notRegistered");
+/** Registered, the rounds on, the week not drawn yet: Play starts the first game, which draws it. */
+export const Undrawn: Story = view("undrawn");
 /** The bracket: the viewer's path and the last eight. */
 export const Bracket: Story = view("bracket", "Bracket");
 export const Bracket320: Story = { ...view("bracket", "Bracket"), ...PHONE_320 };

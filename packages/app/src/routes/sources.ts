@@ -1,6 +1,6 @@
 import type { EconomyClient, GameViews, IndexerClient, PavedClient, StoryViews } from "@paved/chain";
 import { MOCKED } from "../data/data-source";
-import type { DataSources, Purchases, Settlements, VaultWrites } from "../data/sources";
+import type { DataSources, GameSigner, PlaySources, Purchases, Settlements, VaultWrites } from "../data/sources";
 
 /** Why an indexer read fails in a build without one. */
 const NO_INDEXER = "No indexer: VITE_INDEXER_URL is not set in this build";
@@ -117,6 +117,34 @@ function lazyMock<T extends object>(part: (app: MockApp) => object, nested: Reco
   });
 }
 
+type PlayMode = keyof PlaySources;
+
+/**
+ * The source of a Puzzle or weekly event mode on `chain` (#1329), loaded with the first read or write: the chain's
+ * (`data/play-client.ts`) where the deployment names the mode's contracts, the mock's where it does not (a network whose
+ * classes predate them). Its writes are `signer`'s.
+ */
+function lazyPlay<M extends PlayMode>(mode: M, signer: GameSigner | null): NonNullable<PlaySources[M]> {
+  const target = async () => {
+    const { playSource } = await import("../data/play-client");
+    const source = playSource(mode, signer) ?? (await mockApp())[mode];
+    return source as unknown as Record<PropertyKey, (...a: unknown[]) => unknown>;
+  };
+  return new Proxy({} as NonNullable<PlaySources[M]>, {
+    get: (_target, key) => (key === "then" ? undefined : async (...args: unknown[]) => (await target())[key]!(...args)),
+  });
+}
+
+/** Every mode's source of a signer on `chain` (`DataSources.play`). */
+const chainPlay = (signer: GameSigner | null): PlaySources => ({
+  puzzle: lazyPlay("puzzle", signer),
+  joust: lazyPlay("joust", signer),
+  expedition: lazyPlay("expedition", signer),
+  masterpiece: lazyPlay("masterpiece", signer),
+  colossus: lazyPlay("colossus", signer),
+  tournament: lazyPlay("tournament", signer),
+});
+
 /**
  * The data source `mock` (#549, #927): every read and write is the device's ledger's (`data/mock/app.ts`). No chain, economy
  * or indexer client is built, and neither the chain's chunk nor starknet.js is fetched: nothing leaves the app's origin.
@@ -168,8 +196,11 @@ const CHAIN_SOURCES: DataSources = {
   economy: lazyEconomy((c) => c.views),
   pool: lazyEconomy((c) => c.poolQuoter),
   indexer: lazyIndexer(),
-  // No `social`: the social features have no chain or service yet (#956), their hooks answer `unavailable`. No `puzzle`: the Puzzle
-  // has no contract yet (`docs/architecture/puzzle-mode.md`), Play's card stays "Coming soon".
+  // No `social`: the social features have no chain or service yet (#956), their hooks answer `unavailable`. The Puzzle and the
+  // weekly events (#1329): the chain's where the deployment names their contracts, the mock's elsewhere; `play` gives them again
+  // with the wallet's signer.
+  ...chainPlay(null),
+  play: chainPlay,
   signer: null,
   purchases: lazyPurchases,
   settlements: lazySettlements,

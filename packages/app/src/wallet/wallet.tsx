@@ -157,7 +157,11 @@ export function WalletProvider({ sources, load = loadAppConnector, children }: {
     [status, account, username, error, connect, disconnect, reset, restore],
   );
   // One signer per account: a new one would be a new writer, and the writer serialises the account's writes.
-  const withSigner = useMemo<DataSources>(() => ({ ...sources, signer: account?.signer ?? sources.signer ?? null }), [sources, account]);
+  // The Puzzle's and the weekly events' sources write with the same signer (#1329): rebuilt with it.
+  const withSigner = useMemo<DataSources>(() => {
+    const signer = account?.signer ?? sources.signer ?? null;
+    return { ...sources, ...sources.play?.(signer), signer };
+  }, [sources, account]);
 
   return (
     <WalletContext.Provider value={wallet}>

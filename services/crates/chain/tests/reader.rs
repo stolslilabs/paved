@@ -31,6 +31,8 @@ fn addresses(vault: Option<&str>) -> Addresses {
         trial: None,
         tournament: None,
         voyage: None,
+        masterpiece: None,
+        colossus: None,
         key_history: false,
     }
 }

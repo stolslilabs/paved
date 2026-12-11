@@ -259,7 +259,8 @@ found.
 
 ## Not done
 
-- Contracts: done (`Masterpiece`, below). Indexer: none (the Hall of past weeks is its). The client: the mock ranks every builder
+- Contracts: done (`Masterpiece`, below). Indexer: its routes (`services.md`, #1229 part 5; the Hall of past weeks reads them);
+  the devnet comparison is a later part. The client: the mock ranks every builder
   exactly; the chain's rule (the histogram's place, "The ranking" below) is game-core's (`masterpieceHistogramPlace`), not yet
   the mock's or the ranking page's.
 - Seasons: weeks 3 and 7, the season's record of its two weeks, holidays and the Conquest move nothing.

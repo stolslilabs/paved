@@ -954,6 +954,17 @@ export class IndexerClient {
     }
   }
 
+  /**
+   * A route of the Rust indexer (#1216) read with its answer's wire type (`wire.ts`, generated from the protocol crate with ts-rs
+   * and checked against the indexer by its conformance tests): the envelope is checked here as every route's (version, status,
+   * head), the body is the type's. `event-indexer.ts` reads the Puzzle's and the weekly events' routes through it; a new route of
+   * the Rust indexer is read the same way (`docs/architecture/chain-conventions.md`).
+   */
+  async wire<T extends object>(path: string, params: Record<string, string | number | undefined> = {}): Promise<IndexerAnswer<T>> {
+    if (!path.startsWith("/v1/")) throw new IndexerError("rejected", `Not a route of the API: ${path}`);
+    return this.get(path, params, (body) => body as unknown as T);
+  }
+
   private async get<T>(path: string, params: Record<string, string | number | undefined>, parse: (body: Obj) => T): Promise<IndexerAnswer<T>> {
     const query = Object.entries(params)
       .filter(([, v]) => v !== undefined)

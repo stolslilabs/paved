@@ -93,6 +93,10 @@ export interface HeadAnswer extends Envelope {
     tournament?: string;
     /** Voyage, the Expedition (#1229): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
     voyage?: string;
+    /** The Masterpiece (#1229): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
+    masterpiece?: string;
+    /** The Colossus (#1229): read by the Rust indexer only, so never set here; in the type for the wire's conformance. */
+    colossus?: string;
   };
   checks: {
     /** Quest and achievement definitions left out of every answer: a task total of 0 or a task id repeated (P-30). */
